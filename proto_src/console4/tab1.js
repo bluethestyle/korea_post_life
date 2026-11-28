@@ -1,4 +1,4 @@
-/* 시안 4 첫 화면(전체 요약: 가로 기준축 위 다섯 기둥 묶음 + 아래 결론 한 문장)과 다섯째 탭(관계 지도).
+/* 시안 4 첫 화면(전체 요약: 5개 수직 축 섹션의 상단 수치, 중앙 상시 설명, 하단 축소 차트)과 결론 목록 창.
    모든 화면 문구는 core.js 의 COPY 표(App.t)에서 읽고, 수치는 sales.json 과 cover.json 에서 읽는다. */
 (function () {
   'use strict';
@@ -239,58 +239,116 @@
     return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false">${els.join('')}</svg>`;
   }
 
-  // 5. 관계 지도: 숫자 없이 노드 다섯과 잇는 선
+  // 5. 3계층 프리즘 허브와 곡선 번들로 구성한 축소 시냅스 다이어그램
   function graphNodesSVG(maxW) {
     const H = 124;
-    const W = Math.max(132, Math.min(188, maxW || 188));
-    const sx = W / 188;
-    const pts = [
-      { x: Math.round(24 * sx), y: 74, s: 12 },
-      { x: Math.round(64 * sx), y: 40, s: 12 },
-      { x: Math.round(108 * sx), y: 66, s: 14 },
-      { x: Math.round(146 * sx), y: 30, s: 12 },
-      { x: Math.round(164 * sx), y: 84, s: 10 },
+    const W = Math.max(132, Math.min(216, maxW || 196));
+    const sx = W / 200;
+    const fx = v => (v * sx).toFixed(1);
+
+    const x1 = 22 * sx, x2 = 100 * sx, x3 = 178 * sx;
+    const l1 = [
+      { x: x1, y: 40, dot: 'var(--gold-line)' },
+      { x: x1, y: 86, dot: 'var(--red)' },
     ];
-    const edges = [[0, 1], [1, 2], [2, 3], [2, 4], [1, 3]];
-    const lines = edges.map(([a, b]) => `<line x1="${pts[a].x}" y1="${pts[a].y}" x2="${pts[b].x}" y2="${pts[b].y}" stroke="var(--ink-1)" stroke-width="1.3"/>`).join('');
-    const stems = pts.map(p => `<line x1="${p.x}" y1="${p.y + p.s / 2}" x2="${p.x}" y2="${H + 8}" stroke="var(--line-2)" stroke-width="1"/>`).join('');
-    const nodes = pts.map((p, i) => `<rect class="${i === 2 ? 'pil-fill-neutral' : 'pil-outline'}" fill="${i === 2 ? 'var(--neutral-pil)' : 'var(--fog-1)'}" x="${p.x - p.s / 2}" y="${p.y - p.s / 2}" width="${p.s}" height="${p.s}"/>`).join('');
-    return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false"><g class="hm-bar-g" style="--pd:260ms">${stems}${lines}${nodes}</g></svg>`;
+    const l2 = [
+      { x: x2, y: 24, rx: 8.2 * sx, ry: 4.0, hh: 6.4, top: 'var(--gold)', left: 'var(--gold)', right: 'var(--gold-map)', edge: 'var(--gold-line)', hi: 'var(--gold-edge)' },
+      { x: x2, y: 60, rx: 9.2 * sx, ry: 4.5, hh: 7.4, top: 'var(--fog-1)', left: 'var(--worse)', right: 'var(--neutral-pil)', edge: 'var(--ink-0)', hi: 'var(--top-line)' },
+      { x: x2, y: 96, rx: 8.2 * sx, ry: 4.0, hh: 6.4, top: 'var(--red-hi)', left: 'var(--red)', right: 'var(--red-deep)', edge: 'var(--red)', hi: 'var(--top-line)' },
+    ];
+    const l3 = [
+      { x: x3, y: 42, dot: 'var(--gold-line)' },
+      { x: x3, y: 86, dot: 'var(--red)' },
+    ];
+
+    const stems = [x1, x2, x3].map((x, idx) => {
+      const topY = idx === 1 ? 12 : 30;
+      return `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${H}" stroke="var(--line-2)" stroke-width="1" stroke-dasharray="2 2"/>`
+        + `<line x1="${x.toFixed(1)}" y1="${H}" x2="${x.toFixed(1)}" y2="${H + 8}" stroke="var(--axis)" stroke-width="1"/>`;
+    }).join('');
+
+    const curve = (a, b, stroke, sw, op) => {
+      const dx = (b.x - a.x) * 0.48;
+      const c1x = (a.x + dx).toFixed(1), c2x = (b.x - dx).toFixed(1);
+      return `<path class="hm-syn-fiber" d="M${a.x.toFixed(1)} ${a.y} C${c1x} ${a.y} ${c2x} ${b.y} ${b.x.toFixed(1)} ${b.y}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${op ? ` opacity="${op}"` : ''}/>`;
+    };
+
+    const fibers = [
+      // 배경 교차 번들
+      curve(l1[0], l2[2], 'var(--line-2)', 0.9, 0.7),
+      curve(l1[1], l2[0], 'var(--line-2)', 0.9, 0.7),
+      curve(l2[0], l3[1], 'var(--line-2)', 0.9, 0.7),
+      curve(l2[2], l3[0], 'var(--line-2)', 0.9, 0.7),
+      // 주 경로 번들(L1 -> L2)
+      curve(l1[0], l2[0], 'var(--gold-line)', 1.5, 0.92),
+      curve(l1[0], l2[1], 'var(--ink-1)', 1.2, 0.74),
+      curve(l1[1], l2[1], 'var(--ink-1)', 1.25, 0.8),
+      curve(l1[1], l2[2], 'var(--red)', 1.45, 0.9),
+      // 주 경로 번들(L2 -> L3)
+      curve(l2[0], l3[0], 'var(--gold-line)', 1.5, 0.92),
+      curve(l2[1], l3[0], 'var(--ink-1)', 1.2, 0.74),
+      curve(l2[1], l3[1], 'var(--ink-1)', 1.25, 0.8),
+      curve(l2[2], l3[1], 'var(--red)', 1.45, 0.9),
+    ].join('');
+
+    const prism = p => {
+      const cx = p.x, cy = p.y, rx = p.rx, ry = p.ry, hh = p.hh;
+      const topPts = `${cx.toFixed(1)},${(cy - hh - ry).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy - hh).toFixed(1)} ${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${(cx - rx).toFixed(1)},${(cy - hh).toFixed(1)}`;
+      const leftPts = `${(cx - rx).toFixed(1)},${(cy - hh).toFixed(1)} ${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${cx.toFixed(1)},${(cy + hh + ry).toFixed(1)} ${(cx - rx).toFixed(1)},${(cy + hh).toFixed(1)}`;
+      const rightPts = `${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy - hh).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy + hh).toFixed(1)} ${cx.toFixed(1)},${(cy + hh + ry).toFixed(1)}`;
+      const ridge = `M${(cx - rx).toFixed(1)} ${(cy - hh).toFixed(1)} L${cx.toFixed(1)} ${(cy - hh + ry).toFixed(1)} L${(cx + rx).toFixed(1)} ${(cy - hh).toFixed(1)} M${cx.toFixed(1)} ${(cy - hh + ry).toFixed(1)} L${cx.toFixed(1)} ${(cy + hh + ry).toFixed(1)}`;
+      return `<g class="hm-syn-prism">`
+        + `<polygon points="${leftPts}" fill="${p.left}" stroke="${p.edge}" stroke-width="1" stroke-linejoin="round"/>`
+        + `<polygon points="${rightPts}" fill="${p.right}" stroke="${p.edge}" stroke-width="1" stroke-linejoin="round"/>`
+        + `<polygon points="${topPts}" fill="${p.top}" stroke="${p.edge}" stroke-width="1.1" stroke-linejoin="round"/>`
+        + `<path d="${ridge}" fill="none" stroke="${p.hi}" stroke-width="0.8" stroke-opacity="0.55"/>`
+        + `</g>`;
+    };
+
+    const endNode = (n, isDiamond) => {
+      const r = Math.max(5.2, 6.2 * sx);
+      if (isDiamond) {
+        const pts = `${n.x.toFixed(1)},${(n.y - r).toFixed(1)} ${(n.x + r).toFixed(1)},${n.y} ${n.x.toFixed(1)},${(n.y + r).toFixed(1)} ${(n.x - r).toFixed(1)},${n.y}`;
+        return `<polygon points="${pts}" fill="var(--fog-1)" stroke="var(--ink-0)" stroke-width="1.2"/>`
+          + `<circle cx="${n.x.toFixed(1)}" cy="${n.y}" r="2.2" fill="${n.dot}"/>`;
+      }
+      const s = r * 1.75;
+      return `<rect x="${(n.x - s / 2).toFixed(1)}" y="${(n.y - s / 2).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" fill="var(--fog-1)" stroke="var(--ink-0)" stroke-width="1.2"/>`
+        + `<rect x="${(n.x - 2).toFixed(1)}" y="${(n.y - 2).toFixed(1)}" width="4" height="4" fill="${n.dot}"/>`;
+    };
+
+    const slabFloor = `<line x1="${fx(10)}" y1="${H - 4}" x2="${fx(34)}" y2="${H - 4}" stroke="var(--line-2)" stroke-width="1.5"/>`
+      + `<line x1="${fx(84)}" y1="${H - 4}" x2="${fx(116)}" y2="${H - 4}" stroke="var(--ink-2)" stroke-width="1.5"/>`
+      + `<line x1="${fx(166)}" y1="${H - 4}" x2="${fx(190)}" y2="${H - 4}" stroke="var(--line-2)" stroke-width="1.5"/>`;
+
+    const hubs = l2.map(prism).join('');
+    const leftNodes = l1.map(n => endNode(n, false)).join('');
+    const rightNodes = l3.map(n => endNode(n, true)).join('');
+    return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false"><g class="hm-bar-g" style="--pd:240ms">${stems}${slabFloor}${fibers}${hubs}${leftNodes}${rightNodes}</g></svg>`;
   }
 
-  function groupReadHTML(id, base, c) {
+  function groupDescHTML(id, base, c) {
     if (!base) return '';
     const fullBadge = c && c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
     if (id === 'market') {
       const bGa = lineOf(base, '가'), bNa = lineOf(base, '나');
-      return `<p class="hm-read-main">${esc(bGa ? bGa['문장'] : '')}${fullBadge}</p>${bNa ? `<p class="hm-read-sub">${esc(bNa['문장'])}</p>` : ''}`;
+      return `<p class="hm-desc-main">${esc(bGa ? bGa['문장'] : '')}${fullBadge}</p>${bNa ? `<p class="hm-desc-sub">${esc(bNa['문장'])}</p>` : ''}`;
     }
     if (id === 'gate') {
       const bDa = lineOf(base, '다');
-      return `<p class="hm-read-main">${esc(bDa ? bDa['문장'] : '')}${fullBadge}</p>`;
+      return `<p class="hm-desc-main">${esc(bDa ? bDa['문장'] : '')}${fullBadge}</p>`;
     }
     if (id === 'cover') {
       const bRa = lineOf(base, '라');
-      return `<p class="hm-read-main">${esc(bRa ? bRa['문장'] : '')}${fullBadge}</p>`;
+      return `<p class="hm-desc-main">${esc(bRa ? bRa['문장'] : '')}${fullBadge}</p>`;
     }
     if (id === 'insight') {
       const bMa = lineOf(base, '마');
-      return `<p class="hm-read-main">${esc(bMa ? bMa['문장'] : '')}${fullBadge}</p>`;
+      return `<p class="hm-desc-main">${esc(bMa ? bMa['문장'] : '')}${fullBadge}</p>`;
     }
     if (id === 'graph') {
-      return `<p class="hm-read-main">${esc(t('grCenterDesc'))}</p>`;
+      return `<p class="hm-desc-main">${esc(t('grCenterDesc'))}</p>`;
     }
-    const bMa = lineOf(base, '마');
-    return `<p class="hm-read-main">${esc(App.firstSentence(bMa ? bMa['문장'] : ''))}${fullBadge}</p>`;
-  }
-
-  function groupPlainSummary(id, base) {
-    if (!base) return '';
-    if (id === 'market') { const b = lineOf(base, '가'); return App.firstSentence(b ? b['문장'] : ''); }
-    if (id === 'gate') { const b = lineOf(base, '다'); return App.firstSentence(b ? b['문장'] : ''); }
-    if (id === 'cover') { const b = lineOf(base, '라'); return App.firstSentence(b ? b['문장'] : ''); }
-    if (id === 'insight') { const b = lineOf(base, '마'); return App.firstSentence(b ? b['문장'] : ''); }
-    if (id === 'graph') return App.firstSentence(t('grCenterDesc'));
     return '';
   }
 
@@ -305,11 +363,11 @@
     const hPad = vw >= 1600 ? 36 : 24;
     const edgePad = vw >= 1600 ? 22 : 16;
     return {
-      market: Math.floor(wrapW * (1.44 / 5.24)) - edgePad,
-      gate: Math.floor(wrapW * (1.04 / 5.24)) - hPad,
-      cover: Math.floor(wrapW * (1.02 / 5.24)) - hPad,
-      insight: Math.floor(wrapW * (0.98 / 5.24)) - hPad,
-      graph: Math.floor(wrapW * (0.76 / 5.24)) - edgePad,
+      market: Math.floor(wrapW * (1.38 / 5.40)) - edgePad,
+      gate: Math.floor(wrapW * (1.00 / 5.40)) - hPad,
+      cover: Math.floor(wrapW * (1.16 / 5.40)) - hPad,
+      insight: Math.floor(wrapW * (0.98 / 5.40)) - hPad,
+      graph: Math.floor(wrapW * (0.88 / 5.40)) - edgePad,
     };
   }
 
@@ -335,61 +393,27 @@
       const extraTag = id === 'market' && m.subText
         ? `<span class="hm-sub">${esc(m.subText)}</span>`
         : (m.fullBadge ? `<span class="tag" title="${esc(t('fullScopeHint'))}">${esc(t('fullScopeBadge'))}</span>` : '');
-      const grpSentence = groupPlainSummary(id, base);
-      return `<button type="button" class="hm-grp" id="tab-${id}" data-rtab="${id}" data-aim="rect" data-tip-title="${esc(m.name)}" data-tip-sub="${esc(grpSentence)}" tabindex="${idx === 0 ? 0 : -1}">
+      const descHTML = groupDescHTML(id, base, c);
+      return `<button type="button" class="hm-grp" id="tab-${id}" data-rtab="${id}" data-aim="rect" tabindex="${idx === 0 ? 0 : -1}">
         ${m.flag ? ui.flag(m.flag) : ''}
         <div class="hm-head">
           ${bigHTML}
           <span class="hm-name"><span>${esc(m.name)}</span>${extraTag}</span>
-          ${grpSentence ? `<span class="hm-mob-sum">${esc(grpSentence)}</span>` : ''}
         </div>
+        ${descHTML ? `<div class="hm-desc">${descHTML}</div>` : ''}
         <span class="hm-stem" aria-hidden="true"><i class="hm-dia"></i></span>
         <div class="hm-pils">${svgByTab[id]}</div>
       </button>`;
     }).join('');
 
-    const defaultRead = groupReadHTML(null, base, c);
     panel.innerHTML = `<div class="hm-stage${why === 'tab' && App.motionOn() ? ' hm-enter' : ''}">
       <div class="hm-axis-wrap" data-main-axis="1" data-scrub-row="1" role="group" aria-label="${esc(t('tabsAria'))}">
         <div class="ax-ruler hm-ruler" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
         ${groupsHTML}
       </div>
-      <div class="hm-read" id="home-read" aria-live="polite">${defaultRead}</div>
     </div>`;
 
     if (why === 'tab') App.countUp(panel);
-
-    const axisWrap = panel.querySelector('.hm-axis-wrap');
-    const readEl = panel.querySelector('#home-read');
-    if (axisWrap && readEl) {
-      let curId = null;
-      const showFor = id => {
-        if (id === curId) return;
-        curId = id;
-        readEl.innerHTML = groupReadHTML(id, base, c);
-        if (App.motionOn()) {
-          Array.from(readEl.children).forEach((el, k) => {
-            el.style.setProperty('--ld', `${k * 30}ms`);
-            el.classList.add('ev-line-in');
-          });
-        }
-      };
-      axisWrap.addEventListener('pointerover', e => {
-        const g = e.target.closest && e.target.closest('.hm-grp[data-rtab]');
-        if (g) showFor(g.dataset.rtab);
-      });
-      axisWrap.addEventListener('pointerleave', () => {
-        const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('#home-panel .hm-grp[data-rtab]');
-        showFor(f ? f.dataset.rtab : null);
-      });
-      axisWrap.addEventListener('focusin', e => {
-        const g = e.target.closest && e.target.closest('.hm-grp[data-rtab]');
-        if (g) showFor(g.dataset.rtab);
-      });
-      axisWrap.addEventListener('focusout', e => {
-        if (!axisWrap.contains(e.relatedTarget)) showFor(null);
-      });
-    }
   }
 
   function renderTextModal(c) {
