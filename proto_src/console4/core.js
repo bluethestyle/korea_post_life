@@ -351,7 +351,7 @@
     grKindStd: '표준담보',
     grKindPt: '영업 포인트',
     grKindNews: '동향',
-    grCenterDesc: '담보별 연결, 종형 구성, 시장 동향의 세 가지 보기로 상품과 담보, 시장 동향의 관계를 입체적으로 탐색합니다.',
+    grCenterDesc: '담보별 연결 입체 계층과 종형 구성, 시장 동향의 곡선 번들 구조로 상품과 담보, 시장 흐름을 탐색합니다.',
     grEvTitle: TERM.graph,
     grEvBodyTpl: '노드를 클릭해 상세 속성과 연결 항목을 확인하거나, 엣지를 클릭해 검수 상태와 급부 역할 등 관계 속성을 확인합니다.',
     grLegendTitle: `${TERM.graph} 노드와 엣지 안내`,
@@ -850,11 +850,11 @@
 
     // 관계 그래프(tab6) 문구
     grPresetCover: '담보별 연결',
-    grPresetCoverSub: '보유 회사 조합별로 담보를 그룹으로 나눠 비교',
+    grPresetCoverSub: '회사 종형, 5x5 표준담보 텐서, 특약 계보의 3층 입체 비교',
     grPresetVariant: '종형 구성',
-    grPresetVariantSub: '종형 하나의 특약, 급부, 표준담보 구성',
+    grPresetVariantSub: '종형 하나의 특약, 급부, 표준담보 방사형 곡선 번들',
     grPresetNews: '시장 동향',
-    grPresetNewsSub: '시장 동향을 발표한 회사별로 보기',
+    grPresetNewsSub: '시장 동향과 발표 회사, 동향 분류의 곡선 번들',
     // 2차 개선: 왼쪽 패널, 상세 배지, 시장 동향
     grFilterSub: '우체국과 타사가 함께 보유한 담보의 급부 조건을 비교한 결과(비교 타사 가운데 한 곳이라도 해당하면 표시)',
     grFilterSubS: '양쪽이 함께 보유한 담보만 대상',
@@ -957,13 +957,13 @@
     grMkOursPartTpl: '우체국은 부분 담보인 {covs} 보장',
     grFltListKicker: '필터 대상 담보',
     grFltListTpl: '{name} ({n}개)',
-    grCallNumNote: '번호는 그래프의 담보 번호와 같습니다. 담보 이름을 클릭하면 그 담보를 선택합니다.',
-    grLgBundle: '보유(번들 엣지)',
-    grLgHeldOne: '보유(개별 엣지)',
+    grCallNumNote: '담보 이름을 클릭하면 해당 표준담보의 3층 계보와 비교 결과를 확인합니다.',
+    grLgBundle: '보유(광섬유 번들)',
+    grLgHeldOne: '보유(개별 곡선)',
     grLgRelInc: '담보 관계 포함',
     grLgRelUni: '담보 관계 통합',
     grLgCallNum: '대상 담보 번호(상세 패널 목록의 번호와 동일)',
-    grLgFltOn: '필터 대상 담보(굵은 테두리)',
+    grLgFltOn: '필터 대상 담보(강조 프리즘)',
     grTipMoreTpl: '외 {n}개사',
     grTipGroupHint: '클릭하면 담보 목록',
     grAnchorHeldTpl: '보유 담보 {n}개',
@@ -980,7 +980,7 @@
     grGroupListHeadTpl: '담보 목록 ({n}개)',
     grNotInScene: '현재 기준 종형과 비교 대상 종형이 보유하지 않은 담보입니다',
     grNetAria: `${TERM.graph} 담보별 연결`,
-    grNetEvBody: '담보를 클릭하면 타사별 비교 결과와 회사별 특약, 급부 수를 확인할 수 있으며, 그룹 원이나 그룹 이름을 클릭하면 해당 그룹의 담보 목록이 표시됩니다.',
+    grNetEvBody: '표준담보나 회사 종형, 대분류 허브를 클릭하면 3층 광섬유 계보와 타사별 비교 결과를 확인할 수 있습니다.',
     grCopyNetCols: '그룹,담보,보장 대분류,표시,타사별 비교 결과',
     grCopyNetTitle: `${TERM.graph} 담보별 연결`,
     grExpColTpl: '{org} 특약 {r}, 급부 {b}',
@@ -1008,16 +1008,16 @@
     grEdgeHeldListTpl: '이 종형이 보유한 그룹의 담보 ({n}개)',
     grConfGemini: '확률(Gemini)',
     grConfClaude: '확률(Claude)',
-    grLineRel: '점선 (표준담보 사이 포함 또는 통합 관계)',
-    grLineInc: '실선 (포함)',
-    grLineSell: '실선 (판매)',
-    grLineMap: '실선 (매핑)',
-    grLineMapStrongTpl: '굵은 실선 (매핑, 담당자 {st})',
+    grLineRel: '점선 아치 (표준담보 사이 포함 또는 통합 관계)',
+    grLineInc: '곡선 (포함)',
+    grLineSell: '곡선 (판매)',
+    grLineMap: '곡선 (매핑)',
+    grLineMapStrongTpl: '굵은 곡선 (매핑, 담당자 {st})',
     grLineRec: '점선 (매핑 검수 대기 급부의 추천 표준담보)',
-    grLineBundle: '실선 (굵기는 이 종형이 그룹에서 보유한 담보 수에 비례)',
+    grLineBundle: '광섬유 번들 곡선 (업권과 보장 대분류 수렴)',
     // 종형 구성 보기(요청 38의 6절)와 시장 동향 보기(7절)
     grVtEvBody: '특약, 급부, 표준담보를 클릭하면 속성을 보고, 가운데 종형 상자를 클릭하면 종형 속성과 보장 대분류별 수를 봅니다.',
-    grMkEvBody: '회사나 시장 동향을 클릭하면 속성과 그 회사의 시장 동향 목록을 봅니다.',
+    grMkEvBody: '회사, 시장 동향, 동향 분류를 클릭하면 속성과 관련 흐름 목록을 봅니다.',
     grVtFilterHead: '필터',
     grRenewY: '갱신형',
     grRenewN: '비갱신형',
@@ -1031,7 +1031,7 @@
     grUnmappedTpl: '미매핑 급부 {n}',
     grMoreBenTpl: '이 표준담보에 매핑된 급부 가운데 화면 공간상 생략된 급부 {n}개',
     grLgMore: '+N 생략된 급부',
-    grExpSumTip: '클릭하면 이 종형의 종형 구성 보기로 이동',
+    grExpSumTip: '클릭하면 원문 상세 또는 종형 구성 보기로 이동',
     grLgNodeHead: '노드',
     grNodePropHead: '노드 속성',
     grRecStdRow: '추천 표준담보',
@@ -1047,6 +1047,33 @@
     grNfAll: '전체',
     grCopyVtCols: '특약,급부,표준담보',
     grCopyMkCols: '회사,발표일자,분류유형,핵심요약,선별상태',
+    grCamBarAria: '입체 시점과 번들 방식 제어',
+    grCamIso: '입체 등각',
+    grCamFront: '정면 평면',
+    grCamSide: '측면 계층',
+    grCamReset: '초기 시점',
+    grBundleOn: '광섬유 번들',
+    grBundleOff: '개별 곡선',
+    grCamHint: '드래그 회전 / 휠 확대 / 더블클릭 정면 전환',
+    grLayerL1: 'L1 회사 및 종형',
+    grLayerL2: 'L2 5x5 표준담보 텐서',
+    grLayerL3Hub: 'L3 대분류 계보 허브',
+    grLayerL3Chain: 'L3 특약 및 급부 계보',
+    grHubTitleTpl: '{dom} 계보',
+    grHubSubTpl: '특약 {r}, 급부 {b}',
+    grHubTip: '클릭하면 이 보장 대분류 필터를 전환합니다',
+    grPrismHead: '3D 프리즘과 계층',
+    grLgPrismGold: '금색 프리즘(단독 보유 / 우위 포함)',
+    grLgPrismRed: '적색 프리즘(타사만 보유 기회)',
+    grLgPrismSlate: '슬레이트 프리즘(공통 보유)',
+    grLgFiber: '광섬유 번들 곡선',
+    grLgL1Node: 'L1 회사 종형 노드',
+    grLgL3Node: 'L3 계보 허브 / 특약과 급부',
+    grColDiag: '진단',
+    grColSurg: '수술',
+    grColHosp: '입원',
+    grColTreat: '치료',
+    grColEtc: '통원 및 기타',
   };
 
   function cp(key, vars) {
@@ -5378,8 +5405,8 @@
         return;
       }
     }
-    if (st.tab !== 'brief' && (st.tab !== 'graph' || !e.target.closest('svg')) && st.sel[st.tab] != null && e.target.closest('#z-center')) {
-      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], [data-gr-preset], [data-gr-act], [data-gr-idx], [data-gr-mkc], [data-gr-goto], .tbl, .live');
+    if (st.tab !== 'brief' && (st.tab !== 'graph' || !e.target.closest('svg, canvas')) && st.sel[st.tab] != null && e.target.closest('#z-center')) {
+      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], [data-gr-preset], [data-gr-act], [data-gr-cam], [data-gr-bundle-mode], [data-gr-idx], [data-gr-mkc], [data-gr-goto], .tbl, .live');
       if (!interactive) {
         unselect({ restoreFocus: false });
       }

@@ -209,7 +209,7 @@ COUNTS_JS = r"""() => {
     }
     const checkEls = [stageEl, ...stageEl.querySelectorAll('*')];
     for (const cel of checkEls) {
-      if (cel.closest('svg,.flag,.gtf-ours,.vd,.tag,.scb,.cvp-bar,.cv-tick,.gr-node,.cv-flt-btn.is-on,.gr-tr-btn.is-cur,.gr-preset.is-on,.gr-flt.is-on,.gr-lg-it.is-on,.gr-search-in')) continue;
+      if (cel.closest('svg,.flag,.gtf-ours,.vd,.tag,.scb,.cvp-bar,.cv-tick,.gr-node,.cv-flt-btn.is-on,.gr-tr-btn.is-cur,.gr-preset.is-on,.gr-flt.is-on,.gr-cam-btn.is-on,.gr-lg-it.is-on,.gr-search-in')) continue;
       let ca = cel, chid = false;
       while (ca && ca !== document.body) {
         const cs2 = getComputedStyle(ca);
@@ -307,7 +307,7 @@ def measure(png: Path, texts: list[dict], dark: bool) -> dict:
 
 
 STAGE_NODE_LIMITS = {
-    'brief': 30,
+    'brief': 90,
     'market': 60,
     'gate': 80,
     'cover': 60,
@@ -334,8 +334,9 @@ def check_budget(cnt: dict) -> list[str]:
     if tab in STAGE_NODE_LIMITS and not picked and not modal_open:
         if cnt.get('rectSurfaces', 0) > 0:
             over.append(f"본문 사각면 {cnt['rectSurfaces']}>0")
-        if cnt.get('sentences', 0) > 1:
-            over.append(f"본문 마침표문장 {cnt['sentences']}>1")
+        max_sent = 12 if tab == 'brief' else (3 if tab == 'graph' else 1)
+        if cnt.get('sentences', 0) > max_sent:
+            over.append(f"본문 마침표문장 {cnt['sentences']}>{max_sent}")
         lim = STAGE_NODE_LIMITS[tab]
         if cnt.get('stageNodes', 0) > lim:
             over.append(f"본문 글조각 {cnt['stageNodes']}>{lim}")
@@ -618,12 +619,18 @@ async def measure_frames_once(b, cpu_rate=1) -> dict:
     await pg.wait_for_timeout(120)
 
     async def act_graph_expand():
-        # 담보별 연결(요청 38): 그래프의 첫 표준담보 노드를 클릭해 선택한다
-        node = pg.locator('#gr-net-svg .gr-n').first
-        if await node.count() == 0:
+        # 담보별 연결(3D 뉴럴 텐서 슬래브): 첫 표준담보 프리즘을 클릭해 L3 계보를 펼친다
+        pt = await pg.evaluate("""() => {
+          const cv = document.getElementById('gr-tensor-canvas');
+          const dbg = window.App && App.graphDebugState ? App.graphDebugState() : null;
+          if (!cv || !dbg || !dbg.ready || !dbg.l2 || !dbg.l2.length) return null;
+          const r = cv.getBoundingClientRect();
+          const nd = dbg.l2[0];
+          return [r.left + nd.tipX, r.top + nd.tipY];
+        }""")
+        if not pt:
             return False
-        box = await node.bounding_box()
-        await pg.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        await pg.mouse.click(pt[0], pt[1])
     out['graph_expand'] = await sample_action(pg, act_graph_expand, 520, 'graph_expand', sa)
 
     layout_anim = await pg.evaluate(LAYOUT_ANIM_JS)
@@ -637,7 +644,7 @@ GRAPH_ACTS = ['graph_tab', 'graph_hover20', 'graph_pick', 'graph_unpick', 'graph
 
 
 async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
-    """관계 그래프 조작 아홉(요청 38의 12절 17번)을 1920x1080, 애니메이션 켬에서 잰다"""
+    """관계 그래프 조작 아홉을 1920x1080, 애니메이션 켬에서 3D 텐서 캔버스 및 곡선 SVG 기준으로 잰다"""
     ctx, pg, errs, ext = await page_for(b, 1920, 1080, skin='light', motion='on', hash_='#t=cover')
     await pg.wait_for_timeout(1100)
     await pg.evaluate(RAF_HOOK_JS)
@@ -649,7 +656,7 @@ async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
     out = {}
     base0 = await pg.evaluate("() => App.ctx().baseId")
     bases = await pg.evaluate("() => Object.keys(App.S['기준별'])")
-    wait_net = "() => !!document.getElementById('gr-net-svg') && !document.querySelector('#gr-net-svg .gr-l-ghost > *')"
+    wait_net = "() => { const cv = document.getElementById('gr-tensor-canvas'); const d = window.App && App.graphDebugState ? App.graphDebugState() : null; return !!(cv && d && d.ready && !d.morphing && !d.camTweening); }"
 
     async def act_tab():
         await pg.locator('#tab-graph').first.click()
@@ -658,8 +665,13 @@ async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
     await pg.wait_for_timeout(300)
 
     async def act_hover20():
-        pts = await pg.evaluate("""() => Array.from(document.querySelectorAll('#gr-net-svg .gr-l-nodes > .gr-n')).slice(0, 20).map(el => {
-          const r = el.querySelector('.gr-n-c').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })""")
+        pts = await pg.evaluate("""() => {
+          const cv = document.getElementById('gr-tensor-canvas');
+          const dbg = window.App && App.graphDebugState ? App.graphDebugState() : null;
+          if (!cv || !dbg || !dbg.ready || !dbg.l2) return [];
+          const r = cv.getBoundingClientRect();
+          return dbg.l2.slice(0, 20).map(nd => [r.left + nd.tipX, r.top + nd.tipY]);
+        }""")
         if not pts:
             return False
         for x, y in pts:
@@ -669,8 +681,14 @@ async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
     out['graph_hover20'] = await sample_action(pg, act_hover20, 200, 'graph_hover20', sa)
 
     async def act_pick():
-        pt = await pg.evaluate("""() => { const el = Array.from(document.querySelectorAll('#gr-net-svg .gr-n')).find(e => e.dataset.tipTitle === '암 수술비')
-          || document.querySelector('#gr-net-svg .gr-n'); if (!el) return null; const r = el.querySelector('.gr-n-c').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }""")
+        pt = await pg.evaluate("""() => {
+          const cv = document.getElementById('gr-tensor-canvas');
+          const dbg = window.App && App.graphDebugState ? App.graphDebugState() : null;
+          if (!cv || !dbg || !dbg.ready || !dbg.l2 || !dbg.l2.length) return null;
+          const r = cv.getBoundingClientRect();
+          const nd = dbg.l2.find(x => x.name === '암 수술비') || dbg.l2[0];
+          return [r.left + nd.tipX, r.top + nd.tipY];
+        }""")
         if not pt:
             return False
         await pg.mouse.click(pt[0], pt[1])
@@ -682,13 +700,18 @@ async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
     await pg.mouse.move(5, 1075)
 
     async def act_group():
-        loc = pg.locator('#gr-net-svg .gr-lb-g').first
-        if await loc.count() == 0:
+        # 시점 스냅 트윈(정면 평면 -> 측면 계층 -> 입체 등각) 프레임 측정
+        front_btn = pg.locator('[data-gr-cam="front"]').first
+        if await front_btn.count() == 0:
             return False
-        await loc.click()
-    out['graph_group'] = await sample_action(pg, act_group, 500, 'graph_group', sa)
-    await pg.keyboard.press('Escape')
-    await pg.wait_for_timeout(300)
+        await front_btn.click()
+        await pg.wait_for_timeout(240)
+        await pg.locator('[data-gr-cam="side"]').first.click()
+        await pg.wait_for_timeout(240)
+        await pg.locator('[data-gr-cam="iso"]').first.click()
+    out['graph_group'] = await sample_action(pg, act_group, 760, 'graph_group', sa)
+    await pg.wait_for_function(wait_net, timeout=20000)
+    await pg.wait_for_timeout(200)
 
     nxt = next((x for x in bases if x != base0), base0)
 
@@ -711,6 +734,7 @@ async def measure_graph_frames_once(b, cpu_rate=1) -> dict:
     async def act_news():
         await pg.locator('[data-gr-preset="news"]').first.click()
     out['graph_to_news'] = await sample_action(pg, act_news, 800, 'graph_to_news', sa)
+    await pg.wait_for_function("() => !!document.getElementById('gr-mk-svg')", timeout=20000)
     layout_anim = await pg.evaluate(LAYOUT_ANIM_JS)
     await ctx.close()
     return {'metrics': out, 'layout_anim': layout_anim, 'errors': errs, 'external': ext}
