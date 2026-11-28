@@ -4044,13 +4044,6 @@
 
   function evBackStep() {
     const t = tabs[st.tab];
-    if (tabCanStepBack('viewChange')) {
-      if (t && typeof t.stepBack === 'function' && t.stepBack('viewChange')) {
-        if (navStack.length && navStack[navStack.length - 1].tab === st.tab) navStack.pop();
-        syncEvBackBtn();
-        return true;
-      }
-    }
     const prev = peekInTabPrevSel();
     if (prev) {
       navStack.length = prev.idx;
@@ -4267,13 +4260,6 @@
     if (scopeOpen) { setScopeOpen(false); const b = $('#scope-tgl'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (st.tab !== 'brief') {
       const t = tabs[st.tab];
-      if (tabCanStepBack('viewChange')) {
-        if (t && typeof t.stepBack === 'function' && t.stepBack('viewChange')) {
-          if (navStack.length && navStack[navStack.length - 1].tab === st.tab) navStack.pop();
-          syncEvBackBtn();
-          return true;
-        }
-      }
       const prevSel = peekInTabPrevSel();
       if (prevSel && !opts.clearSelectionOnly) {
         navStack.length = prevSel.idx;
@@ -4288,7 +4274,10 @@
     if (st.sel[st.tab] != null) { unselect({ restoreFocus: true }); return true; }
     if (st.tab !== 'brief' && tabCanStepBack('any')) {
       const t = tabs[st.tab];
-      if (t && typeof t.stepBack === 'function' && t.stepBack('any')) return true;
+      if (t && typeof t.stepBack === 'function' && t.stepBack('any')) {
+        syncEvBackBtn();
+        return true;
+      }
     }
     const curGrp = st.grp[st.tab];
     if (st.tab !== 'brief' && curGrp) {
@@ -5389,8 +5378,8 @@
         return;
       }
     }
-    if (st.tab !== 'brief' && st.tab !== 'graph' && st.sel[st.tab] != null && e.target.closest('#z-center')) {
-      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], .tbl, .live');
+    if (st.tab !== 'brief' && (st.tab !== 'graph' || !e.target.closest('svg')) && st.sel[st.tab] != null && e.target.closest('#z-center')) {
+      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], [data-gr-preset], [data-gr-act], [data-gr-idx], [data-gr-mkc], [data-gr-goto], .tbl, .live');
       if (!interactive) {
         unselect({ restoreFocus: false });
       }

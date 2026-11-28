@@ -1817,15 +1817,30 @@ function buildCoverHead(root) {
     box.insertBefore(hd, tw);
   }
   const tblW = tbl.offsetWidth;
+  const h = thead.offsetHeight;
+  if (!tblW || !h || !tw.clientWidth) {
+    const tries = (tw._hdTries || 0) + 1;
+    if (tries <= 12) {
+      tw._hdTries = tries;
+      cancelAnimationFrame(tw._hdRaf || 0);
+      tw._hdRaf = requestAnimationFrame(() => {
+        if (!tw.isConnected) return;
+        syncCoverTwScroll(scope);
+        buildCoverHead(scope);
+      });
+    }
+    return;
+  }
+  tw._hdTries = 0;
   const rect = tbl.getBoundingClientRect();
   const k = tblW && rect.width ? rect.width / tblW : 1;
   const widths = [...thead.rows[0].cells].map(c => (c.getBoundingClientRect().width / k).toFixed(2));
   const ct = tbl.cloneNode(false);
   ct.removeAttribute('id');
+  ct.classList.add('no-copy');
   ct.style.width = tblW + 'px';
   ct.innerHTML = '<colgroup>' + widths.map(w => `<col style="width:${w}px">`).join('') + '</colgroup>';
   ct.appendChild(thead.cloneNode(true));
-  const h = thead.offsetHeight;
   hd.replaceChildren(ct);
   hd.style.height = h + 'px';
   hd.style.marginBottom = -h + 'px';
@@ -1857,10 +1872,21 @@ function bindCoverTw(root) {
       const tbl = tw.querySelector('#cover-tbl');
       if (tbl) ro.observe(tbl);
     }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (!tw.isConnected) return;
+        buildCoverHead(root);
+        syncCoverTwScroll(root);
+      });
+    }
   }
   syncCoverTwScroll(root);
   buildCoverHead(root);
-  requestAnimationFrame(() => { syncCoverTwScroll(root); buildCoverHead(root); });
+  requestAnimationFrame(() => {
+    if (!tw.isConnected) return;
+    syncCoverTwScroll(root);
+    buildCoverHead(root);
+  });
 }
 function refreshTable(body, c) {
   const tb = body.querySelector('#cover-tbl tbody');
@@ -1872,7 +1898,22 @@ function refreshTable(body, c) {
   const cn = body.querySelector('.cv-cnt'); if (cn) cn.textContent = tr.n === tr.total ? t('cvRowCntAllTpl', { total: tr.total }) : t('cvRowCntPartTpl', { total: tr.total, n: tr.n });
   const key = App.state.sel.cover;
   tb.querySelectorAll('[data-pick]').forEach(el => el.classList.toggle('is-sel', el.dataset.pick === key));
+  body.querySelectorAll('.dm-tbl-x, .gt-scroll, .cv-tw, .cv-pd-t').forEach(el => {
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+  });
+  body.scrollLeft = 0;
+  const secEl = body.querySelector('#cover-table');
+  if (secEl) {
+    const bRect = body.getBoundingClientRect();
+    const sRect = secEl.getBoundingClientRect();
+    body.scrollTop = Math.max(0, body.scrollTop + (sRect.top - bRect.top) - 6);
+  } else {
+    body.scrollTop = 0;
+  }
+  buildCoverHead(body);
   syncCoverTwScroll(body);
+  if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
 }
 
 function copyJourney() {
@@ -1944,7 +1985,10 @@ function renderFullTablesModal(c) {
     badges: [ui.scope('base'), ui.fullScopeTag()].filter(Boolean),
     actions: ui.btn('비교표 복사', { sm: true, ghost: true, icon: 'copy', attrs: 'data-act="cv-copy-table"' }),
     html,
-    after(body) { bindCoverTw(body); },
+    after(body) {
+      bindCoverTw(body);
+      if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
+    },
   };
 }
 

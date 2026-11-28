@@ -4618,6 +4618,7 @@
     state.selCat = null;
     if (lastLeftEl) renderLeftZone(lastLeftEl);
     rerenderGraph(fromNet);
+    if (App.state.sel.graph != null) App.unselect({ push: false, restoreFocus: false, animate: false });
     if (target != null) App.select('n:' + g.N[target].id, { animate: true, focus: false });
     else App.unselect({ push: false, restoreFocus: false });
     const svg = altSvg();
@@ -4855,7 +4856,16 @@
     const pr = e.target.closest && e.target.closest('[data-gr-preset]');
     if (pr) {
       e.stopPropagation();
-      initPresetState(pr.dataset.grPreset, c, false);
+      if (pr.dataset.grPreset !== state.preset) {
+        const savedUndo = undoStack.slice();
+        const curSnap = cloneStateSnap();
+        if (!savedUndo.length || savedUndo[savedUndo.length - 1] !== curSnap) savedUndo.push(curSnap);
+        if (savedUndo.length > 40) savedUndo.shift();
+        initPresetState(pr.dataset.grPreset, c, false);
+        undoStack = savedUndo;
+      } else {
+        initPresetState(pr.dataset.grPreset, c, false);
+      }
       App.unselect({ push: false, restoreFocus: false });
       if (lastLeftEl) renderLeftZone(lastLeftEl);
       rerenderGraph(true);
@@ -4998,7 +5008,7 @@
     const isViewChange = prev.preset !== state.preset || prev.varIdx !== state.varIdx;
     if (scope === 'viewChange') return isViewChange;
     if (scope === 'sel') {
-      if (isViewChange) return true;
+      if (isViewChange) return false;
       return prev.selStd != null || prev.selGroup != null || prev.selNode != null || prev.selEdge != null || prev.selCat != null;
     }
     return true;
@@ -5009,8 +5019,21 @@
     if (!prev) return false;
     const prevPreset = state.preset;
     restoreStateSnap(prev);
-    if (state.preset === 'cover') syncCoverTrail();
-    else if (trail.length > 1) trail.pop();
+    if (state.preset === 'cover') {
+      if (state.preset !== prevPreset) {
+        trail = [];
+        recordTrail(t('grPresetCover'));
+      }
+      syncCoverTrail();
+    } else if (state.preset !== prevPreset) {
+      trail = [];
+      if (state.preset === 'variant') {
+        recordTrail(t('grPresetVariant'));
+        if (state.varIdx != null) recordTrail(fullVarName(ensureGraph(), state.varIdx));
+      } else if (state.preset === 'news') {
+        recordTrail(t('grPresetNews'));
+      }
+    } else if (trail.length > 1) trail.pop();
     if (lastLeftEl && state.preset !== prevPreset) renderLeftZone(lastLeftEl);
     else syncLeftActive();
     rerenderGraph(true);

@@ -37,6 +37,7 @@
   --panel-hi:rgba(237,240,243,.90);
   --panel-lo:rgba(214,219,226,.88);
   --panel-edge:rgba(255,255,255,.52);
+  --cv-sticky-bg:#EAEEF2;
   --slate:rgba(52,60,68,.92);
   --slate-solid:#424A52;
   --pillar:rgba(255,255,255,.28);
@@ -86,6 +87,7 @@
   --panel:rgba(22,29,37,.88); --panel-t:rgba(20,27,35,.96);
   --panel-hi:rgba(28,37,46,.92); --panel-lo:rgba(14,19,25,.90);
   --panel-edge:rgba(255,255,255,.10);
+  --cv-sticky-bg:#161D25;
   --slate:rgba(62,72,82,.94); --slate-solid:#424C56;
   --pillar:rgba(255,255,255,.04);
   --scrim:rgba(12,17,22,.93);
@@ -678,12 +680,19 @@ body.axis-bridging [data-main-axis]{border-bottom-color:transparent!important}
 .dm-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .dm-body{flex:1 1 auto;min-height:0;overflow:auto;padding:18px 24px 26px}
 .dm-sec + .dm-sec{margin-top:24px;padding-top:20px;border-top:1px solid var(--line-2)}
+.dm-tbl-box{position:relative;display:flow-root;min-width:0;max-width:100%}
+.dm-tbl-x{position:relative;overflow-x:auto;scrollbar-width:thin;max-width:100%}
+#data-modal .dm-tbl-hd{position:sticky;top:-18px;z-index:5;overflow:hidden;background:var(--cv-sticky-bg);pointer-events:none;user-select:none;
+  box-shadow:0 2px 0 var(--line-2),0 8px 10px -8px rgba(21,29,36,.28)}
+#data-modal .dm-tbl-hd .tbl{table-layout:fixed;min-width:0;max-width:none;margin:0;background:var(--cv-sticky-bg)}
+#data-modal .dm-tbl-hd .tbl th{background:var(--cv-sticky-bg)}
 @media (max-width:999px){
   .data-modal{padding:8px}
   .dm-box{width:calc(100vw - 16px);max-height:calc(100vh - 16px)}
   .dm-head{padding:12px 14px 10px}
   .dm-t{font-size:18px}
   .dm-body{padding:12px 14px 20px}
+  #data-modal .dm-tbl-hd{top:-12px}
 }
 @media (max-width:640px){
   .data-modal{padding:0}
@@ -870,6 +879,7 @@ body.ev-open .toast{bottom:calc(var(--sheet-h) + 24px)}
   #print-root .vd-better{background:#ddd}
   #print-root .vd-worse{background:#000;color:#fff}
   #print-root .btn,#print-root .no-print{display:none!important}
+  #print-root .dm-tbl-x{overflow:visible}
   #print-root .tbl tr.is-sel,#print-root .tbl tr.is-sel td,#print-root .lrow.is-sel{background:#fff;color:#000;box-shadow:none}
 }
 
@@ -1289,7 +1299,7 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 .mk-url{word-break:break-all;font-family:var(--f-num)}
 .mk-est{display:inline-flex;align-items:center;gap:6px}
 @media (max-width:640px){
-  .mk-pane-scroll,.mk-pane-scroll > .dm-sec,.dm-body > .panel{min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+  .mk-pane-scroll,.mk-pane-scroll > .dm-sec,.dm-body > .panel{min-width:0;max-width:100%}
   .dm-body .tbl:not(.cv-t) th,.dm-body .tbl:not(.cv-t) td{padding:6px 6px}
   .mk-pane-scroll .tbl tr.pick > td:last-child{padding-right:22px}
 }
@@ -1744,7 +1754,7 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 .cv-tbox{position:relative}
 #data-modal .cv-hd{position:sticky;top:calc(-18px + var(--cv-bar-h,0px));z-index:5;overflow:hidden;background:var(--cv-sticky-bg);pointer-events:none;
   box-shadow:0 2px 0 var(--line-2),0 8px 10px -8px rgba(21,29,36,.30)}
-#data-modal .cv-hd .cv-t{table-layout:fixed;min-width:0;max-width:none;margin:0}
+#data-modal .cv-hd .cv-t{table-layout:fixed;min-width:0;max-width:none;margin:0;background:var(--cv-sticky-bg)}
 /* 열 구분: 회사 열 사이 세로선, 기준 회사(우체국) 열의 옅은 바탕, 비교 결과 열 묶음 앞의 굵은 선 */
 #data-modal .cv-t :is(th,td).cv-c{border-left:1px solid var(--line-2)}
 #data-modal .cv-t :is(th,td).cv-c.k0{background-color:var(--hover)}
@@ -2393,9 +2403,13 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-mk-o.is-cmp .gr-v-c{fill:var(--panel-t);stroke-width:4}
 .gr-mk-o.is-ours .gr-v-c{stroke:var(--gold-line)}
 .gr-mk-c .gr-v-c{fill:var(--panel-t);stroke:var(--ink-0);stroke-width:2}
-.gr-alt-svg .gr-mk-c{cursor:default}
-.gr-mc{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 2;pointer-events:none;transition:opacity 220ms var(--ease-in)}
+.gr-alt-svg .gr-mk-c{cursor:pointer}
+.gr-mk-svg .gr-tx[data-gr-lb="cat"]{cursor:pointer;pointer-events:auto}
+.gr-mk-svg .gr-mk-c.is-sel .gr-v-c{fill:var(--red)!important;stroke:var(--red);stroke-width:2.2px}
+.gr-mc{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 2;pointer-events:none;transition:opacity 220ms var(--ease-in),stroke 160ms var(--ease-in)}
 .gr-alt-svg.is-selm .gr-mc:not(.is-keep){opacity:.3}
+.gr-mk-svg.is-selm .gr-mc.is-keep,.gr-mk-svg .gr-mc.is-esel{stroke:var(--red);stroke-opacity:.92;stroke-width:1.7px;opacity:1}
+.gr-mk-svg.is-selm .gr-me.is-keep{stroke:var(--ink-0);stroke-opacity:.88;stroke-width:1.5px;opacity:1}
 @media (max-width:999px){.gr-left-more,.gr-mk-note{display:none!important}}
 /* 2차 개선: 담보 선택 펼침과 선택 표시 */
 /* 담보 선택: 보유 회사마다 요약 노드 하나, 앵커와 요약 노드와 담보를 잇는 굵은 선은 선택 강조(빨강) */
@@ -2848,6 +2862,10 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     evKickerPick: '상세와 근거',
     evPanelName: '상세와 근거',
     evCloseAria: '상세 닫기',
+    evBackPrev: '이전 선택',
+    evBackClear: '선택 해제',
+    evBackList: '목록으로',
+    evBackTalk: `${TERM.talk}로`,
     evMoreBtn: '아래 내용 더 보기',
     zlSecTitle: '섹션 이동',
     footNoticeHead: '유의사항.',
@@ -3595,6 +3613,10 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     grMkCatNode: '동향 분류',
     grMkCatEdge: '분류',
     grMkCatTipTpl: '{cat}, {n}건',
+    grMkCatOrgCntTpl: '관련 회사 {n}개사',
+    grMkCatByOrgHead: '회사별 건수',
+    grMkCatListHeadTpl: '시장 동향 목록 ({n}건)',
+    grMkCatEmpty: '현재 필터 조건에 해당하는 시장 동향이 없습니다.',
     grMkCmpNote: '굵은 테두리: 현재 비교 대상 타사(비교 대상이 아닌 회사의 동향도 함께 표시)',
     grLgOursOrg: '우체국(당사)',
     grNewsNoneWeek: '이번 주차 동향 없음',
@@ -4230,7 +4252,51 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     };
   }
 
+  const navStack = [];
+  const NAV_MAX = 40;
+  let inNavRestore = false;
+
+  function snapNavState() {
+    return {
+      tab: st.tab,
+      grp: { ...st.grp },
+      sel: { ...st.sel },
+      sub: { ...st.sub },
+    };
+  }
+  function sameNavSnap(a, b) {
+    if (!a || !b || a.tab !== b.tab) return false;
+    return JSON.stringify(a.grp) === JSON.stringify(b.grp)
+      && JSON.stringify(a.sel) === JSON.stringify(b.sel)
+      && JSON.stringify(a.sub) === JSON.stringify(b.sub);
+  }
+  function pushNavSnap(snap) {
+    if (!booted || inNavRestore || inPop) return;
+    const s = snap || snapNavState();
+    if (navStack.length && sameNavSnap(navStack[navStack.length - 1], s)) return;
+    navStack.push(s);
+    if (navStack.length > NAV_MAX) navStack.shift();
+  }
+  function peekInTabPrevSel() {
+    if (st.tab === 'brief' || st.sel[st.tab] == null) return null;
+    const cur = snapNavState();
+    for (let i = navStack.length - 1; i >= 0; i--) {
+      const s = navStack[i];
+      if (s.tab !== st.tab) return null;
+      if (sameNavSnap(s, cur)) continue;
+      const pk = s.sel[st.tab];
+      if (pk != null && pk !== st.sel[st.tab]) return { idx: i, snap: s };
+      return null;
+    }
+    return null;
+  }
+  function tabCanStepBack(scope) {
+    const t = tabs[st.tab];
+    return !!(t && typeof t.canStepBack === 'function' && t.canStepBack(scope));
+  }
+
   function set(patch, opts = {}) {
+    const prevNav = ('tab' in patch && patch.tab !== st.tab && opts.push !== false && opts.recordNav !== false) ? snapNavState() : null;
     const changed = new Set();
     for (const [k, v] of Object.entries(patch)) {
       if (!(k in st)) continue;
@@ -4238,6 +4304,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
       if (JSON.stringify(st[k]) !== JSON.stringify(v)) { st[k] = v; changed.add(k); }
     }
     if (!changed.size) return;
+    if (prevNav && changed.has('tab')) pushNavSnap(prevNav);
     if (changed.has('since') && st.since == null && st.surg) { st.surg = false; changed.add('surg'); }
     if (changed.has('skin')) applySkin();
     if (changed.has('motion')) applyMotion();
@@ -5532,7 +5599,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     if (!box) return;
     const curC = c || ctx();
     const btns = [];
-    if (st.tab !== 'brief') {
+    if (st.tab !== 'brief' || navStack.length > 0) {
       btns.push(btn(cp('actBack'), { sm: true, ghost: true, icon: 'chevL', attrs: 'id="act-back" data-layer-up="1"' }));
     }
     const t = tabs[st.tab];
@@ -5895,13 +5962,18 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
       backBtn.hidden = true;
       return;
     }
-    const lbl = zr._backLabel || (mode() === 'sheet' ? '목록으로' : '');
-    if (lbl) {
-      backBtn.textContent = lbl;
-      backBtn.hidden = false;
+    let lbl = '';
+    if (peekInTabPrevSel() || tabCanStepBack('sel')) {
+      lbl = cp('evBackPrev');
+    } else if (mode() === 'sheet') {
+      lbl = cp('evBackList');
+    } else if (st.tab === 'insight') {
+      lbl = cp('evBackTalk');
     } else {
-      backBtn.hidden = true;
+      lbl = cp('evBackClear');
     }
+    backBtn.textContent = lbl;
+    backBtn.hidden = false;
   }
 
   function syncRightScrollCue() {
@@ -6607,6 +6679,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     if (same && o.toggleOff) return unselect(o);
     const preSheetY = (mode() === 'sheet' && !EV.open && overlaySavedY === null) ? window.scrollY : null;
     const prevBox = (!same && o.animate !== false) ? measureSelBox(st.tab) : null;
+    if (!same && o.push !== false && o.recordNav !== false) pushNavSnap(snapNavState());
     st.sel[st.tab] = String(key);
     if (o.push !== false && booted && !same) pushHistory(new Set(['pick']));
     const curC = ctx();
@@ -6625,6 +6698,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     placeGuides();
     requestAnimationFrame(() => updateSelLink(o.animate !== false && !same));
     emit('select', st.tab, String(key));
+    syncEvBackBtn();
   }
 
   function unselect(o = {}) {
@@ -6632,6 +6706,10 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     const had = prevKey != null;
     delete st.sel[st.tab];
     delete st.sub[st.tab];
+    const curGrp = st.grp[st.tab] || '';
+    while (navStack.length && navStack[navStack.length - 1].tab === st.tab && (navStack[navStack.length - 1].grp[st.tab] || '') === curGrp) {
+      navStack.pop();
+    }
     hideSelGlide();
     if (o.push !== false && booted && had) pushHistory(new Set(['pick']));
     const curC = ctx();
@@ -6652,6 +6730,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
   function setGroup(grpVal, o = {}) {
     const id = st.tab;
     if (id === 'brief') return;
+    const prevNav = (o.push !== false && o.recordNav !== false) ? snapNavState() : null;
     const next = grpVal == null ? '' : String(grpVal);
     if ((st.grp[id] || '') === next) {
       if (o.toggleOff && next !== '') st.grp[id] = '';
@@ -6659,6 +6738,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     } else {
       st.grp[id] = next;
     }
+    if (prevNav) pushNavSnap(prevNav);
     if (o.clearSel !== false) delete st.sel[id];
     if (o.push !== false && booted) pushHistory(new Set(['grp']));
     renderActiveScreen(ctx(), 'grp');
@@ -6666,6 +6746,59 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
       const btnEl = $(`#z-left [data-zl="${CSS.escape(String(o.focusKey))}"]`);
       if (btnEl) { try { btnEl.focus({ preventScroll: true }); } catch (e) { /* */ } }
     }
+  }
+
+  function restoreNavSnap(snap, opts = {}) {
+    if (!snap) return false;
+    inNavRestore = true;
+    try {
+      const prevTab = st.tab;
+      const prevGrp = st.grp[st.tab] || '';
+      st.grp = { ...snap.grp };
+      st.sel = { ...snap.sel };
+      st.sub = { ...snap.sub };
+      if (snap.tab !== prevTab) {
+        st.tab = snap.tab;
+        if (booted) pushHistory(new Set(['tab']));
+        showTab(st.tab, { preserveScroll: true, scroll: false });
+      } else if ((st.grp[st.tab] || '') !== prevGrp) {
+        if (booted) pushHistory(new Set(['grp']));
+        renderActiveScreen(ctx(), 'grp');
+      } else {
+        if (booted) pushHistory(new Set(['pick']));
+        const curC = ctx();
+        applySelectionState(opts.animate !== false, curC);
+        const key = st.sel[st.tab];
+        if (key != null && mode() === 'sheet') openEv();
+        emit('select', st.tab, key != null ? String(key) : null);
+      }
+      renderActBar(ctx());
+      syncEvBackBtn();
+      return true;
+    } finally {
+      inNavRestore = false;
+    }
+  }
+
+  function evBackStep() {
+    const t = tabs[st.tab];
+    const prev = peekInTabPrevSel();
+    if (prev) {
+      navStack.length = prev.idx;
+      if (t && typeof t.syncUndoOnNavBack === 'function') {
+        try { t.syncUndoOnNavBack(prev.snap.sel[st.tab]); } catch (e) { /* */ }
+      }
+      restoreNavSnap(prev.snap, { animate: true });
+      return true;
+    }
+    if (tabCanStepBack('sel')) {
+      if (t && typeof t.stepBack === 'function' && t.stepBack('sel')) {
+        syncEvBackBtn();
+        return true;
+      }
+    }
+    unselect({ restoreFocus: true });
+    return true;
   }
 
   function returnToHome(fromTab) {
@@ -6686,6 +6819,16 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     if (bx && bx._dmAnim) { bx._dmAnim.cancel(); bx._dmAnim = null; }
     if (m) m._closing = false;
   }
+  const SCROLL_RESET_SEL = '.gt-scroll, .cv-tw, .cv-pd-t, .mk-pane-scroll, .dm-tbl-x, [data-scroll-reset]';
+  function resetScrollTree(root) {
+    if (!root) return;
+    root.scrollTop = 0;
+    root.scrollLeft = 0;
+    $$(SCROLL_RESET_SEL, root).forEach(el => {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    });
+  }
   function openModal(spec) {
     const m = $('#data-modal');
     if (!m || !spec) return;
@@ -6702,8 +6845,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     modalTrigger = spec.trigger || document.activeElement || null;
     modalRefreshFn = typeof spec.render === 'function' ? spec.render : null;
     const content = modalRefreshFn ? modalRefreshFn(ctx()) : spec;
-    fillModal(content);
     m.hidden = false;
+    fillModal(content);
     const { dur, easing } = panelTiming(true);
     if (dur > 0) {
       const sc = $('.dm-scrim', m);
@@ -6731,10 +6874,24 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     const body = $('#dm-body', m);
     body.innerHTML = typeof content.html === 'string' ? content.html : '';
     if (content.html && typeof content.html !== 'string') body.appendChild(content.html);
-    body.scrollTop = 0;
+    resetScrollTree(body);
     if (typeof content.after === 'function') {
       try { content.after(body, ctx()); } catch (e) { console.error(e); }
     }
+    if (typeof window.__syncModalTables === 'function') {
+      try { window.__syncModalTables(body); } catch (e) { console.error(e); }
+    }
+    resetScrollTree(body);
+    requestAnimationFrame(() => {
+      const dm = $('#data-modal');
+      if (!dm || dm.hidden || dm._closing) return;
+      const b = $('#dm-body', dm);
+      if (!b) return;
+      if (typeof window.__syncModalTables === 'function') {
+        try { window.__syncModalTables(b); } catch (e) { console.error(e); }
+      }
+      resetScrollTree(b);
+    });
   }
   function refreshModalIfOpen() {
     const m = $('#data-modal');
@@ -6746,6 +6903,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     if (!m || m.hidden) return false;
     if (m._closing && !immediate) return true;
     modalRefreshFn = null;
+    resetScrollTree($('#dm-body', m));
     const prev = modalTrigger;
     modalTrigger = null;
     if (restoreFocus && prev && document.contains(prev)) {
@@ -6770,7 +6928,9 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
         if (token !== modalAnimToken) return;
         cancelModalAnims(m);
         m.hidden = true;
-        $('#dm-body', m).innerHTML = '';
+        const dmBody = $('#dm-body', m);
+        resetScrollTree(dmBody);
+        dmBody.innerHTML = '';
         restoreOverlayScroll();
       };
       return true;
@@ -6778,7 +6938,9 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     modalAnimToken++;
     cancelModalAnims(m);
     m.hidden = true;
-    $('#dm-body', m).innerHTML = '';
+    const dmBody = $('#dm-body', m);
+    resetScrollTree(dmBody);
+    dmBody.innerHTML = '';
     restoreOverlayScroll();
     return true;
   }
@@ -6828,20 +6990,47 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     }
   }
 
-  function stepUp() {
+  function stepUp(opts = {}) {
     if (closeActMenu()) { const mb = $('#act-menu-btn'); if (mb) { try { mb.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (closeHelp(true)) return true;
     if (closeModal(true)) return true;
     if (condOpen) { setCondOpen(false); const b = $('#cond-sum'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (scopeOpen) { setScopeOpen(false); const b = $('#scope-tgl'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
+    if (st.tab !== 'brief') {
+      const t = tabs[st.tab];
+      const prevSel = peekInTabPrevSel();
+      if (prevSel && !opts.clearSelectionOnly) {
+        navStack.length = prevSel.idx;
+        if (t && typeof t.syncUndoOnNavBack === 'function') {
+          try { t.syncUndoOnNavBack(prevSel.snap.sel[st.tab]); } catch (e) { /* */ }
+        }
+        restoreNavSnap(prevSel.snap, { animate: true });
+        return true;
+      }
+    }
     if (EV.open && mode() === 'sheet') { unselect({ restoreFocus: true }); return true; }
     if (st.sel[st.tab] != null) { unselect({ restoreFocus: true }); return true; }
+    if (st.tab !== 'brief' && tabCanStepBack('any')) {
+      const t = tabs[st.tab];
+      if (t && typeof t.stepBack === 'function' && t.stepBack('any')) {
+        syncEvBackBtn();
+        return true;
+      }
+    }
     const curGrp = st.grp[st.tab];
     if (st.tab !== 'brief' && curGrp) {
-      setGroup('', { focusKey: '' });
+      setGroup('', { focusKey: '', recordNav: false });
       const firstZl = $('#z-left .zl-item');
       if (firstZl) { try { firstZl.focus({ preventScroll: true }); } catch (e) { /* */ } }
       return true;
+    }
+    const curSnap = snapNavState();
+    while (navStack.length) {
+      const snap = navStack.pop();
+      if (!sameNavSnap(snap, curSnap)) {
+        restoreNavSnap(snap, { animate: true });
+        return true;
+      }
     }
     if (st.tab !== 'brief') {
       returnToHome(st.tab);
@@ -6858,7 +7047,15 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     renderActiveScreen(ctx(new Set(['tab'])), 'tab');
     overlaySavedY = null;
     overlayPinY = null;
-    if (opts.scroll !== false && booted && innerWidth < 1280) scrollTo({ top: 0, behavior: 'auto' });
+    if (opts.scroll !== false && !opts.preserveScroll && booted) {
+      if (innerWidth >= 1000) {
+        ['#z-center', '#z-left', '#ev-body', '#home-panel'].forEach(sel => {
+          const el = $(sel);
+          if (el) { el.scrollTop = 0; el.scrollLeft = 0; }
+        });
+      }
+      if (innerWidth < 1280) scrollTo({ top: 0, behavior: 'auto' });
+    }
     emit('tab', id);
   }
 
@@ -6928,8 +7125,11 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     if (!TAB_IDS.includes(tabId)) tabId = TAB_BY_NAME[tabId] || tabId;
     if (!TAB_IDS.includes(tabId)) return;
     closeModal(false, true);
+    const prevNav = snapNavState();
+    const grpChanged = o.grp != null && st.grp[tabId] !== o.grp;
+    if (tabId !== st.tab || grpChanged) pushNavSnap(prevNav);
     if (o.grp != null) st.grp[tabId] = o.grp;
-    set({ tab: tabId });
+    set({ tab: tabId }, { recordNav: false });
     const nextBtn = $('#tab-' + tabId);
     if (nextBtn && !o.focus) { try { nextBtn.focus({ preventScroll: true }); } catch (e) { /* */ } }
     const t = tabs[tabId];
@@ -7118,7 +7318,12 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     helpAnimToken++;
     cancelHelpAnim(pop);
     pop.hidden = false;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     positionPop(pop, btnEl);
+    requestAnimationFrame(() => {
+      if (!pop.hidden && !pop._closing) { pop.scrollTop = 0; pop.scrollLeft = 0; }
+    });
     const { dur, easing } = panelTiming(true);
     if (dur > 0 && typeof pop.animate === 'function') {
       pop._popAnim = pop.animate([
@@ -7131,6 +7336,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     const pop = $('#help-pop');
     if (!pop || pop.hidden) return false;
     if (pop._closing && !immediate) return false;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     const prev = helpAnchor;
     helpAnchor = null;
     if (prev) {
@@ -7153,6 +7360,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
         if (token !== helpAnimToken) return;
         cancelHelpAnim(pop);
         pop.hidden = true;
+        pop.scrollTop = 0;
+        pop.scrollLeft = 0;
         pop.classList.remove('is-leg', 'is-peer');
         pop.innerHTML = '';
       };
@@ -7161,6 +7370,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     helpAnimToken++;
     cancelHelpAnim(pop);
     pop.hidden = true;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     pop.classList.remove('is-leg', 'is-peer');
     pop.innerHTML = '';
     return true;
@@ -7893,7 +8104,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     const p = e.target.closest('#z-center [data-pick]');
     if (p && !e.target.closest('.live')) {
       if (p.dataset.nodata === '1') { showHudTip(p); return; }
-      select(p.dataset.pick, { focus: true, toggleOff: p.dataset.toggle === '1' });
+      select(p.dataset.pick, { focus: true, toggleOff: p.dataset.toggle !== '0' });
       return;
     }
     const sr = e.target.closest('#z-center [data-scrub-row]');
@@ -7901,7 +8112,14 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
       const cand = findScrubCandidate(sr, e.clientX);
       if (cand && cand.dataset.pick) {
         if (cand.dataset.nodata === '1') { showHudTip(cand); return; }
-        select(cand.dataset.pick, { focus: true, toggleOff: cand.dataset.toggle === '1' });
+        select(cand.dataset.pick, { focus: true, toggleOff: cand.dataset.toggle !== '0' });
+        return;
+      }
+    }
+    if (st.tab !== 'brief' && (st.tab !== 'graph' || !e.target.closest('svg')) && st.sel[st.tab] != null && e.target.closest('#z-center')) {
+      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], [data-gr-preset], [data-gr-act], [data-gr-idx], [data-gr-mkc], [data-gr-goto], .tbl, .live');
+      if (!interactive) {
+        unselect({ restoreFocus: false });
       }
     }
   });
@@ -7973,7 +8191,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
         closeModal(false, true);
         select(pk, { focus: true, reveal: true });
       } else {
-        select(trPick.dataset.pick, { focus: true });
+        select(trPick.dataset.pick, { focus: true, toggleOff: trPick.dataset.toggle !== '0' });
       }
       return;
     }
@@ -8078,7 +8296,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     });
     $('#ev-x').addEventListener('click', () => unselect({ restoreFocus: true }));
     const evBackBtn = $('#ev-back-btn');
-    if (evBackBtn) evBackBtn.addEventListener('click', () => unselect({ restoreFocus: true }));
+    if (evBackBtn) evBackBtn.addEventListener('click', () => evBackStep());
     const rtabsEl = $('#rtabs'), rtCueL = $('#rt-cue-l'), rtCueR = $('#rt-cue-r');
     if (rtabsEl) {
       rtabsEl.addEventListener('scroll', () => { syncRtabsCue(false); placeGuides(); }, { passive: true });
@@ -9087,7 +9305,7 @@ App.registerTab((function () {
         <dt>${esc(t('mkRevAgeChg'))}</dt><dd>${ages.length ? esc(ages.join(', ')) : esc(t('mkRevNone'))}</dd></dl>
       <p class="note">${esc(t('mkRevNote'))}</p>
       <div class="nadd">${esc(t('mkNewsNonAddNote'))}</div>
-      ${ui.table({ id: 'mk-rev-tbl', head: cols, rows, pick: i => 'rv' + i })}
+      <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({ id: 'mk-rev-tbl', head: cols, rows, pick: i => 'rv' + i })}</div></div>
     </div>`;
 
     const cls = Object.entries(NEWS['분류별'] || {});
@@ -9121,6 +9339,7 @@ App.registerTab((function () {
       title: t('mkRevModalTitle'),
       badges: [ui.scope('all')],
       html: lead + renderRevModalHTML(),
+      after(body) { syncModalTables(body); },
     };
   }
 
@@ -9162,7 +9381,7 @@ App.registerTab((function () {
           </div>
         </div>
         ${ui.eq({ total: { t: t('mkGroupAll'), n: tl.total }, parts: LABELS.map(l => ({ t: l, n: tl.lab[l] || 0 })) })}
-        ${ui.table({ id: 'mk-tally', head: [t('mkTallyCol1'), t('mkTallyCol2')], rows, num: [1] })}
+        <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({ id: 'mk-tally', head: [t('mkTallyCol1'), t('mkTallyCol2')], rows, num: [1] })}</div></div>
         ${tl.closedCells
           ? `<p class="note">${esc(t('mkClosedNoteTpl', { cells: fmt(tl.closedCells), why: closedT }))}</p>${closedSum > tl.closedCells ? `<div class="nadd">${esc(t('mkClosedNonAddTpl', { sum: fmt(closedSum), cells: fmt(tl.closedCells) }))}</div>` : ''}`
           : `<p class="note">${esc(t('mkClosedZero'))}</p>`}
@@ -9170,14 +9389,14 @@ App.registerTab((function () {
         <p class="note">${esc(t('mkStaticNote'))}</p>
       </div>
       <div class="dm-sec">
-        ${ui.table({
+        <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({
           id: 'mk-cells-tbl',
           caption: `${App.TAB_NAME.market} ${fmt(cellRows.length)}${t('mkClosedUnit')} (${txt.sexText(map['성별'])})`,
           head: ['이력', t('condAge'), t('mkTallyCol1'), txt.orgShort('EPOST'), t('mkOpenPeersCol'), t('scopeClosedWhy')],
           rows: cellRows.map(r => r.cells),
           num: [4],
           pick: i => cellRows[i].pk,
-        })}
+        })}</div></div>
       </div>
       <div class="dm-sec">
         ${ui.notes(S['탭'][1])}
@@ -9189,6 +9408,7 @@ App.registerTab((function () {
       title: t('mkGroupTally'),
       badges: [ui.scope('all'), ui.fullScopeTag()].filter(Boolean),
       html,
+      after(body) { syncModalTables(body); },
     };
   }
 
@@ -9270,6 +9490,8 @@ App.registerTab((function () {
       if (dmBody) {
         const spec = renderRevModal(App.ctx());
         dmBody.innerHTML = spec.html;
+        resetModalScroll(dmBody);
+        syncModalTables(dmBody);
       }
       return;
     }
@@ -9292,6 +9514,184 @@ App.registerTab((function () {
       }
     }
   });
+
+  // ---------- 모달 내부 표 상단 고정 헤더 동기화 ----------
+  let dmMo = null;
+  let dmAttrMo = null;
+  let dmRo = null;
+  let dmSyncRaf = 0;
+  let dmRetryCount = 0;
+  const dmObserved = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  function ensureModalTableWrap(tbl) {
+    let scrollerX = tbl.parentElement;
+    if (!scrollerX || !scrollerX.matches('.dm-tbl-x, .gt-scroll, .cv-pd-t')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'dm-tbl-x';
+      if (scrollerX) scrollerX.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+      scrollerX = wrap;
+    }
+    let box = scrollerX.parentElement;
+    if (!box || !box.classList.contains('dm-tbl-box')) {
+      box = document.createElement('div');
+      box.className = 'dm-tbl-box';
+      if (scrollerX.parentElement) scrollerX.parentElement.insertBefore(box, scrollerX);
+      box.appendChild(scrollerX);
+    }
+    let hd = box.firstElementChild && box.firstElementChild.classList.contains('dm-tbl-hd')
+      ? box.firstElementChild
+      : null;
+    if (!hd) {
+      hd = document.createElement('div');
+      hd.className = 'dm-tbl-hd no-print';
+      hd.setAttribute('aria-hidden', 'true');
+      box.insertBefore(hd, scrollerX);
+    }
+    if (!scrollerX._dmScrollBound) {
+      scrollerX._dmScrollBound = true;
+      scrollerX.addEventListener('scroll', () => {
+        const b = scrollerX.parentElement;
+        const hEl = b && b.classList.contains('dm-tbl-box') ? b.firstElementChild : null;
+        if (hEl && hEl.classList.contains('dm-tbl-hd')) hEl.scrollLeft = scrollerX.scrollLeft;
+      }, { passive: true });
+    }
+    if (dmRo && dmObserved) {
+      if (!dmObserved.has(scrollerX)) { dmObserved.add(scrollerX); dmRo.observe(scrollerX); }
+      if (!dmObserved.has(tbl)) { dmObserved.add(tbl); dmRo.observe(tbl); }
+    }
+    return { box, scrollerX, hd };
+  }
+
+  function syncOneModalTable(tbl) {
+    const thead = tbl.tHead;
+    if (!thead || !thead.rows.length) return true;
+    const { scrollerX, hd } = ensureModalTableWrap(tbl);
+    const tblW = tbl.offsetWidth;
+    const h = thead.offsetHeight;
+    const scW = scrollerX.clientWidth;
+    if (!tblW || !h || !scW) return false;
+
+    const rect = tbl.getBoundingClientRect();
+    const k = tblW && rect.width ? rect.width / tblW : 1;
+    const refCells = thead.rows[0].cells;
+    const widths = [...refCells].map(c => (c.getBoundingClientRect().width / k).toFixed(2));
+    const cs = getComputedStyle(scrollerX);
+    const scRect = scrollerX.getBoundingClientRect();
+    const thRect = thead.getBoundingClientRect();
+    const topOff = Math.max(0, Math.round((thRect.top - scRect.top) / k));
+    const leftOff = scrollerX.offsetLeft + scrollerX.clientLeft;
+
+    const sig = [tblW, h, topOff, scW, leftOff, cs.paddingLeft, cs.paddingRight, widths.join(','), thead.textContent].join('|');
+    if (hd._dmSig !== sig || !hd.firstElementChild) {
+      const ct = tbl.cloneNode(false);
+      ct.removeAttribute('id');
+      ct.classList.add('no-copy');
+      ct.style.width = tblW + 'px';
+      ct.innerHTML = '<colgroup>' + widths.map(w => `<col style="width:${w}px">`).join('') + '</colgroup>';
+      const thClone = thead.cloneNode(true);
+      thClone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      ct.appendChild(thClone);
+      hd.replaceChildren(ct);
+      hd._dmSig = sig;
+    }
+    hd.style.height = h + 'px';
+    hd.style.marginTop = topOff ? (topOff + 'px') : '';
+    hd.style.marginBottom = -(topOff + h) + 'px';
+    hd.style.marginLeft = leftOff + 'px';
+    hd.style.width = scW + 'px';
+    hd.style.paddingLeft = cs.paddingLeft;
+    hd.style.paddingRight = cs.paddingRight;
+    hd.scrollLeft = scrollerX.scrollLeft;
+    return true;
+  }
+
+  function scheduleModalTableSync(root, keepRetry) {
+    if (!keepRetry) dmRetryCount = 0;
+    cancelAnimationFrame(dmSyncRaf);
+    dmSyncRaf = requestAnimationFrame(() => {
+      const dmBody = root || document.getElementById('dm-body');
+      const modal = document.getElementById('data-modal');
+      if (!dmBody || (modal && modal.hidden)) return;
+      syncModalTables(dmBody);
+    });
+  }
+
+  function bindModalTableObservers() {
+    const dmBody = document.getElementById('dm-body');
+    const modal = document.getElementById('data-modal');
+    if (dmBody && !dmMo && typeof MutationObserver === 'function') {
+      dmMo = new MutationObserver(() => { scheduleModalTableSync(dmBody, false); });
+      dmMo.observe(dmBody, { childList: true, subtree: true });
+    }
+    if (modal && !dmAttrMo && typeof MutationObserver === 'function') {
+      dmAttrMo = new MutationObserver(() => {
+        if (!modal.hidden) scheduleModalTableSync(dmBody, false);
+      });
+      dmAttrMo.observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    if (dmBody && !dmRo && typeof ResizeObserver === 'function') {
+      dmRo = new ResizeObserver(() => {
+        if (modal && modal.hidden) return;
+        scheduleModalTableSync(dmBody, false);
+      });
+      dmRo.observe(dmBody);
+    }
+  }
+
+  function syncModalTables(root) {
+    const dmBody = root || document.getElementById('dm-body');
+    if (!dmBody) return;
+    bindModalTableObservers();
+    const modal = document.getElementById('data-modal');
+    if (modal && modal.hidden) {
+      scheduleModalTableSync(dmBody, true);
+      return;
+    }
+    let allReady = true;
+    try {
+      const tables = dmBody.querySelectorAll('table.tbl:not(#cover-tbl):not(.no-copy)');
+      tables.forEach(tbl => {
+        if (tbl.closest('.dm-tbl-hd, .cv-hd')) return;
+        if (!syncOneModalTable(tbl)) allReady = false;
+      });
+    } finally {
+      if (dmMo) dmMo.takeRecords();
+    }
+    if (!allReady) {
+      if (dmRetryCount < 12) {
+        dmRetryCount++;
+        scheduleModalTableSync(dmBody, true);
+      }
+    } else {
+      dmRetryCount = 0;
+    }
+  }
+
+  function resetModalScroll(dmBody) {
+    if (!dmBody) return;
+    dmBody.scrollTop = 0;
+    dmBody.scrollLeft = 0;
+    dmBody.querySelectorAll('.dm-tbl-x, .gt-scroll, .cv-tw, .cv-pd-t').forEach(el => {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+    });
+  }
+
+  window.__syncModalTables = syncModalTables;
+  bindModalTableObservers();
+  window.addEventListener('resize', () => {
+    const modal = document.getElementById('data-modal');
+    const dmBody = document.getElementById('dm-body');
+    if (modal && !modal.hidden && dmBody) scheduleModalTableSync(dmBody, false);
+  }, { passive: true });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      const modal = document.getElementById('data-modal');
+      const dmBody = document.getElementById('dm-body');
+      if (modal && !modal.hidden && dmBody) scheduleModalTableSync(dmBody, false);
+    });
+  }
 
   App.on('aim', aimEl => { if (App.state.tab === 'market') syncMarketHot(aimEl); });
   App.on('select', tab => { if (tab === 'market') syncMarketHot(null); });
@@ -9918,6 +10318,8 @@ App.registerTab((function () {
             const fresh = tmp.firstElementChild;
             old.replaceWith(fresh);
             bindPurposeSlot(fresh);
+            fresh.querySelectorAll('.dm-tbl-x, .gt-scroll').forEach(el => { el.scrollLeft = 0; el.scrollTop = 0; });
+            if (typeof window.__syncModalTables === 'function') window.__syncModalTables(dmBody);
           }
         },
       }));
@@ -9938,7 +10340,10 @@ App.registerTab((function () {
       title: t('gtModalTitle'),
       badges: [ui.scope('now'), ui.scope('base'), ui.fullScopeTag()].filter(Boolean),
       html,
-      after: body => bindPurposeSlot(body),
+      after: body => {
+        bindPurposeSlot(body);
+        if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
+      },
     };
   }
 
@@ -12072,15 +12477,30 @@ function buildCoverHead(root) {
     box.insertBefore(hd, tw);
   }
   const tblW = tbl.offsetWidth;
+  const h = thead.offsetHeight;
+  if (!tblW || !h || !tw.clientWidth) {
+    const tries = (tw._hdTries || 0) + 1;
+    if (tries <= 12) {
+      tw._hdTries = tries;
+      cancelAnimationFrame(tw._hdRaf || 0);
+      tw._hdRaf = requestAnimationFrame(() => {
+        if (!tw.isConnected) return;
+        syncCoverTwScroll(scope);
+        buildCoverHead(scope);
+      });
+    }
+    return;
+  }
+  tw._hdTries = 0;
   const rect = tbl.getBoundingClientRect();
   const k = tblW && rect.width ? rect.width / tblW : 1;
   const widths = [...thead.rows[0].cells].map(c => (c.getBoundingClientRect().width / k).toFixed(2));
   const ct = tbl.cloneNode(false);
   ct.removeAttribute('id');
+  ct.classList.add('no-copy');
   ct.style.width = tblW + 'px';
   ct.innerHTML = '<colgroup>' + widths.map(w => `<col style="width:${w}px">`).join('') + '</colgroup>';
   ct.appendChild(thead.cloneNode(true));
-  const h = thead.offsetHeight;
   hd.replaceChildren(ct);
   hd.style.height = h + 'px';
   hd.style.marginBottom = -h + 'px';
@@ -12112,10 +12532,21 @@ function bindCoverTw(root) {
       const tbl = tw.querySelector('#cover-tbl');
       if (tbl) ro.observe(tbl);
     }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (!tw.isConnected) return;
+        buildCoverHead(root);
+        syncCoverTwScroll(root);
+      });
+    }
   }
   syncCoverTwScroll(root);
   buildCoverHead(root);
-  requestAnimationFrame(() => { syncCoverTwScroll(root); buildCoverHead(root); });
+  requestAnimationFrame(() => {
+    if (!tw.isConnected) return;
+    syncCoverTwScroll(root);
+    buildCoverHead(root);
+  });
 }
 function refreshTable(body, c) {
   const tb = body.querySelector('#cover-tbl tbody');
@@ -12127,7 +12558,22 @@ function refreshTable(body, c) {
   const cn = body.querySelector('.cv-cnt'); if (cn) cn.textContent = tr.n === tr.total ? t('cvRowCntAllTpl', { total: tr.total }) : t('cvRowCntPartTpl', { total: tr.total, n: tr.n });
   const key = App.state.sel.cover;
   tb.querySelectorAll('[data-pick]').forEach(el => el.classList.toggle('is-sel', el.dataset.pick === key));
+  body.querySelectorAll('.dm-tbl-x, .gt-scroll, .cv-tw, .cv-pd-t').forEach(el => {
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+  });
+  body.scrollLeft = 0;
+  const secEl = body.querySelector('#cover-table');
+  if (secEl) {
+    const bRect = body.getBoundingClientRect();
+    const sRect = secEl.getBoundingClientRect();
+    body.scrollTop = Math.max(0, body.scrollTop + (sRect.top - bRect.top) - 6);
+  } else {
+    body.scrollTop = 0;
+  }
+  buildCoverHead(body);
   syncCoverTwScroll(body);
+  if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
 }
 
 function copyJourney() {
@@ -12199,7 +12645,10 @@ function renderFullTablesModal(c) {
     badges: [ui.scope('base'), ui.fullScopeTag()].filter(Boolean),
     actions: ui.btn('비교표 복사', { sm: true, ghost: true, icon: 'copy', attrs: 'data-act="cv-copy-table"' }),
     html,
-    after(body) { bindCoverTw(body); },
+    after(body) {
+      bindCoverTw(body);
+      if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
+    },
   };
 }
 
@@ -13403,6 +13852,7 @@ App.registerTab((function () {
     nf: 'week',          // 시장 동향 필터: 'week' 이번 주차 통과 | 'allweek' 전체 주차 통과 | 'all' 전체
     selNode: null,       // node index
     selEdge: null,       // edge key ('e:12' | 'vb:v:d' | 'vs:v:s')
+    selCat: null,        // 시장 동향에서 선택한 동향 분류 키('MKC:' + cat)
     focusNode: null,     // roving tabindex node index
     selStd: null,        // 담보별 연결에서 선택한 표준담보 노드 번호
     selGroup: null,      // 담보별 연결에서 선택한 그룹 키
@@ -13758,6 +14208,7 @@ App.registerTab((function () {
       nf: state.nf,
       selNode: state.selNode,
       selEdge: state.selEdge,
+      selCat: state.selCat,
       focusNode: state.focusNode,
       selStd: state.selStd,
       selGroup: state.selGroup,
@@ -13775,6 +14226,7 @@ App.registerTab((function () {
     state.nf = o.nf || 'week';
     state.selNode = o.selNode;
     state.selEdge = o.selEdge;
+    state.selCat = o.selCat ?? null;
     state.focusNode = o.focusNode ?? null;
     state.selStd = o.selStd ?? null;
     state.selGroup = o.selGroup ?? null;
@@ -13831,6 +14283,7 @@ App.registerTab((function () {
     state.preset = presetName;
     state.selNode = null;
     state.selEdge = null;
+    state.selCat = null;
     state.focusNode = null;
     state.selStd = null;
     state.selGroup = null;
@@ -15653,6 +16106,7 @@ App.registerTab((function () {
     state.selGroup = null;
     state.selNode = null;
     state.selEdge = null;
+    state.selCat = null;
     state.expSlot = null;
   }
 
@@ -15692,10 +16146,24 @@ App.registerTab((function () {
       if (App.state.sel.graph != null || state.selStd != null || state.selGroup || state.selEdge) App.unselect({ restoreFocus: false });
       return;
     }
-    if (h.t === 'std') netSelectStd(h.si);
-    else if (h.t === 'group') netSelectGroup(h.key);
-    else if (h.t === 'anchor') netOpenVariant(net.lay.anc[h.slot].vi);
+    if (h.t === 'std') {
+      if (state.selStd === h.si && App.state.sel.graph === 'n:' + g.N[h.si].id) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      netSelectStd(h.si);
+    } else if (h.t === 'group') {
+      if (state.selGroup === h.key && App.state.sel.graph === 'grp:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      netSelectGroup(h.key);
+    } else if (h.t === 'anchor') netOpenVariant(net.lay.anc[h.slot].vi);
     else if (h.t === 'edge') {
+      if (state.selEdge === h.key && App.state.sel.graph === 'edge:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
       state.selEdge = h.key;
       applyNetState();
       App.select('edge:' + h.key, { animate: true, focus: false });
@@ -16579,13 +17047,64 @@ App.registerTab((function () {
 
 
 
+  function buildMkCatEv(g, cat) {
+    const c = App.ctx();
+    const d = mkData(g, c);
+    const items = d.news.filter(ni => d.catOf(ni) === cat)
+      .sort((a, b) => String(g.N[b].p['발표일자'] || '').localeCompare(String(g.N[a].p['발표일자'] || '')) || a - b);
+    const byOrg = new Map();
+    items.forEach(ni => {
+      const pb = newsPub(g, ni);
+      if (!pb) return;
+      const code = g.N[pb.org].o;
+      if (!byOrg.has(pb.org)) byOrg.set(pb.org, { oi: pb.org, code, name: orgLabel(code), cnt: 0 });
+      byOrg.get(pb.org).cnt += 1;
+    });
+    const orgList = Array.from(byOrg.values()).sort((a, b) => b.cnt - a.cnt || a.name.localeCompare(b.name));
+    const orgRows = orgList.map(o => `<dt><button type="button" class="cv-lk" data-gr-sel-idx="${o.oi}">${esc(o.name)}</button></dt><dd class="num">${esc(t('grNewsCntTpl', { n: fmt(o.cnt) }))}</dd>`).join('');
+    const itemRows = items.map(ni => {
+      const n = g.N[ni], p = n.p, pb = newsPub(g, ni);
+      const org = pb ? orgLabel(g.N[pb.org].o) : '';
+      const dt = p['발표일자'] || '';
+      const title = String(p['핵심요약'] || n.l);
+      const meta = [dt, org, p['매체명'] || ''].filter(Boolean).join(', ');
+      const below = p['선별상태'] === 'below' ? ' ' + ui.tag(App.label('below')) : '';
+      return `<li><button type="button" class="cv-lk" data-gr-sel-idx="${ni}">${esc(title)}</button>${below}${meta ? `<p class="note">${esc(meta)}</p>` : ''}</li>`;
+    }).join('');
+    const badges = [
+      ui.tag(t('grMkCatNode')),
+      ui.tag(t('grNewsCntTpl', { n: fmt(items.length) })),
+      ui.tag(t('grMkCatOrgCntTpl', { n: fmt(orgList.length) })),
+    ];
+    const body = items.length
+      ? `<div class="ev-sec"><h3>${esc(t('grMkCatByOrgHead'))}</h3><dl class="kv">${orgRows}</dl></div>
+        <div class="ev-sec"><h3>${esc(t('grMkCatListHeadTpl', { n: fmt(items.length) }))}</h3><ul class="evl gr-glist">${itemRows}</ul></div>`
+      : `<div class="ev-sec"><p class="note">${esc(t('grMkCatEmpty'))}</p></div>`;
+    return {
+      kicker: t('grNodeKickerTpl', { kind: t('grMkCatNode') }),
+      title: App.label(cat),
+      badges,
+      body,
+    };
+  }
+
   function pick(key) {
     syncLegend();
     const g = ensureGraph();
+    if (key.startsWith('mkc:')) {
+      const cat = key.slice(4);
+      state.selCat = 'MKC:' + cat;
+      state.selStd = null;
+      state.selGroup = null;
+      state.selNode = null;
+      state.selEdge = null;
+      return buildMkCatEv(g, cat);
+    }
     if (key.startsWith('n:')) {
       const id = key.slice(2);
       const ni = g.byId.get(id);
       if (ni == null) return null;
+      state.selCat = null;
       if (state.preset === 'cover' && g.N[ni].k === NK['표준담보'] && sceneOf(g, App.ctx()).info.has(ni)) {
         state.selStd = ni;
         state.selGroup = null;
@@ -16609,11 +17128,13 @@ App.registerTab((function () {
       state.selStd = null;
       state.selNode = null;
       state.selEdge = null;
+      state.selCat = null;
       return buildGroupEv(g, key.slice(4));
     }
     if (key.startsWith('edge:')) {
       const ek = key.slice(5);
       state.selEdge = ek;
+      state.selCat = null;
       return buildNetEdgeEv(g, ek);
     }
     return null;
@@ -16812,6 +17333,7 @@ App.registerTab((function () {
     const g = ensureGraph();
     const o = { animate: false, push: false, focus: false };
     if (state.selEdge) App.select('edge:' + state.selEdge, o);
+    else if (state.selCat) App.select('mkc:' + state.selCat.slice(4), o);
     else if (state.selStd != null) App.select('n:' + g.N[state.selStd].id, o);
     else if (state.selGroup) App.select('grp:' + state.selGroup, o);
     else if (state.selNode != null) App.select('n:' + g.N[state.selNode].id, o);
@@ -17646,7 +18168,7 @@ App.registerTab((function () {
     lay.nodes.forEach(nd => {
       if (nd.kind === 'c') {
         const s2 = MK_RC * 0.7071;
-        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g>`);
+        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(App.label(nd.cat))}" data-gr-fk="mkc:${esc(nd.cat)}" data-gr-mkc="${esc(nd.cat)}" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g>`);
         return;
       }
       const n = g.N[nd.ni];
@@ -17664,7 +18186,8 @@ App.registerTab((function () {
     lay.labels.forEach(lb => {
       const b = lb.box;
       const forId = lb.kind === 'cat' ? lb.id : g.N[lb.ni].id;
-      parts.push(`<text class="gr-tx gr-mlb${lb.strong ? ' gl-1' : ''}" data-gr-lb="${lb.kind}" data-gr-for="${esc(forId)}" data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + 1 + asc)}">${esc(lb.tx)}</text>`);
+      const mkcAttr = lb.kind === 'cat' ? ` data-gr-mkc="${esc(lb.id.slice(4))}"` : '';
+      parts.push(`<text class="gr-tx gr-mlb${lb.strong ? ' gl-1' : ''}" data-gr-lb="${lb.kind}" data-gr-for="${esc(forId)}"${mkcAttr} data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + 1 + asc)}">${esc(lb.tx)}</text>`);
     });
     parts.push('</g>');
     return `<svg class="gr-net-svg gr-alt-svg gr-mk-svg" id="gr-mk-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t('grPresetNews'))}" data-gr-w="${W}" data-gr-h="${H}" data-gr-ms="${f1(lay.ms)}">${parts.join('')}</svg>`;
@@ -17710,7 +18233,7 @@ App.registerTab((function () {
     const svg = host.querySelector('svg');
     if (prev) morphIn(svg, prev);
     applyAltState();
-    const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
+    const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || (state.selCat && svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
     if (first) setRoving(svg, first);
     requestAnimationFrame(() => App.updateSelLink(false));
     syncLegend();
@@ -17718,22 +18241,44 @@ App.registerTab((function () {
 
   function altSvg() { return lastCenterEl && lastCenterEl.querySelector('#gr-vt-svg, #gr-mk-svg'); }
 
-  // 선택: 선택한 노드와 이어진 엣지와 노드만 원래대로, 나머지는 흐리게(종형 상자 선택은 흐리지 않음)
+  // 선택: 선택한 노드와 연결한 엣지와 노드만 원래대로, 나머지는 흐리게(종형 상자 선택은 흐리지 않음)
   function applyAltState() {
     const svg = altSvg();
     if (!svg) return;
     const g = ensureGraph();
     svg.querySelectorAll('.is-sel, .is-keep, .is-esel').forEach(x => x.classList.remove('is-sel', 'is-keep', 'is-esel'));
+    let dim = false;
+    if (state.selCat) {
+      const catEl = svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`);
+      if (catEl) {
+        catEl.classList.add('is-sel', 'is-keep');
+        dim = true;
+        const keep = new Set([state.selCat]);
+        svg.querySelectorAll('.gr-mc').forEach(e => {
+          if (e.dataset.grT === state.selCat) {
+            e.classList.add('is-keep', 'is-esel');
+            keep.add(e.dataset.grS);
+          }
+        });
+        svg.querySelectorAll('.gr-me').forEach(e => {
+          if (keep.has(e.dataset.grT)) {
+            e.classList.add('is-keep');
+            keep.add(e.dataset.grS);
+          }
+        });
+        svg.querySelectorAll('[data-gr-id]').forEach(x => { if (keep.has(x.dataset.grId)) x.classList.add('is-keep'); });
+        svg.querySelectorAll('[data-gr-for]').forEach(x => { if (keep.has(x.dataset.grFor)) x.classList.add('is-keep'); });
+      }
+    }
     const selId = state.selNode != null && g.N[state.selNode] ? g.N[state.selNode].id : null;
     const el = selId ? svg.querySelector(`[data-gr-id="${CSS.escape(selId)}"]`) : null;
-    let dim = false;
     if (el) {
       el.classList.add('is-sel', 'is-keep');
       if (!el.classList.contains('gr-vbox')) {
         dim = true;
         const keep = new Set([selId]);
         svg.querySelectorAll('.gr-e').forEach(e => { if (e.dataset.grS === selId || e.dataset.grT === selId) { e.classList.add('is-keep'); keep.add(e.dataset.grS); keep.add(e.dataset.grT); } });
-        // 시장 동향: 회사를 고르면 그 회사 소식의 분류까지 남긴다
+        // 시장 동향: 회사를 선택하면 그 회사 동향의 분류까지 남긴다
         svg.querySelectorAll('.gr-mc').forEach(e => { if (keep.has(e.dataset.grS) && !e.classList.contains('is-keep')) { e.classList.add('is-keep'); keep.add(e.dataset.grT); } });
         svg.querySelectorAll('[data-gr-id]').forEach(x => { if (keep.has(x.dataset.grId)) x.classList.add('is-keep'); });
         svg.querySelectorAll('[data-gr-for]').forEach(x => { if (keep.has(x.dataset.grFor)) x.classList.add('is-keep'); });
@@ -17753,26 +18298,59 @@ App.registerTab((function () {
   function altActivate(el) {
     const g = ensureGraph();
     if (!el) {
-      if (App.state.sel.graph != null) App.unselect({ restoreFocus: false });
+      if (App.state.sel.graph != null || state.selNode != null || state.selEdge != null || state.selCat) App.unselect({ restoreFocus: false });
       return;
     }
     if (el.dataset.grMore != null) el = altSvg().querySelector(`[data-gr-idx="${el.dataset.grForIdx}"]`) || el;
-    if (el.dataset.grIdx != null) {
-      const ni = +el.dataset.grIdx;
-      state.selNode = ni;
+    if (el.dataset.grMkc != null) {
+      const cat = el.dataset.grMkc;
+      const catId = 'MKC:' + cat;
+      if (state.selCat === catId && App.state.sel.graph === 'mkc:' + cat) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selCat = catId;
+      state.selNode = null;
       state.selEdge = null;
       net.focusKey = net.selFk = fkOf(el);
-      App.select('n:' + g.N[ni].id, { animate: true, focus: false });
+      App.select('mkc:' + cat, { animate: true, focus: false });
+      applyAltState();
+      return;
+    }
+    if (el.dataset.grIdx != null) {
+      const ni = +el.dataset.grIdx;
+      const key = 'n:' + g.N[ni].id;
+      if (state.selNode === ni && App.state.sel.graph === key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selNode = ni;
+      state.selCat = null;
+      state.selEdge = null;
+      net.focusKey = net.selFk = fkOf(el);
+      App.select(key, { animate: true, focus: false });
       applyAltState();
     } else if (el.dataset.grE != null) {
-      state.selEdge = 'e:' + el.dataset.grE;
+      const ek = 'e:' + el.dataset.grE;
+      const key = 'edge:' + ek;
+      if (state.selEdge === ek && App.state.sel.graph === key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selEdge = ek;
       state.selNode = null;
-      App.select('edge:e:' + el.dataset.grE, { animate: true, focus: false });
+      state.selCat = null;
+      App.select(key, { animate: true, focus: false });
       applyAltState();
     }
   }
   function altClick(e) {
-    const el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-more], .gr-e[data-gr-e]');
+    let el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-mkc], [data-gr-more], .gr-e[data-gr-e]');
+    if (el && el.tagName && el.tagName.toLowerCase() === 'text' && el.dataset.grMkc != null) {
+      const svg = altSvg();
+      const node = svg && svg.querySelector(`.gr-mk-c[data-gr-mkc="${CSS.escape(el.dataset.grMkc)}"]`);
+      if (node) el = node;
+    }
     altActivate(el || null);
   }
 
@@ -17866,8 +18444,10 @@ App.registerTab((function () {
     state.selNode = target;
     state.focusNode = target;
     state.selEdge = null;
+    state.selCat = null;
     if (lastLeftEl) renderLeftZone(lastLeftEl);
     rerenderGraph(fromNet);
+    if (App.state.sel.graph != null) App.unselect({ push: false, restoreFocus: false, animate: false });
     if (target != null) App.select('n:' + g.N[target].id, { animate: true, focus: false });
     else App.unselect({ push: false, restoreFocus: false });
     const svg = altSvg();
@@ -18047,6 +18627,7 @@ App.registerTab((function () {
       state.nf = nfb.dataset.grNf;
       syncLeftActive();
       rerenderGraph(false);
+      if (state.selCat) App.select('mkc:' + state.selCat.slice(4), { animate: false, push: false, focus: false });
       return;
     }
     const gst = e.target.closest && e.target.closest('[data-gr-go-std]');
@@ -18104,7 +18685,16 @@ App.registerTab((function () {
     const pr = e.target.closest && e.target.closest('[data-gr-preset]');
     if (pr) {
       e.stopPropagation();
-      initPresetState(pr.dataset.grPreset, c, false);
+      if (pr.dataset.grPreset !== state.preset) {
+        const savedUndo = undoStack.slice();
+        const curSnap = cloneStateSnap();
+        if (!savedUndo.length || savedUndo[savedUndo.length - 1] !== curSnap) savedUndo.push(curSnap);
+        if (savedUndo.length > 40) savedUndo.shift();
+        initPresetState(pr.dataset.grPreset, c, false);
+        undoStack = savedUndo;
+      } else {
+        initPresetState(pr.dataset.grPreset, c, false);
+      }
       App.unselect({ push: false, restoreFocus: false });
       if (lastLeftEl) renderLeftZone(lastLeftEl);
       rerenderGraph(true);
@@ -18115,13 +18705,7 @@ App.registerTab((function () {
     if (act) {
       e.stopPropagation();
       if (act.dataset.grAct === 'undo') {
-        const prev = undoStack.pop();
-        if (!prev) return;
-        restoreStateSnap(prev);
-        if (state.preset === 'cover') syncCoverTrail();
-        else if (trail.length > 1) trail.pop();
-        rerenderGraph(true);
-        reselectFromState();
+        stepBack('any');
       } else if (act.dataset.grAct === 'reset') {
         // 초기화는 선택과 탐색 경로와 함께 켜 둔 필터도 푼다(시장 동향 보기가 필터를 이번 주차로 되돌리는 것과 같게)
         state.filter = null;
@@ -18243,35 +18827,109 @@ App.registerTab((function () {
     }
   });
 
-  App.on('select', (tabId) => {
+  function peekUndoObj() {
+    if (!undoStack.length) return null;
+    try { return JSON.parse(undoStack[undoStack.length - 1]); } catch (e) { return null; }
+  }
+  function canStepBack(scope) {
+    const prev = peekUndoObj();
+    if (!prev) return false;
+    const isViewChange = prev.preset !== state.preset || prev.varIdx !== state.varIdx;
+    if (scope === 'viewChange') return isViewChange;
+    if (scope === 'sel') {
+      if (isViewChange) return false;
+      return prev.selStd != null || prev.selGroup != null || prev.selNode != null || prev.selEdge != null || prev.selCat != null;
+    }
+    return true;
+  }
+  function stepBack(scope) {
+    if (!canStepBack(scope)) return false;
+    const prev = undoStack.pop();
+    if (!prev) return false;
+    const prevPreset = state.preset;
+    restoreStateSnap(prev);
+    if (state.preset === 'cover') {
+      if (state.preset !== prevPreset) {
+        trail = [];
+        recordTrail(t('grPresetCover'));
+      }
+      syncCoverTrail();
+    } else if (state.preset !== prevPreset) {
+      trail = [];
+      if (state.preset === 'variant') {
+        recordTrail(t('grPresetVariant'));
+        if (state.varIdx != null) recordTrail(fullVarName(ensureGraph(), state.varIdx));
+      } else if (state.preset === 'news') {
+        recordTrail(t('grPresetNews'));
+      }
+    } else if (trail.length > 1) trail.pop();
+    if (lastLeftEl && state.preset !== prevPreset) renderLeftZone(lastLeftEl);
+    else syncLeftActive();
+    rerenderGraph(true);
+    reselectFromState();
+    return true;
+  }
+  function syncUndoOnNavBack(restoredKey) {
+    const prev = peekUndoObj();
+    if (!prev || prev.preset !== state.preset || prev.varIdx !== state.varIdx) return;
+    const g = ensureGraph();
+    const matchKey = prev.selEdge ? ('edge:' + prev.selEdge)
+      : prev.selCat ? ('mkc:' + prev.selCat.slice(4))
+      : prev.selStd != null && g.N[prev.selStd] ? ('n:' + g.N[prev.selStd].id)
+      : prev.selGroup ? ('grp:' + prev.selGroup)
+      : prev.selNode != null && g.N[prev.selNode] ? ('n:' + g.N[prev.selNode].id)
+      : null;
+    if (matchKey === restoredKey) {
+      undoStack.pop();
+      syncLeftActive();
+    }
+  }
+
+  App.on('select', (tabId, key) => {
     if (tabId !== 'graph') return;
-    if (App.state.sel.graph == null && state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
-      const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-      const fk = net.selFk || net.focusKey;
-      net.selFk = null;
-      const ae = document.activeElement;
-      const hadFocus = !ae || ae === document.body || (svg && svg.contains(ae));
-      clearSel();
-      dropSelTrail();
-      applyNetState();
-      refreshTrail();
-      // Esc 로 풀면 포커스는 선택했던 노드로 돌아간다(4.7)
-      const el = svg && fk && svg.querySelector(`[data-gr-fk="${CSS.escape(fk)}"]`);
-      if (el && hadFocus) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+    if (key == null) {
+      if (state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
+        const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
+        const fk = net.selFk || net.focusKey;
+        net.selFk = null;
+        const ae = document.activeElement;
+        const hadFocus = !ae || ae === document.body || (svg && svg.contains(ae));
+        clearSel();
+        dropSelTrail();
+        applyNetState();
+        refreshTrail();
+        // Esc 로 풀면 포커스는 선택했던 노드로 돌아간다(4.7)
+        const el = svg && fk && svg.querySelector(`[data-gr-fk="${CSS.escape(fk)}"]`);
+        if (el && hadFocus) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+        return;
+      }
+      if (state.selNode != null || state.selEdge != null || state.selCat) {
+        const prevIdx = state.selNode;
+        const prevCat = state.selCat;
+        state.selNode = null;
+        state.selEdge = null;
+        state.selCat = null;
+        applyAltState();
+        if (prevIdx != null && altSvg()) restoreGraphNodeFocus(prevIdx);
+        else if (prevCat && altSvg()) {
+          const el = altSvg().querySelector(`[data-gr-id="${CSS.escape(prevCat)}"]`);
+          if (el) { setRoving(altSvg(), el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+        }
+      }
       return;
     }
-    if (App.state.sel.graph == null && (state.selNode != null || state.selEdge != null)) {
-      const prevIdx = state.selNode;
-      state.selNode = null;
-      state.selEdge = null;
+    if (state.preset === 'cover') {
+      applyNetState();
+      if (state.selStd != null || state.selGroup) syncCoverTrail();
+      refreshTrail();
+    } else {
       applyAltState();
-      if (prevIdx != null && altSvg()) restoreGraphNodeFocus(prevIdx);
     }
   });
   App.on('resize', () => {
     if (App.state.tab !== 'graph' || !lastCenterEl) return;
     if (state.preset !== 'cover') { rerenderGraph(false); return; }
-    // 브라우저 리사이즈는 150ms 뒤 한 번 다시 계산하고 트랜지션 없이 바꾼다(3.1)
+    // 브라우저 리사이즈는 150ms 뒤 한 번 다시 계산하고 트랜지션 없이 변경한다(3.1)
     clearTimeout(net.resizeT);
     net.resizeT = setTimeout(() => { if (App.state.tab === 'graph') rerenderGraph(false); }, 150);
   });
@@ -18281,6 +18939,7 @@ App.registerTab((function () {
   function path() {
     const base = [App.TAB_NAME.graph];
     if (trail.length > 1) base.push(trail[trail.length - 1].label);
+    else if (state.preset === 'news' && state.selCat) base.push(App.label(state.selCat.slice(4)));
     return base;
   }
 
@@ -18304,6 +18963,9 @@ App.registerTab((function () {
     focus,
     path,
     copySummary,
+    canStepBack,
+    stepBack,
+    syncUndoOnNavBack,
     noSelLink: true,
   });
 })();
