@@ -1,12 +1,12 @@
 /* 탭 6 관계 그래프(tab6.js):
-   - proto_src/graph/graph.json(#graph-data)을 쉬는 시간이나 처음 열 때 읽고, 수는 summary, 엣지 속성, 집합의 크기에서만 읽는다.
-   - 보기 방식 셋: 담보별 연결(보유 조합 그룹 네트워크), 종형 구성(동심 타원 방사형), 시장 동향(회사별 격자). 요청 38.
+   - proto_src/graph/graph.json(#graph-data)을 유휴 시간이나 처음 진입할 때 읽고, 수치는 summary, 엣지 속성, 집합 크기에서만 읽는다.
+   - 보기 방식 셋: 담보별 연결(3D 뉴럴 텐서 슬래브 및 광섬유 번들), 종형 구성(방사형 계층 곡선 번들), 시장 동향(오비탈 아크 및 중력장 스파인 곡선 번들).
 */
 (function () {
   const { ui, txt, t } = App;
   const { esc, fmt } = ui;
 
-  // 노드와 엣지 종류는 번호가 아니라 graph.json 의 자료 이름으로 찾는다(ensureGraph 에서 채움)
+  // 노드와 엣지 종류는 번호가 아니라 graph.json 의 자료 이름으로 찾는다
   let NK = {};
   let EK = {};
 
@@ -14,28 +14,48 @@
   let lastLeftEl = null;
   let lastCenterEl = null;
   let lastScopeSig = '';
-  let edgeDrawRaf = 0;
 
   const state = {
     preset: 'cover',     // 'cover' | 'variant' | 'news'
     varIdx: null,        // 종형 구성 보기의 종형 노드 번호
-    vf: { renew: null, main: false, dom: null, rev: false }, // 종형 구성 필터(6절 9, 10번)
-    nf: 'week',          // 시장 동향 필터: 'week' 이번 주차 통과 | 'allweek' 전체 주차 통과 | 'all' 전체
-    selNode: null,       // node index
-    selEdge: null,       // edge key ('e:12' | 'vb:v:d' | 'vs:v:s')
+    vf: { renew: null, main: false, dom: null, rev: false },
+    nf: 'week',          // 'week' | 'allweek' | 'all'
+    selNode: null,       // node index (L1 종형, L3 특약/급부, 종형 구성/시장 동향 노드)
+    selEdge: null,       // edge key ('e:12')
     selCat: null,        // 시장 동향에서 선택한 동향 분류 키('MKC:' + cat)
     focusNode: null,     // roving tabindex node index
-    selStd: null,        // 담보별 연결에서 선택한 표준담보 노드 번호
-    selGroup: null,      // 담보별 연결에서 선택한 그룹 키
-    expSlot: null,       // 요약 노드로 접은 타사 종형 가운데 펼친 슬롯(4.3의 6번)
-    filter: null,        // 'f:<판정 필터>' | 'cls:<보유 구분>' | 'dom:<보장 대분류>'
+    selStd: null,        // 담보별 연결에서 선택한 L2 표준담보 노드 번호
+    selGroup: null,      // 호환용 보유 그룹 키
+    expSlot: null,
+    filter: null,        // 'f:<비교결과>' | 'cls:<보유구분>' | 'dom:<보장대분류>'
     query: '',
   };
 
   let undoStack = [];
   let trail = [];
-  let renderedEdges = new Map(); // edgeKey -> descriptor
-  let hoveredEdgeEl = null;
+
+  // 3D 카메라 및 광섬유 번들 상태
+  const CAM_PRESETS = {
+    iso: { yaw: -0.58, pitch: 0.24 },
+    front: { yaw: 0, pitch: 0 },
+    side: { yaw: -1.24, pitch: 0.12 },
+  };
+  const cam = {
+    yaw: CAM_PRESETS.iso.yaw,
+    pitch: CAM_PRESETS.iso.pitch,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    targetYaw: CAM_PRESETS.iso.yaw,
+    targetPitch: CAM_PRESETS.iso.pitch,
+    targetZoom: 1,
+    targetPanX: 0,
+    targetPanY: 0,
+    mode: 'iso',          // 'iso' | 'front' | 'side' | 'free'
+    bundleMode: 'bundle', // 'bundle' | 'curve'
+    beta: 0.80,
+    targetBeta: 0.80,
+  };
 
   function ensureGraph() {
     if (G) return G;
@@ -45,7 +65,6 @@
       try { raw = JSON.parse(scriptEl.textContent); } catch (e) { console.error(e); }
     }
     App.addLabels(raw['표시명']);
-    // 종류는 번호가 아니라 자료 이름(kinds, ekinds)으로 찾고, 화면 이름은 kindLabels, ekindLabels 에서 읽는다
     const kinds = raw.kinds || [];
     const ekinds = raw.ekinds || [];
     const kindLabels = raw.kindLabels && raw.kindLabels.length === kinds.length ? raw.kindLabels : kinds;
@@ -67,7 +86,6 @@
       o: a[3] || null,
       p: dec(a[4]),
     }));
-    // edges(판매~발표)와 edges2(보유, 결합제약, 개정 따위)를 함께 색인한다
     const E = (raw.edges || []).concat(raw.edges2 || []).map((a, i) => ({
       i,
       s: a[0],
@@ -96,8 +114,8 @@
     const stdDom = new Map();
     const domStds = new Map();
     const stdRels = new Map();
-    const heldBy = new Map();   // 종형 노드 번호 -> Map(표준담보 노드 번호 -> 보유 엣지)
-    const heldOf = new Map();   // 표준담보 노드 번호 -> [보유 종형 노드 번호]
+    const heldBy = new Map();
+    const heldOf = new Map();
 
     const pushArr = (map, k, v) => {
       let arr = map.get(k);
@@ -161,7 +179,6 @@
     return G;
   }
 
-  // 앞 화면이 쉬는 동안 그래프 색인을 미리 만들어 탭 전환 때 긴 작업이 생기지 않게 한다(1-10)
   setTimeout(() => {
     const warm = () => {
       if (!G && document.getElementById('graph-data')) {
@@ -172,7 +189,6 @@
     else setTimeout(warm, 120);
   }, 320);
 
-  // 회사 이름: 그래프의 회사 노드 이름을 먼저 쓰고, 없거나 기관코드와 같으면 txt.orgShort(2절)
   function orgLabel(code) {
     if (!code) return '';
     const nm = G && G.orgNames && G.orgNames[code];
@@ -180,15 +196,11 @@
     return txt.orgShort(code) || code;
   }
 
-  // ---------- 담보별 연결의 자료 계층: 보유 조합 그룹(3.4), 표시(5.3), 판정 필터(5.4) ----------
-  // 관계 그래프 안의 보장 대분류 차례. 자료에 없는 대분류가 생기면 끝에 붙인다(3.11)
+  // ---------- 담보별 연결 자료 계층 ----------
   const DOM_ORDER = ['암보장', '뇌혈관보장', '뇌심장보장', '심장보장', '공통보장'];
-  // 담보 관계 엣지는 지금 자료에서 도착 노드가 넓은 담보다. 자료의 방향이 바뀌면 이 값 하나만 바꾼다
+  const BTYPE_KEYS = ['grColDiag', 'grColSurg', 'grColHosp', 'grColTreat', 'grColEtc'];
   const REL_TARGET_IS_WIDE = true;
   const CAUSE_REL = '관계 담보로 덮음';
-  const MARKS = ['sole', 'peer-rel', 'ours-wide', 'ours-part', 'wait'];
-  // 판정 필터 다섯: 이름은 까닭 키의 표시명(App.label)으로 읽는다(5.4). 왼쪽 패널에서는 두 묶음으로 나눈다(3차 개선):
-  // cmp 는 양쪽이 함께 보유한 담보의 급부 조건 비교 결과, st 는 보유 차이(관련 담보로 보장)와 검수 상태(검수 대기)
   const FILTERS = [
     { id: 'win', cause: '나음', grp: 'cmp' },
     { id: 'lose', cause: '못함', grp: 'cmp' },
@@ -211,7 +223,19 @@
     return String((g.N[si] && g.N[si].p['보장대분류']) || '');
   }
 
-  // 화면에 놓을 종형: 기준 종형과 비교 범위로 거른 비교 대상 종형(c.peerIds, 기관코드 순)
+  function btypeColOf(g, si) {
+    const raw = String((g.N[si] && g.N[si].p && g.N[si].p['급부유형']) || '').trim();
+    if (raw === '진단') return 0;
+    if (raw === '수술') return 1;
+    if (raw === '입원') return 2;
+    if (raw === '치료') return 3;
+    return 4;
+  }
+
+  function btypeNames() {
+    return BTYPE_KEYS.map(k => t(k));
+  }
+
   function sceneTypes(g, c) {
     const out = [];
     const bi = g.byId.get(c.baseId);
@@ -223,7 +247,6 @@
     return out;
   }
 
-  // 타사 4개사 이상의 보유 타사 수 구간(8.1). n 타사 수, k 보유 타사 수, h = n/2 올림
   function binOf(ours, k, n) {
     const h = Math.ceil(n / 2);
     if (ours) return k === 0 ? 'only' : k === n ? 'all' : k >= h ? 'many' : 'few';
@@ -231,7 +254,6 @@
   }
   const BIN_ORDER = ['only', 'few', 'many', 'all', 'p-all', 'p-many', 'p-few', 'p-one'];
 
-  // 보유 엣지로 정한 (기준 종형, 비교 범위)의 담보와 보유 조합 그룹
   const sceneCache = new Map();
   function sceneOf(g, c) {
     const types = sceneTypes(g, c);
@@ -266,7 +288,7 @@
         bens += +(p['급부수'] || 0);
         return { slot: s, vi: types[s], code: codes[s], e };
       });
-      const it = { si, slots, ours, kp, cls, key, bin, bens, per, dom: domOf(g, si) };
+      const it = { si, slots, ours, kp, cls, key, bin, bens, per, dom: domOf(g, si), col: btypeColOf(g, si) };
       info.set(si, it);
       let grp = groupMap.get(key);
       if (!grp) {
@@ -284,7 +306,6 @@
     return sc;
   }
 
-  // 담보 비교 탭과 같은 판정 자료(App.cover)에서 한 담보의 판정과 관련 담보 근거를 읽는다(5.2)
   const coverRowCache = new Map();
   function coverRow(baseId, sid) {
     let m = coverRowCache.get(baseId);
@@ -313,7 +334,6 @@
     return { pv, row, oursRel, peerRel };
   }
 
-  // 표시(data-gr-mark): sole, peer-rel, ours-wide, ours-part, wait(5.3)
   function marksOf(g, c, sc, si) {
     const it = sc.info.get(si);
     if (!it) return [];
@@ -330,7 +350,6 @@
     return out;
   }
 
-  // 판정 필터: 비교 범위의 타사 가운데 1개사라도 해당하면 그 담보를 강조한다(5.4)
   function filterHit(fid, cov, marks) {
     if (fid === 'wait' && marks.includes('wait')) return true;
     if (!cov) return false;
@@ -340,7 +359,6 @@
       if (!v) return false;
       if (fid === 'win') return v.cause === '나음';
       if (fid === 'lose') return v.cause === '못함';
-      // 관계 담보로 덮음(한쪽만 보유, 다른 쪽은 관련 담보로 보장)도 칩은 diff 이지만 양쪽 보유 담보의 비교가 아니므로 rel 로만 센다
       if (fid === 'diff') return v.cause !== CAUSE_REL && !!(table[v.cause] && table[v.cause]['칩'] === 'diff');
       if (fid === 'wait') return v.cause === '검토 대기';
       if (fid === 'rel') return v.cause === CAUSE_REL;
@@ -348,7 +366,6 @@
     });
   }
 
-  // 한 장면의 담보마다 판정, 표시, 필터 결과를 한 번에 계산한다
   const judgeCache = new Map();
   function judgeOf(g, c, sc) {
     const sig = `${c.baseId}|${sc.sig}`;
@@ -388,7 +405,6 @@
     });
   }
 
-
   function restoreStateSnap(rawStr) {
     const o = JSON.parse(rawStr);
     state.preset = o.preset;
@@ -405,17 +421,14 @@
     state.filter = o.filter ?? null;
   }
 
-
   function pushUndo() {
     const s = cloneStateSnap();
     if (undoStack.length && undoStack[undoStack.length - 1] === s) return;
     undoStack.push(s);
     if (undoStack.length > 40) undoStack.shift();
-    // 담보나 그룹 선택은 왼쪽 영역을 다시 그리지 않으므로 실행 취소 버튼 상태를 여기서 맞춘다
     syncLeftActive();
   }
 
-  // sel: 담보나 그룹 선택 항목. 선택은 바로 앞의 선택 항목을 바꾸고, 선택을 풀면 빠진다(탐색 경로가 지금 상태를 보이게)
   function recordTrail(label, sel) {
     const snap = cloneStateSnap();
     const last = trail[trail.length - 1];
@@ -429,21 +442,29 @@
     if (trail.length > 10) trail.shift();
   }
 
-  // 담보별 연결로 돌아오면 탐색 경로를 보기 이름과 지금 선택으로 맞춘다
   function syncCoverTrail() {
     let i = trail.length - 1;
     while (i > 0 && !(trail[i].label === t('grPresetCover') && !trail[i].sel)) i--;
     trail = trail.slice(0, i + 1);
     if (!trail.length) trail.push({ label: t('grPresetCover'), snap: cloneStateSnap(), sel: false });
     const g = ensureGraph();
-    if (state.selStd != null) recordTrail(g.N[state.selStd].l, true);
-    else if (state.selGroup && net.lay && net.lay.sc.groupMap.has(state.selGroup)) recordTrail(groupLines(net.lay.sc, net.lay.sc.groupMap.get(state.selGroup))[0], true);
+    if (state.selNode != null && state.selStd != null && g.N[state.selNode]) {
+      trail.push({ label: g.N[state.selStd].l, snap: JSON.stringify(Object.assign(JSON.parse(cloneStateSnap()), { selNode: null })), sel: true });
+      trail.push({ label: g.N[state.selNode].l, snap: cloneStateSnap(), sel: true });
+    } else if (state.selStd != null && g.N[state.selStd]) {
+      recordTrail(g.N[state.selStd].l, true);
+    } else if (state.selNode != null && g.N[state.selNode]) {
+      const nm = g.N[state.selNode].k === NK['종형'] ? fullVarName(g, state.selNode) : g.N[state.selNode].l;
+      recordTrail(nm, true);
+    } else if (state.selGroup) {
+      const sc = sceneOf(g, App.ctx());
+      if (sc.groupMap.has(state.selGroup)) recordTrail(groupLines(sc, sc.groupMap.get(state.selGroup))[0], true);
+    }
   }
 
   function dropSelTrail() {
     while (trail.length > 1 && trail[trail.length - 1].sel) trail.pop();
   }
-
 
   function initPresetState(presetName, c, keepHistory, varIdx) {
     const g = ensureGraph();
@@ -459,10 +480,8 @@
     state.selStd = null;
     state.selGroup = null;
     if (presetName === 'variant') {
-      // 보기 방식에서 고르면 기준 종형으로 시작한다(6절). 탐색 경로는 "종형 구성 > 종형명"(4.11)
       const vi = varIdx ?? g.byId.get(c.baseId) ?? (g.N.find(n => n.k === NK['종형'] && n.o === 'EPOST') || {}).i;
       if (state.varIdx !== vi) state.vf = { renew: null, main: false, dom: null, rev: false };
-      // 종형 구성에서 다른 종형으로 넘어가면 경로의 종형명만 바꾼다
       if (keepHistory && trail.length >= 2 && trail[trail.length - 2].label === t('grPresetVariant') && !trail[trail.length - 1].sel) trail.pop();
       state.varIdx = vi ?? null;
       recordTrail(t('grPresetVariant'));
@@ -474,23 +493,224 @@
       recordTrail(t('grPresetNews'));
       return;
     }
-    // 기본 보기 방식: 담보별 연결(보유 조합 그룹 네트워크, 3절)
     state.preset = 'cover';
     recordTrail(t('grPresetCover'));
   }
 
+  // ---------- 텍스트 측정 도구 ----------
+  const NET_FS = 13;
+  let measureCtx = null;
+  let measureFamily = '';
+  function textW(s, weight, fs) {
+    if (!measureCtx) {
+      measureCtx = document.createElement('canvas').getContext('2d');
+      measureFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
+    }
+    measureCtx.font = `${weight || 400} ${fs || NET_FS}px ${measureFamily}`;
+    return measureCtx.measureText(String(s)).width;
+  }
+  let lineMetrics = null;
+  function textAsc() { if (!lineMetrics) lineMetricsCalc(); return lineMetrics[0]; }
+  function textLineH() { if (!lineMetrics) lineMetricsCalc(); return lineMetrics[0] + lineMetrics[1]; }
+  function lineMetricsCalc() {
+    textW('가');
+    const m = measureCtx.measureText('가Ag');
+    const asc = m.fontBoundingBoxAscent || NET_FS * 0.9, desc = m.fontBoundingBoxDescent || NET_FS * 0.3;
+    lineMetrics = [asc, desc];
+  }
 
+  function fullVarName(g, vi) {
+    const n = g.N[vi];
+    return String((n.p && n.p['종형명']) || n.l || '');
+  }
+  const orgOf = code => (code === 'EPOST' ? t('grOurs') : orgLabel(code));
 
+  const VAR_LINE_MAX = 14;
+  function varNameLines(nm) {
+    if (nm.length <= VAR_LINE_MAX) return [nm];
+    let best = null;
+    let depth = 0;
+    for (let i = 0; i < nm.length; i++) {
+      const ch = nm[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === ' ') {
+        const a = nm.slice(0, i), b = nm.slice(i + 1);
+        if (!a || !b) continue;
+        const score = Math.max(a.length, b.length) + (depth > 0 ? 6 : 0);
+        if (!best || score < best[0]) best = [score, a, b];
+      }
+    }
+    if (!best) return [nm.slice(0, VAR_LINE_MAX - 1) + '…'];
+    const cut = s => (s.length > VAR_LINE_MAX + 4 ? s.slice(0, VAR_LINE_MAX + 3) + '…' : s);
+    return [cut(best[1]), cut(best[2])];
+  }
 
+  function rangeText(a, b) { return a === b ? fmt(a) : `${fmt(a)}~${fmt(b)}`; }
+  function groupLines(sc, grp) {
+    const n = grp.members.length;
+    const line2 = grp.cls === 'peer' ? t('grGrpCntMissTpl', { n: fmt(n), miss: App.label('우체국에 없음') }) : t('grGrpCntTpl', { n: fmt(n) });
+    let line1 = '';
+    if (grp.bin) {
+      const np = sc.nPeer, h = Math.ceil(np / 2);
+      line1 = grp.bin === 'only' ? t('grGrpOnly')
+        : grp.bin === 'all' ? t('grGrpAll')
+          : grp.bin === 'few' ? t('grBinOursTpl', { rng: rangeText(1, h - 1) })
+            : grp.bin === 'many' ? t('grBinOursTpl', { rng: rangeText(h, np - 1) })
+              : grp.bin === 'p-all' ? t('grBinPeerAllTpl', { n: fmt(np) })
+                : grp.bin === 'p-many' ? t('grBinPeerTpl', { rng: rangeText(h, np - 1) })
+                  : grp.bin === 'p-few' ? t('grBinPeerTpl', { rng: rangeText(2, h - 1) })
+                    : t('grBinPeerOne');
+    } else {
+      const slots = grp.slots;
+      if (grp.cls === 'only') line1 = t('grGrpOnly');
+      else if (slots.length === sc.types.length) line1 = t('grGrpAll');
+      else if (slots.length === 1) line1 = t('grGrpOneTpl', { org: orgOf(sc.codes[slots[0]]) });
+      else line1 = t('grGrpManyTpl', { orgs: slots.map(s => orgOf(sc.codes[s])).join(', ') });
+    }
+    return [line1, line2];
+  }
 
+  const f1 = v => Math.round(v * 100) / 100;
+  const MARK_KEY = { sole: 'grMkSole', 'peer-rel': 'grMkPeerRel', 'ours-wide': 'grMkOursWide', 'ours-part': 'grMkOursPart', wait: 'grMkWait' };
+  const CLS_KEY = { only: 'grClsOnly', shared: 'grClsShared', peer: 'grClsPeer' };
+  const stdNames = ids => ids.map(id => { const ni = ensureGraph().byId.get(id); return ni != null ? ensureGraph().N[ni].l : id; }).join(', ');
 
+  function markLines(g, c, sc, jdMap, si) {
+    const jd = jdMap.get(si), it = sc.info.get(si);
+    const out = [];
+    jd.marks.forEach(m => {
+      if (m === 'ours-wide' || m === 'ours-part') {
+        const covs = txt.josa(stdNames(jd.cov.oursRel[1] || []), '으로');
+        out.push(t(m === 'ours-wide' ? 'grMkOursWideTpl' : 'grMkOursPartTpl', { covs }));
+      } else if (m === 'wait') {
+        it.per.forEach(x => {
+          const a = +(x.e.p['매핑검수대기급부수'] || 0), b = +(x.e.p['추출검수대기급부수'] || 0);
+          const parts = [];
+          if (a) parts.push(t('grWaitMapTpl', { n: fmt(a) }));
+          if (b) parts.push(t('grWaitExtTpl', { n: fmt(b) }));
+          if (parts.length) out.push(`${orgOf(x.code)} ${parts.join(', ')}`);
+        });
+      } else out.push(t(MARK_KEY[m]));
+    });
+    return out;
+  }
 
+  function verdictChips(jdMap, si) {
+    const jd = jdMap.get(si);
+    if (!jd || !jd.cov) return [];
+    return jd.cov.pv.filter(x => x.v).map(x => [x.v.kind, `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])} ${App.cover.chipText(x.v)}`]);
+  }
 
+  function markGlyph(m, r) {
+    const d = r * 0.7071;
+    const bg = (cx, cy, br) => `<circle class="gr-mk gr-mk-bg" cx="${cx}" cy="${cy}" r="${br}"/>`;
+    if (m === 'sole' || m === 'peer-rel') {
+      const cx = f1(d + 1), cy = f1(-d - 1), h = 4.24;
+      return bg(cx, cy, 5.2) + `<path class="gr-mk gr-mk-${m}" d="M${cx} ${f1(cy - h)}L${f1(cx + h)} ${cy}L${cx} ${f1(cy + h)}L${f1(cx - h)} ${cy}Z"/>`;
+    }
+    if (m === 'ours-wide') return bg(f1(d + 1), f1(d + 1), 4.4) + `<circle class="gr-mk gr-mk-wide" cx="${f1(d + 1)}" cy="${f1(d + 1)}" r="3"/>`;
+    if (m === 'ours-part') {
+      const cx = f1(d + 1), cy = f1(d + 1);
+      return bg(cx, cy, 4.4) + `<circle class="gr-mk gr-mk-part-o" cx="${cx}" cy="${cy}" r="3"/><path class="gr-mk gr-mk-part-f" d="M${cx} ${f1(cy - 3)}A3 3 0 0 0 ${cx} ${f1(cy + 3)}Z"/>`;
+    }
+    return '';
+  }
 
+  function domCountText(g, members) {
+    const cnt = new Map();
+    members.forEach(si => { const d = domOf(g, si); cnt.set(d, (cnt.get(d) || 0) + 1); });
+    return domOrder(g).filter(d => cnt.get(d)).map(d => `${d} ${fmt(cnt.get(d))}`).join(', ');
+  }
 
+  function netRelEdges(g, sc, si) {
+    const out = [];
+    (g.stdRels.get(si) || []).forEach(rl => { if (sc.info.has(rl.other)) out.push({ e: g.E[rl.e], other: rl.other }); });
+    return out;
+  }
 
+  function evidenceEdges(g, sc, jdAll, si) {
+    const jd = jdAll.per.get(si);
+    if (!jd || !jd.cov) return [];
+    let targets = [];
+    if (jd.marks.includes('ours-wide') || jd.marks.includes('ours-part')) targets = jd.cov.oursRel[1] || [];
+    else if (jd.marks.includes('peer-rel')) {
+      jd.cov.pv.forEach(x => { if (x.v && x.v.cause === CAUSE_REL) { const pr = jd.cov.peerRel(x.peer); if (pr) targets = targets.concat(pr[1] || []); } });
+    }
+    const out = new Set();
+    targets.forEach(id => {
+      const ti = g.byId.get(id);
+      if (ti == null || !sc.info.has(ti)) return;
+      const direct = (g.stdRels.get(si) || []).find(rl => rl.other === ti);
+      if (direct) { out.add(direct.e); return; }
+      for (const rl of (g.stdRels.get(si) || [])) {
+        if (!sc.info.has(rl.other)) continue;
+        const second = (g.stdRels.get(rl.other) || []).find(r2 => r2.other === ti);
+        if (second) { out.add(rl.e); out.add(second.e); break; }
+      }
+    });
+    return Array.from(out).map(ei => g.E[ei]);
+  }
 
+  let recIdx = null;
+  function recBensOf(g, sid) {
+    if (!recIdx) {
+      recIdx = new Map();
+      g.N.forEach(n => {
+        const r = n.k === NK['급부'] && n.p ? n.p['추천표준담보ID'] : null;
+        if (!r) return;
+        if (!recIdx.has(r)) recIdx.set(r, []);
+        recIdx.get(r).push(n.i);
+      });
+    }
+    return recIdx.get(sid) || [];
+  }
 
+  function edgeIdx(g, s, t2, ekName) {
+    const ek = EK[ekName];
+    const a = (g.adj[s] || []).find(x => x.isOut && x.j === t2 && x.ek === ek);
+    return a ? a.e : null;
+  }
+
+  function chainOf(g, vi, si) {
+    const byR = new Map();
+    const add = (ben, rec) => (g.benRiders.get(ben) || []).forEach(ri => {
+      if (!(g.riderVars.get(ri) || []).includes(vi)) return;
+      let a = byR.get(ri);
+      if (!a) { a = []; byR.set(ri, a); }
+      if (!a.some(x => x.b === ben)) a.push({ b: ben, rec });
+    });
+    (g.stdBens.get(si) || []).forEach(({ ben }) => add(ben, false));
+    recBensOf(g, g.N[si].id).forEach(ben => { if (!(g.benStds.get(ben) || []).some(x => x.std === si)) add(ben, true); });
+    return Array.from(byR.keys()).sort((a, b) => a - b).map(ri => ({ ri, bens: byR.get(ri).sort((x, y) => x.b - y.b) }));
+  }
+
+  function varHasStd(g, vi, si) {
+    return chainOf(g, vi, si).some(rc => rc.bens.some(b => !b.rec));
+  }
+
+  function filterSetOf(sc, jd) {
+    const f = state.filter;
+    if (!f) return null;
+    const out = new Set();
+    sc.stds.forEach(si => {
+      const it = sc.info.get(si);
+      if (f.startsWith('f:') && jd.per.get(si).hits.has(f.slice(2))) out.add(si);
+      else if (f.startsWith('cls:') && it.cls === f.slice(4)) out.add(si);
+      else if (f.startsWith('dom:') && it.dom === f.slice(4)) out.add(si);
+    });
+    return out;
+  }
+
+  function domSorted(g, sis) {
+    const doms = domOrder(g);
+    return sis.slice().sort((a, b) => {
+      const da = doms.indexOf(domOf(g, a)), db = doms.indexOf(domOf(g, b));
+      return (da < 0 ? 99 : da) - (db < 0 ? 99 : db) || a - b;
+    });
+  }
+
+  // ---------- 왼쪽 영역 및 범례 ----------
   function renderLeftZone(leftEl) {
     if (!leftEl) return;
     const presets = [
@@ -525,7 +745,6 @@
     syncLeftMore();
   }
 
-  // ---------- 왼쪽 범례: 접기와 펼치기, 지금 그려진 기호와 선만 보이기(2차 개선) ----------
   let legOpen = true;
   function legendBlockHTML(body) {
     return `<div class="gr-legend${legOpen ? '' : ' is-closed'}" id="gr-legend">
@@ -533,48 +752,49 @@
       <div class="gr-lg-body" id="gr-legend-body"${legOpen ? '' : ' hidden'}>${body}</div>
     </div>`;
   }
-  // 지금 보기와 선택 상태에서 화면에 그리는 기호와 선의 목록. 범례는 이 목록에 든 것만 보인다.
-  // 담보별 연결은 상태(배치, 비교 결과, 선택, 펼침)에서 계산하고, netSVG 와 hotEdgesHTML, expEdgesHTML 이 그리는 규칙과 같아야 한다.
-  // 종형 구성은 그려진 SVG 에서 찾는다. 담보 원의 표시 기호를 그리는 규칙을 바꾸면 여기의 marks 도 같이 고친다.
+
+  function swatchSVG(inner) {
+    return `<svg class="gr-sw" width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">${inner}</svg>`;
+  }
+
+  function prismSwatchSVG(role) {
+    if (role === 'gold') {
+      return swatchSVG('<polygon points="4,12 10,8 18,10 12,14" fill="var(--gold)" stroke="var(--gold-line)" stroke-width="1"/><polygon points="4,12 4,6 10,2 10,8" fill="var(--gold-open)" stroke="var(--gold-line)" stroke-width="1"/><polygon points="10,2 18,4 18,10 10,8" fill="var(--gold)" stroke="var(--gold-line)" stroke-width="1"/>');
+    }
+    if (role === 'red') {
+      return swatchSVG('<polygon points="4,14 10,11 16,13 10,16" fill="var(--red)" stroke="var(--red-deep)" stroke-width="1"/><polygon points="4,14 4,7 10,4 10,11" fill="var(--red-hi)" stroke="var(--red-deep)" stroke-width="1"/><polygon points="16,4 19,7 16,10 13,7" fill="var(--red)" stroke="#fff" stroke-width=".9"/>');
+    }
+    return swatchSVG('<polygon points="4,13 10,9 18,11 12,15" fill="var(--neutral-pil)" stroke="var(--ink-0)" stroke-width="1"/><polygon points="4,13 4,7 10,3 10,9" fill="var(--slate-solid)" stroke="var(--ink-0)" stroke-width="1"/><polygon points="10,3 18,5 18,11 10,9" fill="var(--neutral-pil)" stroke="var(--ink-0)" stroke-width="1"/>');
+  }
+
   function legendDrawn(g, c) {
     if (state.preset === 'cover') {
-      const lay = net.lay && net.lay.sc === sceneOf(g, c) ? net.lay : null;
-      const sc = lay ? lay.sc : sceneOf(g, c);
-      const jd = lay ? lay.jd : judgeOf(g, c, sc);
+      const sc = sceneOf(g, c);
+      const jd = judgeOf(g, c, sc);
       const doms = domOrder(g);
       const dIdx = si => { const i = doms.indexOf(sc.info.get(si).dom); return i < 0 ? 4 : Math.min(i, 4); };
-      // 요청 43 5번: 실제로 그려지는 규칙(tab6.css 의 .gr-mk, .is-keep, .is-on)과 같게 계산한다. 호버는 일시적이라 넣지 않는다.
-      // 선택 강조(.is-keep)가 있으면 그 노드(그룹 선택은 그룹의 담보, 담보 선택은 focusSets 의 노드)의 표시 기호만,
-      // 선택이 없으면 필터 대상(.is-on, 선택이 없을 때만 is-flt)의 표시 기호만 보인다. 검수 대기(점선 테두리)는 늘 그려진다.
       const si = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
-      const gk = state.selGroup && sc.groupMap.has(state.selGroup) ? state.selGroup : null;
-      const fs = lay && (si != null || gk) ? focusSets(g, lay, si != null ? { t: 'std', si } : { t: 'group', key: gk }) : null;
-      const fset = lay && !fs && state.filter ? filterSet(g, lay) : null;
-      const shown = fs ? fs.nodes : fset;
-      const anyMark = !!state.filter || si != null || !!gk;
+      const fset = filterSetOf(sc, jd);
       const marks = new Set();
-      sc.stds.forEach(s => jd.per.get(s).marks.forEach(m => { if (m === 'wait' || (lay ? shown && shown.has(s) : anyMark)) marks.add(m); }));
-      const edges = new Set();
-      const ex = lay && si != null && net.ex && net.ex.si === si ? net.ex : null;
-      // 번들 엣지는 담보를 펼치면(is-exp) 보이지 않는다(tab6.css 의 요청 43 5번)
-      if ((!lay || lay.bundles.length) && !ex) edges.add('bundle');
-      if (lay && si != null) {
-        if (!ex) edges.add('held');
-        netRelEdges(g, sc, si).map(x => x.e).concat(evidenceEdges(g, lay, si)).forEach(e => edges.add(e.p['관계'] === '통합' ? 'rel-uni' : 'rel-inc'));
-        // 펼친 담보의 선은 종류와 관계없이 모두 빨강 선택 강조선(.gr-e-sum)으로 그려진다
-        if (ex && ex.edges.length) edges.add('sel');
-      } else if (lay && gk) {
-        // 그룹 선택: 그 그룹과 회사 앵커를 잇는 번들 엣지를 빨강으로(.is-ssel)
-        if (lay.bundles.some(b => b.key === gk)) edges.add('sel');
-      } else if (state.selNode != null && g.N[state.selNode] && g.N[state.selNode].k === NK['종형']) edges.add('held');
-      // 노드: 회사 종형(이중 원)은 늘, 회사별 요약 노드는 담보를 선택해 펼쳤을 때
-      const nodes = new Set(['anchor']);
-      if (ex && ex.nodes.length) nodes.add('sum');
-      // 번호 상자와 지시선은 번호 방식으로 그렸을 때만, 필터 대상의 굵은 테두리는 필터가 선택 없이 켜져 있을 때만
-      const cs = net.callShown;
-      const call = !!(cs && cs.mode === 'num' && cs.items && cs.items.length);
-      const fltOn = !!(fset && fset.size);
-      return { cls: new Set(sc.groups.map(grp => grp.cls)), dom: new Set(sc.stds.map(dIdx)), marks, ring: sc.nPeer > 3, edges, nodes, call, fltOn };
+      sc.stds.forEach(s => jd.per.get(s).marks.forEach(m => {
+        if (m === 'wait' || si === s || (fset && fset.has(s))) marks.add(m);
+      }));
+      const edges = new Set([cam.bundleMode === 'bundle' ? 'bundle' : 'held']);
+      if (si != null) {
+        edges.add('sel');
+        netRelEdges(g, sc, si).map(x => x.e).concat(evidenceEdges(g, sc, jd, si)).forEach(e => edges.add(e.p['관계'] === '통합' ? 'rel-uni' : 'rel-inc'));
+      } else if (state.selNode != null) {
+        edges.add('sel');
+      }
+      const clsSet = new Set();
+      sc.stds.forEach(s => clsSet.add(sc.info.get(s).cls));
+      return {
+        cls: clsSet,
+        dom: new Set(sc.stds.map(dIdx)),
+        marks,
+        edges,
+        fltOn: !!(fset && fset.size && si == null),
+      };
     }
     if (state.preset === 'news') {
       const lay = alt.lay && alt.lay.kind === 'mk' ? alt.lay : null;
@@ -591,20 +811,61 @@
     }
     const svg = lastCenterEl && lastCenterEl.querySelector('#gr-vt-svg');
     const has = sel => (svg ? !!svg.querySelector(sel) : true);
-    return { rider: has('.gr-v-r'), ben: has('.gr-v-b'), mwait: has('.gr-v.is-mwait'), wait: has('.gr-v.is-wait'), newrev: has('.gr-v-newrev'), link: has('.gr-v-link'),
-      more: has('.gr-vmore'), inc: has('.gr-ve-inc'), map: has('.gr-ve-map'), relInc: has('.gr-e-rel-inc'), relUni: has('.gr-e-rel-uni'), cons: has('.gr-ve-cons') };
+    return {
+      rider: has('.gr-v-r'), ben: has('.gr-v-b'), mwait: has('.gr-v.is-mwait'), wait: has('.gr-v.is-wait'),
+      newrev: has('.gr-v-newrev'), link: has('.gr-v-link'), more: has('.gr-vmore'),
+      inc: has('.gr-ve-inc'), map: has('.gr-ve-map'), relInc: has('.gr-e-rel-inc'), relUni: has('.gr-e-rel-uni'), cons: has('.gr-ve-cons'),
+    };
   }
+
+  function legendItemsHTML(g, clickable, _ring, drawn) {
+    const doms = domOrder(g).slice(0, 5);
+    const on = (set, k) => !drawn || (drawn[set] && drawn[set].has(k));
+    const btn = (f, sw, label) => (clickable
+      ? `<button type="button" class="gr-lg-it${state.filter === f ? ' is-on' : ''}" data-gr-filter="${esc(f)}" aria-pressed="${state.filter === f}">${sw}<span>${esc(label)}</span></button>`
+      : `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`);
+    const row = (sw, label) => `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`;
+
+    const cls = [
+      ['only', t('grClsOnly'), 'gold'],
+      ['shared', t('grClsShared'), 'slate'],
+      ['peer', t('grClsPeer'), 'red'],
+    ].filter(([k]) => on('cls', k)).map(([k, nm, role]) => btn('cls:' + k, prismSwatchSVG(role), nm)).join('');
+
+    const nodes = [
+      row(swatchSVG('<rect x="4" y="4" width="14" height="10" fill="var(--panel-t)" stroke="var(--gold-line)" stroke-width="1.8"/><rect x="8" y="7" width="6" height="4" fill="var(--red)"/>'), t('grLgL1Node')),
+      row(swatchSVG('<polygon points="11,2 19,9 11,16 3,9" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.4"/>'), t('grLgL3Node')),
+    ].join('');
+
+    const dom = doms.map((d, i) => [d, i]).filter(([, i]) => on('dom', i))
+      .map(([d, i]) => btn('dom:' + d, swatchSVG(`<rect class="gr-n-c" x="5" y="3" width="12" height="12" style="fill:var(--gr-dom-${i})"/>`), d)).join('');
+
+    const mk = [
+      ['wait', swatchSVG('<rect x="5" y="3" width="12" height="12" fill="none" stroke="var(--ink-0)" stroke-width="1.5" stroke-dasharray="2.5 2"/>'), t('grMkWait')],
+    ].filter(([m]) => on('marks', m)).map(([, sw, nm]) => row(sw, nm)).join('')
+      + (!drawn || drawn.fltOn ? row(swatchSVG('<rect x="4" y="3" width="14" height="12" fill="var(--gold-soft)" stroke="var(--ink-0)" stroke-width="2.2"/>'), t('grLgFltOn')) : '');
+
+    const edges = [
+      ['bundle', '<path class="gr-e gr-e-bundle" d="M2,14 C9,14 9,4 20,4" stroke-width="2.2"/>', t('grLgBundle')],
+      ['held', '<path class="gr-e gr-e-held" d="M2,13 C8,13 14,5 20,5"/>', t('grLgHeldOne')],
+      ['rel-inc', '<path class="gr-e gr-e-rel gr-e-rel-inc" d="M2,13 Q11,3 20,13"/>', t('grLgRelInc')],
+      ['rel-uni', '<path class="gr-e gr-e-rel gr-e-rel-uni" d="M2,13 Q11,3 20,13"/>', t('grLgRelUni')],
+      ['sel', '<path class="gr-e gr-lg-sel" d="M2,13 C9,13 13,5 20,5"/>', t('grLgSelEdge')],
+    ].filter(([k]) => on('edges', k)).map(([, sw, nm]) => row(swatchSVG(sw), nm)).join('');
+
+    const sec = (cls2, head, items) => (items ? `<div class="gr-lg-sec${cls2}"><span class="gr-lg-h">${esc(head)}</span>${items}</div>` : '');
+    return sec('', t('grLgCls'), cls) + sec('', t('grPrismHead'), nodes) + sec(' is-2col', t('grPropDomain'), dom) + sec('', t('grLgMark'), mk) + sec(' is-2col', t('grLgEdgeHead'), edges);
+  }
+
   function legendBodyHTML(g, c) {
     const drawn = legendDrawn(g, c);
     if (state.preset === 'cover') {
       const sc = sceneOf(g, c);
-      const sig = sceneTypes(g, c).join(',');
-      const note = basis.noteSig === sig ? `<p class="gr-lg-note" role="status">${esc(t('grBasisNote'))}</p>` : '';
-      return note + legendItemsHTML(g, true, sc.nPeer > 3, drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
+      return legendItemsHTML(g, true, sc.nPeer > 3, drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
     }
     return altLegendHTML(g, drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
   }
-  // 선택이나 그리기가 끝난 뒤 범례 내용을 지금 그려진 것에 맞춘다(바뀐 경우에만 다시 쓴다)
+
   let legendRaf = 0;
   function syncLegend() {
     if (legendRaf) return;
@@ -623,7 +884,7 @@
       syncLeftMore();
     });
   }
-  // 왼쪽 패널 아래로 더 있는 내용이 있으면 아래쪽에 안내 줄을 보인다
+
   function syncLeftMore() {
     const zl = lastLeftEl;
     const more = zl && zl.querySelector('.gr-left-more');
@@ -631,9 +892,9 @@
     const rest = zl.scrollHeight - zl.clientHeight - zl.scrollTop;
     more.hidden = !(innerWidth >= 1000 && rest > 4);
   }
+
   function syncLegBtn() {
     document.querySelectorAll('[data-legend="graph"]').forEach(b => {
-      // 왼쪽 범례의 접기 버튼과 같은 동작이므로 같은 문구(범례 접기, 범례 펼치기)를 툴팁으로 보인다
       if (App.state.tab === 'graph' && innerWidth >= 1000) {
         b.setAttribute('aria-expanded', String(legOpen));
         b.setAttribute('aria-controls', 'gr-legend-body');
@@ -645,6 +906,7 @@
       }
     });
   }
+
   function setLegOpen(v, reveal) {
     legOpen = v;
     const box = lastLeftEl && lastLeftEl.querySelector('#gr-legend');
@@ -660,6 +922,7 @@
     syncLegBtn();
     syncLeftMore();
   }
+
   let legObs = null;
   function watchLegBtn() {
     const bar = document.getElementById('th-act-btns');
@@ -667,7 +930,7 @@
     legObs = new MutationObserver(syncLegBtn);
     legObs.observe(bar, { childList: true });
   }
-  // 오른쪽 위 "범례" 버튼: 관계 그래프 탭(1,000px 이상)에서는 왼쪽 범례를 펼치고 접는다. 1,000px 미만은 왼쪽 범례가 없으므로 지금처럼 창으로 보인다
+
   window.addEventListener('click', e => {
     if (App.state.tab !== 'graph' || innerWidth < 1000) return;
     const b = e.target.closest && e.target.closest('[data-legend="graph"]');
@@ -686,55 +949,40 @@
     return `<nav class="gr-trail" aria-label="${esc(t('grTrailLabel'))}"><span class="gr-trail-k">${esc(t('grTrailLabel'))}</span>${trailHTML}</nav>`;
   }
 
-  // 담보별 연결 화면: 캐시한 배치가 있으면 바로, 없으면 계산한 뒤 그린다(3.12)
-  function rerenderNet(g, c) {
-    renderedEdges = new Map();
-    const isNarrow = innerWidth < 1000;
-    const old = lastCenterEl.querySelector('#gr-net');
-    if (isNarrow) {
-      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-nl">${netNarrowHTML(g, c)}</div></div>`;
-      net.lay = null;
-      syncLeftActive();
-      return;
-    }
-    const nav = lastCenterEl.querySelector('#gr-stage-root > .gr-trail');
-    if (old && nav) nav.outerHTML = trailNavHTML();
-    else lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-net" id="gr-net"></div></div>`;
-    const host = lastCenterEl.querySelector('#gr-net');
-    host.classList.remove('is-scroll');
-    alt.lay = null;
-    // 탭 전환 중이라 가운데 영역의 크기가 아직 잡히지 않았으면 다음 프레임에 다시 잰다
-    const [W, H] = netArea(host);
-    if (W < 200 || H < 200) {
-      if ((net.retry = (net.retry || 0) + 1) < 30) requestAnimationFrame(() => { if (App.state.tab === 'graph' && state.preset === 'cover') rerenderGraph(false); });
-      return;
-    }
-    net.retry = 0;
-    net.W = W; net.H = H;
-    syncLeftActive();
-    const key = layoutKey(g, c, W, H);
-    const draw = lay => {
-      if (!lastCenterEl || !lastCenterEl.contains(host) || App.state.tab !== 'graph' || state.preset !== 'cover') return;
-      if (layoutKey(ensureGraph(), App.ctx(), net.W, net.H) !== key) return;
-      net.hover = null;
-      // 조건이 바뀌었으면(같은 그래프 영역 크기) 지금 보이는 위치에서 새 위치로 옮긴다(4.9). 리사이즈는 트랜지션 없이
-      const prevSvg = host.querySelector('#gr-net-svg');
-      const prevLay = net.lay;
-      // 종형 구성에서 돌아오면 가운데 상자와 바깥 타원의 표준담보에서 출발한다(4.4, 6절 14번)
-      const vtSvg = host.querySelector('#gr-vt-svg');
-      const prev = vtSvg ? (moveDur() ? capturePosVt(vtSvg, lay) : null)
-        : prevSvg && prevLay && prevLay !== lay && prevLay.W === lay.W && prevLay.H === lay.H && layoutKeyOf(prevLay) !== layoutKeyOf(lay) ? capturePos(prevSvg) : null;
-      endMove();
-      if (prev && moveDur()) net.moving = true;
-      renderNetInto(host, lay);
-      if (net.moving && !startMove(host.querySelector('#gr-net-svg'), prev, lay)) { net.moving = false; applyNetState(); }
-      requestAnimationFrame(() => App.updateSelLink(false));
-      syncLegend();
-      if (!lay.fontsOk && document.fonts) document.fonts.ready.then(() => { if (state.preset === 'cover') rerenderGraph(false); });
-      warmLayouts(W, H);
-    };
-    if (layoutCache.has(key) || !old || !host.firstChild) draw(layoutSync(g, c, W, H));
-    else layoutChunked(g, c, W, H, draw);
+  function camBarHTML() {
+    const cm = cam.mode;
+    const bm = cam.bundleMode;
+    return `<div class="gr-cam-bar" id="gr-cam-bar" role="toolbar" aria-label="${esc(t('grCamBarAria'))}">
+      <div class="gr-cam-grp" role="group">
+        <button type="button" class="gr-cam-btn${cm === 'iso' ? ' is-on' : ''}" data-gr-cam="iso" aria-pressed="${cm === 'iso'}">${esc(t('grCamIso'))}</button>
+        <button type="button" class="gr-cam-btn${cm === 'front' ? ' is-on' : ''}" data-gr-cam="front" aria-pressed="${cm === 'front'}">${esc(t('grCamFront'))}</button>
+        <button type="button" class="gr-cam-btn${cm === 'side' ? ' is-on' : ''}" data-gr-cam="side" aria-pressed="${cm === 'side'}">${esc(t('grCamSide'))}</button>
+        <button type="button" class="gr-cam-btn" data-gr-cam="reset">${esc(t('grCamReset'))}</button>
+      </div>
+      <span class="gr-cam-sep" aria-hidden="true"></span>
+      <div class="gr-cam-grp" role="group">
+        <button type="button" class="gr-cam-btn${bm === 'bundle' ? ' is-on' : ''}" data-gr-bundle-mode="bundle" aria-pressed="${bm === 'bundle'}">${esc(t('grBundleOn'))}</button>
+        <button type="button" class="gr-cam-btn${bm === 'curve' ? ' is-on' : ''}" data-gr-bundle-mode="curve" aria-pressed="${bm === 'curve'}">${esc(t('grBundleOff'))}</button>
+      </div>
+      <span class="gr-cam-hint">${esc(t('grCamHint'))}</span>
+    </div>`;
+  }
+
+  function syncCamBar() {
+    const bar = lastCenterEl && lastCenterEl.querySelector('#gr-cam-bar');
+    if (!bar) return;
+    bar.querySelectorAll('[data-gr-cam]').forEach(btn => {
+      const m = btn.dataset.grCam;
+      if (m === 'reset') return;
+      const on = cam.mode === m;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    bar.querySelectorAll('[data-gr-bundle-mode]').forEach(btn => {
+      const on = cam.bundleMode === btn.dataset.grBundleMode;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
   }
 
   function syncLeftActive() {
@@ -768,777 +1016,1988 @@
           if (off) { btn.setAttribute('aria-disabled', 'true'); btn.title = t('grFilterZeroTip'); } else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('title'); }
         }
       });
-      // 필터를 바꾸면 그려진 표시 기호가 달라지므로 범례도 맞춘다
       syncLegend();
     }
   }
 
-  function rerenderGraph(animate) {
-    const g = ensureGraph();
-    if (!lastCenterEl) return;
-    if (edgeDrawRaf) { cancelAnimationFrame(edgeDrawRaf); edgeDrawRaf = 0; }
-    hoveredEdgeEl = null;
-    const curC = App.ctx();
-    if (state.preset === 'cover') { rerenderNet(g, curC); return; }
-    renderAltView(g, curC, animate);
-  }
+  // =========================================================================
+  // 1. 주력 보기: 담보별 연결 (3D 뉴럴 텐서 슬래브 & 광섬유 번들 엔진)
+  // =========================================================================
+  const X_SPAN = 435;
+  const L2_HALF_Y = 204;
+  const L2_HALF_Z = 185;
+  const FOV_DIST = 1520;
 
-
-  function restoreGraphNodeFocus(ni) {
-    if (ni == null || !lastCenterEl) return;
-    state.focusNode = ni;
-    const svg = altSvg();
-    const target = svg ? svg.querySelector(`[data-gr-idx="${ni}"]`) : lastCenterEl.querySelector(`.gr-nl-it[data-gr-idx="${ni}"]`);
-    if (svg && target) setRoving(svg, target);
-    if (target) { try { target.focus({ preventScroll: true }); } catch (e) { /* */ } }
-  }
-
-
-
-  // ---------- 담보별 연결: 보유 조합 그룹 네트워크(3절) ----------
-  // 앵커(종형) 고정, 1단계 그룹 원 배치, 2단계 그룹 안 포스 배치. 난수 없이 FNV-1a 해시 지터만 쓴다(3.12)
-  const NET_MARGIN = 20;
-  const NET_GROUP_GAP = 14;
-  const NET_FS = 13;
-  const NET_ITERS = 300;
-  const net = {
-    lay: null,          // 지금 그린 배치
-    W: 0, H: 0,
-    hover: null,        // { t: 'std'|'anchor'|'group', id }
-    pending: 0,         // 조각 계산 중인 요청 번호
-    warmT: 0,
+  const tensor = {
+    canvas: null,
+    ctx2d: null,
+    proxy: null,
+    W: 0,
+    H: 0,
+    dpr: 1,
+    lay: null,
+    prevPos: null,
+    morphStart: 0,
+    morphDur: 0,
+    raf: 0,
+    hover: null,      // { kind: 'std'|'l1'|'l3Hub'|'l3Node'|'l3More'|'domHead'|'edge', ... }
+    kbCursor: null,   // { kind, id }
+    drag: null,
+    suppressClick: false,
+    pulseUntil: 0,
+    themeCache: null,
+    themeSig: '',
+    lastDrawnLabels: [],
+    lastDrawnHeaders: [],
+    lastScale: 1,
+    ms: 0,
     resizeT: 0,
+    retry: 0,
   };
-  const layoutCache = new Map();
 
-  function fnv1a(str) {
-    let h = 0x811C9DC5;
-    const bytes = new TextEncoder().encode(str);
-    for (let i = 0; i < bytes.length; i++) {
-      h ^= bytes[i];
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h >>> 0;
-  }
-  const hashUnit = (key, salt) => fnv1a(salt + ':' + key) / 4294967296;
-
-  let measureCtx = null;
-  let measureFamily = '';
-  function textW(s, weight) {
-    if (!measureCtx) {
-      measureCtx = document.createElement('canvas').getContext('2d');
-      measureFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
-    }
-    measureCtx.font = `${weight || 400} ${NET_FS}px ${measureFamily}`;
-    return measureCtx.measureText(String(s)).width;
-  }
-  // 실제 글꼴의 줄 높이(getBBox 와 같은 fontBoundingBox)
-  let lineMetrics = null;
-  function textAsc() { if (!lineMetrics) lineMetricsCalc(); return lineMetrics[0]; }
-  function textLineH() { if (!lineMetrics) lineMetricsCalc(); return lineMetrics[0] + lineMetrics[1]; }
-  function lineMetricsCalc() {
-    textW('가');
-    const m = measureCtx.measureText('가Ag');
-    const asc = m.fontBoundingBoxAscent || NET_FS * 0.9, desc = m.fontBoundingBoxDescent || NET_FS * 0.3;
-    lineMetrics = [asc, desc];
-  }
-  const fontsReady = () => !document.fonts || document.fonts.status === 'loaded';
-
-  function fullVarName(g, vi) {
-    const n = g.N[vi];
-    return String((n.p && n.p['종형명']) || n.l || '');
-  }
-  const orgOf = code => (code === 'EPOST' ? t('grOurs') : orgLabel(code));
-
-  // 앵커 이름표의 종형명: 14자를 넘으면 자료의 종형명을 줄이지 않고 두 줄로 나눈다(3차 개선 6번).
-  // 띄어쓰기 자리 가운데 두 줄 중 긴 줄이 가장 짧아지는 곳에서 나누되, 괄호 안에서 나누는 자리는 6자만큼 덜 고른다
-  const VAR_LINE_MAX = 14;
-  function varNameLines(nm) {
-    if (nm.length <= VAR_LINE_MAX) return [nm];
-    let best = null;
-    let depth = 0;
-    for (let i = 0; i < nm.length; i++) {
-      const ch = nm[i];
-      if (ch === '(') depth += 1;
-      else if (ch === ')') depth = Math.max(0, depth - 1);
-      else if (ch === ' ') {
-        const a = nm.slice(0, i), b = nm.slice(i + 1);
-        if (!a || !b) continue;
-        const score = Math.max(a.length, b.length) + (depth > 0 ? 6 : 0);
-        if (!best || score < best[0]) best = [score, a, b];
-      }
-    }
-    if (!best) return [nm.slice(0, VAR_LINE_MAX - 1) + '…'];
-    const cut = s => (s.length > VAR_LINE_MAX + 4 ? s.slice(0, VAR_LINE_MAX + 3) + '…' : s);
-    return [cut(best[1]), cut(best[2])];
-  }
-  function anchorLines(g, sc, slot) {
-    const vi = sc.types[slot];
-    if (slot === 0) return [t('grBaseAnchorTpl', { org: t('grOurs') })].concat(varNameLines(fullVarName(g, vi)));
-    if (sc.nPeer > 3) return [orgOf(sc.codes[slot])];
-    return [orgOf(sc.codes[slot])].concat(varNameLines(fullVarName(g, vi)));
-  }
-
-  // 그룹 라벨 두 행(11절)
-  function rangeText(a, b) { return a === b ? fmt(a) : `${fmt(a)}~${fmt(b)}`; }
-  function groupLines(sc, grp) {
-    const n = grp.members.length;
-    const line2 = grp.cls === 'peer' ? t('grGrpCntMissTpl', { n: fmt(n), miss: App.label('우체국에 없음') }) : t('grGrpCntTpl', { n: fmt(n) });
-    let line1 = '';
-    if (grp.bin) {
-      const np = sc.nPeer, h = Math.ceil(np / 2);
-      line1 = grp.bin === 'only' ? t('grGrpOnly')
-        : grp.bin === 'all' ? t('grGrpAll')
-          : grp.bin === 'few' ? t('grBinOursTpl', { rng: rangeText(1, h - 1) })
-            : grp.bin === 'many' ? t('grBinOursTpl', { rng: rangeText(h, np - 1) })
-              : grp.bin === 'p-all' ? t('grBinPeerAllTpl', { n: fmt(np) })
-                : grp.bin === 'p-many' ? t('grBinPeerTpl', { rng: rangeText(h, np - 1) })
-                  : grp.bin === 'p-few' ? t('grBinPeerTpl', { rng: rangeText(2, h - 1) })
-                    : t('grBinPeerOne');
-    } else {
-      const slots = grp.slots;
-      if (grp.cls === 'only') line1 = t('grGrpOnly');
-      else if (slots.length === sc.types.length) line1 = t('grGrpAll');
-      else if (slots.length === 1) line1 = t('grGrpOneTpl', { org: orgOf(sc.codes[slots[0]]) });
-      else line1 = t('grGrpManyTpl', { orgs: slots.map(s => orgOf(sc.codes[s])).join(', ') });
-    }
-    return [line1, line2];
-  }
-
-  function netCtxFor(baseId, scope) {
-    const base = App.S['기준별'][baseId];
-    const raw = (base && base['맞붙는종형']) || [];
-    let orgs;
-    if (scope === 'life' || scope === 'nonlife') orgs = App.PEER_ORGS.filter(o => App.orgSector(o) === scope);
-    else orgs = App.PEER_ORGS.slice();
-    const set = new Set(orgs);
-    const peerIds = scope === 'all' ? raw.slice() : raw.filter(id => set.has((txt.vinfo(id) || {})['기관코드']));
-    return { baseId, peerIds, peerScope: scope, activePeerOrgs: orgs };
-  }
-
-  // 3.5절 1번: 담보마다의 목표점
-  function nodeTarget(sc, it, anc, k) {
-    const hs = it.slots;
-    if (hs.length === 1) {
-      const a = anc[hs[0]];
-      let ox, oy;
-      if (hs[0] === 0) { const th = 110 * Math.PI / 180; ox = Math.cos(th); oy = Math.sin(th); } else {
-        const dx = a.x - anc[0].x, dy = a.y - anc[0].y, d = Math.hypot(dx, dy) || 1;
-        ox = dx / d; oy = dy / d;
-      }
-      return [a.x + ox * 62 * k, a.y + oy * 62 * k];
-    }
-    const e = hs[0] === 0;
-    const ps = hs.filter(s => s !== 0);
-    const wb = e && ps.length ? 0.5 : (e ? 1 : 0);
-    const wp = ps.length ? (1 - wb) / ps.length : 0;
-    let tx = e ? wb * anc[0].x : 0, ty = e ? wb * anc[0].y : 0;
-    ps.forEach(s => { tx += wp * anc[s].x; ty += wp * anc[s].y; });
-    return [tx, ty];
-  }
-
-  function pushOutRect(x, y, r, box, gap) {
-    const x0 = box[0] - r - gap, y0 = box[1] - r - gap, x1 = box[2] + r + gap, y1 = box[3] + r + gap;
-    if (x0 < x && x < x1 && y0 < y && y < y1) {
-      const c = [[x - x0, -1, 0], [x1 - x, 1, 0], [y - y0, 0, -1], [y1 - y, 0, 1]];
-      let m = c[0];
-      for (let i = 1; i < 4; i++) if (c[i][0] < m[0]) m = c[i];
-      return [x + m[1] * m[0], y + m[2] * m[0]];
-    }
-    return [x, y];
-  }
-
-  // d3-force 와 같은 형식의 시뮬레이션(forceX, forceY, forceManyBody(distanceMax), forceCollide). 몇 회마다 yield 해 조각 실행이 가능하다
-  function* simulate(nodes, fixed, boxes, links, P) {
-    const n = nodes.length;
-    const X = new Float64Array(n), Y = new Float64Array(n), R = new Float64Array(n);
-    const vx = new Float64Array(n), vy = new Float64Array(n);
-    nodes.forEach((nd, i) => { X[i] = nd.x; Y[i] = nd.y; R[i] = nd.r; });
-    const W = P.W, H = P.H, gap = P.gap;
-    const clampX = (x, r) => Math.min(Math.max(x, NET_MARGIN + r), W - NET_MARGIN - r);
-    const clampY = (y, r) => Math.min(Math.max(y, NET_MARGIN + r), H - NET_MARGIN - r);
-    const groups = new Map();
-    nodes.forEach((nd, i) => {
-      if (nd.g == null) return;
-      let a = groups.get(nd.g);
-      if (!a) { a = []; groups.set(nd.g, a); }
-      a.push(i);
-    });
-    const qd2 = P.qdmax * P.qdmax;
-    let alpha = 1;
-    const iters = P.iters || NET_ITERS;
-    const adecay = 1 - Math.pow(0.001, 1 / iters);
-    const vk = 0.6;
-    for (let it = 0; it < iters; it++) {
-      alpha += (0 - alpha) * adecay;
-      for (let i = 0; i < n; i++) {
-        const nd = nodes[i];
-        const kk = P.kt * alpha;
-        vx[i] += (nd.tx - X[i]) * kk;
-        vy[i] += (nd.ty - Y[i]) * kk;
-      }
-      if (P.kg > 0) {
-        for (const mem of groups.values()) {
-          if (mem.length < 2) continue;
-          let cx = 0, cy = 0;
-          mem.forEach(i => { cx += X[i]; cy += Y[i]; });
-          cx /= mem.length; cy /= mem.length;
-          mem.forEach(i => { vx[i] += (cx - X[i]) * P.kg * alpha; vy[i] += (cy - Y[i]) * P.kg * alpha; });
-        }
-      }
-      for (const [a, b, L, s] of links) {
-        const dx = X[b] + vx[b] - X[a] - vx[a], dy = Y[b] + vy[b] - Y[a] - vy[a];
-        const d = Math.hypot(dx, dy) || 1e-6;
-        const f = (d - L) / d * alpha * s;
-        vx[b] -= dx * f * 0.5; vy[b] -= dy * f * 0.5;
-        vx[a] += dx * f * 0.5; vy[a] += dy * f * 0.5;
-      }
-      for (let i = 0; i < n; i++) {
-        const xi = X[i], yi = Y[i], ri = R[i], gi = nodes[i].g;
-        for (let j = i + 1; j < n; j++) {
-          let dx = X[j] - xi, dy = Y[j] - yi;
-          let l2 = dx * dx + dy * dy;
-          if (l2 < qd2) {
-            if (l2 < 1) {
-              const key = String(i * 7919 + j);
-              dx = (hashUnit(key, 'jx') - 0.5) * 1e-3;
-              dy = (hashUnit(key, 'jy') - 0.5) * 1e-3;
-              l2 = Math.max(dx * dx + dy * dy, 1e-6);
-            }
-            const q = (gi != null && gi === nodes[j].g ? P.qSame : P.qDiff) * alpha / Math.max(l2, 1);
-            vx[i] += dx * q; vy[i] += dy * q;
-            vx[j] -= dx * q; vy[j] -= dy * q;
-          }
-          const dx2 = X[j] + vx[j] - xi - vx[i], dy2 = Y[j] + vy[j] - yi - vy[i];
-          const rr = ri + R[j] + gap;
-          const m2 = dx2 * dx2 + dy2 * dy2;
-          if (m2 < rr * rr) {
-            const l = Math.sqrt(m2) || 1e-3;
-            const f = (rr - l) / l * 0.8;
-            const wj = R[j] * R[j] / (ri * ri + R[j] * R[j]);
-            vx[i] -= dx2 * f * wj; vy[i] -= dy2 * f * wj;
-            vx[j] += dx2 * f * (1 - wj); vy[j] += dy2 * f * (1 - wj);
-          }
-        }
-        for (const fx of fixed) {
-          const dx2 = X[i] + vx[i] - fx.x, dy2 = Y[i] + vy[i] - fx.y;
-          const rr = ri + fx.r + gap;
-          const m2 = dx2 * dx2 + dy2 * dy2;
-          if (m2 < rr * rr) {
-            const l = Math.sqrt(m2) || 1e-3;
-            const f = (rr - l) / l * 0.8;
-            vx[i] += dx2 * f; vy[i] += dy2 * f;
-          }
-        }
-      }
-      for (let i = 0; i < n; i++) {
-        vx[i] *= vk; vy[i] *= vk;
-        X[i] += vx[i]; Y[i] += vy[i];
-        for (const bx of boxes) { const p = pushOutRect(X[i], Y[i], R[i], bx, gap); X[i] = p[0]; Y[i] = p[1]; }
-        if (nodes[i].gR != null) { const p = contain(X[i], Y[i], R[i], nodes[i]); X[i] = p[0]; Y[i] = p[1]; }
-        X[i] = clampX(X[i], R[i]); Y[i] = clampY(Y[i], R[i]);
-      }
-      if ((it & 7) === 7) yield;
-    }
-    // 좌표를 0.01px로 반올림해 그리므로 정리 단계는 간격에 0.05px 여유를 둔다
-    yield* relax(X, Y, R, fixed, boxes, gap + 0.05, nodes, clampX, clampY, false);
-    // 뒤 절반의 정리로 그룹 원 밖에 남은 노드가 있으면 원 안으로 넣는 제한을 끝까지 걸고 한 번 더 정리한다
-    const outside = nodes.some((nd, i) => nd.gR != null && Math.hypot(X[i] - nd.gx, Y[i] - nd.gy) + R[i] > nd.gR - 0.04);
-    if (outside) yield* relax(X, Y, R, fixed, boxes, gap + 0.05, nodes, clampX, clampY, true);
-    nodes.forEach((nd, i) => { nd.x = X[i]; nd.y = Y[i]; });
-  }
-
-  function contain(x, y, r, nd) {
-    const dx = x - nd.gx, dy = y - nd.gy;
-    const lim = Math.max(nd.gR - r - 0.05, 0);   // 0.01px 반올림 여유
-    const d = Math.hypot(dx, dy);
-    if (d > lim && d > 0) return [nd.gx + dx / d * lim, nd.gy + dy / d * lim];
-    return [x, y];
-  }
-
-  // 위치만 옮겨 겹침과 간격 부족을 없앤다(최대 300회). 앞 절반은 그룹 원 밖으로 나간 노드도 되돌린다(3.5절 4번, 3.6절)
-  function* relax(X, Y, R, fixed, boxes, gap, nodes, clampX, clampY, containAll) {
-    const n = X.length;
-    const maxIter = 300;
-    for (let it = 0; it < maxIter; it++) {
-      let moved = false;
-      for (let i = 0; i < n; i++) {
-        for (let j = i + 1; j < n; j++) {
-          let dx = X[j] - X[i], dy = Y[j] - Y[i];
-          const rr = R[i] + R[j] + gap;
-          const l2 = dx * dx + dy * dy;
-          if (l2 < rr * rr - 1e-6) {
-            let l = Math.sqrt(l2);
-            if (l < 1e-6) { dx = 1; dy = 0; l = 1; }
-            const m = (rr - l) / 2 / l * 1.01;
-            X[i] -= dx * m; Y[i] -= dy * m;
-            X[j] += dx * m; Y[j] += dy * m;
-            moved = true;
-          }
-        }
-        for (const fx of fixed) {
-          const dx = X[i] - fx.x, dy = Y[i] - fx.y;
-          const rr = R[i] + fx.r + gap;
-          const l2 = dx * dx + dy * dy;
-          if (l2 < rr * rr - 1e-6) {
-            const l = Math.sqrt(l2) || 1e-6;
-            const m = (rr - l) / l * 1.01;
-            X[i] += dx * m; Y[i] += dy * m;
-            moved = true;
-          }
-        }
-      }
-      for (let i = 0; i < n; i++) {
-        for (const bx of boxes) {
-          const p = pushOutRect(X[i], Y[i], R[i], bx, gap);
-          if (p[0] !== X[i] || p[1] !== Y[i]) { X[i] = p[0]; Y[i] = p[1]; moved = true; }
-        }
-        if (nodes[i].gR != null && (containAll || it < maxIter / 2)) {
-          const p = contain(X[i], Y[i], R[i], nodes[i]);
-          if (Math.abs(p[0] - X[i]) + Math.abs(p[1] - Y[i]) > 1e-6) { X[i] = p[0]; Y[i] = p[1]; moved = true; }
-        }
-        const cx = clampX(X[i], R[i]), cy = clampY(Y[i], R[i]);
-        if (cx !== X[i] || cy !== Y[i]) { X[i] = cx; Y[i] = cy; moved = true; }
-      }
-      if (!moved) return;
-      if ((it & 7) === 7) yield;
+  function cancelTensorRaf() {
+    if (tensor.raf) {
+      cancelAnimationFrame(tensor.raf);
+      tensor.raf = 0;
     }
   }
 
-  function boxHit(b, placed, circles, W, H) {
-    if (b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H) return true;
-    for (const q of placed) if (b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3]) return true;
-    for (const [x, y, r] of circles) {
-      const cx = Math.min(Math.max(x, b[0]), b[2]), cy = Math.min(Math.max(y, b[1]), b[3]);
-      if ((cx - x) * (cx - x) + (cy - y) * (cy - y) < r * r) return true;
-    }
-    return false;
+  function readThemeTokens() {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === 'dark';
+    const sig = (dark ? 'dark|' : 'light|') + (root.dataset.motion || 'on');
+    if (tensor.themeCache && tensor.themeSig === sig) return tensor.themeCache;
+    const cs = getComputedStyle(root);
+    const val = (k, fb) => (cs.getPropertyValue(k) || '').trim() || fb;
+    tensor.themeSig = sig;
+    tensor.themeCache = {
+      dark,
+      fog0: val('--fog-0', dark ? '#0B1016' : '#B7BFC8'),
+      fog1: val('--fog-1', dark ? '#18212B' : '#DBE0E5'),
+      panelT: val('--panel-t', dark ? 'rgba(20,27,35,0.96)' : 'rgba(234,238,242,0.95)'),
+      panelHi: val('--panel-hi', dark ? 'rgba(28,37,46,0.92)' : 'rgba(237,240,243,0.90)'),
+      ink0: val('--ink-0', dark ? '#E8EAEB' : '#151D24'),
+      ink1: val('--ink-1', dark ? '#C3C8CD' : '#2A3138'),
+      ink2: val('--ink-2', dark ? '#9AA2AA' : '#3E4751'),
+      line: val('--line', dark ? 'rgba(255,255,255,0.11)' : 'rgba(21,29,36,0.12)'),
+      line2: val('--line-2', dark ? 'rgba(255,255,255,0.22)' : 'rgba(21,29,36,0.22)'),
+      gold: val('--gold', dark ? '#CDC081' : '#CDBE7E'),
+      goldLine: val('--gold-line', dark ? '#9D905A' : '#8A7D45'),
+      red: val('--red', dark ? '#CC2222' : '#A30D0D'),
+      redHi: val('--red-hi', dark ? '#E03B3B' : '#B01212'),
+      redDeep: val('--red-deep', dark ? '#A31616' : '#860000'),
+      worse: val('--worse', dark ? '#38434E' : '#1E242B'),
+      slate: val('--neutral-pil', dark ? '#6F7C89' : '#4A535D'),
+      slateSolid: val('--slate-solid', dark ? '#424C56' : '#424A52'),
+      fontKo: val('--f-ko', 'sans-serif'),
+      fontBody: val('--f-body', 'sans-serif'),
+      fontNum: val('--f-num', 'sans-serif'),
+      slabFill: dark ? 'rgba(20,28,38,0.52)' : 'rgba(238,242,246,0.52)',
+      slabAlt: dark ? 'rgba(255,255,255,0.03)' : 'rgba(21,29,36,0.032)',
+      labelBg: dark ? 'rgba(18,25,33,0.94)' : 'rgba(241,244,247,0.95)',
+      labelSelBg: dark ? 'rgba(34,44,56,0.97)' : 'rgba(250,251,252,0.98)',
+      prismGoldTop: dark ? '#DECFA0' : '#D8CA8E',
+      prismGoldA: dark ? '#C4B576' : '#C5B574',
+      prismGoldB: dark ? '#9B8D54' : '#9E9054',
+      prismRedTop: dark ? '#E23A3A' : '#C41B1B',
+      prismRedA: dark ? '#C42222' : '#A30D0D',
+      prismRedB: dark ? '#8C1414' : '#780808',
+      prismSlateTop: dark ? '#7E8C9B' : '#636E7B',
+      prismSlateA: dark ? '#5D6A77' : '#4A535D',
+      prismSlateB: dark ? '#414B56' : '#333B44',
+      prismWorseTop: dark ? '#535F6C' : '#353E48',
+      prismWorseA: dark ? '#3C4652' : '#252C34',
+      prismWorseB: dark ? '#272F38' : '#171D23',
+    };
+    return tensor.themeCache;
   }
 
-  // 배치 전체(앵커, 그룹 원, 노드, 라벨, 번들 엣지)를 계산하는 생성기
-  function* layoutGen(g, c, W, H) {
+  function moveDur() {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-graph-move')) || 480;
+    return Math.round(v * (App.motionScale ? App.motionScale() : 1));
+  }
+
+  // 3계층 텐서 슬래브 월드 좌표 계산(완전 결정론)
+  function buildTensorLayout(g, c) {
     const t0 = performance.now();
     const sc = sceneOf(g, c);
     const jd = judgeOf(g, c, sc);
-    const k = Math.min(1, Math.sqrt((W * H) / (945 * 620)));
-    const gap = k < 1 ? 3 : 4;
-    const doms = domOrder(g);
-    // 앵커(3.3)
-    const nP = sc.nPeer;
-    const bx = 0.15 * W, cy = H / 2, rx = 0.80 * W, ry = 0.40 * H;
-    const tm = nP <= 1 ? 0 : nP <= 3 ? 50 : Math.min(74, 50 + 3 * (nP - 3));
-    const anc = sc.types.map((vi, slot) => {
-      const lines = anchorLines(g, sc, slot);
-      const lw = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + 4;
-      const lh = textLineH() + (lines.length - 1) * (NET_FS + 3);
-      let x, y, r;
-      if (slot === 0) { x = bx; y = cy; r = 15 * k; } else {
-        const th = (nP === 1 ? 0 : -tm + 2 * tm * (slot - 1) / (nP - 1)) * Math.PI / 180;
-        r = 12 * k;
-        x = Math.min(bx + rx * Math.cos(th), W - NET_MARGIN - lw - r - 8);
-        y = cy + ry * Math.sin(th);
-      }
-      let box;
-      if (slot === 0) {
-        let lx = x - lw / 2;
-        lx = Math.max(2, Math.min(W - 2 - lw, lx));
-        box = [lx, y - r - 4 - lh, lx + lw, y - r - 4];
-      } else box = [x + r + 4, y - lh / 2, x + r + 4 + lw, y + lh / 2];
-      return { slot, vi, id: g.N[vi].id, code: sc.codes[slot], key: slot === 0 ? 'base' : sc.codes[slot], x, y, r, lines, box, lw };
-    });
-    // 타사가 많으면 오른쪽 끝에서 세로로 모인 앵커 옆으로 이웃 앵커의 라벨이 지나간다. 다른 앵커나 라벨에 걸리면 라벨을 앵커 왼쪽으로 옮긴다
-    if (nP > 3) {
-      const hitC = (b, a) => { const px = Math.max(b[0], Math.min(a.x, b[2])), py = Math.max(b[1], Math.min(a.y, b[3])); return Math.hypot(px - a.x, py - a.y) < a.r + 1; };
-      const hitB = (b, q) => b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3];
-      const bad = (a, b) => anc.some(o => o !== a && (hitC(b, o) || (o.slot !== 0 && hitB(b, o.box))));
-      anc.forEach(a => {
-        if (a.slot === 0 || !bad(a, a.box)) return;
-        // 후보: 오른쪽에서 바깥쪽(위쪽 앵커는 위, 아래쪽 앵커는 아래)으로 조금씩 옮긴 자리, 그다음 왼쪽
-        const out = a.y < cy ? -1 : 1, lh = a.box[3] - a.box[1];
-        const dys = [0, 4, 8, 12, 16].map(d => d * out).concat([4, 8].map(d => -d * out));
-        const cands = [];
-        [1, -1].forEach(side => dys.forEach(dy => {
-          const x0 = side > 0 ? a.x + a.r + 4 : a.x - a.r - 4 - a.lw;
-          cands.push([x0, a.box[1] + dy, x0 + a.lw, a.box[1] + dy + lh]);
-        }));
-        const ok = cands.find(b => b[0] >= 2 && b[2] <= W - 2 && b[1] >= 2 && b[3] <= H - 2 && !bad(a, b));
-        if (ok) a.box = ok;
-      });
-    }
-    const boxes = anc.map(a => a.box);
-    const fixed = anc.map(a => ({ x: a.x, y: a.y, r: a.r }));
-    // 노드 크기(3.7): 반지름 r, 충돌 반지름 cr
-    const rad = new Map(), crad = new Map(), tgt = new Map();
+    const doms = domOrder(g).slice(0, 5);
+    const colNames = btypeNames();
+
+    // 5x5 셀 분류
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => []));
+    const clsOrder = { only: 0, peer: 1, shared: 2 };
     sc.stds.forEach(si => {
       const it = sc.info.get(si);
-      const r = (5 + 5 * Math.sqrt(Math.min(it.bens, 16) / 16)) * k;
-      const marks = jd.per.get(si).marks;
-      const glyph = marks.some(m => m !== 'wait') || nP > 3;
-      rad.set(si, r);
-      crad.set(si, glyph ? r + 3 : r);
-      tgt.set(si, nodeTarget(sc, it, anc, k));
+      const ri = doms.indexOf(it.dom);
+      const r = ri < 0 ? 4 : Math.min(ri, 4);
+      const col = it.col;
+      cells[r][col].push(si);
     });
-    // 1단계: 그룹 원(3.5)
-    const gnodes = sc.groups.map(grp => {
-      const mem = grp.members;
-      let tx = 0, ty = 0, s2 = 0, mx = 0;
-      mem.forEach(si => {
-        tx += tgt.get(si)[0]; ty += tgt.get(si)[1];
-        const cr = crad.get(si);
-        s2 += (cr + gap / 2 + 1) * (cr + gap / 2 + 1);
-        mx = Math.max(mx, cr);
-      });
-      tx /= mem.length; ty /= mem.length;
-      const R = Math.max(Math.sqrt(s2 / 0.60), mx + 1);
-      let x0 = tx + (hashUnit(grp.key, 'gx') - 0.5) * 10, y0 = ty + (hashUnit(grp.key, 'gy') - 0.5) * 10;
-      x0 = Math.min(Math.max(x0, NET_MARGIN + R), W - NET_MARGIN - R);
-      y0 = Math.min(Math.max(y0, NET_MARGIN + R), H - NET_MARGIN - R);
-      return { key: grp.key, x: x0, y: y0, r: R, tx, ty, g: null };
-    });
-    yield* simulate(gnodes, fixed, boxes, [], { W, H, gap: NET_GROUP_GAP, qSame: 0, qDiff: -30, qdmax: 40, kg: 0, kt: 0.10 });
-    const gpos = new Map(gnodes.map(gn => [gn.key, { x: gn.x, y: gn.y, R: gn.r }]));
-    // 화면 가장자리 제한으로 그룹 원이 타사 앵커 이름표 쪽으로 밀려 붙으면 이름표를 위아래나 왼쪽으로 옮긴다(3차 개선 6번)
-    {
-      const near = b => gnodes.some(gn => { const px = Math.max(b[0], Math.min(gn.x, b[2])), py = Math.max(b[1], Math.min(gn.y, b[3])); return Math.hypot(px - gn.x, py - gn.y) < gn.r + 8; });
-      const hitA = (b, a) => anc.some(o => o !== a && (Math.hypot(Math.max(b[0], Math.min(o.x, b[2])) - o.x, Math.max(b[1], Math.min(o.y, b[3])) - o.y) < o.r + 4 || (b[0] < o.box[2] && o.box[0] < b[2] && b[1] < o.box[3] && o.box[1] < b[3])));
-      anc.forEach((a, i) => {
-        if (a.slot === 0 || !near(a.box)) return;
-        const lh = a.box[3] - a.box[1], cands = [];
-        [1, -1].forEach(side => [0, -8, 8, -16, 16, -24, 24, -32, 32].forEach(dy => {
-          const x0 = side > 0 ? a.x + a.r + 4 : a.x - a.r - 4 - a.lw;
-          cands.push([x0, a.box[1] + dy, x0 + a.lw, a.box[1] + dy + lh]);
-        }));
-        const ok = cands.find(b => b[0] >= 2 && b[2] <= W - 2 && b[1] >= 2 && b[3] <= H - 2 && !near(b) && !hitA(b, a));
-        if (ok) { a.box = ok; boxes[i] = ok; }
-      });
-    }
-    // 2단계: 그룹 안 포스 배치(3.6 안 A)
-    const nodes = sc.stds.map(si => {
-      const it = sc.info.get(si);
-      const gg = gpos.get(it.key);
-      const ng = sc.groupMap.get(it.key).members.length;
-      let tx = gg.x, ty = gg.y;
-      const di = doms.indexOf(it.dom);
-      if (ng >= 4 && di >= 0 && di < 5) {
-        const ang = (-90 + 72 * di) * Math.PI / 180;
-        tx += Math.cos(ang) * gg.R * 0.42;
-        ty += Math.sin(ang) * gg.R * 0.42;
-      }
-      const cr = crad.get(si);
-      const jit = Math.min(24, gg.R);
-      const sid = g.N[si].id;
-      let x0 = tx + (hashUnit(sid, 'x') - 0.5) * jit, y0 = ty + (hashUnit(sid, 'y') - 0.5) * jit;
-      x0 = Math.min(Math.max(x0, NET_MARGIN + cr), W - NET_MARGIN - cr);
-      y0 = Math.min(Math.max(y0, NET_MARGIN + cr), H - NET_MARGIN - cr);
-      return { si, r: cr, g: it.key, gx: gg.x, gy: gg.y, gR: gg.R, tx, ty, x: x0, y: y0 };
-    });
-    const pos = new Map(nodes.map((nd, i) => [nd.si, i]));
-    const links = [];
-    sc.stds.forEach(si => {
-      (g.stdRels.get(si) || []).forEach(rl => {
-        if (rl.dir !== 'out' || !pos.has(rl.other)) return;
-        if (sc.info.get(si).key !== sc.info.get(rl.other).key) return;
-        links.push([pos.get(si), pos.get(rl.other), 40, 0.02]);
-      });
-    });
-    yield* simulate(nodes, fixed, boxes, links, { W, H, gap, qSame: -10, qDiff: -40, qdmax: 90, kg: 0.03, kt: 0.10 });
-    const npos = new Map(nodes.map(nd => [nd.si, { x: nd.x, y: nd.y, r: rad.get(nd.si), cr: crad.get(nd.si) }]));
-    // 번들 엣지(3.8)
-    const bundles = [];
-    sc.groups.forEach(grp => {
-      const gg = gpos.get(grp.key);
-      const slots = grp.slots || Array.from(new Set(grp.members.flatMap(si => sc.info.get(si).slots))).sort((a, b) => a - b);
-      slots.forEach(slot => {
-        if (nP > 3 && slot !== 0) return;
-        const a = anc[slot];
-        const n = grp.slots ? grp.members.length : grp.members.filter(si => sc.info.get(si).slots.includes(slot)).length;
-        if (!n) return;
-        const dx = gg.x - a.x, dy = gg.y - a.y, d = Math.hypot(dx, dy) || 1;
-        const ux = dx / d, uy = dy / d;
-        bundles.push({ slot, key: grp.key, n, w: Math.min(6, 0.6 + 0.18 * n),
-          x1: a.x + ux * a.r, y1: a.y + uy * a.r, x2: gg.x - ux * gg.R, y2: gg.y - uy * gg.R });
-      });
-    });
-    yield;
-    // 그룹 라벨(3.9): 담보 수가 많은 그룹부터 여덟 방향, 그다음 22px 더 떨어진 여덟 곳, 막히면 배지
-    const placed = boxes.slice();
-    const gCircles = Array.from(gpos.values()).map(v => [v.x, v.y, v.R]);
-    const aCircles = anc.map(a => [a.x, a.y, a.r]);
-    const glabels = new Map();
-    const dirs = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]];
-    sc.groups.slice().sort((a, b) => b.members.length - a.members.length || (a.key < b.key ? -1 : 1)).forEach(grp => {
-      const gg = gpos.get(grp.key);
-      const lines = groupLines(sc, grp);
-      const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 4;
-      const h = textLineH() + (NET_FS + 3);
-      let hit = null;
-      // 번들 엣지가 라벨을 관통하지 않는 자리를 먼저 찾고(2차 개선, 비평 5번), 없으면 예전 기준(엣지 무시)으로 찾는다
-      for (const avoid of [true, false]) {
-        for (const off of [4, 26]) {
-          for (const [ux0, uy0] of dirs) {
-            const dl = Math.hypot(ux0, uy0);
-            const ux = ux0 / dl, uy = uy0 / dl;
-            const px = gg.x + ux * (gg.R + off), py = gg.y + uy * (gg.R + off);
-            const x0 = ux0 > 0 ? px : ux0 < 0 ? px - w : px - w / 2;
-            const y0 = uy0 > 0 ? py : uy0 < 0 ? py - h : py - h / 2;
-            const b = [x0, y0, x0 + w, y0 + h];
-            if (avoid && bundles.some(e => segHitsBox(e.x1, e.y1, e.x2, e.y2, b, e.w / 2 + 1))) continue;
-            if (!boxHit(b, placed, gCircles.concat(aCircles), W, H)) {
-              hit = { box: b, lines, lead: off > 4 ? [gg.x + ux * gg.R, gg.y + uy * gg.R, px, py] : null };
-              break;
-            }
-          }
-          if (hit) break;
-        }
-        if (hit) break;
-      }
-      if (!hit) {
-        // 배지는 그룹 원 둘레에 둔다. 12시부터 시계 방향으로 노드, 앵커, 다른 라벨에 걸리지 않는 첫 자리
-        const bw = textW(fmt(grp.members.length), 600) + 12, bh = textLineH() + 2;
-        const at = deg => { const a = deg * Math.PI / 180, x = gg.x + gg.R * Math.sin(a), y = gg.y - gg.R * Math.cos(a); return [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2]; };
-        const nodeC = Array.from(npos.values()).map(v => [v.x, v.y, v.r]).concat(aCircles);
-        let bb = null;
-        for (let d = 0; d < 360 && !bb; d += 22.5) { const b = at(d); if (!boxHit(b, placed, nodeC, W, H)) bb = b; }
-        hit = { box: bb || at(0), lines, badge: true };
-      }
-      placed.push(hit.box);
-      glabels.set(grp.key, hit);
-    });
-    yield;
-    // 담보 이름 라벨(3.9): 우체국만, 우체국과 타사, 타사만 차례로, 큰 노드부터 오른쪽, 왼쪽, 위, 아래
-    const rank = { only: 0, shared: 1, peer: 2 };
-    const nCircles = sc.stds.map(si => { const p = npos.get(si); return [p.x, p.y, p.r]; }).concat(aCircles);
-    const slabels = new Map();
-    sc.stds.slice().sort((a, b) => (rank[sc.info.get(a).cls] - rank[sc.info.get(b).cls]) || (rad.get(b) - rad.get(a)) || (a - b)).forEach(si => {
-      const p = npos.get(si);
-      const nm = g.N[si].l;
-      const w = textW(nm, 400), h = textLineH();
-      const cands = [
-        [p.x + p.r + 2, p.y - h / 2], [p.x - p.r - 2 - w, p.y - h / 2],
-        [p.x - w / 2, p.y - p.r - 2 - h], [p.x - w / 2, p.y + p.r + 2],
-      ];
-      for (const [x0, y0] of cands) {
-        const b = [x0, y0, x0 + w, y0 + h];
-        // 번들 엣지 위에 얹힌 이름은 엣지 라벨처럼 읽히므로 선분과 겹치는 자리는 쓰지 않는다
-        if (!boxHit(b, placed, nCircles, W, H) && !bundles.some(e => segHitsBox(e.x1, e.y1, e.x2, e.y2, b, e.w / 2 + 1))) { placed.push(b); slabels.set(si, b); break; }
-      }
-    });
-    return { sc, jd, W, H, k, gap, anc, gpos, npos, bundles, glabels, slabels, ms: performance.now() - t0, fontsOk: fontsReady() };
-  }
-
-  function runSync(gen) {
-    let r = gen.next();
-    while (!r.done) r = gen.next();
-    return r.value;
-  }
-
-  function layoutKey(g, c, W, H) {
-    return `cover|${c.baseId}|${sceneTypes(g, c).join(',')}|${c.peerScope}|${W}|${H}`;
-  }
-
-  function layoutSync(g, c, W, H) {
-    const key = layoutKey(g, c, W, H);
-    if (layoutCache.has(key)) return layoutCache.get(key);
-    const lay = runSync(layoutGen(g, c, W, H));
-    if (lay.fontsOk) layoutCache.set(key, lay);
-    return lay;
-  }
-
-  // 예열 전에 조건이 바뀌면 그 조건의 계산을 프레임당 8ms 이하로 나눠 실행한다(3.12)
-  function layoutChunked(g, c, W, H, done) {
-    const key = layoutKey(g, c, W, H);
-    if (layoutCache.has(key)) { done(layoutCache.get(key)); return; }
-    const ticket = ++net.pending;
-    const gen = layoutGen(g, c, W, H);
-    const step = () => {
-      if (ticket !== net.pending) return;
-      const t0 = performance.now();
-      let r;
-      do { r = gen.next(); } while (!r.done && performance.now() - t0 < 8);
-      if (r.done) {
-        if (r.value.fontsOk) layoutCache.set(key, r.value);
-        done(r.value);
-      } else requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-
-  // 탭에 들어오면 기준 종형 다섯 x 비교 범위 셋을 지금 그래프 영역 크기로 미리 계산한다(지금 조건부터)
-  function warmLayouts(W, H) {
-    if (net.warmT || typeof requestIdleCallback !== 'function') return;
-    const g = ensureGraph();
-    const cur = App.ctx();
-    const list = [];
-    const bases = Object.keys(App.S['기준별'] || {});
-    ['all', 'life', 'nonlife'].forEach(sc => bases.forEach(b => list.push(netCtxFor(b, sc))));
-    list.sort((a, b) => (b.baseId === cur.baseId && b.peerScope === cur.peerScope) - (a.baseId === cur.baseId && a.peerScope === cur.peerScope));
-    let gen = null, cc = null;
-    const work = dl => {
-      net.warmT = 0;
-      if (net.W !== W || net.H !== H) return;
-      while (dl.timeRemaining() > 2) {
-        if (!gen) {
-          while (list.length && layoutCache.has(layoutKey(g, list[0], W, H))) list.shift();
-          if (!list.length) return;
-          cc = list.shift();
-          gen = layoutGen(g, cc, W, H);
-        }
-        const r = gen.next();
-        if (r.done) {
-          if (r.value.fontsOk) layoutCache.set(layoutKey(g, cc, W, H), r.value);
-          gen = null;
-        }
-      }
-      net.warmT = requestIdleCallback(work, { timeout: 2000 });
-    };
-    net.warmT = requestIdleCallback(work, { timeout: 2000 });
-  }
-
-  // ---------- 담보별 연결 그리기 ----------
-  const f1 = v => Math.round(v * 100) / 100;
-  const MARK_KEY = { sole: 'grMkSole', 'peer-rel': 'grMkPeerRel', 'ours-wide': 'grMkOursWide', 'ours-part': 'grMkOursPart', wait: 'grMkWait' };
-  const stdNames = ids => ids.map(id => { const ni = ensureGraph().byId.get(id); return ni != null ? ensureGraph().N[ni].l : id; }).join(', ');
-
-  function markLines(g, c, lay, si) {
-    const sc = lay.sc, jd = lay.jd.per.get(si), it = sc.info.get(si);
-    const out = [];
-    jd.marks.forEach(m => {
-      if (m === 'ours-wide' || m === 'ours-part') {
-        const covs = txt.josa(stdNames(jd.cov.oursRel[1] || []), '으로');
-        out.push(t(m === 'ours-wide' ? 'grMkOursWideTpl' : 'grMkOursPartTpl', { covs }));
-      } else if (m === 'wait') {
-        it.per.forEach(x => {
-          const a = +(x.e.p['매핑검수대기급부수'] || 0), b = +(x.e.p['추출검수대기급부수'] || 0);
-          const parts = [];
-          if (a) parts.push(t('grWaitMapTpl', { n: fmt(a) }));
-          if (b) parts.push(t('grWaitExtTpl', { n: fmt(b) }));
-          if (parts.length) out.push(`${orgOf(x.code)} ${parts.join(', ')}`);
+    for (let r = 0; r < 5; r++) {
+      for (let col = 0; col < 5; col++) {
+        cells[r][col].sort((a, b) => {
+          const ia = sc.info.get(a), ib = sc.info.get(b);
+          return (clsOrder[ia.cls] - clsOrder[ib.cls]) || (ib.bens - ia.bens) || (a - b);
         });
-      } else out.push(t(MARK_KEY[m]));
+      }
+    }
+
+    // 행 높이와 열 너비(다중 담보 셀에 여유 공간 배정)
+    const rowWeights = cells.map(row => {
+      const mx = Math.max(1, ...row.map(arr => arr.length));
+      const nr = mx <= 2 ? 1 : mx <= 6 ? 2 : mx <= 12 ? 3 : 4;
+      return 1 + (nr - 1) * 0.24;
+    });
+    const colWeights = [0, 1, 2, 3, 4].map(col => {
+      const mx = Math.max(1, ...cells.map(row => row[col].length));
+      const nc = mx <= 1 ? 1 : mx <= 4 ? 2 : mx <= 9 ? 3 : 4;
+      return 1 + (nc - 1) * 0.14;
+    });
+    const rSum = rowWeights.reduce((a, b) => a + b, 0);
+    const cSum = colWeights.reduce((a, b) => a + b, 0);
+
+    const rowBounds = [];
+    let curY = -L2_HALF_Y;
+    for (let r = 0; r < 5; r++) {
+      const h = (2 * L2_HALF_Y) * (rowWeights[r] / rSum);
+      rowBounds.push([curY, curY + h, curY + h / 2]);
+      curY += h;
+    }
+    const colBounds = [];
+    let curZ = -L2_HALF_Z;
+    for (let col = 0; col < 5; col++) {
+      const w = (2 * L2_HALF_Z) * (colWeights[col] / cSum);
+      colBounds.push([curZ, curZ + w, curZ + w / 2]);
+      curZ += w;
+    }
+
+    // L2 표준담보 노드 및 3D 프리즘
+    const l2 = [];
+    const l2BySi = new Map();
+    for (let r = 0; r < 5; r++) {
+      const [y0, y1, rcy] = rowBounds[r];
+      for (let col = 0; col < 5; col++) {
+        const [z0, z1, ccz] = colBounds[col];
+        const mem = cells[r][col];
+        if (!mem.length) continue;
+        const m = mem.length;
+        const nc = m === 1 ? 1 : m <= 2 ? 2 : m <= 6 ? 3 : 4;
+        const nr = Math.ceil(m / nc);
+        const cellH = y1 - y0, cellW = z1 - z0;
+        const padY = cellH * (nr === 1 ? 0.5 : 0.20);
+        const padZ = cellW * (nc === 1 ? 0.5 : 0.18);
+        const stepY = nr > 1 ? (cellH - 2 * padY) / (nr - 1) : 0;
+        const stepZ = nc > 1 ? (cellW - 2 * padZ) / (nc - 1) : 0;
+        const halfS = Math.max(4.8, Math.min(8.6, Math.min(cellH / (nr + 0.9), cellW / (nc + 0.9)) * 0.34));
+        mem.forEach((si, idx) => {
+          const sr = Math.floor(idx / nc);
+          const scCol = idx % nc;
+          const itemsInRow = sr === nr - 1 ? m - sr * nc : nc;
+          const rowZOffset = itemsInRow < nc ? ((nc - itemsInRow) * stepZ) * 0.5 : 0;
+          const y = nr === 1 ? rcy : y0 + padY + sr * stepY;
+          const z = nc === 1 ? ccz : z0 + padZ + rowZOffset + scCol * stepZ;
+          const it = sc.info.get(si);
+          const j = jd.per.get(si);
+          const peerRatio = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
+          let role = 'slate';
+          if (it.cls === 'only' || j.hits.has('win')) role = 'gold';
+          else if (it.cls === 'peer') role = 'red';
+          else if (j.hits.has('lose')) role = 'worse';
+          const prismH = it.cls === 'only'
+            ? 22 + Math.min(14, it.bens * 1.3)
+            : it.cls === 'peer'
+              ? 20 + 44 * peerRatio
+              : 12 + 34 * peerRatio + (j.hits.has('win') ? 6 : 0);
+          const wait = j.marks.includes('wait') || j.hits.has('wait');
+          const nd = {
+            si,
+            id: g.N[si].id,
+            name: g.N[si].l,
+            dom: it.dom,
+            btype: colNames[col],
+            row: r,
+            col,
+            cls: it.cls,
+            group: it.key,
+            mark: j.marks.join(' '),
+            marks: j.marks,
+            hits: Array.from(j.hits),
+            kp: it.kp,
+            nPeer: sc.nPeer,
+            ours: it.ours,
+            bens: it.bens,
+            slots: it.slots,
+            role,
+            wait,
+            prismH,
+            halfS,
+            x3: 0,
+            y3: y,
+            z3: z,
+          };
+          l2.push(nd);
+          l2BySi.set(si, nd);
+        });
+      }
+    }
+
+    // L1 입력층(회사 및 종형 층, X = -X_SPAN): 우체국 맨 위, 아래 생명보험군과 손해보험군 정돈 배치
+    const l1 = [];
+    const l1BySlot = new Map();
+    const peerSlots = [];
+    for (let s = 1; s < sc.types.length; s++) {
+      const code = sc.codes[s];
+      const sec = App.orgSector(code) === 'nonlife' ? 'nonlife' : 'life';
+      peerSlots.push({ slot: s, vi: sc.types[s], code, sec });
+    }
+    const lifePeers = peerSlots.filter(p => p.sec === 'life');
+    const nonlifePeers = peerSlots.filter(p => p.sec === 'nonlife');
+    const orderedPeers = lifePeers.concat(nonlifePeers);
+
+    const addL1 = (slot, vi, code, sec, y3, z3) => {
+      const heldMap = g.heldBy.get(vi);
+      const heldCount = heldMap ? Array.from(heldMap.keys()).filter(si => sc.info.has(si)).length : 0;
+      const nd = {
+        slot,
+        vi,
+        id: g.N[vi].id,
+        code,
+        sec,
+        org: orgOf(code),
+        varName: fullVarName(g, vi),
+        shortVar: clipShortVar(fullVarName(g, vi)),
+        heldCount,
+        x3: -X_SPAN,
+        y3,
+        z3,
+      };
+      l1.push(nd);
+      l1BySlot.set(slot, nd);
+    };
+
+    if (sc.types.length > 0) {
+      addL1(0, sc.types[0], sc.codes[0], 'ours', orderedPeers.length ? -178 : 0, 0);
+    }
+    const nP = orderedPeers.length;
+    if (nP > 0 && nP <= 7) {
+      const yStart = -96, yEnd = 158;
+      const hasBoth = lifePeers.length > 0 && nonlifePeers.length > 0;
+      const extraGap = hasBoth ? 18 : 0;
+      const step = nP > 1 ? (yEnd - yStart - extraGap) / (nP - 1) : 0;
+      orderedPeers.forEach((p, idx) => {
+        const afterGap = hasBoth && idx >= lifePeers.length ? extraGap : 0;
+        const y = nP === 1 ? 24 : yStart + idx * step + afterGap;
+        addL1(p.slot, p.vi, p.code, p.sec, y, 0);
+      });
+    } else if (nP > 7) {
+      // 다기관(예: 20개사) 2열 업권 분리 배치
+      const placeCol = (arr, zVal) => {
+        const m = arr.length;
+        if (!m) return;
+        const yStart = -112, yEnd = 192;
+        const step = m > 1 ? (yEnd - yStart) / (m - 1) : 0;
+        arr.forEach((p, idx) => {
+          addL1(p.slot, p.vi, p.code, p.sec, m === 1 ? 30 : yStart + idx * step, zVal);
+        });
+      };
+      if (lifePeers.length && nonlifePeers.length) {
+        placeCol(lifePeers, -46);
+        placeCol(nonlifePeers, 46);
+      } else {
+        const half = Math.ceil(nP / 2);
+        placeCol(orderedPeers.slice(0, half), -46);
+        placeCol(orderedPeers.slice(half), 46);
+      }
+    }
+
+    // 업권 x 대분류 광섬유 스파인 수렴점 계산
+    const secMeanY = { ours: -178, life: -40, nonlife: 100 };
+    ['ours', 'life', 'nonlife'].forEach(sec => {
+      const mem = l1.filter(n => n.sec === sec);
+      if (mem.length) secMeanY[sec] = mem.reduce((s, n) => s + n.y3, 0) / mem.length;
+    });
+    const secZ = { ours: 0, life: -24, nonlife: 24 };
+
+    // L1 -> L2 보유 광섬유
+    const fibersL12 = [];
+    l2.forEach(nd2 => {
+      const domMidY = rowBounds[nd2.row][2];
+      nd2.slots.forEach(slot => {
+        const nd1 = l1BySlot.get(slot);
+        if (!nd1) return;
+        const he = g.heldBy.get(nd1.vi) && g.heldBy.get(nd1.vi).get(nd2.si);
+        const sec = nd1.sec;
+        const s1 = [-X_SPAN * 0.64, nd1.y3 * 0.62 + domMidY * 0.38, nd1.z3 * 0.4 + secZ[sec] * 0.6];
+        const s2 = [-X_SPAN * 0.28, domMidY * 0.82 + nd2.y3 * 0.18, nd2.z3 * 0.40];
+        const i1 = [-X_SPAN * 0.64, nd1.y3, nd1.z3];
+        const i2 = [-X_SPAN * 0.32, nd2.y3, nd2.z3];
+        fibersL12.push({
+          slot,
+          vi: nd1.vi,
+          si: nd2.si,
+          sec,
+          row: nd2.row,
+          cls: nd2.cls,
+          role: nd2.role,
+          eIdx: he ? he.i : -1,
+          p0: [nd1.x3, nd1.y3, nd1.z3],
+          s1, s2, i1, i2,
+          p3: [0, nd2.y3, nd2.z3],
+        });
+      });
+    });
+
+    // L3 출력층: 미선택 시 5대 대분류 허브 / 표준담보 선택 시 실제 회사별 특약 및 급부 계보
+    const activeStd = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
+    const l3 = [];
+    const fibersL23 = [];
+    const l3Intra = [];
+    let l3Mode = 'hubs';
+
+    if (activeStd == null) {
+      doms.forEach((d, r) => {
+        const rSet = new Set(), bSet = new Set();
+        const domStdsInScene = l2.filter(nd => nd.row === r);
+        domStdsInScene.forEach(nd => {
+          sc.types.forEach(vi => {
+            const ch = chainOf(g, vi, nd.si);
+            ch.forEach(rc => {
+              rSet.add(rc.ri);
+              rc.bens.forEach(b => bSet.add(b.b));
+            });
+          });
+        });
+        const hubY = rowBounds[r][2];
+        const hub = {
+          kind: 'hub',
+          id: 'HUB:' + d,
+          dom: d,
+          row: r,
+          name: t('grHubTitleTpl', { dom: d }),
+          sub: t('grHubSubTpl', { r: fmt(rSet.size), b: fmt(bSet.size) }),
+          rCount: rSet.size,
+          bCount: bSet.size,
+          stdCount: domStdsInScene.length,
+          x3: X_SPAN,
+          y3: hubY,
+          z3: 0,
+        };
+        l3.push(hub);
+        domStdsInScene.forEach(nd => {
+          const p0 = [nd.prismH, nd.y3, nd.z3];
+          const s1 = [X_SPAN * 0.34, hubY * 0.75 + nd.y3 * 0.25, nd.z3 * 0.35];
+          const s2 = [X_SPAN * 0.68, hubY, 0];
+          const i1 = [nd.prismH + (X_SPAN - nd.prismH) * 0.35, nd.y3, nd.z3];
+          const i2 = [X_SPAN * 0.68, hubY, 0];
+          fibersL23.push({
+            si: nd.si,
+            hubDom: d,
+            row: r,
+            role: nd.role,
+            p0, s1, s2, i1, i2,
+            p3: [hub.x3, hub.y3, hub.z3],
+          });
+        });
+      });
+    } else {
+      l3Mode = 'chain';
+      const stdNd = l2BySi.get(activeStd);
+      const it = sc.info.get(activeStd);
+      const groups = [];
+      let totalPairs = 0;
+      it.per.forEach(per => {
+        const ch = chainOf(g, per.vi, activeStd);
+        const flat = [];
+        ch.forEach(rc => {
+          const bens = rc.bens;
+          if (bens.length) flat.push({ ri: rc.ri, bi: bens[0].b, rec: bens[0].rec, extraBens: bens.length - 1 });
+        });
+        totalPairs += flat.length;
+        groups.push({ slot: per.slot, vi: per.vi, code: per.code, org: orgOf(per.code), flat, rawChain: ch });
+      });
+
+      const maxRows = Math.min(12, Math.max(6, groups.length * 2));
+      const perOrgCap = groups.length > 6 ? 1 : groups.length > 3 ? 2 : Math.max(2, Math.floor(maxRows / Math.max(1, groups.length)));
+      const rows = [];
+      groups.forEach(grp => {
+        const take = grp.flat.slice(0, perOrgCap);
+        const omittedRiders = Math.max(0, grp.flat.length - take.length);
+        const extraBens = grp.rawChain.reduce((s, rc) => s + Math.max(0, rc.bens.length - 1), 0);
+        take.forEach((pair, idx) => {
+          rows.push({
+            type: 'pair',
+            slot: grp.slot,
+            vi: grp.vi,
+            code: grp.code,
+            org: grp.org,
+            firstInOrg: idx === 0,
+            ri: pair.ri,
+            bi: pair.bi,
+            rec: pair.rec,
+          });
+        });
+        const moreCnt = omittedRiders + (take.length ? extraBens : 0);
+        if (moreCnt > 0 && rows.length < 15) {
+          rows.push({
+            type: 'more',
+            slot: grp.slot,
+            vi: grp.vi,
+            code: grp.code,
+            org: grp.org,
+            moreCount: moreCnt,
+          });
+        } else if (!take.length) {
+          const hp = grp.slot != null && g.heldBy.get(grp.vi) && g.heldBy.get(grp.vi).get(activeStd);
+          const waitCnt = hp ? (+(hp.p['매핑검수대기급부수'] || 0) + +(hp.p['추출검수대기급부수'] || 0)) : 0;
+          rows.push({
+            type: 'more',
+            slot: grp.slot,
+            vi: grp.vi,
+            code: grp.code,
+            org: grp.org,
+            moreCount: Math.max(1, waitCnt),
+          });
+        }
+      });
+
+      const nRows = rows.length || 1;
+      const ySpan = Math.min(196, Math.max(70, (nRows - 1) * 21));
+      const yTop = nRows === 1 ? 0 : -ySpan;
+      const stepY = nRows > 1 ? (2 * ySpan) / (nRows - 1) : 0;
+      const zRider = -46, zBen = 50;
+      const p0 = [stdNd.prismH, stdNd.y3, stdNd.z3];
+
+      rows.forEach((rw, idx) => {
+        const ry = nRows === 1 ? 0 : yTop + idx * stepY;
+        if (rw.type === 'more') {
+          const mNode = {
+            kind: 'more',
+            id: `MORE:${rw.vi}:${idx}`,
+            vi: rw.vi,
+            slot: rw.slot,
+            code: rw.code,
+            org: rw.org,
+            name: `${rw.org} +${fmt(rw.moreCount)}`,
+            moreCount: rw.moreCount,
+            x3: X_SPAN,
+            y3: ry,
+            z3: 0,
+          };
+          l3.push(mNode);
+          const s1 = [X_SPAN * 0.36, stdNd.y3 * 0.5 + ry * 0.5, stdNd.z3 * 0.3];
+          const s2 = [X_SPAN * 0.70, ry, 0];
+          fibersL23.push({
+            si: activeStd,
+            slot: rw.slot,
+            vi: rw.vi,
+            targetId: mNode.id,
+            role: rw.slot === 0 ? 'gold' : stdNd.role,
+            active: true,
+            dashed: true,
+            p0, s1, s2, i1: s1, i2: s2,
+            p3: [mNode.x3, mNode.y3, mNode.z3],
+          });
+          return;
+        }
+        const rN = g.N[rw.ri];
+        const bN = g.N[rw.bi];
+        const rNode = {
+          kind: 'rider',
+          ni: rw.ri,
+          id: rN.id,
+          vi: rw.vi,
+          slot: rw.slot,
+          code: rw.code,
+          org: rw.org,
+          firstInOrg: rw.firstInOrg,
+          name: riderCore(rN.l),
+          fullName: rN.l,
+          x3: X_SPAN,
+          y3: ry,
+          z3: zRider,
+        };
+        const bNode = {
+          kind: 'ben',
+          ni: rw.bi,
+          id: bN.id,
+          vi: rw.vi,
+          slot: rw.slot,
+          code: rw.code,
+          org: rw.org,
+          rec: rw.rec,
+          name: clipShortBen(bN.l),
+          fullName: bN.l,
+          x3: X_SPAN,
+          y3: ry,
+          z3: zBen,
+        };
+        l3.push(rNode, bNode);
+        const s1 = [X_SPAN * 0.35, stdNd.y3 * 0.65 + ry * 0.35, stdNd.z3 * 0.35];
+        const s2 = [X_SPAN * 0.68, ry, zRider * 0.7];
+        const i1 = [stdNd.prismH + (X_SPAN - stdNd.prismH) * 0.36, stdNd.y3, stdNd.z3];
+        const i2 = [X_SPAN * 0.68, ry, zRider];
+        const mapEdge = (g.benStds.get(rw.bi) || []).find(x => x.std === activeStd);
+        fibersL23.push({
+          si: activeStd,
+          slot: rw.slot,
+          vi: rw.vi,
+          ri: rw.ri,
+          bi: rw.bi,
+          eIdx: mapEdge ? mapEdge.e : -1,
+          targetId: rNode.id,
+          benId: bNode.id,
+          role: rw.slot === 0 ? 'gold' : stdNd.role,
+          active: true,
+          dashed: rw.rec,
+          p0, s1, s2, i1, i2,
+          p3: [rNode.x3, rNode.y3, rNode.z3],
+        });
+        const incE = edgeIdx(g, rw.ri, rw.bi, '포함');
+        l3Intra.push({
+          ri: rw.ri,
+          bi: rw.bi,
+          slot: rw.slot,
+          eIdx: incE != null ? incE : -1,
+          rec: rw.rec,
+          p0: [rNode.x3, rNode.y3, rNode.z3],
+          p3: [bNode.x3, bNode.y3, bNode.z3],
+        });
+      });
+    }
+
+    const ms = performance.now() - t0;
+    tensor.ms = ms;
+    return {
+      sc, jd, doms, colNames, rowBounds, colBounds,
+      l1, l1BySlot, l2, l2BySi, l3, l3Mode, activeStd,
+      fibersL12, fibersL23, l3Intra, ms,
+    };
+  }
+
+  function clipShortVar(nm) {
+    const s = String(nm || '').replace(/^무배당\s*/, '').trim();
+    return s.length > 14 ? s.slice(0, 13) + '…' : s;
+  }
+  function clipShortBen(nm) {
+    const s = String(nm || '').replace(/^무배당\s*/, '').trim();
+    return s.length > 15 ? s.slice(0, 14) + '…' : s;
+  }
+
+  // 원근 투영(정면 평면 시점에서는 왜곡 제로 직교 매트릭스 + L1/L3 좌우 레일 자동 전개)
+  function makeProjector(W, H) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const frontness = Math.pow(Math.max(0, 1 - Math.hypot(cam.yaw / 0.42, cam.pitch / 0.32)), 2);
+    const spanW = Math.max(820, 2 * (X_SPAN * Math.abs(sy) + 75 * Math.abs(cy)) + 150);
+    const baseScale = Math.min((W - 190) / spanW, (H - 86) / 490) * cam.zoom;
+    const cx = W * 0.5 + cam.panX;
+    const cyScreen = H * 0.53 + cam.panY;
+    tensor.lastScale = baseScale;
+
+    return {
+      frontness,
+      baseScale,
+      cx,
+      cyScreen,
+      proj(x, y, z) {
+        let rx = z * cy - x * sy;
+        let d0 = -z * sy - x * cy;
+        if (frontness > 1e-4 && Math.abs(x) > 160) {
+          // 정면 평면(yaw=0, pitch=0)에서 L1과 L3가 중앙 5x5 매트릭스를 가리지 않도록 좌우 레일로 부드럽게 펼침
+          const railShift = (x < 0 ? -1 : 1) * 350 - z * 0.45;
+          rx = rx * (1 - frontness) + railShift * frontness;
+          d0 *= (1 - frontness);
+        }
+        const ry = y * cp + d0 * sp;
+        const rz = -y * sp + d0 * cp;
+        const persp = 1 - frontness + frontness * 0; // 1 in 3D, 0 in pure front
+        const k = FOV_DIST / Math.max(320, FOV_DIST + rz * persp);
+        return {
+          sx: cx + rx * baseScale * k,
+          sy: cyScreen + ry * baseScale * k,
+          rz,
+          k: baseScale * k,
+        };
+      },
+    };
+  }
+
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function lerp3(a, b, u) { return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]; }
+
+  // 3D 큐빅 베지어 평가(시냅스 광자 펄스 및 엣지 히트 테스트용)
+  function cubicAt2D(s0, s1, s2, s3, u) {
+    const v = 1 - u;
+    const b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u;
+    return [
+      b0 * s0.sx + b1 * s1.sx + b2 * s2.sx + b3 * s3.sx,
+      b0 * s0.sy + b1 * s1.sy + b2 * s2.sy + b3 * s3.sy,
+    ];
+  }
+
+  // 슬래브 사각 평면 렌더링(네 모서리 직각 FUI 눈금 포함)
+  function drawSlabPlane(ctx, prj, x, y0, y1, z0, z1, th, titleTx, alignTop) {
+    const c0 = prj.proj(x, y0, z0);
+    const c1 = prj.proj(x, y0, z1);
+    const c2 = prj.proj(x, y1, z1);
+    const c3 = prj.proj(x, y1, z0);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(c0.sx, c0.sy);
+    ctx.lineTo(c1.sx, c1.sy);
+    ctx.lineTo(c2.sx, c2.sy);
+    ctx.lineTo(c3.sx, c3.sy);
+    ctx.closePath();
+    ctx.fillStyle = th.slabFill;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = th.line2;
+    ctx.stroke();
+
+    // 네 모서리 직각 FUI 브래킷
+    const corners = [[c0, c1, c3], [c1, c0, c2], [c2, c1, c3], [c3, c0, c2]];
+    ctx.strokeStyle = th.ink1;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    corners.forEach(([o, a, b]) => {
+      const dax = a.sx - o.sx, day = a.sy - o.sy, la = Math.hypot(dax, day) || 1;
+      const dbx = b.sx - o.sx, dby = b.sy - o.sy, lb = Math.hypot(dbx, dby) || 1;
+      const len = 7;
+      ctx.moveTo(o.sx + dax / la * len, o.sy + day / la * len);
+      ctx.lineTo(o.sx, o.sy);
+      ctx.lineTo(o.sx + dbx / lb * len, o.sy + dby / lb * len);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    return {
+      c0, c1, c2, c3,
+      rz: (c0.rz + c2.rz) * 0.5,
+      headAnchor: alignTop ? { sx: (c0.sx + c1.sx) * 0.5, sy: Math.min(c0.sy, c1.sy) - 10 } : null,
+      titleTx,
+    };
+  }
+
+  // L2 5x5 매트릭스 내부 격자선 렌더링
+  function drawL2MatrixGrid(ctx, prj, lay, th, activeDom) {
+    const { rowBounds, colBounds, doms } = lay;
+    ctx.save();
+    // 짝수 행 및 선택 대분류 행 은은한 배경
+    for (let r = 0; r < 5; r++) {
+      const [y0, y1] = rowBounds[r];
+      const isDomOn = activeDom && doms[r] === activeDom;
+      if (r % 2 === 1 || isDomOn) {
+        const a = prj.proj(0, y0, -L2_HALF_Z);
+        const b = prj.proj(0, y0, L2_HALF_Z);
+        const c = prj.proj(0, y1, L2_HALF_Z);
+        const d = prj.proj(0, y1, -L2_HALF_Z);
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.lineTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy);
+        ctx.closePath();
+        ctx.fillStyle = isDomOn ? (th.dark ? 'rgba(205,192,129,0.12)' : 'rgba(205,190,126,0.20)') : th.slabAlt;
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = th.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let r = 1; r < 5; r++) {
+      const y = rowBounds[r][0];
+      const p = prj.proj(0, y, -L2_HALF_Z), q = prj.proj(0, y, L2_HALF_Z);
+      ctx.moveTo(p.sx, p.sy); ctx.lineTo(q.sx, q.sy);
+    }
+    for (let col = 1; col < 5; col++) {
+      const z = colBounds[col][0];
+      const p = prj.proj(0, -L2_HALF_Y, z), q = prj.proj(0, L2_HALF_Y, z);
+      ctx.moveTo(p.sx, p.sy); ctx.lineTo(q.sx, q.sy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3D 직육면체 프리즘 렌더링(6면 깊이 정렬로 어느 회전 각도에서도 무결점 입체 표현)
+  function drawPrism3D(ctx, prj, xBase, xTip, y, z, hs, colors, alpha, isSel, isOn, isWait, hasBeacon) {
+    const x0 = xBase, x1 = xTip;
+    const y0 = y - hs, y1 = y + hs;
+    const z0 = z - hs, z1 = z + hs;
+    const V = [
+      prj.proj(x0, y0, z0), // 0
+      prj.proj(x0, y0, z1), // 1
+      prj.proj(x0, y1, z1), // 2
+      prj.proj(x0, y1, z0), // 3
+      prj.proj(x1, y0, z0), // 4
+      prj.proj(x1, y0, z1), // 5
+      prj.proj(x1, y1, z1), // 6
+      prj.proj(x1, y1, z0), // 7
+    ];
+    const faces = [
+      { idx: [0, 1, 2, 3], fill: colors.sideB }, // base
+      { idx: [4, 5, 1, 0], fill: colors.sideA }, // top wall (-Y)
+      { idx: [7, 6, 2, 3], fill: colors.sideB }, // bottom wall (+Y)
+      { idx: [4, 0, 3, 7], fill: colors.sideB }, // left wall (-Z)
+      { idx: [5, 6, 2, 1], fill: colors.sideA }, // right wall (+Z)
+      { idx: [4, 5, 6, 7], fill: colors.top },   // front/tip cap (+X)
+    ];
+    faces.forEach(f => {
+      f.rz = (V[f.idx[0]].rz + V[f.idx[1]].rz + V[f.idx[2]].rz + V[f.idx[3]].rz) * 0.25;
+    });
+    faces.sort((a, b) => b.rz - a.rz);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // 뒤쪽 3개 면은 내부에 가려지므로 앞쪽 3개 면만 그려 깔끔한 입체 모서리 완성
+    for (let i = 3; i < 6; i++) {
+      const f = faces[i];
+      ctx.beginPath();
+      ctx.moveTo(V[f.idx[0]].sx, V[f.idx[0]].sy);
+      ctx.lineTo(V[f.idx[1]].sx, V[f.idx[1]].sy);
+      ctx.lineTo(V[f.idx[2]].sx, V[f.idx[2]].sy);
+      ctx.lineTo(V[f.idx[3]].sx, V[f.idx[3]].sy);
+      ctx.closePath();
+      ctx.fillStyle = f.fill;
+      ctx.fill();
+      ctx.lineWidth = isSel ? 1.8 : isOn ? 1.5 : 0.9;
+      ctx.strokeStyle = isSel ? '#FFFFFF' : colors.edge;
+      ctx.stroke();
+    }
+
+    const tip = prj.proj(x1, y, z);
+    const base = prj.proj(x0, y, z);
+    const sr = Math.max(5.5, Math.hypot(V[5].sx - V[4].sx, V[5].sy - V[4].sy) * 0.62);
+
+    // 검수 대기 점선 테두리 링
+    if (isWait) {
+      ctx.save();
+      ctx.setLineDash([2.5, 2]);
+      ctx.strokeStyle = colors.ink0;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tip.sx - sr - 2.5, tip.sy - sr - 2.5, (sr + 2.5) * 2, (sr + 2.5) * 2);
+      ctx.restore();
+    }
+
+    // 선택 강조 외곽 프레임을 또렷하게 표시
+    if (isSel) {
+      ctx.strokeStyle = colors.red;
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(tip.sx - sr - 4, tip.sy - sr - 4, (sr + 4) * 2, (sr + 4) * 2);
+    } else if (isOn) {
+      ctx.strokeStyle = colors.ink0;
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(tip.sx - sr - 2.5, tip.sy - sr - 2.5, (sr + 2.5) * 2, (sr + 2.5) * 2);
+    }
+
+    // 타사만 보유(시장 공백 기회) 상단 적색 마름모 비콘
+    if (hasBeacon) {
+      const bc = prj.proj(x1 + 11 * (1 - prj.frontness * 0.7), y - (prj.frontness > 0.5 ? hs * 0.8 : 0), z);
+      const br = isSel || isOn ? 4.8 : 3.8;
+      ctx.beginPath();
+      ctx.moveTo(bc.sx, bc.sy - br);
+      ctx.lineTo(bc.sx + br, bc.sy);
+      ctx.lineTo(bc.sx, bc.sy + br);
+      ctx.lineTo(bc.sx - br, bc.sy);
+      ctx.closePath();
+      ctx.fillStyle = colors.redHi;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    return {
+      sx: (tip.sx * 0.65 + base.sx * 0.35),
+      sy: (tip.sy * 0.65 + base.sy * 0.35),
+      tipX: tip.sx,
+      tipY: tip.sy,
+      sr: Math.max(7, sr + 2),
+      rz: tip.rz,
+    };
+  }
+
+  function prismColorsOf(nd, th, isSel) {
+    if (isSel) {
+      return { top: th.prismRedTop, sideA: th.prismRedA, sideB: th.prismRedB, edge: '#FFFFFF', ink0: th.ink0, red: th.red, redHi: th.redHi };
+    }
+    if (nd.role === 'gold') {
+      return { top: th.prismGoldTop, sideA: th.prismGoldA, sideB: th.prismGoldB, edge: th.goldLine, ink0: th.ink0, red: th.red, redHi: th.redHi };
+    }
+    if (nd.role === 'red') {
+      return { top: th.prismRedTop, sideA: th.prismRedA, sideB: th.prismRedB, edge: th.redDeep, ink0: th.ink0, red: th.red, redHi: th.redHi };
+    }
+    if (nd.role === 'worse') {
+      return { top: th.prismWorseTop, sideA: th.prismWorseA, sideB: th.prismWorseB, edge: th.ink0, ink0: th.ink0, red: th.red, redHi: th.redHi };
+    }
+    return { top: th.prismSlateTop, sideA: th.prismSlateA, sideB: th.prismSlateB, edge: th.ink1, ink0: th.ink0, red: th.red, redHi: th.redHi };
+  }
+
+  // 포커스/강조 대상 집합 계산
+  function computeTensorFocus(g, lay) {
+    const hov = tensor.hover;
+    const selStd = lay.activeStd;
+    const selNode = state.selNode;
+    const flt = filterSetOf(lay.sc, lay.jd);
+
+    const keepL1 = new Set();
+    const keepL2 = new Set();
+    const keepL3 = new Set();
+    let mode = 'none';
+
+    const focusStd = hov && hov.kind === 'std' ? hov.si : selStd;
+    const focusL1Slot = hov && hov.kind === 'l1' ? hov.slot
+      : (selNode != null && g.N[selNode] && g.N[selNode].k === NK['종형'] ? (lay.l1.find(x => x.vi === selNode) || {}).slot : null);
+    const focusHubDom = hov && (hov.kind === 'l3Hub' || hov.kind === 'domHead') ? hov.dom : null;
+    const focusL3Ni = hov && hov.kind === 'l3Node' ? hov.ni
+      : (selNode != null && g.N[selNode] && (g.N[selNode].k === NK['특약'] || g.N[selNode].k === NK['급부']) ? selNode : null);
+
+    if (focusL3Ni != null && selStd != null) {
+      mode = 'l3child';
+      keepL2.add(selStd);
+      lay.l3.forEach(n => {
+        if (n.ni === focusL3Ni) {
+          keepL3.add(n.id);
+          keepL1.add(n.slot);
+          // 같은 행의 짝 특약/급부도 함께 유지
+          lay.l3Intra.forEach(ed => {
+            if (ed.ri === focusL3Ni || ed.bi === focusL3Ni) {
+              keepL3.add(g.N[ed.ri].id);
+              keepL3.add(g.N[ed.bi].id);
+            }
+          });
+        }
+      });
+    } else if (focusStd != null) {
+      mode = 'std';
+      keepL2.add(focusStd);
+      const it = lay.sc.info.get(focusStd);
+      if (it) it.slots.forEach(s => keepL1.add(s));
+      netRelEdges(g, lay.sc, focusStd).forEach(({ other }) => keepL2.add(other));
+      evidenceEdges(g, lay.sc, lay.jd, focusStd).forEach(e => { keepL2.add(e.s); keepL2.add(e.t); });
+      if (lay.l3Mode === 'chain' && lay.activeStd === focusStd) {
+        lay.l3.forEach(n => keepL3.add(n.id));
+      } else {
+        const d = domOf(g, focusStd);
+        keepL3.add('HUB:' + d);
+      }
+    } else if (focusL1Slot != null) {
+      mode = 'l1';
+      keepL1.add(focusL1Slot);
+      const domHit = new Set();
+      lay.l2.forEach(nd => {
+        if (nd.slots.includes(focusL1Slot)) {
+          keepL2.add(nd.si);
+          domHit.add(nd.dom);
+        }
+      });
+      domHit.forEach(d => keepL3.add('HUB:' + d));
+    } else if (focusHubDom != null) {
+      mode = 'dom';
+      keepL3.add('HUB:' + focusHubDom);
+      lay.l2.forEach(nd => {
+        if (nd.dom === focusHubDom) {
+          keepL2.add(nd.si);
+          nd.slots.forEach(s => keepL1.add(s));
+        }
+      });
+    } else if (flt && flt.size) {
+      mode = 'flt';
+      flt.forEach(si => {
+        keepL2.add(si);
+        const it = lay.sc.info.get(si);
+        if (it) {
+          it.slots.forEach(s => keepL1.add(s));
+          keepL3.add('HUB:' + it.dom);
+        }
+      });
+    }
+
+    return { mode, keepL1, keepL2, keepL3, flt, focusStd, focusL1Slot, focusHubDom, focusL3Ni };
+  }
+
+  // 라벨 충돌 검사(겹침 0건 보장)
+  const boxOv = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+  function tryPlaceCanvasLabel(placed, nodeObstacles, W, H, cands, ownKey) {
+    for (let i = 0; i < cands.length; i++) {
+      const b = cands[i];
+      if (b[0] < 4 || b[1] < 4 || b[2] > W - 4 || b[3] > H - 4) continue;
+      if (placed.some(q => boxOv(b, q))) continue;
+      if (nodeObstacles.some(o => o.key !== ownKey && boxOv(b, o.box))) continue;
+      placed.push(b);
+      return b;
+    }
+    return null;
+  }
+
+  function candsAroundPoint(sx, sy, sr, w, h, preferSide) {
+    const pad = sr + 4;
+    const right = [sx + pad, sy - h / 2, sx + pad + w, sy + h / 2];
+    const left = [sx - pad - w, sy - h / 2, sx - pad, sy + h / 2];
+    const top = [sx - w / 2, sy - pad - h, sx + w / 2, sy - pad];
+    const bot = [sx - w / 2, sy + pad, sx + w / 2, sy + pad + h];
+    const tr = [sx + pad * 0.7, sy - pad * 0.7 - h, sx + pad * 0.7 + w, sy - pad * 0.7];
+    const tl = [sx - pad * 0.7 - w, sy - pad * 0.7 - h, sx - pad * 0.7, sy - pad * 0.7];
+    const br = [sx + pad * 0.7, sy + pad * 0.7, sx + pad * 0.7 + w, sy + pad * 0.7 + h];
+    const bl = [sx - pad * 0.7 - w, sy + pad * 0.7, sx - pad * 0.7, sy + pad * 0.7 + h];
+    if (preferSide === 'left') return [left, tl, bl, top, bot, right];
+    if (preferSide === 'right') return [right, tr, br, top, bot, left];
+    if (preferSide === 'top') return [top, tr, tl, right, left, bot];
+    return [right, left, top, bot, tr, tl, br, bl];
+  }
+
+  function drawBackplateLabel(ctx, box, lines, th, opts = {}) {
+    const [x0, y0, x1, y1] = box;
+    const w = x1 - x0, h = y1 - y0;
+    ctx.save();
+    ctx.fillStyle = opts.sel ? th.labelSelBg : th.labelBg;
+    ctx.fillRect(x0, y0, w, h);
+    ctx.lineWidth = opts.sel ? 1.6 : opts.accent ? 1.25 : 1;
+    ctx.strokeStyle = opts.sel ? th.red : opts.gold ? th.goldLine : opts.accent ? th.ink1 : th.line2;
+    if (opts.dashed) ctx.setLineDash([4, 2.5]);
+    ctx.strokeRect(x0, y0, w, h);
+    ctx.setLineDash([]);
+    if (opts.leftBar) {
+      ctx.fillStyle = opts.leftBar;
+      ctx.fillRect(x0, y0, 3, h);
+    }
+    const padX = opts.leftBar ? 7 : 5;
+    const lh = 16;
+    ctx.textBaseline = 'middle';
+    lines.forEach((ln, idx) => {
+      const weight = idx === 0 && (opts.bold !== false) ? 600 : 400;
+      ctx.font = `${weight} ${NET_FS}px ${th.fontKo}`;
+      ctx.fillStyle = idx === 0 ? th.ink0 : th.ink1;
+      const ty = y0 + 9 + idx * lh;
+      if (opts.align === 'center') {
+        ctx.textAlign = 'center';
+        ctx.fillText(ln, (x0 + x1) * 0.5, ty);
+      } else {
+        ctx.textAlign = 'left';
+        ctx.fillText(ln, x0 + padX, ty);
+      }
+    });
+    ctx.restore();
+  }
+
+  // 메인 3D 프레임 렌더링
+  function drawTensorFrame(now) {
+    const canvas = tensor.canvas;
+    const ctx = tensor.ctx2d;
+    const lay = tensor.lay;
+    if (!canvas || !ctx || !lay) return;
+    const g = ensureGraph();
+    const W = tensor.W, H = tensor.H;
+    const th = readThemeTokens();
+    const prj = makeProjector(W, H);
+    const beta = cam.beta;
+    const frontPrismScale = 1 - prj.frontness * 0.92;
+
+    // 조건 전환 모핑 보간 비율
+    let morphU = 1;
+    if (tensor.prevPos && tensor.morphDur > 0) {
+      const el = (now || performance.now()) - tensor.morphStart;
+      if (el < tensor.morphDur) {
+        const u = Math.max(0, Math.min(1, el / tensor.morphDur));
+        morphU = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      } else {
+        tensor.prevPos = null;
+        tensor.morphDur = 0;
+      }
+    }
+
+    ctx.clearRect(0, 0, W, H);
+
+    const fc = computeTensorFocus(g, lay);
+    const activeDom = state.filter && state.filter.startsWith('dom:') ? state.filter.slice(4) : fc.focusHubDom;
+
+    // 1. 3개 레이어 슬래브(깊이 정렬)
+    const slabs = [
+      { id: 'L1', x: -X_SPAN, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -88, z1: 88, title: t('grLayerL1') },
+      { id: 'L2', x: 0, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -L2_HALF_Z, z1: L2_HALF_Z, title: t('grLayerL2') },
+      { id: 'L3', x: X_SPAN, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -92, z1: 92, title: lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grLayerL3Hub') },
+    ];
+    slabs.forEach(s => { s.rz = prj.proj(s.x, 0, 0).rz; });
+    slabs.sort((a, b) => b.rz - a.rz);
+    const slabMeta = {};
+    slabs.forEach(s => {
+      slabMeta[s.id] = drawSlabPlane(ctx, prj, s.x, s.y0, s.y1, s.z0, s.z1, th, s.title, true);
+      if (s.id === 'L2') drawL2MatrixGrid(ctx, prj, lay, th, activeDom);
+    });
+
+    // 2. 비활성 배경 광섬유(선택이나 필터 시 은은하게 감쇠)
+    const bgAlpha = fc.mode === 'none' ? (lay.l1.length > 8 ? 0.13 : 0.20) : 0.045;
+    const activeL12 = [];
+    const activeL23 = [];
+
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = th.ink2;
+    ctx.globalAlpha = bgAlpha;
+    ctx.beginPath();
+    lay.fibersL12.forEach(fb => {
+      const isAct = fc.mode !== 'none' && fc.keepL1.has(fb.slot) && fc.keepL2.has(fb.si)
+        && (fc.mode !== 'std' || fb.si === fc.focusStd)
+        && (fc.mode !== 'l3child' || fb.si === lay.activeStd);
+      const c1 = lerp3(fb.i1, fb.s1, beta);
+      const c2 = lerp3(fb.i2, fb.s2, beta);
+      fb.s0 = prj.proj(fb.p0[0], fb.p0[1], fb.p0[2]);
+      fb.sc1 = prj.proj(c1[0], c1[1], c1[2]);
+      fb.sc2 = prj.proj(c2[0], c2[1], c2[2]);
+      fb.s3 = prj.proj(fb.p3[0], fb.p3[1], fb.p3[2]);
+      if (isAct) { activeL12.push(fb); return; }
+      ctx.moveTo(fb.s0.sx, fb.s0.sy);
+      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+    });
+    lay.fibersL23.forEach(fb => {
+      const isAct = fb.active
+        ? (fc.mode !== 'l3child' || (fb.ri === fc.focusL3Ni || fb.bi === fc.focusL3Ni))
+        : (fc.mode !== 'none' && fc.keepL2.has(fb.si) && fc.keepL3.has('HUB:' + fb.hubDom));
+      const p0x = fb.p0[0] * frontPrismScale;
+      const c1 = lerp3([p0x + (fb.i1[0] - fb.p0[0]), fb.i1[1], fb.i1[2]], fb.s1, beta);
+      const c2 = lerp3(fb.i2, fb.s2, beta);
+      fb.s0 = prj.proj(p0x, fb.p0[1], fb.p0[2]);
+      fb.sc1 = prj.proj(c1[0], c1[1], c1[2]);
+      fb.sc2 = prj.proj(c2[0], c2[1], c2[2]);
+      fb.s3 = prj.proj(fb.p3[0], fb.p3[1], fb.p3[2]);
+      if (isAct) { activeL23.push(fb); return; }
+      ctx.moveTo(fb.s0.sx, fb.s0.sy);
+      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. L1, L2, L3 모든 입체 노드를 깊이(rz) 순으로 정렬해 그리기(Painter's Algorithm)
+    const drawables = [];
+    lay.l1.forEach(nd => {
+      const p = prj.proj(nd.x3, nd.y3, nd.z3);
+      nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
+      nd.sr = nd.slot === 0 ? 11 : (lay.l1.length > 10 ? 7.5 : 9);
+      drawables.push({ kind: 'l1', nd, rz: p.rz });
+    });
+    lay.l2.forEach(nd => {
+      let y3 = nd.y3, z3 = nd.z3, pH = nd.prismH;
+      if (morphU < 1 && tensor.prevPos && tensor.prevPos.has(nd.id)) {
+        const pv = tensor.prevPos.get(nd.id);
+        y3 = lerp(pv.y3, nd.y3, morphU);
+        z3 = lerp(pv.z3, nd.z3, morphU);
+        pH = lerp(pv.prismH, nd.prismH, morphU);
+      }
+      const p = prj.proj(0, y3, z3);
+      nd.rz = p.rz;
+      nd._y3 = y3; nd._z3 = z3; nd._pH = pH * frontPrismScale;
+      drawables.push({ kind: 'l2', nd, rz: p.rz });
+    });
+    lay.l3.forEach(nd => {
+      const p = prj.proj(nd.x3, nd.y3, nd.z3);
+      nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
+      nd.sr = nd.kind === 'hub' ? 10 : nd.kind === 'rider' ? 7.5 : 6.5;
+      drawables.push({ kind: 'l3', nd, rz: p.rz });
+    });
+    drawables.sort((a, b) => b.rz - a.rz);
+
+    drawables.forEach(item => {
+      const nd = item.nd;
+      if (item.kind === 'l2') {
+        const isSel = lay.activeStd === nd.si && state.selNode == null;
+        const isHov = tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si === nd.si;
+        const isKeep = fc.mode === 'none' || fc.keepL2.has(nd.si);
+        const isFltOn = !!(fc.flt && fc.flt.has(nd.si));
+        const alpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.20;
+        const cols = prismColorsOf(nd, th, isSel);
+        const res = drawPrism3D(
+          ctx, prj, 0, Math.max(4, nd._pH), nd._y3, nd._z3, nd.halfS,
+          cols, alpha, isSel || isHov, isFltOn || (lay.activeStd === nd.si), nd.wait, nd.cls === 'peer'
+        );
+        nd.sx = res.sx; nd.sy = res.sy; nd.tipX = res.tipX; nd.tipY = res.tipY; nd.sr = res.sr;
+      } else if (item.kind === 'l1') {
+        const isSel = state.selNode === nd.vi;
+        const isHov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
+        const isKeep = fc.mode === 'none' || fc.keepL1.has(nd.slot);
+        ctx.save();
+        ctx.globalAlpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.24;
+        const r = nd.sr;
+        if (nd.slot === 0) {
+          // 우체국 기준 종형: 금색 외곽 사각 프레임 + 적색 중심 코어
+          ctx.fillStyle = th.panelT;
+          ctx.fillRect(nd.sx - r - 3, nd.sy - r - 3, (r + 3) * 2, (r + 3) * 2);
+          ctx.lineWidth = isSel || isHov ? 2.4 : 2;
+          ctx.strokeStyle = isSel ? th.red : th.goldLine;
+          ctx.strokeRect(nd.sx - r - 3, nd.sy - r - 3, (r + 3) * 2, (r + 3) * 2);
+          ctx.fillStyle = isSel ? th.redHi : th.gold;
+          ctx.fillRect(nd.sx - r + 1, nd.sy - r + 1, (r - 1) * 2, (r - 1) * 2);
+          ctx.fillStyle = th.red;
+          ctx.fillRect(nd.sx - 3.5, nd.sy - 3.5, 7, 7);
+        } else {
+          ctx.fillStyle = isSel ? th.red : th.panelT;
+          ctx.fillRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
+          ctx.lineWidth = isSel || isHov ? 2.2 : 1.5;
+          ctx.strokeStyle = isSel || isHov ? th.red : (nd.sec === 'life' ? th.ink0 : th.slateSolid);
+          ctx.strokeRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
+          ctx.fillStyle = isSel ? '#FFFFFF' : (nd.sec === 'life' ? th.ink0 : th.slate);
+          ctx.fillRect(nd.sx - 3, nd.sy - 3, 6, 6);
+        }
+        ctx.restore();
+      } else {
+        // L3 노드: 대분류 다이아몬드 허브 또는 실제 특약/급부 노드
+        const isSel = (nd.ni != null && state.selNode === nd.ni) || (nd.kind === 'hub' && state.filter === 'dom:' + nd.dom);
+        const isHov = tensor.hover && ((nd.kind === 'hub' && tensor.hover.kind === 'l3Hub' && tensor.hover.dom === nd.dom)
+          || (nd.ni != null && tensor.hover.kind === 'l3Node' && tensor.hover.ni === nd.ni)
+          || (nd.kind === 'more' && tensor.hover.kind === 'l3More' && tensor.hover.id === nd.id));
+        const isKeep = fc.mode === 'none' || fc.keepL3.has(nd.id);
+        ctx.save();
+        ctx.globalAlpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.24;
+        const r = nd.sr;
+        if (nd.kind === 'hub') {
+          ctx.beginPath();
+          ctx.moveTo(nd.sx, nd.sy - r);
+          ctx.lineTo(nd.sx + r, nd.sy);
+          ctx.lineTo(nd.sx, nd.sy + r);
+          ctx.lineTo(nd.sx - r, nd.sy);
+          ctx.closePath();
+          ctx.fillStyle = isSel ? th.red : th.panelT;
+          ctx.fill();
+          ctx.lineWidth = isSel || isHov ? 2.2 : 1.6;
+          ctx.strokeStyle = isSel || isHov ? th.red : th.ink0;
+          ctx.stroke();
+        } else if (nd.kind === 'rider') {
+          ctx.fillStyle = isSel ? th.red : th.panelT;
+          ctx.fillRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
+          ctx.lineWidth = isSel || isHov ? 2.2 : (nd.slot === 0 ? 2.0 : 1.3);
+          ctx.strokeStyle = isSel || isHov ? th.red : (nd.slot === 0 ? th.goldLine : th.ink0);
+          ctx.strokeRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
+        } else if (nd.kind === 'ben') {
+          ctx.beginPath();
+          ctx.arc(nd.sx, nd.sy, r, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? th.red : th.fog1;
+          ctx.fill();
+          if (nd.rec) ctx.setLineDash([2.5, 2]);
+          ctx.lineWidth = isSel || isHov ? 2.0 : 1.3;
+          ctx.strokeStyle = isSel || isHov ? th.red : th.ink0;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = th.panelT;
+          ctx.fillRect(nd.sx - 16, nd.sy - 8, 32, 16);
+          ctx.setLineDash([2.5, 2]);
+          ctx.strokeStyle = isHov ? th.red : th.ink1;
+          ctx.strokeRect(nd.sx - 16, nd.sy - 8, 32, 16);
+        }
+        ctx.restore();
+      }
+    });
+
+    // 4. 점등 광섬유 다발(L1 => L2 => L3) 및 L2 담보 관계 점선 아치, 시냅스 광자 펄스
+    ctx.save();
+    activeL12.forEach(fb => {
+      const isEdgeSel = state.selEdge === 'e:' + fb.eIdx;
+      const isOurs = fb.slot === 0;
+      ctx.beginPath();
+      ctx.moveTo(fb.s0.sx, fb.s0.sy);
+      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      ctx.lineWidth = isEdgeSel ? 3.0 : isOurs ? 2.3 : 1.7;
+      ctx.strokeStyle = isEdgeSel ? th.redHi : isOurs ? th.goldLine : (fb.role === 'red' ? th.red : th.ink0);
+      ctx.globalAlpha = 0.90;
+      ctx.stroke();
+    });
+
+    activeL23.forEach(fb => {
+      const isEdgeSel = fb.eIdx >= 0 && state.selEdge === 'e:' + fb.eIdx;
+      ctx.beginPath();
+      ctx.moveTo(fb.s0.sx, fb.s0.sy);
+      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      ctx.setLineDash(fb.dashed ? [4, 3] : []);
+      ctx.lineWidth = isEdgeSel ? 3.0 : (fb.slot === 0 ? 2.3 : 1.65);
+      ctx.strokeStyle = isEdgeSel ? th.redHi : (fb.slot === 0 ? th.goldLine : (fb.role === 'red' ? th.red : th.ink0));
+      ctx.globalAlpha = 0.90;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // L3 내부 특약 -> 급부 연결 곡선
+    lay.l3Intra.forEach(ed => {
+      const s0 = prj.proj(ed.p0[0], ed.p0[1], ed.p0[2]);
+      const s3 = prj.proj(ed.p3[0], ed.p3[1], ed.p3[2]);
+      const mid = prj.proj(ed.p0[0] + 10, (ed.p0[1] + ed.p3[1]) * 0.5, (ed.p0[2] + ed.p3[2]) * 0.5);
+      ed.s0 = s0; ed.sm = mid; ed.s3 = s3;
+      const isAct = fc.mode !== 'l3child' || ed.ri === fc.focusL3Ni || ed.bi === fc.focusL3Ni;
+      ctx.beginPath();
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.quadraticCurveTo(mid.sx, mid.sy, s3.sx, s3.sy);
+      ctx.setLineDash(ed.rec ? [3, 2.5] : []);
+      ctx.lineWidth = isAct ? 1.6 : 1.0;
+      ctx.strokeStyle = ed.slot === 0 ? th.goldLine : th.ink1;
+      ctx.globalAlpha = isAct ? 0.88 : 0.22;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // L2 담보 관계(포함/통합) 점선 아치 곡선
+    const relArcs = [];
+    if (fc.focusStd != null) {
+      const seenRel = new Set();
+      netRelEdges(g, lay.sc, fc.focusStd).forEach(({ e }) => { seenRel.add(e.i); relArcs.push(e); });
+      evidenceEdges(g, lay.sc, lay.jd, fc.focusStd).forEach(e => { if (!seenRel.has(e.i)) { seenRel.add(e.i); relArcs.push(e); } });
+    }
+    tensor.lastRelArcs = [];
+    relArcs.forEach(e => {
+      const a = lay.l2BySi.get(e.s), b = lay.l2BySi.get(e.t);
+      if (!a || !b) return;
+      const archX = (Math.max(a._pH, b._pH) + 34) * (1 - prj.frontness * 0.55);
+      const s0 = prj.proj(a._pH, a._y3, a._z3);
+      const s3 = prj.proj(b._pH, b._y3, b._z3);
+      const sc1 = prj.proj(archX, lerp(a._y3, b._y3, 0.33), lerp(a._z3, b._z3, 0.33));
+      const sc2 = prj.proj(archX, lerp(a._y3, b._y3, 0.67), lerp(a._z3, b._z3, 0.67));
+      const isUni = e.p['관계'] === '통합';
+      ctx.beginPath();
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.bezierCurveTo(sc1.sx, sc1.sy, sc2.sx, sc2.sy, s3.sx, s3.sy);
+      ctx.setLineDash(isUni ? [2, 3.5] : [6, 3.5]);
+      ctx.lineWidth = state.selEdge === 'e:' + e.i ? 2.8 : 1.9;
+      ctx.strokeStyle = state.selEdge === 'e:' + e.i ? th.red : th.ink0;
+      ctx.globalAlpha = 0.95;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      tensor.lastRelArcs.push({ eIdx: e.i, s0, sc1, sc2, s3 });
+    });
+
+    // 시냅스 광자 펄스(애니메이션 켬 상태 + 활성 광섬유 존재 시)
+    const motionMode = document.documentElement.dataset.motion || 'on';
+    if (motionMode === 'on' && (activeL12.length || activeL23.length) && (lay.activeStd != null || state.selNode != null || tensor.hover)) {
+      const tNow = now || performance.now();
+      activeL12.slice(0, 24).forEach((fb, idx) => {
+        const u = ((tNow * 0.00052) + idx * 0.13) % 1;
+        const [px, py] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u);
+        ctx.beginPath();
+        ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = fb.slot === 0 ? th.gold : th.redHi;
+        ctx.globalAlpha = 0.95;
+        ctx.fill();
+      });
+      activeL23.slice(0, 24).forEach((fb, idx) => {
+        const u = ((tNow * 0.00052) + 0.45 + idx * 0.11) % 1;
+        const [px, py] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u);
+        ctx.beginPath();
+        ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = fb.slot === 0 ? th.gold : th.redHi;
+        ctx.globalAlpha = 0.95;
+        ctx.fill();
+      });
+    }
+    ctx.restore();
+
+    // 키보드 커서 표시
+    if (tensor.kbCursor) {
+      const kn = findNodeByCursor(lay, tensor.kbCursor);
+      if (kn) {
+        ctx.save();
+        ctx.strokeStyle = th.ink0;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(kn.sx - kn.sr - 5, kn.sy - kn.sr - 5, (kn.sr + 5) * 2, (kn.sr + 5) * 2);
+        ctx.restore();
+      }
+    }
+
+    // 5. 수평 정방향 한글 라벨 + 프로스티드 직각 백플레이트 + boxOv 충돌 회피 우선순위
+    const placed = [];
+    const drawnLabels = [];
+    const drawnHeaders = [];
+    const nodeObs = [];
+    lay.l1.forEach(n => nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 1, n.sy - n.sr - 1, n.sx + n.sr + 1, n.sy + n.sr + 1] }));
+    lay.l2.forEach(n => {
+      if (fc.mode === 'none' || fc.keepL2.has(n.si)) {
+        const tx0 = Math.min(n.sx, n.tipX ?? n.sx) - n.sr;
+        const ty0 = Math.min(n.sy, n.tipY ?? n.sy) - n.sr;
+        const tx1 = Math.max(n.sx, n.tipX ?? n.sx) + n.sr;
+        const ty1 = Math.max(n.sy, n.tipY ?? n.sy) + n.sr;
+        nodeObs.push({ key: 'l2:' + n.id, box: [tx0, ty0, tx1, ty1] });
+      }
+    });
+    lay.l3.forEach(n => nodeObs.push({ key: 'l3:' + n.id, box: [n.sx - n.sr - 1, n.sy - n.sr - 1, n.sx + n.sr + 1, n.sy + n.sr + 1] }));
+
+    const pushLabel = (type, forId, lines, cands, ownKey, styleOpts = {}, headerMeta = null) => {
+      const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey);
+      if (!b) return null;
+      drawBackplateLabel(ctx, b, lines, th, styleOpts);
+      const rec = { type, for: forId, text: lines.join(' | '), box: b.map(f1), fs: NET_FS };
+      if (headerMeta) Object.assign(rec, headerMeta);
+      drawnLabels.push(rec);
+      if (headerMeta) drawnHeaders.push(rec);
+      return b;
+    };
+
+    // 우선순위 1: 선택된 노드 및 호버된 노드 라벨
+    if (lay.activeStd != null) {
+      const nd = lay.l2BySi.get(lay.activeStd);
+      if (nd) {
+        const lines = [nd.name, `${nd.dom} / ${nd.btype}`];
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 14, h = 36;
+        pushLabel('std', nd.id, lines, candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { sel: state.selNode == null, accent: true });
+      }
+    }
+    if (state.selNode != null) {
+      const l1Hit = lay.l1.find(n => n.vi === state.selNode);
+      if (l1Hit) {
+        const lines = [l1Hit.org, `${l1Hit.shortVar} (${fmt(l1Hit.heldCount)})`];
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 16, h = 36;
+        pushLabel('l1', l1Hit.id, lines, candsAroundPoint(l1Hit.sx, l1Hit.sy, l1Hit.sr, w, h, 'left'), 'l1:' + l1Hit.id, { sel: true, leftBar: l1Hit.slot === 0 ? th.gold : th.red });
+      }
+      const l3Hit = lay.l3.find(n => n.ni === state.selNode);
+      if (l3Hit) {
+        const lines = [l3Hit.name, l3Hit.org];
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 14, h = 36;
+        pushLabel('l3', l3Hit.id, lines, candsAroundPoint(l3Hit.sx, l3Hit.sy, l3Hit.sr, w, h, 'right'), 'l3:' + l3Hit.id, { sel: true });
+      }
+    }
+    if (tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si !== lay.activeStd) {
+      const nd = lay.l2BySi.get(tensor.hover.si);
+      if (nd) {
+        const lines = [nd.name];
+        const w = textW(lines[0], 600) + 12, h = 20;
+        pushLabel('std', nd.id, lines, candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { accent: true }, { hoverOnly: true });
+      }
+    }
+
+    // 우선순위 2: L1 회사/종형 노드 라벨(누가 보유했는지 항상 최우선 노출)
+    const denseL1 = lay.l1.length > 9;
+    lay.l1.forEach(nd => {
+      if (state.selNode === nd.vi) return;
+      const lines = nd.slot === 0
+        ? [`${nd.org}(기준)`, `${nd.shortVar}, ${fmt(nd.heldCount)}`]
+        : denseL1
+          ? [`${nd.org} (${fmt(nd.heldCount)})`]
+          : [nd.org, `${nd.shortVar}, ${fmt(nd.heldCount)}`];
+      const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + 15;
+      const h = lines.length === 1 ? 20 : 36;
+      pushLabel('l1', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'left'), 'l1:' + nd.id, {
+        leftBar: nd.slot === 0 ? th.gold : (nd.sec === 'life' ? th.ink0 : th.slate),
+        gold: nd.slot === 0,
+      });
+    });
+
+    // 우선순위 3: 슬래브 상단 레이어 배지 + L2 5대 보장 대분류 행 헤더 & 5대 급부유형 열 헤더
+    ['L1', 'L2', 'L3'].forEach(sid => {
+      const sm = slabMeta[sid];
+      if (!sm || !sm.headAnchor) return;
+      const tx = sm.titleTx;
+      const w = textW(tx, 600) + 12, h = 20;
+      const ax = Math.max(6, Math.min(W - 6 - w, sm.headAnchor.sx - w / 2));
+      const lift = sid === 'L2' ? 24 : 8;
+      const ay = Math.max(4, sm.headAnchor.sy - h - lift);
+      pushLabel('layer', sid, [tx], [[ax, ay, ax + w, ay + h], [ax, Math.max(4, ay - 16), ax + w, Math.max(4, ay - 16) + h]], 'slab:' + sid, { align: 'center', accent: sid === 'L2' }, { headerKind: 'layer' });
+    });
+
+    const showColHeaders = Math.abs(Math.cos(cam.yaw)) > 0.42;
+    if (showColHeaders) {
+      for (let col = 0; col < 5; col++) {
+        const cz = lay.colBounds[col][2];
+        const p = prj.proj(0, -L2_HALF_Y - 12, cz);
+        const tx = lay.colNames[col];
+        const w = textW(tx, 600) + 10, h = 20;
+        pushLabel('colHead', 'COL:' + col, [tx], [
+          [p.sx - w / 2, p.sy - h - 2, p.sx + w / 2, p.sy - 2],
+          [p.sx - w / 2, p.sy - h - 14, p.sx + w / 2, p.sy - 14],
+        ], 'col:' + col, { align: 'center' }, { headerKind: 'col', col });
+      }
+    }
+
+    for (let r = 0; r < 5; r++) {
+      const ry = lay.rowBounds[r][2];
+      const p = prj.proj(0, ry, -L2_HALF_Z - 10);
+      const d = lay.doms[r];
+      const w = textW(d, 600) + 12, h = 20;
+      const isDomOn = state.filter === 'dom:' + d;
+      pushLabel('rowHead', 'DOM:' + d, [d], [
+        [p.sx - w - 4, p.sy - h / 2, p.sx - 4, p.sy + h / 2],
+        [p.sx - w / 2, p.sy - h - 4, p.sx + w / 2, p.sy - 4],
+      ], 'row:' + r, { align: 'center', sel: isDomOn, accent: true }, { headerKind: 'row', dom: d });
+    }
+
+    // 우선순위 4: L3 허브/특약 계보 라벨
+
+    lay.l3.forEach(nd => {
+      if (nd.ni != null && state.selNode === nd.ni) return;
+      if (nd.kind === 'hub') {
+        const isDomOn = state.filter === 'dom:' + nd.dom;
+        const lines = [nd.name, nd.sub];
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 12, h = 36;
+        pushLabel('l3Hub', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'right'), 'l3:' + nd.id, { sel: isDomOn, accent: true });
+      } else if (nd.kind === 'rider') {
+        const tx = nd.firstInOrg ? `${nd.org}: ${nd.name}` : nd.name;
+        const w = textW(tx, 600) + 12, h = 20;
+        pushLabel('l3Rider', nd.id, [tx], candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'left'), 'l3:' + nd.id, { gold: nd.slot === 0 });
+      } else if (nd.kind === 'ben') {
+        const w = textW(nd.name, 400) + 12, h = 20;
+        pushLabel('l3Ben', nd.id, [nd.name], candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'right'), 'l3:' + nd.id, { bold: false, dashed: nd.rec });
+      } else {
+        const w = textW(nd.name, 600) + 12, h = 20;
+        pushLabel('l3More', nd.id, [nd.name], candsAroundPoint(nd.sx, nd.sy, 16, w, h, 'right'), 'l3:' + nd.id, { dashed: true });
+      }
+    });
+
+    // 우선순위 4: 필터 일치 담보 -> 우체국 단독/타사만 보유 기회 담보 -> 일반 담보
+    const stdLabelPool = lay.l2.filter(nd => nd.si !== lay.activeStd && !(tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si === nd.si));
+    if (fc.mode === 'flt' && fc.flt) {
+      // 필터 활성 시 일치하는 담보만 우선 노출
+      stdLabelPool.filter(nd => fc.flt.has(nd.si)).sort((a, b) => b.prismH - a.prismH || a.si - b.si).forEach(nd => {
+        const w = textW(nd.name, 600) + 12, h = 20;
+        pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { accent: true, gold: nd.role === 'gold', dashed: nd.cls === 'peer' });
+      });
+    } else if (fc.mode === 'std' || fc.mode === 'l1' || fc.mode === 'dom') {
+      stdLabelPool.filter(nd => fc.keepL2.has(nd.si)).sort((a, b) => b.prismH - a.prismH || a.si - b.si).forEach(nd => {
+        const w = textW(nd.name, 600) + 12, h = 20;
+        pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { gold: nd.role === 'gold', dashed: nd.cls === 'peer' });
+      });
+    } else {
+      const rankStd = nd => (nd.cls === 'only' ? 0 : nd.cls === 'peer' ? 1 : nd.role === 'gold' ? 2 : nd.role === 'worse' ? 3 : 4);
+      const maxAutoLabels = prj.frontness > 0.6 || cam.zoom > 1.25 ? 42 : (W >= 900 ? 14 : 8);
+      let autoCnt = 0;
+      stdLabelPool.slice().sort((a, b) => rankStd(a) - rankStd(b) || b.prismH - a.prismH || a.si - b.si).forEach(nd => {
+        if (autoCnt >= maxAutoLabels) return;
+        const w = textW(nd.name, nd.cls !== 'shared' ? 600 : 400) + 12, h = 20;
+        const hit = pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, {
+          bold: nd.cls !== 'shared',
+          gold: nd.role === 'gold',
+          dashed: nd.cls === 'peer',
+        });
+        if (hit) autoCnt++;
+      });
+    }
+
+    tensor.lastDrawnLabels = drawnLabels;
+    tensor.lastDrawnHeaders = drawnHeaders;
+  }
+
+  // 트윈 및 펄스 루프 스케줄러
+  function scheduleTensorTick(kickPulse) {
+    if (kickPulse) tensor.pulseUntil = performance.now() + 8000;
+    if (tensor.raf) return;
+    const step = now => {
+      tensor.raf = 0;
+      if (App.state.tab !== 'graph' || state.preset !== 'cover' || !tensor.canvas || !tensor.canvas.isConnected) return;
+      const motion = document.documentElement.dataset.motion || 'on';
+      const k = motion === 'off' ? 1 : (motion === 'calm' ? 0.34 : 0.22);
+
+      let moving = false;
+      const stepParam = (cur, tgt, eps) => {
+        if (Math.abs(tgt - cur) <= eps) return tgt;
+        moving = true;
+        return cur + (tgt - cur) * k;
+      };
+      cam.yaw = stepParam(cam.yaw, cam.targetYaw, 0.0008);
+      cam.pitch = stepParam(cam.pitch, cam.targetPitch, 0.0008);
+      cam.zoom = stepParam(cam.zoom, cam.targetZoom, 0.001);
+      cam.panX = stepParam(cam.panX, cam.targetPanX, 0.2);
+      cam.panY = stepParam(cam.panY, cam.targetPanY, 0.2);
+      cam.beta = stepParam(cam.beta, cam.targetBeta, 0.004);
+
+      if (tensor.prevPos && tensor.morphDur > 0 && now - tensor.morphStart < tensor.morphDur) moving = true;
+      const pulsing = motion === 'on' && now < tensor.pulseUntil && (state.selStd != null || state.selNode != null || tensor.hover != null);
+
+      drawTensorFrame(now);
+      if (moving || pulsing) tensor.raf = requestAnimationFrame(step);
+    };
+    tensor.raf = requestAnimationFrame(step);
+  }
+
+  function setCamPreset(modeName) {
+    if (modeName === 'reset') {
+      cam.mode = 'iso';
+      cam.targetYaw = CAM_PRESETS.iso.yaw;
+      cam.targetPitch = CAM_PRESETS.iso.pitch;
+      cam.targetZoom = 1;
+      cam.targetPanX = 0;
+      cam.targetPanY = 0;
+    } else if (CAM_PRESETS[modeName]) {
+      cam.mode = modeName;
+      cam.targetYaw = CAM_PRESETS[modeName].yaw;
+      cam.targetPitch = CAM_PRESETS[modeName].pitch;
+      if (modeName === 'front') { cam.targetPanX = 0; cam.targetPanY = 0; }
+    }
+    if ((document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
+      cam.zoom = cam.targetZoom; cam.panX = cam.targetPanX; cam.panY = cam.targetPanY;
+      syncCamBar();
+      drawTensorFrame(performance.now());
+      return;
+    }
+    syncCamBar();
+    scheduleTensorTick(true);
+  }
+
+  function setBundleMode(bm) {
+    cam.bundleMode = bm === 'curve' ? 'curve' : 'bundle';
+    cam.targetBeta = cam.bundleMode === 'bundle' ? 0.80 : 0.0;
+    if ((document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.beta = cam.targetBeta;
+      syncCamBar();
+      syncLegend();
+      drawTensorFrame(performance.now());
+      return;
+    }
+    syncCamBar();
+    syncLegend();
+    scheduleTensorTick(true);
+  }
+
+  // 3D 캔버스 히트 테스트(그려진 라벨 상자 -> 전방 노드 -> 활성 곡선)
+  function tensorHitAt(x, y) {
+    const lay = tensor.lay;
+    if (!lay) return null;
+
+    // 1. 노드 및 프리즘 정밀 직격 히트 우선(라벨 상자가 옆 프리즘 위를 스쳐도 직격 클릭 보장)
+    let direct = null, directScore = Infinity;
+    lay.l2.forEach(nd => {
+      const dTip = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
+      const dMid = Math.hypot(x - nd.sx, y - nd.sy);
+      const d = Math.min(dTip, dMid);
+      if (d <= Math.max(nd.sr + 1.5, 7.5)) {
+        const sc2 = d + (nd.rz || 0) * 0.002;
+        if (sc2 < directScore) { directScore = sc2; direct = { kind: 'std', si: nd.si, id: nd.id }; }
+      }
+    });
+    lay.l1.forEach(nd => {
+      const d = Math.hypot(x - nd.sx, y - nd.sy);
+      if (d <= nd.sr + 2 && d < directScore) {
+        directScore = d;
+        direct = { kind: 'l1', slot: nd.slot, vi: nd.vi, id: nd.id };
+      }
+    });
+    lay.l3.forEach(nd => {
+      const d = Math.hypot(x - nd.sx, y - nd.sy);
+      if (d <= (nd.kind === 'more' ? 14 : nd.sr + 2) && d < directScore) {
+        directScore = d;
+        if (nd.kind === 'hub') direct = { kind: 'l3Hub', dom: nd.dom, id: nd.id };
+        else if (nd.kind === 'more') direct = { kind: 'l3More', id: nd.id, vi: nd.vi };
+        else direct = { kind: 'l3Node', ni: nd.ni, id: nd.id };
+      }
+    });
+    if (direct) return direct;
+
+    // 2. 클릭 가능한 라벨 상자 확인(일시 호버 라벨은 인접 프리즘 조준을 가리지 않도록 제외)
+    for (let i = tensor.lastDrawnLabels.length - 1; i >= 0; i--) {
+      const lb = tensor.lastDrawnLabels[i];
+      if (lb.hoverOnly) continue;
+      const b = lb.box;
+      if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
+      if (lb.type === 'std') {
+        const si = ensureGraph().byId.get(lb.for);
+        if (si != null) return { kind: 'std', si, id: lb.for };
+      } else if (lb.type === 'l1') {
+        const hit = lay.l1.find(n => n.id === lb.for);
+        if (hit) return { kind: 'l1', slot: hit.slot, vi: hit.vi, id: hit.id };
+      } else if (lb.type === 'l3Hub') {
+        return { kind: 'l3Hub', dom: lb.for.slice(4), id: lb.for };
+      } else if (lb.type === 'rowHead' && lb.dom) {
+        return { kind: 'domHead', dom: lb.dom, id: lb.for };
+      } else if (lb.type === 'l3Rider' || lb.type === 'l3Ben' || lb.type === 'l3') {
+        const hit = lay.l3.find(n => n.id === lb.for && n.ni != null);
+        if (hit) return { kind: 'l3Node', ni: hit.ni, id: hit.id };
+      } else if (lb.type === 'l3More') {
+        const hit = lay.l3.find(n => n.id === lb.for);
+        if (hit) return { kind: 'l3More', id: hit.id, vi: hit.vi };
+      }
+    }
+
+    // 3. 투영된 노드 주변 여유 반경 히트
+    let best = null, bestScore = Infinity;
+    lay.l2.forEach(nd => {
+      const dTip = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
+      const dMid = Math.hypot(x - nd.sx, y - nd.sy);
+      const d = Math.min(dTip, dMid);
+      const lim = Math.max(nd.sr + 4, 11);
+      if (d <= lim) {
+        const sc2 = d + (nd.rz || 0) * 0.002;
+        if (sc2 < bestScore) { bestScore = sc2; best = { kind: 'std', si: nd.si, id: nd.id }; }
+      }
+    });
+    lay.l1.forEach(nd => {
+      const d = Math.hypot(x - nd.sx, y - nd.sy);
+      if (d <= Math.max(nd.sr + 5, 13) && d < bestScore) {
+        bestScore = d;
+        best = { kind: 'l1', slot: nd.slot, vi: nd.vi, id: nd.id };
+      }
+    });
+    lay.l3.forEach(nd => {
+      const lim = nd.kind === 'more' ? 18 : Math.max(nd.sr + 5, 12);
+      const d = Math.hypot(x - nd.sx, y - nd.sy);
+      if (d <= lim && d < bestScore) {
+        bestScore = d;
+        if (nd.kind === 'hub') best = { kind: 'l3Hub', dom: nd.dom, id: nd.id };
+        else if (nd.kind === 'more') best = { kind: 'l3More', id: nd.id, vi: nd.vi };
+        else best = { kind: 'l3Node', ni: nd.ni, id: nd.id };
+      }
+    });
+    if (best) return best;
+
+    // 3. 담보 관계 아치 엣지 히트
+    for (const arc of (tensor.lastRelArcs || [])) {
+      if (arc.eIdx < 0) continue;
+      for (let k = 1; k <= 12; k++) {
+        const [px, py] = cubicAt2D(arc.s0, arc.sc1, arc.sc2, arc.s3, k / 12);
+        if (Math.hypot(x - px, y - py) <= 6) return { kind: 'edge', key: 'e:' + arc.eIdx };
+      }
+    }
+    return null;
+  }
+
+  function sameTensorHover(a, b) {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    return a.kind === b.kind && a.id === b.id && a.key === b.key;
+  }
+
+  // 네이티브 HUD 툴팁 및 조준선 프록시 연동
+  function updateCanvasHudProxy(h) {
+    const proxy = tensor.proxy;
+    const lay = tensor.lay;
+    if (!proxy || !lay || !h) {
+      App.aim.hide();
+      App.aim.hideTip();
+      return;
+    }
+    const g = ensureGraph();
+    const c = App.ctx();
+    let sx = 0, sy = 0, sr = 10, shape = 'rect', title = '', sub = '', chips = null;
+    if (h.kind === 'std') {
+      const nd = lay.l2BySi.get(h.si);
+      if (!nd) return;
+      sx = nd.tipX ?? nd.sx; sy = nd.tipY ?? nd.sy; sr = nd.sr;
+      title = nd.name;
+      const grpName = groupLines(lay.sc, lay.sc.groupMap.get(nd.group))[0];
+      const ringTx = nd.nPeer > 3 ? t('grRingTpl', { n: fmt(nd.nPeer), k: fmt(nd.kp) }) : '';
+      sub = [nd.dom, nd.btype, grpName, ringTx].concat(markLines(g, c, lay.sc, lay.jd.per, nd.si)).filter(Boolean).join(' / ');
+      const vc = verdictChips(lay.jd.per, nd.si);
+      if (vc.length) chips = vc.slice(0, 3);
+    } else if (h.kind === 'l1') {
+      const nd = lay.l1BySlot.get(h.slot);
+      if (!nd) return;
+      sx = nd.sx; sy = nd.sy; sr = nd.sr + 2;
+      title = nd.varName;
+      sub = [nd.org, t('grAnchorHeldTpl', { n: fmt(nd.heldCount) })].filter(Boolean).join(' / ');
+    } else if (h.kind === 'l3Hub' || h.kind === 'domHead') {
+      const hub = lay.l3.find(n => n.kind === 'hub' && n.dom === h.dom);
+      const lb = tensor.lastDrawnHeaders.find(x => x.dom === h.dom);
+      if (h.kind === 'domHead' && lb) {
+        sx = (lb.box[0] + lb.box[2]) * 0.5; sy = (lb.box[1] + lb.box[3]) * 0.5; sr = 12;
+      } else if (hub) {
+        sx = hub.sx; sy = hub.sy; sr = hub.sr + 2;
+      } else return;
+      title = h.dom;
+      sub = [hub ? hub.sub : '', t('grHubTip')].filter(Boolean).join(' / ');
+    } else if (h.kind === 'l3Node') {
+      const nd = lay.l3.find(n => n.ni === h.ni);
+      if (!nd) return;
+      sx = nd.sx; sy = nd.sy; sr = nd.sr + 2;
+      shape = nd.kind === 'ben' ? 'circle' : 'rect';
+      title = nd.fullName || nd.name;
+      sub = [nd.org, g.kindLabels[g.N[nd.ni].k], t('grExpSumTip')].filter(Boolean).join(' / ');
+    } else if (h.kind === 'l3More') {
+      const nd = lay.l3.find(n => n.id === h.id);
+      if (!nd) return;
+      sx = nd.sx; sy = nd.sy; sr = 14;
+      title = nd.name;
+      sub = t('grExpSumTip');
+    } else if (h.kind === 'edge' && h.key && h.key.startsWith('e:')) {
+      const e = g.E[+h.key.slice(2)];
+      if (!e) return;
+      const arc = (tensor.lastRelArcs || []).find(a => a.eIdx === e.i);
+      if (!arc) return;
+      const [mx, my] = cubicAt2D(arc.s0, arc.sc1, arc.sc2, arc.s3, 0.5);
+      sx = mx; sy = my; sr = 6;
+      title = e.p['관계'] === '통합' ? t('grLgRelUni') : t('grLgRelInc');
+      sub = `${g.N[e.s].l} -> ${g.N[e.t].l}`;
+    } else return;
+
+    proxy.style.transform = `translate3d(${(sx - sr).toFixed(1)}px, ${(sy - sr).toFixed(1)}px, 0)`;
+    proxy.style.width = `${(sr * 2).toFixed(1)}px`;
+    proxy.style.height = `${(sr * 2).toFixed(1)}px`;
+    proxy.dataset.aim = shape;
+    proxy.dataset.tipTitle = title;
+    proxy.dataset.tipSub = sub;
+    if (chips) proxy.dataset.tipChips = JSON.stringify(chips);
+    else delete proxy.dataset.tipChips;
+
+    if (h.kind === 'edge') App.aim.hide();
+    else App.aim.set(proxy);
+    App.aim.showTip(proxy);
+  }
+
+  function activateTensorHit(h) {
+    const g = ensureGraph();
+    if (!h) {
+      if (App.state.sel.graph != null || state.selStd != null || state.selNode != null || state.selEdge != null) {
+        App.unselect({ restoreFocus: false });
+      }
+      return;
+    }
+    if (h.kind === 'std') {
+      if (state.selStd === h.si && state.selNode == null && App.state.sel.graph === 'n:' + g.N[h.si].id) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      netSelectStd(h.si);
+      return;
+    }
+    if (h.kind === 'l1') {
+      if (state.selNode === h.vi && state.selStd == null && App.state.sel.graph === 'n:' + g.N[h.vi].id) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      pushUndo();
+      clearSel();
+      state.selNode = h.vi;
+      tensor.kbCursor = { kind: 'l1', id: h.id };
+      recordTrail(fullVarName(g, h.vi), true);
+      rebuildTensor(false);
+      refreshTrail();
+      App.select('n:' + g.N[h.vi].id, { animate: true, focus: false });
+      return;
+    }
+    if (h.kind === 'l3Hub' || h.kind === 'domHead') {
+      const fKey = 'dom:' + h.dom;
+      pushUndo();
+      state.filter = state.filter === fKey ? null : fKey;
+      syncLeftActive();
+      syncFilterDefaultPanel();
+      scheduleTensorTick(false);
+      return;
+    }
+    if (h.kind === 'l3Node') {
+      const keepStd = state.selStd;
+      if (state.selNode === h.ni && App.state.sel.graph === 'n:' + g.N[h.ni].id) {
+        // 재클릭 시 상위 표준담보로 복귀하거나 선택 해제
+        if (keepStd != null) netSelectStd(keepStd);
+        else App.unselect({ restoreFocus: false });
+        return;
+      }
+      pushUndo();
+      state.selNode = h.ni;
+      state.selEdge = null;
+      state.selStd = keepStd;
+      tensor.kbCursor = { kind: 'l3Node', id: h.id };
+      syncCoverTrail();
+      refreshTrail();
+      scheduleTensorTick(true);
+      App.select('n:' + g.N[h.ni].id, { animate: true, focus: false });
+      return;
+    }
+    if (h.kind === 'l3More') {
+      if (h.vi != null) netOpenVariant(h.vi);
+      return;
+    }
+    if (h.kind === 'edge') {
+      if (state.selEdge === h.key && App.state.sel.graph === 'edge:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      pushUndo();
+      state.selEdge = h.key;
+      scheduleTensorTick(false);
+      App.select('edge:' + h.key, { animate: true, focus: false });
+    }
+  }
+
+  function bindTensorCanvasEvents(canvas) {
+    if (!canvas || canvas.dataset.grBound) return;
+    canvas.dataset.grBound = '1';
+
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 && e.button !== 1) return;
+      tensor.drag = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        yaw0: cam.targetYaw,
+        pitch0: cam.targetPitch,
+        panX0: cam.targetPanX,
+        panY0: cam.targetPanY,
+        panMode: e.shiftKey || e.button === 1,
+        moved: false,
+      };
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      const r = canvas.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (tensor.drag && tensor.drag.id === e.pointerId) {
+        const dx = e.clientX - tensor.drag.startX;
+        const dy = e.clientY - tensor.drag.startY;
+        if (!tensor.drag.moved && Math.hypot(dx, dy) >= 4) {
+          tensor.drag.moved = true;
+          tensor.hover = null;
+          App.aim.hide();
+          App.aim.hideTip();
+        }
+        if (tensor.drag.moved) {
+          canvas.style.cursor = 'grabbing';
+          if (tensor.drag.panMode) {
+            cam.targetPanX = Math.max(-280, Math.min(280, tensor.drag.panX0 + dx));
+            cam.targetPanY = Math.max(-220, Math.min(220, tensor.drag.panY0 + dy));
+          } else {
+            cam.mode = 'free';
+            cam.targetYaw = Math.max(-1.46, Math.min(1.46, tensor.drag.yaw0 + dx * 0.0058));
+            cam.targetPitch = Math.max(-0.62, Math.min(0.76, tensor.drag.pitch0 + dy * 0.0046));
+            syncCamBar();
+          }
+          scheduleTensorTick(false);
+          return;
+        }
+      }
+      if (e.pointerType === 'touch') return;
+      const h = tensorHitAt(x, y);
+      canvas.style.cursor = h ? 'pointer' : 'grab';
+      if (!sameTensorHover(h, tensor.hover)) {
+        tensor.hover = h;
+        drawTensorFrame(performance.now());
+        if (h) scheduleTensorTick(true);
+      }
+      updateCanvasHudProxy(h);
+    });
+
+    const endDrag = e => {
+      if (!tensor.drag || tensor.drag.id !== e.pointerId) return;
+      const wasMoved = tensor.drag.moved;
+      tensor.drag = null;
+      canvas.style.cursor = tensor.hover ? 'pointer' : 'grab';
+      if (wasMoved) {
+        tensor.suppressClick = true;
+        setTimeout(() => { tensor.suppressClick = false; }, 60);
+      }
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerleave', () => {
+      if (!tensor.drag && tensor.hover) {
+        tensor.hover = null;
+        App.aim.hide();
+        App.aim.hideTip();
+        drawTensorFrame(performance.now());
+      }
+    });
+
+    canvas.addEventListener('click', e => {
+      e.stopPropagation();
+      if (tensor.suppressClick) {
+        tensor.suppressClick = false;
+        return;
+      }
+      const r = canvas.getBoundingClientRect();
+      const h = tensorHitAt(e.clientX - r.left, e.clientY - r.top);
+      tensor.hover = null;
+      App.aim.hide();
+      App.aim.hideTip();
+      activateTensorHit(h);
+    });
+
+    canvas.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      e.preventDefault();
+      setCamPreset(cam.mode === 'front' ? 'iso' : 'front');
+    });
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0011);
+      cam.targetZoom = Math.max(0.58, Math.min(2.45, cam.targetZoom * factor));
+      if ((document.documentElement.dataset.motion || 'on') === 'off') {
+        cam.zoom = cam.targetZoom;
+        drawTensorFrame(performance.now());
+      } else {
+        scheduleTensorTick(false);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '1') { e.preventDefault(); setCamPreset('iso'); return; }
+      if (e.key === '2') { e.preventDefault(); setCamPreset('front'); return; }
+      if (e.key === '3') { e.preventDefault(); setCamPreset('side'); return; }
+      if (e.key === '0') { e.preventDefault(); setCamPreset('reset'); return; }
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        cam.targetZoom = Math.min(2.45, cam.targetZoom * 1.15);
+        scheduleTensorTick(false);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        cam.targetZoom = Math.max(0.58, cam.targetZoom / 1.15);
+        scheduleTensorTick(false);
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+        e.preventDefault();
+        moveTensorKbCursor(e.key);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const cur = findNodeByCursor(tensor.lay, tensor.kbCursor);
+        if (cur) activateTensorHit(cur.hit);
+      }
+    });
+  }
+
+  function allCursorTargets(lay) {
+    if (!lay) return [];
+    const out = [];
+    lay.l1.forEach(n => out.push({ kind: 'l1', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'l1', slot: n.slot, vi: n.vi, id: n.id } }));
+    lay.l2.forEach(n => out.push({ kind: 'std', id: n.id, sx: n.tipX ?? n.sx, sy: n.tipY ?? n.sy, sr: n.sr, hit: { kind: 'std', si: n.si, id: n.id } }));
+    lay.l3.forEach(n => {
+      if (n.kind === 'hub') out.push({ kind: 'l3Hub', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'l3Hub', dom: n.dom, id: n.id } });
+      else if (n.ni != null) out.push({ kind: 'l3Node', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'l3Node', ni: n.ni, id: n.id } });
     });
     return out;
   }
 
-  function verdictChips(lay, si) {
-    const jd = lay.jd.per.get(si);
-    if (!jd.cov) return [];
-    return jd.cov.pv.filter(x => x.v).map(x => [x.v.kind, `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])} ${App.cover.chipText(x.v)}`]);
+  function findNodeByCursor(lay, cur) {
+    const list = allCursorTargets(lay);
+    if (!list.length) return null;
+    if (!cur) return list[0];
+    return list.find(x => x.id === cur.id) || list[0];
   }
 
-  // 표시 기호 뒤에는 무채색 배경 원을 두어 어두운 담보 원이나 굵은 테두리 위에서도 보이게 한다(3차 개선 8번)
-  function markGlyph(m, r) {
-    const d = r * 0.7071;
-    const bg = (cx, cy, br) => `<circle class="gr-mk gr-mk-bg" cx="${cx}" cy="${cy}" r="${br}"/>`;
-    if (m === 'sole' || m === 'peer-rel') {
-      const cx = f1(d + 1), cy = f1(-d - 1), h = 4.24;
-      return bg(cx, cy, 5.2) + `<path class="gr-mk gr-mk-${m}" d="M${cx} ${f1(cy - h)}L${f1(cx + h)} ${cy}L${cx} ${f1(cy + h)}L${f1(cx - h)} ${cy}Z"/>`;
-    }
-    if (m === 'ours-wide') return bg(f1(d + 1), f1(d + 1), 4.4) + `<circle class="gr-mk gr-mk-wide" cx="${f1(d + 1)}" cy="${f1(d + 1)}" r="3"/>`;
-    if (m === 'ours-part') {
-      const cx = f1(d + 1), cy = f1(d + 1);
-      return bg(cx, cy, 4.4) + `<circle class="gr-mk gr-mk-part-o" cx="${cx}" cy="${cy}" r="3"/><path class="gr-mk gr-mk-part-f" d="M${cx} ${f1(cy - 3)}A3 3 0 0 0 ${cx} ${f1(cy + 3)}Z"/>`;
-    }
-    return '';
-  }
-
-  function svgTextLines(x, y, lines, anchor, cls) {
-    return `<text class="${cls}" x="${f1(x)}" y="${f1(y)}" text-anchor="${anchor}">${lines.map((s, i) => `<tspan x="${f1(x)}" dy="${i === 0 ? 0 : NET_FS + 3}"${i === 0 ? ' class="gl-1"' : ''}>${esc(s)}</tspan>`).join('')}</text>`;
-  }
-
-  // 보유 비율 링 차트(8.1의 5번): 바탕 원과 12시부터 시계 방향으로 채운 호
-  function ringSVG(R, f) {
-    const bg = `<circle class="gr-ring-bg" r="${f1(R)}"/>`;
-    if (!(f > 0)) return `<g class="gr-ring" aria-hidden="true">${bg}</g>`;
-    if (f >= 1) return `<g class="gr-ring" aria-hidden="true">${bg}<circle class="gr-ring-fg" r="${f1(R)}"/></g>`;
-    const a = 2 * Math.PI * f;
-    const d = `M0 ${f1(-R)}A${f1(R)} ${f1(R)} 0 ${f > 0.5 ? 1 : 0} 1 ${f1(R * Math.sin(a))} ${f1(-R * Math.cos(a))}`;
-    return `<g class="gr-ring" aria-hidden="true">${bg}<path class="gr-ring-fg" d="${d}"/></g>`;
-  }
-
-  function netSVG(g, c, lay) {
-    const sc = lay.sc;
-    const W = lay.W, H = lay.H;
-    const domIdx = si => { const i = domOrder(g).indexOf(sc.info.get(si).dom); return i < 0 ? 4 : Math.min(i, 4); };
-    const parts = [];
-    parts.push(`<defs><pattern id="gr-hatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(135)"><line class="gr-hatch-l" x1="0" y1="0" x2="0" y2="5"/></pattern></defs>`);
-    // 그룹 원
-    parts.push('<g class="gr-l-groups">');
-    sc.groups.forEach(grp => {
-      const gg = lay.gpos.get(grp.key);
-      const lines = groupLines(sc, grp);
-      const domCnt = domCountText(g, grp.members);
-      parts.push(`<circle class="gr-g gr-g-${grp.cls}" cx="${f1(gg.x)}" cy="${f1(gg.y)}" r="${f1(gg.R)}" data-gr-group="${esc(grp.key)}" data-gr-count="${grp.members.length}" data-aim="circle" data-tip-title="${esc(lines[0])}" data-tip-sub="${esc([lines[1], domCnt, t('grTipGroupHint')].filter(Boolean).join(' / '))}"/>`);
-    });
-    parts.push('</g>');
-    // 번들 엣지
-    parts.push('<g class="gr-l-edges">');
-    lay.bundles.forEach(b => {
-      parts.push(`<line class="gr-e gr-e-bundle" data-tip-title="${esc(t('grLgBundle'))}" x1="${f1(b.x1)}" y1="${f1(b.y1)}" x2="${f1(b.x2)}" y2="${f1(b.y2)}" stroke-width="${f1(b.w)}" data-gr-ekind="보유" data-gr-bundle="1" data-gr-s="${esc(lay.anc[b.slot].id)}" data-gr-t="${esc(b.key)}" data-gr-slot="${b.slot}"/>`);
-    });
-    parts.push('</g><g class="gr-l-hot"></g><g class="gr-l-xe"></g><g class="gr-l-ghost" aria-hidden="true"></g><g class="gr-l-cl" aria-hidden="true"></g>');
-    // 표준담보 노드
-    parts.push('<g class="gr-l-nodes">');
-    sc.stds.forEach(si => {
-      const p = lay.npos.get(si);
-      const it = sc.info.get(si);
-      const jd = lay.jd.per.get(si);
-      const n = g.N[si];
-      const grpName = groupLines(sc, sc.groupMap.get(it.key))[0];
-      const chips = verdictChips(lay, si);
-      const more = chips.length > 3 ? t('grTipMoreTpl', { n: fmt(chips.length - 3) }) : '';
-      const benNote = it.per.map(x => t('grBenCntTpl', { org: orgOf(x.code), n: fmt(+(x.e.p['급부수'] || 0)) })).join(', ');
-      // 타사 4개사 이상: 어느 타사가 보유했는지 위치로 드러나지 않으므로 보유 비율 링 차트와 툴팁 문장(8.1의 5번)
-      const ringTx = sc.nPeer > 3 ? t('grRingTpl', { n: fmt(sc.nPeer), k: fmt(it.kp) }) : '';
-      const sub = [it.dom, grpName, ringTx].concat(markLines(g, c, lay, si), [benNote, more]).filter(Boolean).join(' / ');
-      const wait = jd.marks.includes('wait');
-      parts.push(`<g class="gr-n gr-n-${it.cls}${wait ? ' is-wait' : ''}" style="--gr-sh:${(3 / p.r).toFixed(3)}" transform="translate(${f1(p.x)} ${f1(p.y)})" tabindex="-1" role="button" aria-label="${esc(n.l)}" data-gr-fk="n:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-idx="${si}" data-gr-kind="표준담보" data-gr-r="${f1(p.r)}" data-gr-group="${esc(it.key)}" data-gr-cls="${it.cls}" data-gr-mark="${jd.marks.join(' ')}" data-aim="circle" data-tip-title="${esc(n.l)}" data-tip-sub="${esc(sub)}"${chips.length ? ` data-tip-chips="${esc(JSON.stringify(chips.slice(0, 3)))}"` : ''}>`
-        + `<circle class="gr-n-c" r="${f1(p.r)}" style="fill:var(--gr-dom-${domIdx(si)})"/>`
-        + (sc.nPeer > 3 ? ringSVG(p.r + 2, it.kp / sc.nPeer) : '')
-        + jd.marks.filter(m => m !== 'wait').map(m => markGlyph(m, p.r)).join('')
-        + '</g>');
-    });
-    parts.push('</g>');
-    // 앵커
-    parts.push('<g class="gr-l-anchors">');
-    lay.anc.forEach(a => {
-      const vs = g.summary && g.summary['종형'] && g.summary['종형'][a.id];
-      const held = g.heldBy.get(a.vi);
-      const dc = vs && vs['보장분야별'] ? domOrder(g).map(d => (vs['보장분야별']['CAT:' + d] ? `${d} ${fmt(vs['보장분야별']['CAT:' + d])}` : '')).filter(Boolean).join(', ') : '';
-      const sub = [orgOf(a.code), fullVarName(g, a.vi), t('grAnchorHeldTpl', { n: fmt(held ? held.size : 0) }), dc].filter(Boolean).join(' / ');
-      parts.push(`<g class="gr-a${a.slot === 0 ? ' is-base' : ''}" transform="translate(${f1(a.x)} ${f1(a.y)})" tabindex="-1" role="button" aria-label="${esc(fullVarName(g, a.vi))}" data-gr-fk="a:${esc(a.key)}" data-gr-slot="${a.slot}" data-gr-id="${esc(a.id)}" data-gr-idx="${a.vi}" data-gr-kind="종형" data-gr-r="${f1(a.r)}" data-gr-akey="${esc(a.key)}" data-aim="circle" data-tip-title="${esc(fullVarName(g, a.vi))}" data-tip-sub="${esc(sub)}"><circle class="gr-a-o" r="${f1(a.r + 4)}"/><circle class="gr-a-c" r="${f1(a.r)}"/></g>`);
-    });
-    parts.push('</g><g class="gr-l-exp"></g>');
-    // 라벨
-    parts.push('<g class="gr-l-labels">');
-    lay.anc.forEach(a => {
-      const b = a.box;
-      const x = a.slot === 0 ? (b[0] + b[2]) / 2 : b[0] + 2;   // 왼쪽으로 옮긴 라벨도 상자 왼쪽에서 시작한다
-      parts.push(`<g class="gr-lb gr-lb-a" data-gr-lb="anchor" data-gr-lbox="${[b[0], b[1], b[2], b[3]].map(f1).join(',')}">${svgTextLines(x, b[1] + textAsc(), a.lines, a.slot === 0 ? 'middle' : 'start', 'gr-tx')}</g>`);
-    });
-    sc.groups.forEach(grp => {
-      const gl = lay.glabels.get(grp.key);
-      const b = gl.box;
-      if (gl.badge) {
-        parts.push(`<g class="gr-lb gr-lb-badge" tabindex="-1" role="button" aria-label="${esc(gl.lines.join(', '))}" data-gr-fk="g:${esc(grp.key)}" data-gr-lb="badge" data-gr-glabel="${esc(grp.key)}" data-gr-lbox="${b.map(f1).join(',')}" data-aim="rect" data-tip-title="${esc(gl.lines[0])}" data-tip-sub="${esc(gl.lines[1])}"><rect x="${f1(b[0])}" y="${f1(b[1])}" width="${f1(b[2] - b[0])}" height="${f1(b[3] - b[1])}"/><text class="gr-tx" x="${f1((b[0] + b[2]) / 2)}" y="${f1(b[1] + 1 + textAsc())}" text-anchor="middle">${fmt(grp.members.length)}</text></g>`);
-        return;
+  function moveTensorKbCursor(key) {
+    const lay = tensor.lay;
+    if (!lay) return;
+    const list = allCursorTargets(lay);
+    if (!list.length) return;
+    if (key === 'Home') {
+      tensor.kbCursor = { kind: list[0].kind, id: list[0].id };
+    } else if (key === 'End') {
+      const last = list[list.length - 1];
+      tensor.kbCursor = { kind: last.kind, id: last.id };
+    } else {
+      const cur = findNodeByCursor(lay, tensor.kbCursor);
+      const dir = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: 270 }[key];
+      let best = null, bd = Infinity;
+      list.forEach(cand => {
+        if (cand.id === cur.id) return;
+        const d = Math.hypot(cand.sx - cur.sx, cand.sy - cur.sy);
+        if (d < 1) return;
+        const ang = Math.atan2(cand.sy - cur.sy, cand.sx - cur.sx) * 180 / Math.PI;
+        const diff = Math.abs(((ang - dir) % 360 + 540) % 360 - 180);
+        if (diff <= 58 && d < bd) { bd = d; best = cand; }
+      });
+      if (!best) {
+        list.forEach(cand => {
+          if (cand.id === cur.id) return;
+          const d = Math.hypot(cand.sx - cur.sx, cand.sy - cur.sy);
+          const ang = Math.atan2(cand.sy - cur.sy, cand.sx - cur.sx) * 180 / Math.PI;
+          const diff = Math.abs(((ang - dir) % 360 + 540) % 360 - 180);
+          if (diff < 90 && d < bd) { bd = d; best = cand; }
+        });
       }
-      const lead = gl.lead ? `<line class="gr-lead" x1="${f1(gl.lead[0])}" y1="${f1(gl.lead[1])}" x2="${f1(gl.lead[2])}" y2="${f1(gl.lead[3])}"/>` : '';
-      parts.push(`${lead}<g class="gr-lb gr-lb-g gr-lb-g-${grp.cls}" tabindex="-1" role="button" aria-label="${esc(gl.lines.join(', '))}" data-gr-fk="g:${esc(grp.key)}" data-gr-lb="group" data-gr-glabel="${esc(grp.key)}" data-gr-lbox="${b.map(f1).join(',')}" data-aim="rect" data-tip-title="${esc(gl.lines[0])}" data-tip-sub="${esc([gl.lines[1], domCountText(g, grp.members), t('grTipGroupHint')].filter(Boolean).join(' / '))}"><rect class="gr-lb-hit" rx="3" x="${f1(b[0] - 3)}" y="${f1(b[1] - 2)}" width="${f1(b[2] - b[0] + 6)}" height="${f1(b[3] - b[1] + 4)}"/>${svgTextLines(b[0] + 2, b[1] + textAsc(), gl.lines, 'start', 'gr-tx')}</g>`);
-    });
-    lay.slabels.forEach((b, si) => {
-      parts.push(`<text class="gr-tx gr-lb-s" data-gr-lb="std" data-gr-for="${esc(g.N[si].id)}" data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + textAsc())}">${esc(g.N[si].l)}</text>`);
-    });
-    parts.push('</g><g class="gr-l-cb" aria-hidden="true"></g><g class="gr-l-dom" aria-hidden="true"></g>');
-    return `<svg class="gr-net-svg" id="gr-net-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t('grNetAria'))}" data-gr-w="${W}" data-gr-h="${H}" data-gr-k="${f1(lay.k)}" data-gr-ms="${f1(lay.ms)}">${parts.join('')}</svg>`;
+      if (best) tensor.kbCursor = { kind: best.kind, id: best.id };
+    }
+    const nxt = findNodeByCursor(lay, tensor.kbCursor);
+    drawTensorFrame(performance.now());
+    if (nxt) updateCanvasHudProxy(nxt.hit);
   }
 
-  function domCountText(g, members) {
-    const cnt = new Map();
-    members.forEach(si => { const d = domOf(g, si); cnt.set(d, (cnt.get(d) || 0) + 1); });
-    return domOrder(g).filter(d => cnt.get(d)).map(d => `${d} ${fmt(cnt.get(d))}`).join(', ');
-  }
-
-  // 그래프 영역 크기: 가운데 영역(#z-center)에서 탐색 경로 행을 뺀 폭과 높이(3.1)
   function netArea(host) {
     const zc = document.getElementById('z-center');
     if (!zc || !host) return [0, 0];
@@ -1548,730 +3007,173 @@
     return [W, H];
   }
 
-  function netRelEdges(g, sc, si) {
-    const out = [];
-    (g.stdRels.get(si) || []).forEach(rl => { if (sc.info.has(rl.other)) out.push({ e: g.E[rl.e], other: rl.other }); });
-    return out;
+  function rebuildTensor(withMorph) {
+    if (!tensor.canvas || !tensor.ctx2d) return;
+    const prevMap = new Map();
+    if (withMorph && tensor.lay && moveDur() > 0) {
+      tensor.lay.l2.forEach(nd => prevMap.set(nd.id, { y3: nd._y3 ?? nd.y3, z3: nd._z3 ?? nd.z3, prismH: nd.prismH }));
+    }
+    tensor.lay = buildTensorLayout(ensureGraph(), App.ctx());
+    if (prevMap.size) {
+      tensor.prevPos = prevMap;
+      tensor.morphStart = performance.now();
+      tensor.morphDur = moveDur();
+    } else {
+      tensor.prevPos = null;
+      tensor.morphDur = 0;
+    }
+    drawTensorFrame(performance.now());
+    if (tensor.morphDur > 0 || state.selStd != null || state.selNode != null) {
+      scheduleTensorTick(state.selStd != null || state.selNode != null);
+    }
+    syncLegend();
+    syncFilterDefaultPanel();
   }
 
-  // 근거 경로(5.3): 덮는 담보까지 바로 이어지는 담보 관계 엣지, 없으면 화면에 있는 중간 담보 하나를 거치는 경로
-  function evidenceEdges(g, lay, si) {
-    const sc = lay.sc, jd = lay.jd.per.get(si);
-    if (!jd || !jd.cov) return [];
-    let targets = [];
-    if (jd.marks.includes('ours-wide') || jd.marks.includes('ours-part')) targets = jd.cov.oursRel[1] || [];
-    else if (jd.marks.includes('peer-rel')) {
-      jd.cov.pv.forEach(x => { if (x.v && x.v.cause === CAUSE_REL) { const pr = jd.cov.peerRel(x.peer); if (pr) targets = targets.concat(pr[1] || []); } });
-    }
-    const out = new Set();
-    targets.forEach(id => {
-      const ti = g.byId.get(id);
-      if (ti == null || !sc.info.has(ti)) return;
-      const direct = (g.stdRels.get(si) || []).find(rl => rl.other === ti);
-      if (direct) { out.add(direct.e); return; }
-      for (const rl of (g.stdRels.get(si) || [])) {
-        if (!sc.info.has(rl.other)) continue;
-        const second = (g.stdRels.get(rl.other) || []).find(r2 => r2.other === ti);
-        if (second) { out.add(rl.e); out.add(second.e); break; }
-      }
-    });
-    return Array.from(out).map(ei => g.E[ei]);
-  }
-
-  function lineBetween(p, q, rp, rq) {
-    const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
-    const ux = dx / d, uy = dy / d;
-    return [p.x + ux * rp, p.y + uy * rp, q.x - ux * rq, q.y - uy * rq];
-  }
-
-  function hotEdgesHTML(g, lay, focus) {
-    if (!focus) return '';
-    const sc = lay.sc;
-    const out = [];
-    const heldLine = (slot, si) => {
-      const a = lay.anc[slot], p = lay.npos.get(si);
-      const [x1, y1, x2, y2] = lineBetween(a, p, a.r, p.r);
-      const he = g.heldBy.get(a.vi) && g.heldBy.get(a.vi).get(si);
-      out.push(`<line class="gr-e gr-e-held" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" data-gr-ekind="보유" data-gr-s="${esc(a.id)}" data-gr-t="${esc(g.N[si].id)}"${he ? ` data-gr-key="e:${he.i}"` : ''} data-tip-title="${esc(t('grLgHeldOne'))}"/>`);
-    };
-    const relLine = e => {
-      const p = lay.npos.get(e.s), q = lay.npos.get(e.t);
-      if (!p || !q) return;
-      const [x1, y1, x2, y2] = lineBetween(p, q, p.r, q.r);
-      const kind = e.p['관계'] === '통합' ? 'uni' : 'inc';
-      out.push(`<line class="gr-e gr-e-rel gr-e-rel-${kind}" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" data-gr-ekind="담보 관계" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(g.N[e.t].id)}" data-gr-key="e:${e.i}" data-tip-title="${esc(kind === 'uni' ? t('grLgRelUni') : t('grLgRelInc'))}"/>`);
-    };
-    if (focus.t === 'std') {
-      const it = sc.info.get(focus.si);
-      if (!it) return '';
-      // 펼친 담보는 종형에서 특약, 급부를 거쳐 담보로 가는 엣지가 보유를 보이므로 개별 보유 엣지를 겹쳐 그리지 않는다
-      if (!(net.ex && net.ex.si === focus.si)) it.slots.forEach(slot => heldLine(slot, focus.si));
-      const seen = new Set();
-      netRelEdges(g, sc, focus.si).forEach(({ e }) => { seen.add(e.i); relLine(e); });
-      evidenceEdges(g, lay, focus.si).forEach(e => { if (!seen.has(e.i)) { seen.add(e.i); relLine(e); } });
-    } else if (focus.t === 'anchor') {
-      sc.stds.forEach(si => { if (sc.info.get(si).slots.includes(focus.slot)) heldLine(focus.slot, si); });
-      // 타사 4개사 이상은 기본 화면에 기준 종형의 번들 엣지만 있으므로, 타사 앵커를 호버하면 그 타사의 번들 엣지를 그린다(8.1의 4번)
-      if (sc.nPeer > 3 && focus.slot !== 0) {
-        const a = lay.anc[focus.slot];
-        sc.groups.forEach(grp => {
-          const n = grp.members.filter(si => sc.info.get(si).slots.includes(focus.slot)).length;
-          if (!n) return;
-          const gg = lay.gpos.get(grp.key);
-          const [x1, y1, x2, y2] = lineBetween(a, gg, a.r, gg.R);
-          out.push(`<line class="gr-e gr-e-bundle is-keep" stroke-width="${f1(Math.min(6, 0.6 + 0.18 * n))}" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" data-gr-ekind="보유" data-gr-s="${esc(a.id)}" data-gr-t="${esc(grp.key)}" data-tip-title="${esc(t('grLgBundle'))}"/>`);
-        });
-      }
-    }
-    return out.join('');
-  }
-
-  // 그룹을 호버하거나 선택하면 그룹 안 보장 대분류 구역마다 "대분류 n" 을 그 구역 쪽 원 바깥에 표시한다(명암만으로 구분하기 어려워서, 비평 2번).
-  // 선택한 그룹은 번호 상자보다 먼저 둔 칩(calloutPlan 의 dom)을 그대로 쓰고, 호버한 그룹은 보이는 담보 이름과 번호 상자, 지시선을 피해 둔다.
-  // 이름은 무채색 칩(굵은 글자와 배경)으로 담보 이름과 구분한다(3차 개선 9번). 자리가 없어도 칩을 빼지 않는다(요청 43 3번)
-  function domZoneHTML(g, lay, key, plan) {
-    const res = plan && plan.domKey === key && plan.dom ? plan.dom : placeDomChips(g, lay, key, plan, !plan);
-    return res.items.map(z => `<g class="gr-dz" data-gr-lb="dom" data-gr-lbox="${z.box.map(f1).join(',')}"><rect rx="3" x="${f1(z.box[0])}" y="${f1(z.box[1])}" width="${f1(z.box[2] - z.box[0])}" height="${f1(z.box[3] - z.box[1])}"/><text class="gr-tx" x="${f1(z.box[0] + z.px)}" y="${f1(z.box[1] + z.py + textAsc())}">${esc(z.tx)}</text></g>`).join('');
-  }
-
-  // 강조할 노드와 앵커, 그룹(호버, 선택, 필터)
-  function focusSets(g, lay, focus) {
-    const sc = lay.sc;
-    const nodes = new Set(), anchors = new Set(), groups = new Set();
-    if (focus.t === 'std') {
-      const it = sc.info.get(focus.si);
-      if (!it) return null;
-      nodes.add(focus.si);
-      it.slots.forEach(s => anchors.add(s));
-      groups.add(it.key);
-      netRelEdges(g, sc, focus.si).forEach(({ other }) => nodes.add(other));
-      evidenceEdges(g, lay, focus.si).forEach(e => { nodes.add(e.s); nodes.add(e.t); });
-    } else if (focus.t === 'anchor') {
-      anchors.add(focus.slot);
-      sc.stds.forEach(si => { if (sc.info.get(si).slots.includes(focus.slot)) { nodes.add(si); groups.add(sc.info.get(si).key); } });
-    } else if (focus.t === 'group') {
-      groups.add(focus.key);
-      (sc.groupMap.get(focus.key) || { members: [] }).members.forEach(si => nodes.add(si));
-      const grp = sc.groupMap.get(focus.key);
-      if (grp) (grp.slots || []).forEach(s => anchors.add(s));
-    }
-    return { nodes, anchors, groups };
-  }
-
-  function filterSet(g, lay) {
-    const f = state.filter;
-    if (!f) return null;
-    const sc = lay.sc;
-    const out = new Set();
-    sc.stds.forEach(si => {
-      const it = sc.info.get(si);
-      if (f.startsWith('f:') && lay.jd.per.get(si).hits.has(f.slice(2))) out.add(si);
-      else if (f.startsWith('cls:') && it.cls === f.slice(4)) out.add(si);
-      else if (f.startsWith('dom:') && it.dom === f.slice(4)) out.add(si);
-    });
-    return out;
-  }
-
-  // ---------- 대상 담보 번호(3차 개선 3번, 요청 43 1~3번) ----------
-  // 그룹을 선택했거나 필터를 켰을 때 대상 담보를 빠짐없이 보인다. 노드마다 번호 상자를 그룹 원 둘레 바깥에 두고 지시선으로 잇고,
-  // 상세 패널에 같은 번호의 목록을 보인다. 번호 차례는 상세 패널의 목록 차례(그룹 차례, 보장 대분류 차례, 담보 차례)와 같다.
-  // 대상이 적을 때의 이름표 방식은 기준 해상도에서 이름표가 겹치지 않게 들어가지 않는 상태가 있어 번호 방식 하나로 정리했다(요청 43 2번).
-  // 그룹 선택이면 보장 대분류 집계 칩도 함께 두고, 번호 상자와 지시선과 칩이 서로 겹치지 않게 한다(요청 43 3번)
-  const CLS_KEY = { only: 'grClsOnly', shared: 'grClsShared', peer: 'grClsPeer' };
-  function domSorted(g, sis) {
-    const doms = domOrder(g);
-    return sis.slice().sort((a, b) => {
-      const da = doms.indexOf(domOf(g, a)), db = doms.indexOf(domOf(g, b));
-      return (da < 0 ? 99 : da) - (db < 0 ? 99 : db) || a - b;
-    });
-  }
-  function calloutTarget(g, lay) {
-    const sc = lay.sc;
-    if (state.selStd != null && sc.info.has(state.selStd)) return null;
-    if (state.selGroup && sc.groupMap.has(state.selGroup)) return { kind: 'group', key: state.selGroup, list: domSorted(g, sc.groupMap.get(state.selGroup).members) };
-    const flt = filterSet(g, lay);
-    if (!flt || !flt.size) return null;
-    const list = [];
-    sc.groups.forEach(grp => { list.push(...domSorted(g, grp.members.filter(si => flt.has(si)))); });
-    return { kind: 'flt', f: state.filter, list };
-  }
-  function calloutPlan(g, lay, tg) {
-    const ck = `${tg.kind}|${tg.key || tg.f}|${tg.list.join(',')}`;
-    if (net.call && net.call.lay === lay && net.call.k === ck) return net.call.p;
-    const t0 = performance.now();
-    // 배치 차례 몇 가지(원 둘레 차례, 자리 후보가 적은 것 먼저, 안쪽 노드 먼저, 바깥 노드 먼저, 그 반대, 그룹 차례 반대)와 집계 칩을
-    // 나중에 둘지 먼저 둘지를 바꿔 보고, 자리를 못 찾은 수(misses)가 가장 적고 지시선이 가장 짧은 배치를 고른다.
-    // 모두 자리를 찾은 배치가 나오면 거기서 멈춘다(요청 43 1, 3번)
-    const multi = new Set(tg.list.map(si => lay.sc.info.get(si).key)).size > 1;
-    const variants = [['spread', false, false], ['mrv', false, false]];
-    if (tg.kind === 'group') variants.push(['spread', true, false], ['mrv', true, false]);
-    if (multi) variants.push(['mrv', false, true], ['spread', false, true]);
-    const preps = new Map();
-    let p = null;
-    for (const [order, chipsFirst, grpRev] of variants) {
-      const pre = chipsFirst ? placeDomChips(g, lay, tg.key, null, false) : null;
-      const pk = chipsFirst ? 'c' : 'n';
-      if (!preps.has(pk)) preps.set(pk, prepCallouts(g, lay, tg.list, pre ? pre.items.map(z => z.box) : []));
-      const q = placeCallouts(preps.get(pk), order, grpRev);
-      q.dom = tg.kind === 'group' ? (pre || placeDomChips(g, lay, tg.key, q, false)) : null;
-      q.domKey = q.dom ? tg.key : null;
-      q.total = q.misses + (q.dom ? q.dom.misses : 0);
-      if (!p || q.total < p.total || (q.total === p.total && q.leadLen < p.leadLen - 0.5)) p = q;
-      if (!p.total) break;
-    }
-    p.ms = performance.now() - t0;
-    p.k = ck;
-    net.call = { lay, k: ck, p };
-    return p;
-  }
-  // 이름표와 번호 상자가 피할 것(요청 43 1번): 앵커 라벨, 그룹 라벨(버튼 테두리까지), 보장 대분류 집계 칩, 그룹 원, 앵커 원,
-  // 모든 담보 노드 원(자기 노드 포함, 표시 기호 자리까지), 번들 엣지와 그룹 라벨 지시선
-  function callObstacles(lay, extra, avoidStd) {
-    const grow = (b, d) => [b[0] - d, b[1] - d, b[2] + d, b[3] + d];
-    const boxes = lay.anc.map(a => grow(a.box, 1.5)).concat(Array.from(lay.glabels.values()).map(gl => grow(gl.box, 3.5)), (extra || []).map(b => grow(b, 1.5)),
-      avoidStd ? Array.from(lay.slabels.values()) : []);
-    const groups = Array.from(lay.gpos.entries()).map(([key, v]) => [v.x, v.y, v.R + 2, key]);
-    const anchors = lay.anc.map(a => [a.x, a.y, a.r + 5]);
-    const nodes = Array.from(lay.npos.values()).map(p => [p.x, p.y, p.r + 1.5]);
-    const segs = lay.bundles.map(b => [b.x1, b.y1, b.x2, b.y2, b.w / 2 + 1]);
-    lay.glabels.forEach(gl => { if (gl.lead) segs.push([gl.lead[0], gl.lead[1], gl.lead[2], gl.lead[3], 1]); });
-    return { boxes, groups, anchors, nodes, segs };
-  }
-  const CALL_EDGE = 2, CALL_EXT_MAX = 216;
-  const ovBox = (b, q) => b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3];
-  const hitCirc = (b, x, y, r) => { const cx = Math.min(Math.max(x, b[0]), b[2]), cy = Math.min(Math.max(y, b[1]), b[3]); return (cx - x) * (cx - x) + (cy - y) * (cy - y) < r * r; };
-  // 상자 자리: 노드, 앵커, 라벨, 칩, 앞서 둔 상자와 지시선은 늘 피한다. tier 0 은 모든 그룹 원과 번들 엣지 밖,
-  // tier 1 은 다른 그룹 원 안의 빈자리와 번들 엣지 위도 허용, tier 2 는 자기 그룹 원 안의 빈자리도 허용
-  function callBoxFree(b, ownKey, ob, placed, leads, tier, W, H) {
-    if (b[0] < CALL_EDGE || b[1] < CALL_EDGE || b[2] > W - CALL_EDGE || b[3] > H - CALL_EDGE) return false;
-    for (const q of ob.boxes) if (ovBox(b, q)) return false;
-    for (const q of placed) if (ovBox(b, q)) return false;
-    for (const [x, y, r] of ob.nodes) if (hitCirc(b, x, y, r)) return false;
-    for (const [x, y, r] of ob.anchors) if (hitCirc(b, x, y, r)) return false;
-    for (const l of leads) if (segHitsBox(l[0], l[1], l[2], l[3], b, 1)) return false;
-    if (tier < 2) for (const [x, y, r, key] of ob.groups) if ((tier === 0 || key === ownKey) && hitCirc(b, x, y, r)) return false;
-    if (tier === 0) for (const s of ob.segs) if (segHitsBox(s[0], s[1], s[2], s[3], b, s[4])) return false;
-    return true;
-  }
-  // 지시선: 라벨, 칩, 다른 상자는 늘 지나지 않는다. tier 0 은 자기 그룹이 아닌 그룹 원, 앵커, 앞서 둔 지시선과도 엇갈리지 않는다
-  function callLeadFree(ln, ownKey, ob, placed, leads, tier) {
-    for (const q of ob.boxes) if (segHitsBox(ln[0], ln[1], ln[2], ln[3], q, 0)) return false;
-    for (const q of placed) if (segHitsBox(ln[0], ln[1], ln[2], ln[3], q, 0)) return false;
-    if (tier > 0) return true;
-    const a = [ln[0], ln[1]], b = [ln[2], ln[3]];
-    if (ob.groups.some(([x, y, r, key]) => key !== ownKey && segCircleDist(a, b, [x, y]) < r - 2)) return false;
-    if (ob.anchors.some(([x, y, r]) => segCircleDist(a, b, [x, y]) < r)) return false;
-    return !leads.some(q => segX(a, b, [q[0], q[1]], [q[2], q[3]]));
-  }
-  // 둘 자리가 없을 때의 겹침 수(가장 적은 후보에 두고 misses 로 센다)
-  function callBoxCost(b, ob, placed, leads, W, H) {
-    let n = 0;
-    if (b[0] < CALL_EDGE || b[1] < CALL_EDGE || b[2] > W - CALL_EDGE || b[3] > H - CALL_EDGE) n += 100;
-    ob.boxes.concat(placed).forEach(q => { if (ovBox(b, q)) n += 1; });
-    ob.nodes.concat(ob.anchors).forEach(([x, y, r]) => { if (hitCirc(b, x, y, r)) n += 1; });
-    leads.forEach(l => { if (segHitsBox(l[0], l[1], l[2], l[3], b, 1)) n += 1; });
-    return n;
-  }
-  // 원(중심 cx, cy, 반지름 R) 바깥에서 각도 th0 쪽부터 둘레 전체와 더 먼 자리까지의 상자 후보(가까운 차례). 상자의 원 쪽 변이 그 점에 닿는다
-  function ringCands(cx, cy, R, th0, w, h, extMax, extStep, angStep) {
-    const out = [];
-    const nk = Math.ceil(Math.PI / angStep);
-    for (let ext = 0; ext <= extMax; ext += extStep) {
-      for (let k = 0; k <= 2 * nk; k++) {
-        const da = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * angStep;
-        const th = th0 + da, ux = Math.cos(th), uy = Math.sin(th);
-        const px = cx + ux * (R + ext), py = cy + uy * (R + ext);
-        const bx = px - w / 2 + ux * w / 2, by = py - h / 2 + uy * h / 2;
-        out.push([ext + Math.abs(da) * (R + ext) * 0.6, [bx, by, bx + w, by + h]]);
-      }
-    }
-    return out.sort((a, b) => a[0] - b[0]).map(c => c[1]);
-  }
-  function groupedTargets(lay, list) {
-    const by = new Map();
-    list.forEach((si, i) => {
-      const key = lay.sc.info.get(si).key;
-      if (!by.has(key)) by.set(key, []);
-      by.get(key).push({ si, num: i + 1 });
-    });
-    return by;
-  }
-  // 번호 상자 후보와 고정 장애물(라벨, 칩, 노드, 앵커, 그룹 원, 번들 엣지)에 대한 판정은 한 번만 계산해 두고,
-  // 배치 차례를 바꿔 볼 때는 앞서 둔 상자와 지시선만 다시 본다(요청 43 1번)
-  function prepCallouts(g, lay, list, extra) {
-    const ob = callObstacles(lay, extra, false);
-    const W = lay.W, H = lay.H, h = textLineH() + 4;
-    ob.h = h;
-    const staticTier = (b, key) => {
-      if (b[0] < CALL_EDGE || b[1] < CALL_EDGE || b[2] > W - CALL_EDGE || b[3] > H - CALL_EDGE) return 3;
-      for (const q of ob.boxes) if (ovBox(b, q)) return 3;
-      for (const [x, y, r] of ob.nodes) if (hitCirc(b, x, y, r)) return 3;
-      for (const [x, y, r] of ob.anchors) if (hitCirc(b, x, y, r)) return 3;
-      let own = false, other = false;
-      for (const [x, y, r, k] of ob.groups) if (hitCirc(b, x, y, r)) { if (k === key) own = true; else other = true; }
-      if (own) return 2;
-      if (other || ob.segs.some(sg => segHitsBox(sg[0], sg[1], sg[2], sg[3], b, sg[4]))) return 1;
-      return 0;
-    };
-    const groups = [];
-    for (const [key, its0] of groupedTargets(lay, list)) {
-      const gg = lay.gpos.get(key);
-      const its = its0.map(it => {
-        const p = lay.npos.get(it.si);
-        const ang = Math.hypot(p.x - gg.x, p.y - gg.y) < 1 ? -Math.PI / 2 : Math.atan2(p.y - gg.y, p.x - gg.x);
-        return Object.assign({}, it, { p, ang, key, w: Math.max(h, textW(String(it.num), 700) + 10), dist: Math.hypot(p.x - gg.x, p.y - gg.y) });
-      });
-      const rr = gg.R + 4;
-      const wMax = Math.max(...its.map(it => it.w));
-      const spread = circSpread(its.map(it => [it.si, ang2t(it.ang)]), 2 * Math.PI * (rr + h / 2), wMax + 3);
-      its.sort((a, b) => spread.get(a.si)[0] - spread.get(b.si)[0]);
-      its.forEach(it => {
-        const leadOf = b => {
-          const e = clipToBox((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[2] - b[0]) / 2 + 1, (b[3] - b[1]) / 2 + 1, it.p.x, it.p.y);
-          const dx = e[0] - it.p.x, dy = e[1] - it.p.y, d = Math.hypot(dx, dy) || 1;
-          return [it.p.x + dx / d * (it.p.r + 1), it.p.y + dy / d * (it.p.r + 1), e[0], e[1]];
-        };
-        const extMax = list.length > 24 ? 340 : CALL_EXT_MAX;
-        const extStep = list.length > 24 ? 7 : 8;
-        it.all = ringCands(gg.x, gg.y, rr, 2 * Math.PI * spread.get(it.si)[0], it.w, h, extMax, extStep, 0.06)
-          .concat(ringCands(it.p.x, it.p.y, (it.p.cr || it.p.r) + 3, it.ang, it.w, h, 36, 6, 0.25));
-        it.leadOf = leadOf;
-        it.cands = [];
-        for (const b of it.all) {
-          const tb = staticTier(b, key);
-          if (tb > 2) continue;
-          const ln = leadOf(b);
-          if (ob.boxes.some(q => segHitsBox(ln[0], ln[1], ln[2], ln[3], q, 0))) continue;
-          const a = [ln[0], ln[1]], c = [ln[2], ln[3]];
-          const l0 = !ob.groups.some(([x, y, r, k]) => k !== key && segCircleDist(a, c, [x, y]) < r - 2) && !ob.anchors.some(([x, y, r]) => segCircleDist(a, c, [x, y]) < r);
-          it.cands.push({ b, ln, tb, l0 });
-        }
-      });
-      groups.push({ key, its });
-    }
-    return { ob, W, H, groups };
-  }
-  // 번호 상자 자리 찾기(요청 43 1번). order: spread(원 둘레 차례), mrv(남은 후보가 가장 적은 항목을 매 단계 먼저), cons(초기 후보 적은 순),
-  // inner, outer, rev. grpRev 는 그룹 차례를 거꾸로(필터처럼 여러 그룹일 때). 상자는 tier 0(그룹 원과 번들 엣지 밖)부터, 지시선은
-  // tier 0(다른 그룹 원, 앵커, 다른 지시선과 엇갈리지 않음)부터 찾고, 라벨, 칩, 노드, 앵커, 다른 상자와 지시선은 어느 tier 에서도 피한다
-  function placeCallouts(prep, order, grpRev) {
-    const { ob, W, H } = prep;
-    const items = [], placed = [], leads = [], missed = [];
-    const tiers = [[0, 0], [0, 1], [1, 1], [2, 1]];
-    const conflict = (b1, l1, b2, l2) => ovBox(b1, b2) || segHitsBox(l1[0], l1[1], l1[2], l1[3], b2, 1) || segHitsBox(l2[0], l2[1], l2[2], l2[3], b1, 0);
-    const fineCands = it => {
-      const out = [], maxR = Math.hypot(W, H), nk = Math.ceil(Math.PI / 0.02), hh = ob.h || 20;
-      for (let rad = 6; rad <= maxR; rad += 6) {
-        for (let k = 0; k <= 2 * nk; k++) {
-          const da = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.02;
-          const th = it.ang + da, ux = Math.cos(th), uy = Math.sin(th);
-          const px = it.p.x + ux * (it.p.r + rad), py = it.p.y + uy * (it.p.r + rad);
-          const bx = px - it.w / 2 + ux * it.w / 2, by = py - hh / 2 + uy * hh / 2;
-          const b = [bx, by, bx + it.w, by + hh];
-          if (!callBoxFree(b, it.key, ob, [], [], 2, W, H)) continue;
-          const ln = it.leadOf(b);
-          if (!ob.boxes.some(q => segHitsBox(ln[0], ln[1], ln[2], ln[3], q, 0))) out.push({ b, ln });
-        }
-      }
-      return out;
-    };
-    const gs = grpRev ? prep.groups.slice().reverse() : prep.groups;
-    let pool = [];
-    if (order === 'cons' || order === 'mrv') pool = gs.flatMap(gr => gr.its).sort((a, b) => a.cands.length - b.cands.length || a.num - b.num);
-    else gs.forEach(gr => {
-      const its = gr.its.slice();
-      if (order === 'rev') its.reverse();
-      else if (order === 'inner') its.sort((a, b) => a.dist - b.dist || a.si - b.si);
-      else if (order === 'outer') its.sort((a, b) => b.dist - a.dist || a.si - b.si);
-      pool.push(...its);
-    });
-    const work = pool.map((it, idx) => ({ it, idx, rem: it.cands.slice(), cross: new Uint8Array(it.cands.length) }));
-    const strangles = (B, L) => {
-      for (let i = 0; i < work.length; i++) {
-        const w = work[i];
-        if (!w.rem.length) continue;
-        let ok = false;
-        for (let j = 0; j < w.rem.length; j++) {
-          const wc = w.rem[j];
-          if (!conflict(wc.b, wc.ln, B, L)) { ok = true; break; }
-        }
-        if (!ok) return true;
-      }
-      return false;
-    };
-    while (work.length) {
-      let wi = 0;
-      if (order === 'mrv' && work.length > 1) {
-        let bRem = Infinity, bT0 = Infinity;
-        for (let i = 0; i < work.length; i++) {
-          const w = work[i], nRem = w.rem.length;
-          if (nRem > bRem) continue;
-          let nT0 = 0;
-          for (let j = 0; j < nRem; j++) if (w.rem[j].tb === 0 && w.rem[j].l0 && !w.cross[j]) nT0++;
-          if (nRem < bRem || nT0 < bT0) { bRem = nRem; bT0 = nT0; wi = i; if (bRem === 0) break; }
-        }
-      }
-      const cur = work.splice(wi, 1)[0];
-      const it = cur.it;
-      let hit = null;
-      for (const safe of [true, false]) {
-        for (const [tb, tl] of tiers) {
-          for (let j = 0; j < cur.rem.length; j++) {
-            const c = cur.rem[j];
-            if (c.tb > tb || (tl === 0 && (!c.l0 || cur.cross[j]))) continue;
-            if (safe && strangles(c.b, c.ln)) continue;
-            hit = { box: c.b, lead: c.ln };
-            break;
-          }
-          if (hit) break;
-        }
-        if (hit) break;
-      }
-      if (!hit) { missed.push(it); continue; }
-      const B = hit.box, L = hit.lead, la = [L[0], L[1]], lc = [L[2], L[3]];
-      placed.push(B); leads.push(L);
-      items.push({ si: it.si, num: it.num, box: B, lead: L, ref: it });
-      for (let i = 0; i < work.length; i++) {
-        const w = work[i], nr = [], nc = [];
-        for (let j = 0; j < w.rem.length; j++) {
-          const c = w.rem[j];
-          if (conflict(c.b, c.ln, B, L)) continue;
-          let cr = w.cross[j];
-          if (!cr && c.l0 && segX([c.ln[0], c.ln[1]], [c.ln[2], c.ln[3]], la, lc)) cr = 1;
-          nr.push(c); nc.push(cr);
-        }
-        w.rem = nr; w.cross = Uint8Array.from(nc);
-      }
-    }
-    // 기본 루프에서 빠진 항목은 세밀한 각도 후보와 1단계 자리 양보(이미 둔 상자 하나를 다른 빈자리로 옮김)로 채운다
-    let misses = 0;
-    for (const it of missed) {
-      let hit = null;
-      const fc = fineCands(it);
-      for (const c of fc) {
-        let bad = false;
-        for (let q = 0; q < placed.length; q++) if (conflict(c.b, c.ln, placed[q], leads[q])) { bad = true; break; }
-        if (!bad) { hit = { box: c.b, lead: c.ln }; break; }
-      }
-      if (!hit) {
-        const poolC = it.cands.concat(fc);
-        for (let ci = 0; ci < poolC.length && !hit; ci++) {
-          const c = poolC[ci];
-          let blk = -1, cnt = 0;
-          for (let q = 0; q < placed.length; q++) if (conflict(c.b, c.ln, placed[q], leads[q])) { blk = q; if (++cnt > 1) break; }
-          if (cnt !== 1) continue;
-          const victim = items[blk].ref;
-          const vPool = victim.cands.length ? victim.cands : fineCands(victim);
-          for (const vc of vPool) {
-            if (conflict(vc.b, vc.ln, c.b, c.ln)) continue;
-            let ok = true;
-            for (let q = 0; q < placed.length; q++) if (q !== blk && conflict(vc.b, vc.ln, placed[q], leads[q])) { ok = false; break; }
-            if (ok) {
-              placed[blk] = vc.b; leads[blk] = vc.ln; items[blk].box = vc.b; items[blk].lead = vc.ln;
-              hit = { box: c.b, lead: c.ln };
-              break;
-            }
-          }
-        }
-      }
-      if (!hit) {
-        misses += 1;
-        let bv = Infinity;
-        for (const b of it.all) {
-          const ln = it.leadOf(b);
-          const v = callBoxCost(b, ob, placed, leads, W, H) + ob.boxes.concat(placed).reduce((n, q) => n + (segHitsBox(ln[0], ln[1], ln[2], ln[3], q, 0) ? 1 : 0), 0);
-          if (v < bv) { bv = v; hit = { box: b, lead: ln }; if (!v) break; }
-        }
-      }
-      placed.push(hit.box); leads.push(hit.lead);
-      items.push({ si: it.si, num: it.num, box: hit.box, lead: hit.lead, ref: it });
-    }
-    items.sort((a, b) => a.num - b.num);
-    const leadLen = items.reduce((s, it) => s + Math.hypot(it.lead[2] - it.lead[0], it.lead[3] - it.lead[1]), 0);
-    return { mode: 'num', items, misses, leadLen };
-  }
-  const ang2t = a => ((a / (2 * Math.PI)) % 1 + 1) % 1;
-  // 그룹의 보장 대분류 집계 칩(요청 43 3번): 대분류마다 하나. 그 구역 쪽 원 바깥에서 시작해 원 둘레 전체와 더 먼 자리까지 찾고,
-  // 그래도 자리가 없으면 겹침이 가장 적은 곳에 두고 misses 로 센다(칩이 빠지지 않게)
-  function placeDomChips(g, lay, key, plan, avoidStd) {
-    const grp = lay.sc.groupMap.get(key), gg = lay.gpos.get(key);
-    if (!grp || !gg) return { items: [], misses: 0 };
-    const by = new Map();
-    grp.members.forEach(si => { const d = domOf(g, si); if (!by.has(d)) by.set(d, []); by.get(d).push(si); });
-    const doms = domOrder(g);
-    const zs = Array.from(by.entries()).map(([d, mem]) => {
-      let x = 0, y = 0;
-      mem.forEach(si => { const p = lay.npos.get(si); x += p.x; y += p.y; });
-      x = x / mem.length - gg.x; y = y / mem.length - gg.y;
-      const ang = Math.hypot(x, y) < 1 ? -Math.PI / 2 : Math.atan2(y, x);
-      return { d, n: mem.length, ang, o: doms.indexOf(d) };
-    }).sort((a, b) => a.ang - b.ang);
-    const ob = callObstacles(lay, plan ? plan.items.map(it => it.box) : [], avoidStd);
-    const leads = plan ? plan.items.map(it => it.lead) : [];
-    const px = 5, py = 2, hh = textLineH() + 2 * py;
-    const placed = [], items = [];
-    let misses = 0;
-    zs.forEach(z => {
-      const tx = `${z.d} ${fmt(z.n)}`, w = textW(tx, 700) + 2 * px;
-      const cands = ringCands(gg.x, gg.y, gg.R + 4, z.ang, w, hh, CALL_EXT_MAX, 6, 0.08);
-      let box = null;
-      for (const tier of [0, 1, 2]) {
-        box = cands.find(b => callBoxFree(b, key, ob, placed, leads, tier, lay.W, lay.H)) || null;
-        if (box) break;
-      }
-      if (!box) {
-        misses += 1;
-        let bv = Infinity;
-        for (const b of cands) { const v = callBoxCost(b, ob, placed, leads, lay.W, lay.H); if (v < bv) { bv = v; box = b; if (!v) break; } }
-      }
-      placed.push(box);
-      items.push({ d: z.d, n: z.n, tx, box, px, py });
-    });
-    return { items, misses };
-  }
-  function calloutSVG(g, plan) {
-    const leads = plan.items.map(it => `<line class="gr-cl-lead" x1="${f1(it.lead[0])}" y1="${f1(it.lead[1])}" x2="${f1(it.lead[2])}" y2="${f1(it.lead[3])}"/>`).join('');
-    const labs = plan.items.map(it => {
-      const b = it.box, id = esc(g.N[it.si].id), lbox = b.map(f1).join(',');
-      return `<g class="gr-cl-num" data-gr-lb="num" data-gr-for="${id}" data-gr-lbox="${lbox}"><rect rx="3" x="${f1(b[0])}" y="${f1(b[1])}" width="${f1(b[2] - b[0])}" height="${f1(b[3] - b[1])}"/><text class="gr-tx" x="${f1((b[0] + b[2]) / 2)}" y="${f1(b[1] + 2 + textAsc())}" text-anchor="middle">${it.num}</text></g>`;
-    }).join('');
-    return [leads, labs];
-  }
-  const numTagHTML = n => `<span class="gr-num">${n}</span>`;
-  // 필터를 켠 상태의 상세 패널: 켠 필터 이름과 건수, 그룹마다 대상 담보 목록(번호를 붙였으면 같은 번호)
-  function fltPanelHTML() {
-    const lay = net.lay;
-    if (state.preset !== 'cover' || !lay || !state.filter) return '';
-    const g = ensureGraph();
-    const tg = calloutTarget(g, lay);
-    if (!tg || tg.kind !== 'flt') return '';
-    const plan = calloutPlan(g, lay, tg);
-    const f = state.filter, sc = lay.sc;
-    const name = f.startsWith('f:') ? App.label((FILTERS.find(x => x.id === f.slice(2)) || {}).cause || '')
-      : f.startsWith('cls:') ? t(CLS_KEY[f.slice(4)] || 'grClsShared') : f.slice(4);
-    let n = 0;
-    const secs = sc.groups.map(grp => {
-      const sis = tg.list.filter(si => sc.info.get(si).key === grp.key);
-      if (!sis.length) return '';
-      const rows = sis.map(si => `<li>${plan.mode === 'num' ? numTagHTML(++n) : ''}<button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button>${f.startsWith('dom:') ? '' : ' ' + ui.tag(domOf(g, si))}</li>`).join('');
-      return `<h4 class="gr-fl-gh">${esc(groupLines(sc, grp)[0])} ${esc(fmt(sis.length))}</h4><ul class="evl gr-glist">${rows}</ul>`;
-    }).join('');
-    const note = plan.mode === 'num' ? `<p class="gr-fl-note">${esc(t('grCallNumNote'))}</p>` : '';
-    return `<div class="ev-sec gr-fl"><p class="gr-fl-k">${esc(t('grFltListKicker'))}</p><h3>${esc(t('grFltListTpl', { name, n: fmt(tg.list.length) }))}</h3>${note}${secs}</div>`;
-  }
-  // 선택이 없을 때의 상세 패널. 필터를 켜지 않았으면 기본 안내문(앱의 기본 표시와 같은 문장)
-  function renderDefaultRight(unsel) {
-    if (!unsel) return;
-    const html = fltPanelHTML();
-    const zr = document.getElementById('z-right');
-    if (html) {
-      if (zr) zr.classList.add('has-default-panel');
-      unsel.classList.add('is-custom-panel');
-      unsel.innerHTML = html;
+  function rerenderNet(g, c) {
+    const isNarrow = innerWidth < 1000;
+    if (isNarrow) {
+      cancelTensorRaf();
+      tensor.lay = null;
+      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-nl">${netNarrowHTML(g, c)}</div></div>`;
+      syncLeftActive();
       return;
     }
-    if (zr) zr.classList.remove('has-default-panel');
-    unsel.classList.remove('is-custom-panel');
-    const tmp = document.createElement('div');
-    tmp.innerHTML = defaultEv().body || '';
-    const tx = ui.firstSentence(tmp.textContent);
-    unsel.innerHTML = tx ? `<p class="read-concl">${esc(tx)}</p>` : '';
-  }
-
-  // 선택, 필터, 호버 상태를 클래스와 강조 엣지로 반영한다(배치는 다시 계산하지 않는다)
-  function applyNetState() {
-    // 펼친 노드를 지우면 포커스가 빠지며(focusout) 다시 들어오므로 겹쳐 실행하지 않는다
-    if (net.applying) return;
-    net.applying = true;
-    try { applyNetStateInner(); } finally { net.applying = false; }
-  }
-
-  function applyNetStateInner() {
-    const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-    const lay = net.lay;
-    if (!svg || !lay) return;
-    const g = ensureGraph();
-    const sc = lay.sc;
-    const selStd = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
-    const selFocus = selStd != null ? { t: 'std', si: selStd }
-      : state.selGroup && sc.groupMap.has(state.selGroup) ? { t: 'group', key: state.selGroup } : null;
-    const hov = net.hover && net.hover.t !== 'edge' && net.hover.t !== 'x' ? net.hover : null;
-    const focus = hov || selFocus;
-    const fs = focus ? focusSets(g, lay, focus) : null;
-    const flt = filterSet(g, lay);
-    // 담보를 선택하면 보유 회사마다 요약 노드를 펼친다(위치 트랜지션 중에는 접어 두고 도착한 뒤 펼친다)
-    const ex = selStd != null && !net.moving ? expandLayout(g, lay, selStd) : null;
-    const big = ex ? focusSets(g, lay, { t: 'std', si: selStd }).nodes : null;
-    const expLayer = svg.querySelector('.gr-l-exp');
-    const prevEx = net.exShown;
-    if (ex !== prevEx) {
-      if (expLayer) {
-        if (prevEx && expLayer.firstChild && moveDur()) {
-          // 접을 때는 펼칠 때의 60% 시간으로 빠진다
-          const ghost = svg.querySelector('.gr-l-ghost');
-          const old = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-          old.setAttribute('class', 'gr-x-out');
-          while (expLayer.firstChild) old.appendChild(expLayer.firstChild);
-          const xe = svg.querySelector('.gr-l-xe');
-          while (xe && xe.lastChild) old.insertBefore(xe.lastChild, old.firstChild);
-          ghost.appendChild(old);
-          setTimeout(() => old.remove(), Math.round(320 * 0.6 * (App.motionScale ? App.motionScale() : 1)) + 40);
-        }
-        expLayer.innerHTML = ex ? expNodesHTML(g, lay, ex) : '';
-        const xe = svg.querySelector('.gr-l-xe');
-        if (xe) xe.innerHTML = ex ? expEdgesHTML(g, lay, ex) : '';
+    let stage = lastCenterEl.querySelector('#gr-stage-root');
+    let host = lastCenterEl.querySelector('#gr-net');
+    let canvas = lastCenterEl.querySelector('#gr-tensor-canvas');
+    if (!stage || !host || !canvas || !lastCenterEl.querySelector('#gr-cam-bar')) {
+      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}${camBarHTML()}<div class="gr-net live" id="gr-net"><canvas class="gr-tensor-canvas" id="gr-tensor-canvas" tabindex="0" aria-label="${esc(t('grNetAria'))}"></canvas><div class="gr-canvas-proxy" id="gr-canvas-proxy" aria-hidden="true"></div></div></div>`;
+      host = lastCenterEl.querySelector('#gr-net');
+      canvas = lastCenterEl.querySelector('#gr-tensor-canvas');
+    } else {
+      const nav = stage.querySelector(':scope > .gr-trail');
+      if (nav) nav.outerHTML = trailNavHTML();
+      host.classList.add('live');
+      host.classList.remove('is-scroll');
+      syncCamBar();
+    }
+    alt.lay = null;
+    const [W, H] = netArea(host);
+    if (W < 200 || H < 200) {
+      if ((tensor.retry = (tensor.retry || 0) + 1) < 30) {
+        requestAnimationFrame(() => { if (App.state.tab === 'graph' && state.preset === 'cover') rerenderGraph(false); });
       }
-      net.exShown = ex;
+      return;
     }
-    net.ex = ex;
-    svg.classList.toggle('is-exp', !!ex);
-    svg.classList.toggle('is-hl', !!(hov && fs));
-    svg.classList.toggle('is-selm', !hov && !!(selFocus && fs));
-    svg.classList.toggle('is-flt', !!flt && !(focus && fs));
-    // 그룹 선택이나 필터의 대상 담보 이름표 또는 번호(위치 트랜지션 중에는 지운다)
-    const tg = !ex && !net.moving ? calloutTarget(g, lay) : null;
-    const plan = tg ? calloutPlan(g, lay, tg) : null;
-    net.callShown = plan;
-    svg.classList.toggle('is-call', !!plan);
-    const cl = svg.querySelector('.gr-l-cl'), cb = svg.querySelector('.gr-l-cb');
-    if (cl && cb && cb.dataset.k !== (plan ? plan.k : '')) {
-      const [lh, bh] = plan ? calloutSVG(g, plan) : ['', ''];
-      cl.innerHTML = lh;
-      cb.innerHTML = bh;
-      cb.dataset.k = plan ? plan.k : '';
-      // 번호 상자와 지시선이 그려지거나 빠지면 범례도 맞춘다(요청 43 5번)
-      syncLegend();
+    tensor.retry = 0;
+    host.style.height = H + 'px';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
     }
-    // 필터 상태의 상세 패널(선택이 없을 때)을 켠 필터의 대상 목록으로 맞춘다
-    const fpk = tg && tg.kind === 'flt' ? plan.k : '';
-    if (net.fltPanelK !== fpk) {
-      net.fltPanelK = fpk;
-      const unsel = document.getElementById('ev-unselected');
-      if (unsel && !unsel.hidden && App.state.tab === 'graph' && App.state.sel.graph == null) renderDefaultRight(unsel);
-    }
-    const sel = App.state.sel.graph;
-    svg.querySelectorAll('.gr-l-nodes > .gr-n').forEach(el => {
-      const si = +el.dataset.grIdx;
-      el.classList.toggle('is-keep', !!(fs && fs.nodes.has(si)));
-      el.classList.toggle('is-big', !!(big && big.has(si)));
-      el.classList.toggle('is-on', !!(flt && flt.has(si)));
-      const on = selStd === si;
-      el.classList.toggle('is-sel', on);
-      if (on) el.setAttribute('data-sel-anchor', '1'); else el.removeAttribute('data-sel-anchor');
-    });
-    svg.querySelectorAll(':scope > .gr-l-labels .gr-lb-s').forEach(el => {
-      const si = g.byId.get(el.dataset.grFor);
-      el.classList.toggle('is-keep', !!(fs && fs.nodes.has(si)));
-      el.classList.toggle('is-big', !!(big && big.has(si)));
-      el.classList.toggle('is-on', !!(flt && flt.has(si)));
-    });
-    svg.querySelectorAll('.gr-l-anchors > .gr-a').forEach((el, slot) => el.classList.toggle('is-keep', !!(fs && fs.anchors.has(slot))));
-    svg.querySelectorAll('.gr-l-groups > .gr-g').forEach(el => {
-      const key = el.dataset.grGroup;
-      el.classList.toggle('is-keep', !!(fs && fs.groups.has(key)));
-      const on = !!(selFocus && selFocus.t === 'group' && selFocus.key === key);
-      el.classList.toggle('is-gsel', on);
-      if (on) el.setAttribute('data-sel-anchor', '1'); else el.removeAttribute('data-sel-anchor');
-    });
-    svg.querySelectorAll(':scope > .gr-l-labels :is(.gr-lb-g, .gr-lb-badge)').forEach(el => el.classList.toggle('is-keep', !!(fs && fs.groups.has(el.dataset.grGlabel))));
-    svg.querySelectorAll(':scope > .gr-l-edges .gr-e-bundle').forEach(el => {
-      const keep = fs && ((focus.t === 'group' && el.dataset.grT === focus.key) || (focus.t === 'anchor' && +el.dataset.grSlot === focus.slot));
-      el.classList.toggle('is-keep', !!keep);
-      // 선택한 그룹과 회사 앵커를 잇는 번들 엣지는 빨강으로 강조한다(호버 중에는 호버 강조만)
-      el.classList.toggle('is-ssel', !!(keep && !hov && focus.t === 'group'));
-    });
-    const dz = svg.querySelector('.gr-l-dom');
-    if (dz) {
-      const gk = focus && fs && focus.t === 'group' && !ex ? focus.key : '';
-      const dk = gk ? gk + '|' + (plan ? plan.k : '') : '';
-      if (dz.dataset.k !== dk) { dz.innerHTML = gk ? domZoneHTML(g, lay, gk, plan) : ''; dz.dataset.k = dk; }
-    }
-    const hot = svg.querySelector('.gr-l-hot');
-    if (hot) {
-      // 호버한 담보가 있으면 그 담보의 엣지를, 없으면 선택한 담보의 엣지를 그린다. 펼친 엣지는 선택한 담보에만
-      const hf = focus && focus.t !== 'group' ? focus : null;
-      hot.innerHTML = net.moving ? '' : hotEdgesHTML(g, lay, hf);
-    }
-    if (expLayer) {
-      expLayer.querySelectorAll('.gr-x').forEach(el => {
-        const ni = el.dataset.grIdx != null ? +el.dataset.grIdx : null;
-        const on = ni != null && sel === 'n:' + el.dataset.grId;
-        el.classList.toggle('is-sel', on);
-        if (on) el.setAttribute('data-sel-anchor', '1'); else el.removeAttribute('data-sel-anchor');
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    const ctx2d = canvas.getContext('2d');
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    tensor.canvas = canvas;
+    tensor.ctx2d = ctx2d;
+    tensor.proxy = host.querySelector('#gr-canvas-proxy');
+    tensor.W = W;
+    tensor.H = H;
+    tensor.dpr = dpr;
+    tensor.themeCache = null;
+
+    bindTensorCanvasEvents(canvas);
+    syncLeftActive();
+    const hadPrevScene = !!(tensor.lay && tensor.lay.sc.sig !== sceneOf(g, c).sig);
+    rebuildTensor(hadPrevScene);
+    if (document.fonts && document.fonts.status !== 'loaded') {
+      document.fonts.ready.then(() => {
+        if (App.state.tab === 'graph' && state.preset === 'cover') {
+          lineMetrics = null;
+          drawTensorFrame(performance.now());
+        }
       });
     }
-    // 선택한 엣지와 호버한 엣지
-    svg.querySelectorAll('.is-esel, .is-ehov').forEach(el => el.classList.remove('is-esel', 'is-ehov'));
-    const es = state.selEdge && edgeElOf(svg, state.selEdge);
-    if (es) es.classList.add('is-esel');
-    const eh = net.hover && net.hover.t === 'edge' && edgeElOf(svg, net.hover.key);
-    if (eh) eh.classList.add('is-ehov');
-    syncRoving(svg);
   }
 
-  // 지금 그린 대상 담보 번호 상자(또는 이름표) 배치. graph_check.py 가 자리를 못 찾은 수(misses)를 읽는다(요청 43 1번)
-  App.graphCallPlan = () => net.callShown;
-  function netHit(svg, clientX, clientY) {
-    const lay = net.lay;
-    if (!lay) return null;
-    const r = svg.getBoundingClientRect();
-    const x = clientX - r.left, y = clientY - r.top;
-    // 대상 담보 번호 상자와 이름표는 노드보다 먼저 본다. 상자 안을 누르면 그 번호의 담보를 고른다(요청 43 1번)
-    if (net.callShown) for (const it of net.callShown.items) { const b = it.box; if (x >= b[0] - 1 && x <= b[2] + 1 && y >= b[1] - 1 && y <= b[3] + 1) return { t: 'std', si: it.si }; }
-    let best = null, bd = Infinity;
-    const big = net.ex ? focusSets(ensureGraph(), lay, { t: 'std', si: net.ex.si }).nodes : null;
-    lay.npos.forEach((p, si) => {
-      const rr = big && !big.has(si) ? 3 : p.r;
-      const d = Math.hypot(p.x - x, p.y - y);
-      if (d <= Math.max(rr + 4, 12) && d < bd) { bd = d; best = { t: 'std', si }; }
-    });
-    lay.anc.forEach(a => {
-      const d = Math.hypot(a.x - x, a.y - y);
-      if (d <= Math.max(a.r + 4, 12) && d < bd) { bd = d; best = { t: 'anchor', slot: a.slot }; }
-    });
-    if (net.ex) net.ex.nodes.forEach((nd, i) => {
-      const d = Math.hypot(nd.x - x, nd.y - y);
-      if (d <= Math.max(nd.r + 4, 12) && d < bd) { bd = d; best = { t: 'x', i }; }
-    });
-    if (best) return best;
-    for (const [key, gl] of lay.glabels) {
-      const b = gl.box;
-      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return { t: 'group', key };
-    }
-    const eh = edgeHit(svg, x, y);
-    if (eh) return eh;
-    for (const [key, gg] of lay.gpos) if (Math.hypot(gg.x - x, gg.y - y) <= gg.R) return { t: 'group', key };
-    return null;
-  }
-
-  function hitEl(svg, h) {
-    if (!h) return null;
+  // 측정 및 검증 훅(graph_check.py 동기화)
+  App.graphDebugState = () => {
     const g = ensureGraph();
-    if (h.t === 'std') return svg.querySelector(`.gr-l-nodes > .gr-n[data-gr-id="${CSS.escape(g.N[h.si].id)}"]`);
-    if (h.t === 'anchor') return svg.querySelectorAll('.gr-l-anchors > .gr-a')[h.slot] || null;
-    if (h.t === 'x') return svg.querySelector(`.gr-x[data-gr-x="${h.i}"]`);
-    if (h.t === 'edge') return edgeElOf(svg, h.key);
-    return svg.querySelector(`[data-gr-glabel="${CSS.escape(h.key)}"]`) || svg.querySelector(`.gr-g[data-gr-group="${CSS.escape(h.key)}"]`);
-  }
-
-  const sameHit = (a, b) => (!a && !b) || (a && b && a.t === b.t && a.si === b.si && a.slot === b.slot && a.key === b.key && a.i === b.i);
-
-  function netHover(h) {
-    const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-    if (!svg) return;
-    const show = () => {
-      const el = hitEl(svg, h);
-      if (!el) { App.aim.hide(); App.aim.hideTip(); return; }
-      // 엣지는 가운데 종류 이름만 보인다(조준 표시 없이)
-      if (h.t === 'edge') { App.aim.hide(); App.aim.showTip(el); return; }
-      App.aim.set(el); App.aim.showTip(el);
+    const c = App.ctx();
+    if (state.preset !== 'cover' || !tensor.lay || !tensor.canvas) {
+      return { preset: state.preset, ready: false };
+    }
+    // 즉시 동기 투영 보장
+    drawTensorFrame(performance.now());
+    const lay = tensor.lay;
+    const fc = computeTensorFocus(g, lay);
+    const fltBtns = Array.from(document.querySelectorAll('[data-gr-filter^="f:"]')).map(b => ({
+      id: b.dataset.grFilter.slice(2),
+      label: (b.querySelector('span') || {}).textContent || '',
+      n: +((b.querySelector('.num') || {}).textContent || '0').replace(/,/g, ''),
+      disabled: b.getAttribute('aria-disabled') === 'true',
+      pressed: b.getAttribute('aria-pressed') === 'true',
+    }));
+    return {
+      preset: state.preset,
+      ready: true,
+      W: tensor.W,
+      H: tensor.H,
+      dpr: tensor.dpr,
+      ms: f1(lay.ms),
+      cam: {
+        yaw: +cam.yaw.toFixed(4),
+        pitch: +cam.pitch.toFixed(4),
+        zoom: +cam.zoom.toFixed(4),
+        panX: +cam.panX.toFixed(2),
+        panY: +cam.panY.toFixed(2),
+        mode: cam.mode,
+        bundleMode: cam.bundleMode,
+        beta: +cam.beta.toFixed(3),
+      },
+      l1: lay.l1.map(n => ({
+        id: n.id, vi: n.vi, slot: n.slot, code: n.code, sec: n.sec, org: n.org, name: n.varName,
+        heldCount: n.heldCount, x3: f1(n.x3), y3: f1(n.y3), z3: f1(n.z3),
+        sx: f1(n.sx), sy: f1(n.sy), sr: f1(n.sr),
+        keep: fc.mode === 'none' || fc.keepL1.has(n.slot),
+      })),
+      l2: lay.l2.map(n => ({
+        id: n.id, si: n.si, name: n.name, dom: n.dom, btype: n.btype, row: n.row, col: n.col,
+        cls: n.cls, group: n.group, mark: n.mark, role: n.role, wait: n.wait,
+        prismH: f1(n.prismH), kp: n.kp, nPeer: n.nPeer, hits: n.hits,
+        x3: 0, y3: f1(n.y3), z3: f1(n.z3),
+        sx: f1(n.sx), sy: f1(n.sy), tipX: f1(n.tipX), tipY: f1(n.tipY), sr: f1(n.sr),
+        on: !!(fc.flt && fc.flt.has(n.si)),
+        keep: fc.mode === 'none' || fc.keepL2.has(n.si),
+      })),
+      l3Mode: lay.l3Mode,
+      l3: lay.l3.map(n => ({
+        id: n.id, kind: n.kind, ni: n.ni ?? null, vi: n.vi ?? null, slot: n.slot ?? null,
+        org: n.org || '', dom: n.dom || '', name: n.name, fullName: n.fullName || n.name,
+        rCount: n.rCount ?? null, bCount: n.bCount ?? null, moreCount: n.moreCount ?? null,
+        x3: f1(n.x3), y3: f1(n.y3), z3: f1(n.z3), sx: f1(n.sx), sy: f1(n.sy), sr: f1(n.sr),
+      })),
+      fibers: {
+        l12: lay.fibersL12.length,
+        l23: lay.fibersL23.length,
+        l3Intra: lay.l3Intra.length,
+        relArcs: (tensor.lastRelArcs || []).length,
+      },
+      relArcPairs: (tensor.lastRelArcs || []).map(a => [g.N[g.E[a.eIdx].s].id, g.N[g.E[a.eIdx].t].id]),
+      morphing: !!(tensor.morphDur > 0 && (performance.now() - tensor.morphStart) < tensor.morphDur),
+      camTweening: !!tensor.camTween,
+      labels: tensor.lastDrawnLabels,
+      headers: tensor.lastDrawnHeaders,
+      flt: fltBtns,
+      sel: {
+        selStd: state.selStd,
+        selNode: state.selNode,
+        selEdge: state.selEdge,
+        filter: state.filter,
+      },
     };
-    if (sameHit(h, net.hover)) { if (h) show(); return; }
-    net.hover = h;
-    applyNetState();
-    show();
-  }
+  };
 
+  // ---------- 선택 및 상세 패널 ----------
   function clearSel() {
     state.selStd = null;
     state.selGroup = null;
@@ -2287,92 +3189,24 @@
     pushUndo();
     clearSel();
     state.selStd = si;
-    net.focusKey = net.selFk = 'n:' + g.N[si].id;
+    tensor.kbCursor = { kind: 'std', id: g.N[si].id };
     recordTrail(g.N[si].l, true);
-    if (opts.rerender) rerenderGraph(false); else { applyNetState(); refreshTrail(); }
+    if (opts.rerender || !tensor.lay) rerenderGraph(false);
+    else { rebuildTensor(false); refreshTrail(); }
     if (!opts.noPanel) App.select('n:' + g.N[si].id, { animate: true, focus: false });
-  }
-
-  function netSelectGroup(key) {
-    const lay = net.lay;
-    if (!lay || !lay.sc.groupMap.has(key)) return;
-    pushUndo();
-    clearSel();
-    state.selGroup = key;
-    net.focusKey = net.selFk = 'g:' + key;
-    recordTrail(groupLines(lay.sc, lay.sc.groupMap.get(key))[0], true);
-    applyNetState();
-    refreshTrail();
-    App.select('grp:' + key, { animate: true, focus: false });
   }
 
   function netOpenVariant(vi) {
     openAlt('variant', vi, null);
   }
 
-
-  function netClickHit(h, svg) {
-    const g = ensureGraph();
-    if (!h) {
-      if (App.state.sel.graph != null || state.selStd != null || state.selGroup || state.selEdge) App.unselect({ restoreFocus: false });
-      return;
-    }
-    if (h.t === 'std') {
-      if (state.selStd === h.si && App.state.sel.graph === 'n:' + g.N[h.si].id) {
-        App.unselect({ restoreFocus: false });
-        return;
-      }
-      netSelectStd(h.si);
-    } else if (h.t === 'group') {
-      if (state.selGroup === h.key && App.state.sel.graph === 'grp:' + h.key) {
-        App.unselect({ restoreFocus: false });
-        return;
-      }
-      netSelectGroup(h.key);
-    } else if (h.t === 'anchor') netOpenVariant(net.lay.anc[h.slot].vi);
-    else if (h.t === 'edge') {
-      if (state.selEdge === h.key && App.state.sel.graph === 'edge:' + h.key) {
-        App.unselect({ restoreFocus: false });
-        return;
-      }
-      state.selEdge = h.key;
-      applyNetState();
-      App.select('edge:' + h.key, { animate: true, focus: false });
-    } else if (h.t === 'x' && net.ex) {
-      const nd = net.ex.nodes[h.i];
-      if (!nd) return;
-      // 요약 노드는 그 회사 종형의 종형 구성 보기를 열고, 선택한 담보가 그 보기에 있으면 선택해 둔다(앵커 클릭과 같은 이동)
-      const a = net.lay.anc[nd.slot];
-      openAlt('variant', a.vi, varHasStd(g, a.vi, net.ex.si) ? net.ex.si : null);
-    }
-  }
-
-  function netClick(e, svg) {
-    // 클릭하면 이전 호버나 키보드 포커스 강조 대신 선택 상태를 보인다(다음 포인터 이동에서 호버를 다시 잰다)
-    net.hover = null;
-    netClickHit(netHit(svg, e.clientX, e.clientY), svg);
-  }
-
   function refreshTrail() {
     const nav = lastCenterEl && lastCenterEl.querySelector('#gr-stage-root > .gr-trail');
     if (nav) nav.outerHTML = trailNavHTML();
-    // 제목 위 경로(#lpath)도 탐색 경로와 같은 상태로 맞춘다(선택을 풀면 담보 이름이 남지 않게)
     if (App.state.tab === 'graph' && App.syncPath) App.syncPath();
   }
 
-  function renderNetInto(host, lay) {
-    const g = ensureGraph();
-    const c = App.ctx();
-    net.lay = lay;
-    net.ex = null;
-    net.exShown = null;
-    host.innerHTML = netSVG(g, c, lay);
-    host.style.height = lay.H + 'px';
-    applyNetState();
-  }
-
-  // 1,000px 미만(8.3): 그룹 카드를 우체국만 보유, 우체국과 타사 보유, 타사만 보유 차례로 쌓는다.
-  // 카드마다 그룹 라벨 두 행, 보장 대분류 누적 막대, 표시가 붙은 담보 이름 칩. 칩을 탭하면 회사별 종형, 특약, 급부를 세로로 펼친다
+  // 1,000px 미만 모바일 카드 목록(기존 구조 유지 및 보강)
   const NL_CLS = ['only', 'shared', 'peer'];
   function nlDomBarHTML(g, members) {
     const doms = domOrder(g);
@@ -2388,7 +3222,6 @@
     const mk = marks.map(m => t(MARK_KEY[m])).join(', ');
     return `<button type="button" class="gr-nl-chip${on ? ' is-sel' : ''}" data-gr-node="${esc(g.N[si].id)}" data-gr-idx="${si}" aria-expanded="${on}"${mk ? ` data-tip-title="${esc(g.N[si].l)}" data-tip-sub="${esc(mk)}"` : ''}>${sw}<span>${esc(g.N[si].l)}</span>${mk ? `<span class="gr-nl-mk">${esc(mk)}</span>` : ''}</button>`;
   }
-  // 한 종형에서 그 담보로 가는 특약과 급부(그래프 펼침과 같은 차례)
   function nlChainHTML(g, vi, si) {
     const chain = chainOf(g, vi, si);
     if (!chain.length) return '';
@@ -2415,226 +3248,7 @@
     }).join('');
   }
 
-  // ---------- 담보 선택: 회사별 특약과 급부 펼치기(4.3) ----------
-  // 요약 노드: 앵커에서 담보까지의 거리 가운데(EXP_F_SUM), 반지름 EXP_RS
-  const EXP_F_SUM = 0.50, EXP_RS = 9, EXP_GAP = 4, EXP_ITERS = 160;
-  let recIdx = null;
-  const expCache = new Map();
-
-  // 매핑 검수 대기 급부: 추천표준담보ID 로 찾는다(매핑 엣지가 아니라 추천)
-  function recBensOf(g, sid) {
-    if (!recIdx) {
-      recIdx = new Map();
-      g.N.forEach(n => {
-        const r = n.k === NK['급부'] && n.p ? n.p['추천표준담보ID'] : null;
-        if (!r) return;
-        if (!recIdx.has(r)) recIdx.set(r, []);
-        recIdx.get(r).push(n.i);
-      });
-    }
-    return recIdx.get(sid) || [];
-  }
-
-  function edgeIdx(g, s, t2, ekName) {
-    const ek = EK[ekName];
-    const a = (g.adj[s] || []).find(x => x.isOut && x.j === t2 && x.ek === ek);
-    return a ? a.e : null;
-  }
-
-  // 종형 vi 에서 표준담보 si 에 이르는 특약과 급부(graph.json 노드 차례, 급부는 특약 차례대로)
-  function chainOf(g, vi, si) {
-    const byR = new Map();
-    const add = (ben, rec) => (g.benRiders.get(ben) || []).forEach(ri => {
-      if (!(g.riderVars.get(ri) || []).includes(vi)) return;
-      let a = byR.get(ri);
-      if (!a) { a = []; byR.set(ri, a); }
-      if (!a.some(x => x.b === ben)) a.push({ b: ben, rec });
-    });
-    (g.stdBens.get(si) || []).forEach(({ ben }) => add(ben, false));
-    recBensOf(g, g.N[si].id).forEach(ben => { if (!(g.benStds.get(ben) || []).some(x => x.std === si)) add(ben, true); });
-    return Array.from(byR.keys()).sort((a, b) => a - b).map(ri => ({ ri, bens: byR.get(ri).sort((x, y) => x.b - y.b) }));
-  }
-
-  // 종형 구성 보기에 그 담보가 나오는지(매핑된 급부가 그 종형의 특약에 있는지)
-  function varHasStd(g, vi, si) {
-    return chainOf(g, vi, si).some(rc => rc.bens.some(b => !b.rec));
-  }
-
-  // 선분이 사각 상자(여백 pad)를 지나는지(Liang-Barsky)
-  function segHitsBox(x1, y1, x2, y2, b, pad) {
-    const bx0 = b[0] - pad, by0 = b[1] - pad, bx1 = b[2] + pad, by1 = b[3] + pad;
-    let t0 = 0, t1 = 1;
-    const dx = x2 - x1, dy = y2 - y1;
-    const ps = [-dx, dx, -dy, dy], qs = [x1 - bx0, bx1 - x1, y1 - by0, by1 - y1];
-    for (let i = 0; i < 4; i++) {
-      if (Math.abs(ps[i]) < 1e-9) { if (qs[i] < 0) return false; continue; }
-      const r = qs[i] / ps[i];
-      if (ps[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
-    }
-    return t0 <= t1;
-  }
-
-  // 담보 선택: 그 담보를 보유한 회사(종형)마다 "특약 N, 급부 M" 요약 노드 하나를 담보와 앵커 사이에 두고 굵은 선 둘로 잇는다.
-  // 낱낱의 특약과 급부는 그래프에 그리지 않고 오른쪽 상세 패널의 회사별 목록에 둔다(2차 개선, 비평 3번)
-  function expandLayout(g, lay, si) {
-    const ck = `${layoutKeyOf(lay)}|${si}`;
-    if (expCache.has(ck)) return expCache.get(ck);
-    const t0 = performance.now();
-    const sc = lay.sc, it = sc.info.get(si);
-    if (!it) return null;
-    const big = focusSets(g, lay, { t: 'std', si }).nodes;
-    const fixed = [];
-    const circles = [];
-    sc.stds.forEach(sj => {
-      const p = lay.npos.get(sj);
-      const r = big.has(sj) ? p.r : 3;
-      fixed.push({ x: p.x, y: p.y, r });
-      circles.push([p.x, p.y, r]);
-    });
-    lay.anc.forEach(a => { fixed.push({ x: a.x, y: a.y, r: a.r }); circles.push([a.x, a.y, a.r]); });
-    // 고정 장애물: 줄인 기존 노드, 앵커, 앵커 라벨, 그룹 라벨(요약 노드가 라벨을 덮지 않게)
-    const boxes = lay.anc.map(a => a.box).concat(Array.from(lay.glabels.values()).map(gl => gl.box));
-    const sp = lay.npos.get(si);
-    const nodes = [], edges = [];
-    it.per.forEach(per => {
-      const slot = per.slot;
-      const a = lay.anc[slot];
-      const p = per.e ? per.e.p : {};
-      const rN = +(p['특약수'] || 0), bN = +(p['급부수'] || 0);
-      const lines = [t('grHeldLineTpl', { r: fmt(rN), b: fmt(bN) })];
-      const wait = [];
-      if (p['매핑검수대기급부수']) wait.push(t('grWaitMapTpl', { n: fmt(p['매핑검수대기급부수']) }));
-      if (p['추출검수대기급부수']) wait.push(t('grWaitExtTpl', { n: fmt(p['추출검수대기급부수']) }));
-      if (wait.length) lines.push(wait.join(', '));
-      const x = a.x + (sp.x - a.x) * EXP_F_SUM, y = a.y + (sp.y - a.y) * EXP_F_SUM;
-      nodes.push({ kind: 'summary', id: 'SUM:' + a.id, slot, x, y, tx: x, ty: y, r: EXP_RS, g: null, rN, bN, wait: wait.length > 0,
-        lines, title: t('grExpColTpl', { org: orgOf(a.code), r: fmt(rN), b: fmt(bN) }) });
-      const key = per.e ? 'e:' + per.e.i : '';
-      edges.push({ ek: '보유', key, s: { anc: slot }, t: nodes.length - 1 });
-      edges.push({ ek: '보유', key, s: nodes.length - 1, t: { std: si } });
-    });
-    if (nodes.length) runSync(simulate(nodes, fixed, boxes, [], { W: lay.W, H: lay.H, gap: EXP_GAP, qSame: -4, qDiff: -4, qdmax: 30, kg: 0, kt: 0.15, iters: EXP_ITERS }));
-    // 라벨 장애물과 노드 간격이 맞서 겹침이 남으면 노드 간격을 우선해 한 번 더 정리한다(요약 노드 겹침 0)
-    if (nodes.length) {
-      const X = Float64Array.from(nodes, nd => nd.x), Y = Float64Array.from(nodes, nd => nd.y), R = Float64Array.from(nodes, nd => nd.r);
-      const cx = (x, r) => Math.min(Math.max(x, NET_MARGIN + r), lay.W - NET_MARGIN - r), cy = (y, r) => Math.min(Math.max(y, NET_MARGIN + r), lay.H - NET_MARGIN - r);
-      const bad = () => { for (let i = 0; i < X.length; i++) { for (const f of fixed) if (Math.hypot(X[i] - f.x, Y[i] - f.y) < R[i] + f.r + EXP_GAP) return true; for (let j = i + 1; j < X.length; j++) if (Math.hypot(X[i] - X[j], Y[i] - Y[j]) < R[i] + R[j] + EXP_GAP) return true; } return false; };
-      for (let k = 0; k < 2 && bad(); k++) runSync(relax(X, Y, R, fixed, [], EXP_GAP + 0.05, nodes, cx, cy, false));
-      // 정리로 풀리지 않으면 가까운 빈 자리를 나선으로 찾아 옮긴다
-      if (bad()) {
-        const free = (i, x, y) => {
-          if (x - R[i] < NET_MARGIN || y - R[i] < NET_MARGIN || x + R[i] > lay.W - NET_MARGIN || y + R[i] > lay.H - NET_MARGIN) return false;
-          for (const f of fixed) if (Math.hypot(x - f.x, y - f.y) < R[i] + f.r + EXP_GAP + 0.05) return false;
-          for (let j = 0; j < X.length; j++) if (j !== i && Math.hypot(x - X[j], y - Y[j]) < R[i] + R[j] + EXP_GAP + 0.05) return false;
-          return true;
-        };
-        for (let i = 0; i < X.length; i++) {
-          if (free(i, X[i], Y[i])) continue;
-          let done = false;
-          for (let rad = 1; rad <= 120 && !done; rad += 1) {
-            for (let k = 0; k < 24 && !done; k++) {
-              const ang = k * Math.PI / 12;
-              const x = X[i] + Math.cos(ang) * rad, y = Y[i] + Math.sin(ang) * rad;
-              if (free(i, x, y)) { X[i] = x; Y[i] = y; done = true; }
-            }
-          }
-        }
-      }
-      nodes.forEach((nd, i) => { nd.x = X[i]; nd.y = Y[i]; });
-    }
-    // 요약 라벨: 모든 회사에 같은 형식으로 붙인다. 선과 겹치지 않게 선에 수직인 쪽부터 찾고, 자리가 없으면 거리를 늘린다
-    const placed = lay.anc.map(a => a.box);
-    lay.glabels.forEach(gl => placed.push(gl.box));
-    lay.slabels.forEach((b, sj) => { if (big.has(sj)) placed.push(b); });
-    // 줄여 흐리게 둔 담보(반지름 3)는 라벨 장애물에서 뺀다(라벨이 요약 노드 가까이 오게). 원래 크기 담보, 앵커, 요약 노드는 피한다
-    const allC = sc.stds.filter(sj => big.has(sj)).map(sj => { const p = lay.npos.get(sj); return [p.x, p.y, p.r]; })
-      .concat(lay.anc.map(a => [a.x, a.y, a.r]), nodes.map(nd => [nd.x, nd.y, nd.r]));
-    const endOf = e => (typeof e === 'number' ? nodes[e] : e.anc != null ? lay.anc[e.anc] : lay.npos.get(e.std));
-    const segs = edges.map(ed => { const p = endOf(ed.s), q = endOf(ed.t); return [p.x, p.y, q.x, q.y]; });
-    const lh = textLineH();
-    const labels = [];
-    nodes.forEach((nd, i) => {
-      const w = Math.max(...nd.lines.map((s, k) => textW(s, k ? 400 : 600))), h = lh * nd.lines.length;
-      const a = lay.anc[nd.slot];
-      const perp = Math.atan2(sp.y - a.y, sp.x - a.x) + Math.PI / 2;
-      const angs = [0, Math.PI, Math.PI / 4, -Math.PI / 4, Math.PI * 3 / 4, -Math.PI * 3 / 4, Math.PI / 2, -Math.PI / 2].map(d => perp + d);
-      const cands = [];
-      [3, 10, 20, 34, 52, 76].forEach(d => angs.forEach(ang => {
-        const ux = Math.cos(ang), uy = Math.sin(ang);
-        // 노드에서 그 방향으로 떨어진 점에 상자의 가까운 변이 오게 둔다
-        const bx = nd.x + ux * (nd.r + d) - w / 2 + ux * w / 2, by = nd.y + uy * (nd.r + d) - h / 2 + uy * h / 2;
-        cands.push([bx, by, bx + w, by + h]);
-      }));
-      const ok = b => !boxHit(b, placed, allC, lay.W, lay.H) && !segs.some(s => segHitsBox(s[0], s[1], s[2], s[3], b, 1));
-      const box = cands.find(ok) || cands.find(b => !boxHit(b, placed, allC, lay.W, lay.H)) || cands[0];
-      placed.push(box);
-      labels.push({ box, lines: nd.lines, owner: i });
-    });
-    const out = { si, nodes, edges, labels, ms: performance.now() - t0 };
-    if (lay.fontsOk) expCache.set(ck, out);
-    return out;
-  }
-
-  function layoutKeyOf(lay) { return `${lay.sc.sig}|${lay.W}|${lay.H}`; }
-
-  // 요약 노드, 굵은 선, 라벨(SVG 조각). 선은 노드 아래 그룹(.gr-l-xe)에, 노드와 라벨은 노드 위 그룹(.gr-l-exp)에 둔다
-  function expEdgesHTML(g, lay, ex) {
-    const end = e => (typeof e === 'number' ? ex.nodes[e] : e.anc != null ? lay.anc[e.anc] : lay.npos.get(e.std));
-    const idOf = e => (typeof e === 'number' ? ex.nodes[e].id : e.anc != null ? lay.anc[e.anc].id : g.N[e.std].id);
-    return ex.edges.map((ed, k) => {
-      const p = end(ed.s), q = end(ed.t);
-      if (!p || !q) return '';
-      const [x1, y1, x2, y2] = lineBetween(p, q, p.r, q.r);
-      const delay = Math.min(160, k * 40);
-      return `<line class="gr-e gr-e-x gr-e-sum" pathLength="1" style="--d:${f1(delay)}" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" data-gr-ekind="${esc(ed.ek)}" data-gr-s="${esc(idOf(ed.s))}" data-gr-t="${esc(idOf(ed.t))}" data-gr-key="${esc(ed.key)}" data-tip-title="${esc(g.ekindLabels[EK[ed.ek]] || ed.ek)}"/>`;
-    }).join('');
-  }
-
-  function expNodesHTML(g, lay, ex) {
-    const parts = [];
-    const lh = textLineH();
-    ex.nodes.forEach((nd, i) => {
-      const a = lay.anc[nd.slot];
-      const sub = [nd.lines.slice(1).join(', '), t('grExpSumTip')].filter(Boolean).join(' / ');
-      parts.push(`<g class="gr-x gr-x-sum${nd.wait ? ' is-wait' : ''}" style="--d:${i * 40}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(nd.title)}" data-gr-fk="x:${i}" data-gr-x="${i}" data-gr-id="${esc(nd.id)}" data-gr-kind="summary" data-gr-r="${f1(nd.r)}" data-gr-slot="${nd.slot}" data-gr-org="${esc(a.code || '')}" data-gr-vid="${esc(a.id)}" data-gr-sum-r="${nd.rN}" data-gr-sum-b="${nd.bN}" data-aim="circle" data-tip-title="${esc(nd.title)}" data-tip-sub="${esc(sub)}"><circle class="gr-x-c" r="${f1(nd.r)}"/></g>`);
-    });
-    ex.labels.forEach(lb => {
-      const b = lb.box;
-      const nd = ex.nodes[lb.owner];
-      const spans = lb.lines.map((s, k) => `<tspan class="${k ? 'gr-x-lb2' : 'gl-1'}" x="${f1(b[0])}" y="${f1(b[1] + textAsc() + k * lh)}">${esc(s)}</tspan>`).join('');
-      parts.push(`<text class="gr-tx gr-x-lb" data-gr-lb="exp" data-gr-for="${esc(nd.id)}" data-gr-lbox="${b.map(f1).join(',')}">${spans}</text>`);
-    });
-    return parts.join('');
-  }
-
-  // ---------- 엣지 판정과 선택(4.1, 4.5) ----------
-  function segDist(px, py, x1, y1, x2, y2) {
-    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
-    const u = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
-    return Math.hypot(px - x1 - u * dx, py - y1 - u * dy);
-  }
-
-  function edgeHit(svg, x, y) {
-    let best = null, bd = Infinity;
-    svg.querySelectorAll('.gr-l-hot line[data-gr-key], .gr-l-xe line[data-gr-key], :scope > .gr-l-edges line').forEach(el => {
-      const d = segDist(x, y, +el.getAttribute('x1'), +el.getAttribute('y1'), +el.getAttribute('x2'), +el.getAttribute('y2'));
-      const lim = Math.max(4, (+el.getAttribute('stroke-width') || 1) / 2 + 3);
-      if (d <= lim && d < bd) { bd = d; best = el; }
-    });
-    if (!best) return null;
-    const key = best.dataset.grKey || (best.dataset.grBundle === '1' ? `bd:${best.dataset.grSlot}:${best.dataset.grT}` : '');
-    return key ? { t: 'edge', key } : null;
-  }
-
-  function edgeElOf(svg, key) {
-    if (!svg || !key) return null;
-    if (key.startsWith('bd:')) {
-      const [, slot, ...rest] = key.split(':');
-      return svg.querySelector(`:scope > .gr-l-edges .gr-e-bundle[data-gr-slot="${slot}"][data-gr-t="${CSS.escape(rest.join(':'))}"]`);
-    }
-    return svg.querySelector(`line[data-gr-key="${CSS.escape(key)}"]`);
-  }
-
+  // 엣지 및 노드 상세 패널
   function lineStyleNet(ekName, props) {
     if (ekName === '보유') return t('grLineHeld');
     if (ekName === '담보 관계') return t('grLineRel');
@@ -2657,37 +3271,9 @@
   }
   const nameOfId = (g, id) => { const ni = g.byId.get(id); return ni != null ? g.N[ni].l : ''; };
 
-  // 엣지 상세 패널(4.5): 속성 이름과 값은 App.label(), ID 속성은 이름으로, 내부 키와 노드 ID 는 접힌 ID 영역에만(5.6)
   function buildNetEdgeEv(g, key) {
-    const lay = net.lay;
+    const sc = sceneOf(g, App.ctx());
     const kv = rows => `<dl class="kv">${rows.filter(r => r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${esc(App.label(k))}</dt><dd${/^[\d.]/.test(String(v)) ? ' class="num"' : ''}>${esc(App.label(String(v)))}</dd>`).join('')}</dl>`;
-    if (key.startsWith('bd:') && lay) {
-      const [, slotS, ...rest] = key.split(':');
-      const slot = +slotS, gk = rest.join(':');
-      const a = lay.anc[slot], grp = lay.sc.groupMap.get(gk);
-      if (!a || !grp) return null;
-      const list = grp.members.filter(si => lay.sc.info.get(si).slots.includes(slot));
-      const gname = groupLines(lay.sc, grp)[0];
-      return {
-        kicker: t('grEdgeKickerTpl', { kind: t('grLgBundle') }),
-        title: `${fullVarName(g, a.vi)} -> ${gname}`,
-        badges: [ui.tag(t('grLgBundle'))],
-        body: `<div class="ev-sec"><h3>${esc(t('grEdgePropHead'))}</h3>${kv([[t('grEdgeVarRow'), `${orgOf(a.code)}, ${fullVarName(g, a.vi)}`], [t('grEdgeGroupRow'), gname], [t('grEdgeLineRow'), t('grLineBundle')]])}</div>
-          <div class="ev-sec"><h3>${esc(t('grEdgeHeldListTpl', { n: fmt(list.length) }))}</h3><ul class="evl gr-glist">${list.map(si => `<li><button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button></li>`).join('')}</ul></div>
-          ${idsHTML([[t('grEdgeVarRow'), a.id]])}`,
-      };
-    }
-    if (key.startsWith('rec:')) {
-      const [, b, s] = key.split(':').map(Number);
-      const nb = g.N[b], ns = g.N[s];
-      if (!nb || !ns) return null;
-      return {
-        kicker: t('grEdgeKickerTpl', { kind: t('grLgRec') }),
-        title: `${nb.l} -> ${ns.l}`,
-        badges: [ui.tag(t('grWaitMapTag'))],
-        body: `<div class="ev-sec"><h3>${esc(t('grEdgePropHead'))}</h3>${kv([[t('grEdgeStateRow'), t('grWaitMapTag')], [t('grEdgeRecRow'), ns.l], [t('grEdgeLineRow'), t('grLineRec')]])}</div>${idsHTML([[t('grEdgeFromId'), nb.id], [t('grEdgeToId'), ns.id]])}`,
-      };
-    }
     if (!key.startsWith('e:')) return null;
     const e = g.E[+key.slice(2)];
     if (!e) return null;
@@ -2721,197 +3307,25 @@
       title: `${nS.l} -> ${nT.l}`,
       badges: [ui.tag(g.ekindLabels[e.k])],
       body: `<div class="ev-sec"><h3>${esc(t('grEdgePropHead'))}</h3>${kv(rows)}</div>
-        <div class="ev-sec lo"><h3>${esc(t('grEdgeEndsHead'))}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${[nS, nT].map(n => (n.k === NK['표준담보'] && lay && lay.sc.info.has(n.i) ? `<button type="button" class="btn sm ghost" data-gr-pick-std="${n.i}">${esc(n.l)}</button>` : `<span class="tag">${esc(n.l)}</span>`)).join('')}</div></div>
+        <div class="ev-sec lo"><h3>${esc(t('grEdgeEndsHead'))}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${[nS, nT].map(n => (n.k === NK['표준담보'] && sc.info.has(n.i) ? `<button type="button" class="btn sm ghost" data-gr-pick-std="${n.i}">${esc(n.l)}</button>` : `<span class="tag">${esc(n.l)}</span>`)).join('')}</div></div>
         ${idsHTML(idRows)}`,
     };
   }
 
-  // ---------- 조건을 바꿀 때 위치 트랜지션(4.9) ----------
-  function moveDur() {
-    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-graph-move')) || 480;
-    return Math.round(v * (App.motionScale ? App.motionScale() : 1));
-  }
+  function relChipText(v) { return v && v.cause === CAUSE_REL ? t('grRelDiffChip') : App.cover.chipText(v); }
+  function relChip(v) { return v && v.cause === CAUSE_REL ? ui.verdict(v.kind, t('grRelDiffChip'), v.why) : App.cover.chip(v); }
 
-  // 지금 화면에 보이는 위치(애니메이션 도중이면 그 순간의 값)를 읽는다
-  function capturePos(svg) {
-    const sr = svg.getBoundingClientRect();
-    const c = el => { const r = el.getBoundingClientRect(); return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, R: r.width / 2 }; };
-    const pos = { n: new Map(), g: new Map(), a: new Map() };
-    svg.querySelectorAll('.gr-l-nodes > .gr-n').forEach(el => pos.n.set(el.dataset.grId, Object.assign(c(el.querySelector('.gr-n-c')), { el })));
-    svg.querySelectorAll('.gr-l-groups > .gr-g').forEach(el => pos.g.set(el.dataset.grGroup, Object.assign(c(el), { el })));
-    svg.querySelectorAll('.gr-l-anchors > .gr-a').forEach(el => pos.a.set(el.dataset.grAkey, Object.assign(c(el.querySelector('.gr-a-c')), { el })));
-    pos.layers = Array.from(svg.querySelectorAll(':scope > .gr-l-edges, :scope > .gr-l-labels'));
-    pos.opacity = new Map(pos.layers.map(l => [l, getComputedStyle(l).opacity]));
-    return pos;
-  }
-
-  function endMove() {
-    if (net.moveT) { clearTimeout(net.moveT); net.moveT = 0; }
-    (net.moveTs || []).forEach(clearTimeout);
-    net.moveTs = [];
-    net.moving = false;
-  }
-
-  function startMove(svg, prev, lay) {
-    const dur = moveDur();
-    if (!dur) return false;
-    const ms = App.motionScale ? App.motionScale() : 1;
-    const ghost = svg.querySelector('.gr-l-ghost');
-    const moves = [];
-    let changed = false;
-    const prep = (el, from, to, enter) => {
-      el.style.transition = 'none';
-      el.style.transform = from;
-      if (enter) el.style.opacity = '0';
-      moves.push([el, to, enter]);
-    };
-    svg.querySelectorAll('.gr-n').forEach(el => {
-      const p = lay.npos.get(+el.dataset.grIdx), q = prev.n.get(el.dataset.grId);
-      const to = `translate(${f1(p.x)}px, ${f1(p.y)}px)`;
-      if (q) { if (Math.hypot(q.x - p.x, q.y - p.y) > 0.01) changed = true; prep(el, `translate(${f1(q.x)}px, ${f1(q.y)}px)`, to, false); }
-      else { changed = true; prep(el, `${to} scale(0.6)`, to, true); }
-    });
-    svg.querySelectorAll('.gr-g').forEach(el => {
-      const gg = lay.gpos.get(el.dataset.grGroup), q = prev.g.get(el.dataset.grGroup);
-      el.style.transformOrigin = `${f1(gg.x)}px ${f1(gg.y)}px`;
-      if (q) { if (Math.hypot(q.x - gg.x, q.y - gg.y) > 0.01 || Math.abs(q.R - gg.R) > 0.01) changed = true; prep(el, `translate(${f1(q.x - gg.x)}px, ${f1(q.y - gg.y)}px) scale(${(q.R / gg.R).toFixed(4)})`, 'translate(0px, 0px) scale(1)', false); }
-      else { changed = true; prep(el, 'scale(0.6)', 'scale(1)', true); }
-    });
-    svg.querySelectorAll('.gr-a').forEach((el, slot) => {
-      const a = lay.anc[slot], q = prev.a.get(el.dataset.grAkey);
-      const to = `translate(${f1(a.x)}px, ${f1(a.y)}px)`;
-      if (q) { if (Math.hypot(q.x - a.x, q.y - a.y) > 0.01) changed = true; prep(el, `translate(${f1(q.x)}px, ${f1(q.y)}px)`, to, false); }
-      else { changed = true; prep(el, `${to} scale(0.6)`, to, true); }
-    });
-    // 사라지는 노드, 그룹 원, 앵커는 처음 40% 동안 제자리에서 흐려지며 빠진다
-    const gone = [];
-    prev.n.forEach((q, id) => { if (!svg.querySelector(`.gr-n[data-gr-id="${CSS.escape(id)}"]`)) gone.push([q, `translate(${f1(q.x)}px, ${f1(q.y)}px)`]); });
-    prev.a.forEach((q, k) => { if (!svg.querySelector(`.gr-a[data-gr-akey="${CSS.escape(k)}"]`)) gone.push([q, `translate(${f1(q.x)}px, ${f1(q.y)}px)`]); });
-    prev.g.forEach((q, k) => {
-      if (svg.querySelector(`.gr-g[data-gr-group="${CSS.escape(k)}"]`)) return;
-      const cx = +q.el.getAttribute('cx'), cy = +q.el.getAttribute('cy'), r = +q.el.getAttribute('r') || 1;
-      q.el.style.transformOrigin = `${cx}px ${cy}px`;
-      gone.push([q, `translate(${f1(q.x - cx)}px, ${f1(q.y - cy)}px) scale(${(q.R / r).toFixed(4)})`]);
-    });
-    if (gone.length) changed = true;
-    if (!changed) { moves.forEach(([el]) => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.transformOrigin = ''; }); return false; }
-    gone.forEach(([q, tf]) => {
-      const el = q.el;
-      el.classList.remove('is-keep', 'is-sel', 'is-big', 'is-on');
-      el.style.transition = 'none';
-      el.style.transform = tf;
-      el.style.opacity = '1';
-      ghost.appendChild(el);
-    });
-    // 번들 엣지와 라벨: 옛 것은 처음 25% 동안 빠지고, 새 것은 노드가 도착한 뒤 그어지고(320ms) 나타난다(120ms).
-    // 새 층은 옛 층을 잔상 층에 넣기 전에 잡는다(잔상 층이 문서 차례로 앞이다)
-    const newEdges = Array.from(svg.querySelectorAll(':scope > .gr-l-edges .gr-e-bundle'));
-    const newLabels = svg.querySelector(':scope > .gr-l-labels');
-    prev.layers.forEach(l => { l.style.transition = 'none'; l.style.opacity = prev.opacity.get(l); ghost.appendChild(l); });
-    newEdges.forEach(el => { el.setAttribute('pathLength', '1'); el.style.strokeDasharray = '1'; el.style.strokeDashoffset = '1'; });
-    // 잔상은 포커스 대상과 측정 대상이 아니다
-    ghost.querySelectorAll('[data-gr-fk]').forEach(x => { x.removeAttribute('data-gr-fk'); x.removeAttribute('tabindex'); });
-    if (newLabels) newLabels.style.opacity = '0';
-    net.moving = true;
-    svg.getBoundingClientRect();
-    void getComputedStyle(svg.querySelector('.gr-n') || svg).transform;
-    const ease = 'var(--ease-graph-move)';
-    moves.forEach(([el, to, enter]) => {
-      if (enter) {
-        el.style.transition = `opacity ${dur * 0.5}ms var(--ease-in) ${dur * 0.5}ms, transform ${dur * 0.5}ms var(--ease-in) ${dur * 0.5}ms`;
-        el.style.opacity = '1';
-      } else el.style.transition = `transform ${dur}ms ${ease}`;
-      el.style.transform = to;
-    });
-    gone.forEach(([q]) => { q.el.style.transition = `opacity ${Math.round(dur * 0.4)}ms var(--ease-out)`; q.el.style.opacity = '0'; });
-    prev.layers.forEach(l => { l.style.transition = `opacity ${Math.round(dur * 0.25)}ms var(--ease-out)`; l.style.opacity = '0'; });
-    net.moveT = setTimeout(() => {
-      net.moveT = 0;
-      if (!svg.isConnected) { net.moving = false; return; }
-      moves.forEach(([el]) => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.transformOrigin = ''; });
-      ghost.textContent = '';
-      const drawMs = Math.round(320 * ms), lbMs = Math.round(120 * ms);
-      newEdges.forEach(el => { el.style.transition = `stroke-dashoffset ${drawMs}ms var(--ease-in)`; el.style.strokeDashoffset = '0'; });
-      if (newLabels) { newLabels.style.transition = `opacity ${lbMs}ms var(--ease-in)`; newLabels.style.opacity = '1'; }
-      net.moving = false;
-      applyNetState();
-      net.moveTs.push(setTimeout(() => {
-        newEdges.forEach(el => { el.style.transition = ''; el.style.strokeDasharray = ''; el.style.strokeDashoffset = ''; el.removeAttribute('pathLength'); });
-        if (newLabels) { newLabels.style.transition = ''; newLabels.style.opacity = ''; }
-      }, Math.max(drawMs, lbMs) + 40));
-    }, dur + 20);
-    return true;
-  }
-
-  // ---------- 키보드: roving tabindex(4.7) ----------
-  function fkOf(el) { return el && el.dataset ? el.dataset.grFk || '' : ''; }
-  function focusables(svg) { return Array.from(svg.querySelectorAll('[data-gr-fk]')); }
-  function hitOfEl(el) {
-    if (!el) return null;
-    const fk = fkOf(el);
-    if (el.classList.contains('gr-n')) return { t: 'std', si: +el.dataset.grIdx };
-    if (el.classList.contains('gr-a')) return { t: 'anchor', slot: +el.dataset.grSlot };
-    if (el.dataset.grGlabel) return { t: 'group', key: el.dataset.grGlabel };
-    if (fk.startsWith('x:')) return { t: 'x', i: +el.dataset.grX };
-    return null;
-  }
-  function setRoving(svg, el) {
-    if (!svg || !el) return;
-    svg.querySelectorAll('[data-gr-fk][tabindex="0"]').forEach(x => { if (x !== el) x.setAttribute('tabindex', '-1'); });
-    el.setAttribute('tabindex', '0');
-    net.focusKey = fkOf(el);
-  }
-  function syncRoving(svg) {
-    if (!svg) return;
-    const cur = net.focusKey && svg.querySelector(`[data-gr-fk="${CSS.escape(net.focusKey)}"]`);
-    setRoving(svg, cur || svg.querySelector('.gr-a.is-base') || svg.querySelector('[data-gr-fk]'));
-  }
-  function elCenter(svg, el) {
-    const sr = svg.getBoundingClientRect(), r = el.getBoundingClientRect();
-    return [r.left - sr.left + r.width / 2, r.top - sr.top + r.height / 2];
-  }
-  function netArrow(svg, el, key) {
-    const list = focusables(svg).filter(x => x.getClientRects().length && getComputedStyle(x).opacity !== '0');
-    let target = null;
-    if (key === 'Home') target = svg.querySelector('.gr-a.is-base');
-    else if (key === 'End') { const gl = svg.querySelectorAll('[data-gr-glabel]'); target = gl[gl.length - 1] || null; }
-    else {
-      const [x0, y0] = elCenter(svg, el);
-      const dir = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: 270 }[key];
-      let bd = Infinity;
-      list.forEach(x => {
-        if (x === el) return;
-        const [x1, y1] = elCenter(svg, x);
-        const d = Math.hypot(x1 - x0, y1 - y0);
-        if (d < 0.5) return;
-        let ang = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
-        let diff = Math.abs(((ang - dir) % 360 + 540) % 360 - 180);
-        if (diff <= 45 && d < bd) { bd = d; target = x; }
-      });
-    }
-    if (!target) return;
-    setRoving(svg, target);
-    try { target.focus({ preventScroll: true }); } catch (e) { /* */ }
-  }
-  function netActivate(h) {
-    const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-    if (!h || !svg) return;
-    netClickHit(h, svg);
-  }
-
-  // ---------- 상세 패널: 담보와 그룹 ----------
   function buildStdEv(g, si) {
     const c = App.ctx();
-    const lay = net.lay && net.lay.sc.info.has(si) ? net.lay : null;
-    const sc = lay ? lay.sc : sceneOf(g, c);
+    const sc = sceneOf(g, c);
     const it = sc.info.get(si);
     if (!it) return null;
-    const jdAll = lay ? lay.jd : judgeOf(g, c, sc);
-    const fakeLay = { sc, jd: jdAll };
+    const jdAll = judgeOf(g, c, sc);
     const n = g.N[si];
     const jd = jdAll.per.get(si);
     const grpName = groupLines(sc, sc.groupMap.get(it.key))[0];
-    const marks = markLines(g, c, fakeLay, si);
+    const btype = btypeNames()[it.col];
+    const marks = markLines(g, c, sc, jdAll.per, si);
     const verdRows = jd.cov ? jd.cov.pv.map(x => {
       const code = (txt.vinfo(x.peer) || {})['기관코드'];
       return `<li><b>${esc(orgOf(code))}</b> ${relChip(x.v)}${x.v && x.v.why ? `<p class="note">${esc(x.v.why)}</p>` : ''}</li>`;
@@ -2924,7 +3338,6 @@
       if (p['추출검수대기급부수']) items.push(t('grWaitExtTpl', { n: fmt(p['추출검수대기급부수']) }));
       return `<dt>${esc(orgOf(x.code))}</dt><dd>${esc(items.join(', '))}</dd>`;
     }).join('');
-    // 특약과 급부 목록(그래프 열 차례, 급부역할, 검수 상태)과 담보 관계로 연결된 담보(4.3의 8번)
     const chainRows = it.per.map(x => {
       const ch = chainOf(g, x.vi, si);
       if (!ch.length) return '';
@@ -2935,9 +3348,9 @@
           const m = (g.benStds.get(b.b) || []).find(y => y.std === si);
           const st = b.rec ? t('grWaitMapTag') : m ? App.label((g.E[m.e].p || {})['검토상태'] || '') : '';
           const ext = (g.N[b.b].p || {})['추출검수대기항목'] ? t('grWaitExtTag') : '';
-          return `<li>${esc(g.N[b.b].l)}<span class="note"> ${esc([role ? App.label(role) : '', st, ext].filter(Boolean).join(', '))}</span></li>`;
+          return `<li><button type="button" class="cv-lk" data-gr-l3-pick="${b.b}">${esc(g.N[b.b].l)}</button><span class="note"> ${esc([role ? App.label(role) : '', st, ext].filter(Boolean).join(', '))}</span></li>`;
         }).join('');
-        return `<li><b>${esc(g.N[rc.ri].l)}</b><ul class="evl gr-bl">${bens}</ul></li>`;
+        return `<li><button type="button" class="cv-lk" data-gr-l3-pick="${rc.ri}"><b>${esc(g.N[rc.ri].l)}</b></button><ul class="evl gr-bl">${bens}</ul></li>`;
       }).join('');
       return `<h4 class="gr-ch-h">${esc(orgOf(x.code))}</h4><ul class="evl gr-ch">${items}</ul>`;
     }).join('');
@@ -2954,114 +3367,93 @@
     return {
       kicker: t('grNodeKickerTpl', { kind: g.kindLabels[n.k] }),
       title: n.l,
-      badges: [ui.tag(it.dom), ui.tag(grpName)],
+      badges: [ui.tag(it.dom), ui.tag(btype), ui.tag(grpName)],
       body,
     };
   }
 
-  // 관계 담보로 덮음(우체국만 보유한 담보를 타사가 관련 담보로 보장)의 비교 결과는 담보 비교 탭에서 "단순 비교 불가" 칩이지만,
-  // 같은 담보끼리가 아니라 관련 담보와 비교한 결과이므로 관계 그래프에서는 그 뜻이 드러나는 문구로 보인다(3차 개선)
-  function relChipText(v) { return v && v.cause === CAUSE_REL ? t('grRelDiffChip') : App.cover.chipText(v); }
-  function relChip(v) { return v && v.cause === CAUSE_REL ? ui.verdict(v.kind, t('grRelDiffChip'), v.why) : App.cover.chip(v); }
-
   function buildGroupEv(g, key) {
     const c = App.ctx();
-    const sc = net.lay ? net.lay.sc : sceneOf(g, c);
+    const sc = sceneOf(g, c);
     const grp = sc.groupMap.get(key);
     if (!grp) return null;
-    const jdAll = net.lay ? net.lay.jd : judgeOf(g, c, sc);
+    const jdAll = judgeOf(g, c, sc);
     const lines = groupLines(sc, grp);
-    const doms = domOrder(g);
-    const list = grp.members.slice().sort((a, b) => {
-      const da = doms.indexOf(domOf(g, a)), db = doms.indexOf(domOf(g, b));
-      return (da < 0 ? 99 : da) - (db < 0 ? 99 : db) || a - b;
-    });
-    const rows = list.map(si => {
+    const list = domSorted(g, grp.members);
+    const rows = list.map((si, idx) => {
       const jd = jdAll.per.get(si);
       const mk = jd.marks.map(m => ui.tag(t(MARK_KEY[m]))).join('');
-      // 비교 결과는 타사마다 하나씩 나온다. 모든 타사가 같으면 하나로 합치고, 다르면 회사 이름을 붙인다
       const pv = jd.cov ? jd.cov.pv.filter(x => x.v) : [];
       const same = pv.length && pv.length === jd.cov.pv.length && pv.every(x => x.v.kind === pv[0].v.kind && relChipText(x.v) === relChipText(pv[0].v));
       const chips = same ? (jd.marks.some(m => t(MARK_KEY[m]) === relChipText(pv[0].v)) ? '' : relChip(pv[0].v))
         : pv.map(x => ui.verdict(x.v.kind, `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])}: ${relChipText(x.v)}`, x.v.why)).join('');
-      return `<li><button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button> ${mk}${chips}</li>`;
+      return `<li><span class="gr-num">${idx + 1}</span><button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button> ${mk}${chips}</li>`;
     }).join('');
-    // 그래프에서 대상 담보에 번호를 붙였으면 목록 행 앞에 같은 번호를 둔다(행 차례와 번호 차례가 같다, 3차 개선 3번)
-    const plan = net.lay && net.lay.sc === sc ? calloutPlan(g, net.lay, { kind: 'group', key, list }) : null;
-    let ri = 0;
-    const rowsN = plan && plan.mode === 'num' ? rows.replace(/<li\b[^>]*>/g, m => m + numTagHTML(++ri)) : rows;
-    const numNote = plan && plan.mode === 'num' ? `<p class="gr-fl-note">${esc(t('grCallNumNote'))}</p>` : '';
     return {
       kicker: t('grGroupKicker'),
       title: lines[0],
       badges: [ui.tag(lines[1])],
       body: `<div class="ev-sec"><h3>${esc(t('grDomCntHead'))}</h3><p>${esc(domCountText(g, grp.members))}</p></div>
-        <div class="ev-sec"><h3>${esc(t('grGroupListHeadTpl', { n: fmt(grp.members.length) }))}</h3>${numNote}<ul class="evl gr-glist">${rowsN}</ul></div>`,
+        <div class="ev-sec"><h3>${esc(t('grGroupListHeadTpl', { n: fmt(grp.members.length) }))}</h3><p class="gr-fl-note">${esc(t('grCallNumNote'))}</p><ul class="evl gr-glist">${rows}</ul></div>`,
     };
   }
 
-  // ---------- 왼쪽 영역: 판정 필터와 범례 ----------
-  function swatchSVG(inner) {
-    return `<svg class="gr-sw" width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">${inner}</svg>`;
-  }
-  // drawn 을 주면 지금 그려진 것만(legendDrawn), 없으면 전체(1,000px 미만의 범례 창)
-  function legendItemsHTML(g, clickable, ring, drawn) {
-    const doms = domOrder(g).slice(0, 5);
-    const on = (set, k) => !drawn || (drawn[set] && drawn[set].has(k));
-    const btn = (f, sw, label) => (clickable
-      ? `<button type="button" class="gr-lg-it${state.filter === f ? ' is-on' : ''}" data-gr-filter="${esc(f)}" aria-pressed="${state.filter === f}">${sw}<span>${esc(label)}</span></button>`
-      : `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`);
-    const row = (sw, label) => `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`;
-    const cls = [
-      ['only', t('grClsOnly')], ['shared', t('grClsShared')], ['peer', t('grClsPeer')],
-    ].filter(([k]) => on('cls', k)).map(([k, nm]) => btn('cls:' + k, swatchSVG(`<circle class="gr-g gr-g-${k}" cx="11" cy="9" r="7"/>`), nm)).join('');
-    const dom = doms.map((d, i) => [d, i]).filter(([, i]) => on('dom', i)).map(([d, i]) => btn('dom:' + d, swatchSVG(`<circle class="gr-n-c" cx="11" cy="9" r="6" style="fill:var(--gr-dom-${i})"/>`), d)).join('');
-    const mk = [
-      ['sole', `<g transform="translate(8 11)"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-4)"/>${markGlyph('sole', 5)}</g>`],
-      ['peer-rel', `<g transform="translate(8 11)"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-4)"/>${markGlyph('peer-rel', 5)}</g>`],
-      ['ours-wide', `<g transform="translate(8 7)"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-4)"/>${markGlyph('ours-wide', 5)}</g>`],
-      ['ours-part', `<g transform="translate(8 7)"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-4)"/>${markGlyph('ours-part', 5)}</g>`],
-      ['wait', '<g class="gr-n is-wait" transform="translate(11 9)"><circle class="gr-n-c" r="6" style="fill:var(--gr-dom-4)"/></g>'],
-    ].filter(([m]) => on('marks', m)).map(([m, sw]) => row(swatchSVG(sw), t(MARK_KEY[m]))).join('')
-      + (ring && (!drawn || drawn.ring) ? row(swatchSVG(`<g transform="translate(11 9)"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-4)"/>${ringSVG(7, 0.7)}</g>`), t('grLgRing')) : '')
-      // 요청 43 5번: 필터 대상의 굵은 테두리(.is-flt .gr-n.is-on)와 번호 상자와 지시선(.gr-cl-num, .gr-cl-lead)은 그려졌을 때만
-      + (!drawn || drawn.fltOn ? row(swatchSVG('<g class="gr-lg-flt" transform="translate(11 9)"><circle class="gr-n-c" r="6" style="fill:var(--gr-dom-4)"/></g>'), t('grLgFltOn')) : '')
-      + (!drawn || drawn.call ? row(swatchSVG('<line class="gr-cl-lead" x1="1" y1="9" x2="8" y2="9"/><g class="gr-cl-num"><rect x="8" y="3" width="13" height="12" rx="2"/><path d="M13 7.4L14.8 6V12" fill="none" stroke="var(--ink-0)" stroke-width="1.25"/></g>'), t('grLgCallNum')) : '');
-    const edges = [
-      ['bundle', `<line class="gr-e gr-e-bundle" x1="2" y1="9" x2="20" y2="9" stroke-width="3"/>`, t('grLgBundle')],
-      ['held', `<line class="gr-e gr-e-held" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgHeldOne')],
-      ['rel-inc', `<line class="gr-e gr-e-rel gr-e-rel-inc" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgRelInc')],
-      ['rel-uni', `<line class="gr-e gr-e-rel gr-e-rel-uni" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgRelUni')],
-      ['incmap', `<line class="gr-e gr-e-inc" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgIncMap')],
-      ['rec', `<line class="gr-e gr-e-rec" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgRec')],
-      ['sel', `<line class="gr-e gr-lg-sel" x1="2" y1="9" x2="20" y2="9"/>`, t('grLgSelEdge')],
-    ].filter(([k]) => on('edges', k)).map(([, sw, nm]) => row(swatchSVG(sw), nm)).join('');
-    const nodes = [
-      ['anchor', `<g class="gr-a" transform="translate(11 9)"><circle class="gr-a-o" r="7.5"/><circle class="gr-a-c" r="4.5"/></g>`, t('grLgAnchor')],
-      ['sum', `<g class="gr-x gr-x-sum" transform="translate(11 9)"><circle class="gr-x-c" r="6"/></g>`, t('grLgSum')],
-    ].filter(([k]) => on('nodes', k)).map(([, sw, nm]) => row(swatchSVG(sw), nm)).join('');
-    const sec = (cls2, head, items) => (items ? `<div class="gr-lg-sec${cls2}"><span class="gr-lg-h">${esc(head)}</span>${items}</div>` : '');
-    return sec('', t('grLgCls'), cls) + sec(' is-2col', t('grLgNodeHead'), nodes) + sec(' is-2col', t('grPropDomain'), dom) + sec('', t('grLgMark'), mk) + sec(' is-2col', t('grLgEdgeHead'), edges);
-  }
-
-  // 그룹 기준(타사 3개사 이하는 보유 조합, 4개사 이상은 보유 타사 수 구간)이 바뀐 조건을 기억한다(8.1의 6번)
-  const basis = { last: null, noteSig: null };
   function netLeftHTML(g, c) {
     const sc = sceneOf(g, c);
     const jd = judgeOf(g, c, sc);
-    const now = sc.nPeer > 3 ? 'bin' : 'combo';
-    const sig = sceneTypes(g, c).join(',');
-    if (basis.last && basis.last !== now) basis.noteSig = sig;
-    basis.last = now;
-    // 0건인 비교 결과는 비활성으로 보이고 클릭해도 반응하지 않는다(켜져 있는 필터는 끌 수 있게 둔다)
     const fl = grp => FILTERS.filter(f => f.grp === grp).map(f => {
       const n = jd.counts[f.id] || 0, on = state.filter === 'f:' + f.id, off = !n && !on;
       return `<button type="button" class="gr-flt${on ? ' is-on' : ''}${off ? ' is-off' : ''}" data-gr-filter="f:${f.id}" aria-pressed="${on}"${off ? ` aria-disabled="true" title="${esc(t('grFilterZeroTip'))}"` : ''}><span>${esc(App.label(f.cause))}</span><span class="num">${fmt(n)}</span></button>`;
     }).join('');
-    // 설명은 넓은 패널에서 전체 문장, 좁은 패널(1280x800)에서 짧은 문장(tab6.css 의 컨테이너 쿼리)
     const blk = (head, sub, grp) => `<div class="gr-flt-blk"><span class="gr-sec-k">${esc(t(head))}</span><p class="gr-flt-sub" title="${esc(t(sub))}"><span class="gr-fs-l">${esc(t(sub))}</span><span class="gr-fs-s">${esc(t(sub + 'S'))}</span></p><div class="gr-flts">${fl(grp)}</div></div>`;
     return `<div class="gr-flt-wrap">${blk('grFilterHead', 'grFilterSub', 'cmp')}${blk('grFilterStHead', 'grFilterStSub', 'st')}</div>
       ${legendBlockHTML(legendBodyHTML(g, c))}`;
+  }
+
+  function fltPanelHTML() {
+    if (state.preset !== 'cover' || !state.filter) return '';
+    const g = ensureGraph();
+    const c = App.ctx();
+    const sc = sceneOf(g, c);
+    const jd = judgeOf(g, c, sc);
+    const flt = filterSetOf(sc, jd);
+    if (!flt || !flt.size) return '';
+    const f = state.filter;
+    const name = f.startsWith('f:') ? App.label((FILTERS.find(x => x.id === f.slice(2)) || {}).cause || '')
+      : f.startsWith('cls:') ? t(CLS_KEY[f.slice(4)] || 'grClsShared') : f.slice(4);
+    let n = 0;
+    const secs = sc.groups.map(grp => {
+      const sis = domSorted(g, grp.members.filter(si => flt.has(si)));
+      if (!sis.length) return '';
+      const rows = sis.map(si => `<li><span class="gr-num">${++n}</span><button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button>${f.startsWith('dom:') ? '' : ' ' + ui.tag(domOf(g, si))}</li>`).join('');
+      return `<h4 class="gr-fl-gh">${esc(groupLines(sc, grp)[0])} ${esc(fmt(sis.length))}</h4><ul class="evl gr-glist">${rows}</ul>`;
+    }).join('');
+    return `<div class="ev-sec gr-fl"><p class="gr-fl-k">${esc(t('grFltListKicker'))}</p><h3>${esc(t('grFltListTpl', { name, n: fmt(flt.size) }))}</h3><p class="gr-fl-note">${esc(t('grCallNumNote'))}</p>${secs}</div>`;
+  }
+
+  function syncFilterDefaultPanel() {
+    const unsel = document.getElementById('ev-unselected');
+    if (unsel && !unsel.hidden && App.state.tab === 'graph' && App.state.sel.graph == null) {
+      renderDefaultRight(unsel);
+    }
+  }
+
+  function renderDefaultRight(unsel) {
+    if (!unsel) return;
+    const html = fltPanelHTML();
+    const zr = document.getElementById('z-right');
+    if (html) {
+      if (zr) zr.classList.add('has-default-panel');
+      unsel.classList.add('is-custom-panel');
+      unsel.innerHTML = html;
+      return;
+    }
+    if (zr) zr.classList.remove('has-default-panel');
+    unsel.classList.remove('is-custom-panel');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = defaultEv().body || '';
+    const tx = ui.firstSentence(tmp.textContent);
+    unsel.innerHTML = tx ? `<p class="read-concl">${esc(tx)}</p>` : '';
   }
 
   function netCopyRows(g, c) {
@@ -3079,7 +3471,6 @@
     return rows;
   }
 
-  // ---------- 오른쪽 읽기 영역(#z-right): 노드 상세, 엣지 속성, 다른 화면 이동 ----------
   function propTableHTML(props, extraRows = []) {
     const rows = extraRows.slice();
     for (const [k, v] of Object.entries(props || {})) {
@@ -3098,8 +3489,6 @@
       const links = g.benStds.get(n.i) || [];
       if (links.length) stdId = g.N[links[0].std].id;
     }
-
-    // 가입 관문에서 보기: 전체 표 창(tree)을 띄우지 않고 해당 종형을 고른 상태로 바로 연다(1-13)
     let gateVid = '';
     if (n.k === NK['종형']) gateVid = n.id;
     else if (n.k === NK['특약']) {
@@ -3116,7 +3505,6 @@
       const hitV = mVars.find(vi => g.N[vi] && g.N[vi].o === n.o);
       if (hitV != null) gateVid = g.N[hitV].id;
     }
-
     const coverFocus = stdId ? ` data-focus="s:${esc(stdId)}"` : '';
     const gateFocus = gateVid ? ` data-focus="g:${esc(gateVid)}"` : '';
     return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
@@ -3125,7 +3513,6 @@
     </div>`;
   }
 
-  // 시장 동향 상세: 제목(핵심요약), 회사, 분류, 발표일자, 매체, 출처, 확률(확률 산정 모델이 낸 값)
   function buildNewsEv(g, ni) {
     const n = g.N[ni], p = n.p, pb = newsPub(g, ni);
     const org = pb ? orgLabel(g.N[pb.org].o) : '';
@@ -3153,7 +3540,6 @@
     if (n.k === NK['시장 동향']) return buildNewsEv(g, ni);
     const badges = [ui.tag(g.kindLabels[n.k])];
     if (n.o && n.k !== NK['회사']) badges.push(ui.tag(orgLabel(n.o)));
-    // 해시와 내부 키, ...ID 는 접힌 ID 영역에만 두고, ID 를 가리키는 값은 이름으로 바꿔 보인다(5.6)
     const props = {};
     const idRows = [[t('grPropId'), n.id]];
     const extra = [];
@@ -3214,9 +3600,6 @@
       body,
     };
   }
-
-
-
 
   function buildMkCatEv(g, cat) {
     const c = App.ctx();
@@ -3286,10 +3669,12 @@
       state.selNode = ni;
       state.focusNode = ni;
       state.selEdge = null;
+      if (state.preset === 'cover' && g.N[ni].k === NK['종형']) {
+        state.selStd = null;
+      }
       const ev = buildNodeEv(g, ni);
-      // 펼친 특약과 급부에서 그 종형의 종형 구성으로 넘어간다(4.11)
-      if (ev && state.preset === 'cover' && (g.N[ni].k === NK['특약'] || g.N[ni].k === NK['급부'])) {
-        const vi = net.ex && net.ex.nodes.find(nd => nd.ni === ni) ? net.lay.anc[net.ex.nodes.find(nd => nd.ni === ni).slot].vi : varOfNode(g, ni);
+      if (ev && state.preset === 'cover' && (g.N[ni].k === NK['종형'] || g.N[ni].k === NK['특약'] || g.N[ni].k === NK['급부'])) {
+        let vi = nViForCover(g, ni);
         if (vi != null) ev.body = `<div class="ev-sec">${ui.btn(t('grOpenVarBtn'), { sm: true, main: true, chev: true, attrs: `data-gr-open-var="${vi}"` })}</div>` + ev.body;
       }
       return ev;
@@ -3311,14 +3696,26 @@
     return null;
   }
 
+  function nViForCover(g, ni) {
+    if (g.N[ni].k === NK['종형']) return ni;
+    if (tensor.lay && tensor.lay.l3Mode === 'chain') {
+      const hit = tensor.lay.l3.find(x => x.ni === ni && x.vi != null);
+      if (hit) return hit.vi;
+    }
+    return varOfNode(g, ni);
+  }
+
   function defaultEv() {
     syncLegend();
     const g = ensureGraph();
     const isNet = state.preset === 'cover';
     const sc = isNet ? sceneOf(g, App.ctx()) : null;
     const al = alt.lay;
-    const visTotal = isNet ? sc.stds.length + sc.types.length : al ? al.nodes.length + (al.kind === 'vt' ? 1 : 0) : 0;
-    const edgeTotal = isNet ? (net.lay ? net.lay.bundles.length : 0) : al ? al.edges.length : 0;
+    const l3Cnt = isNet ? (tensor.lay ? tensor.lay.l3.length : 5) : 0;
+    const visTotal = isNet ? sc.stds.length + sc.types.length + l3Cnt : al ? al.nodes.length + (al.kind === 'vt' ? 1 : 0) : 0;
+    const edgeTotal = isNet
+      ? (tensor.lay ? tensor.lay.fibersL12.length + tensor.lay.fibersL23.length : 0)
+      : al ? al.edges.length + (al.cedges ? al.cedges.length : 0) : 0;
     return {
       kicker: t('evKickerDefault'),
       title: t('grEvTitle'),
@@ -3345,7 +3742,6 @@
       const keepFilter = state.filter;
       initPresetState(state.preset || 'cover', c, false);
       state.filter = keepFilter;
-      // 선택한 담보가 새 조건에서도 화면에 있으면 선택을 유지하고(새 위치에서 다시 펼침), 없으면 푼다(4.9의 4번)
       const g = ensureGraph();
       if (keepSel != null && sceneOf(g, c).info.has(keepSel)) {
         state.selStd = keepSel;
@@ -3366,8 +3762,15 @@
     syncLegend();
   }
 
+  function rerenderGraph(animate) {
+    const g = ensureGraph();
+    if (!lastCenterEl) return;
+    const curC = App.ctx();
+    if (state.preset === 'cover') { rerenderNet(g, curC); return; }
+    cancelTensorRaf();
+    renderAltView(g, curC, animate);
+  }
 
-  // 종형 구성 보기에 쓸 종형: 종형은 그 자신, 특약과 급부는 그 노드가 속한 첫 종형
   function varOfNode(g, ni) {
     const n = g.N[ni];
     if (n.k === NK['종형']) return ni;
@@ -3392,24 +3795,19 @@
       state.filter = 'dom:' + n.l;
       if (lastLeftEl) renderLeftZone(lastLeftEl);
       rerenderGraph(false);
+      syncFilterDefaultPanel();
       return;
     }
     if (n.k === NK['종형'] && state.preset === 'cover' && sceneOf(g, c).types.includes(ni)) {
       pushUndo();
-      state.selStd = null;
-      state.selGroup = null;
+      clearSel();
       state.selNode = ni;
-      recordTrail(n.l, true);
+      tensor.kbCursor = { kind: 'l1', id: n.id };
+      recordTrail(fullVarName(g, ni), true);
       rerenderGraph(false);
       App.select('n:' + n.id, { animate: true, focus: false });
-      // 검색한 종형이 지금 앵커에 있으면 그 앵커로 포커스를 옮긴다(4.6)
-      const a = net.lay && net.lay.anc.find(x => x.vi === ni);
-      const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-      const el = a && svg && svg.querySelector(`[data-gr-fk="${CSS.escape('a:' + a.key)}"]`);
-      if (el) { net.selFk = 'a:' + a.key; setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
       return;
     }
-    // 종형은 그 종형의 종형 구성, 특약과 급부는 그 종형의 종형 구성에서 그 노드, 회사와 시장 동향은 시장 동향 보기(4.6)
     if (n.k === NK['종형']) { openAlt('variant', ni, null); return; }
     if (n.k === NK['특약'] || n.k === NK['급부']) {
       const vi = varOfNode(g, ni);
@@ -3419,7 +3817,6 @@
     }
     if (n.k === NK['시장 동향'] || n.k === NK['회사']) openAlt('news', null, ni);
   }
-
 
   function focus(target, _body, c) {
     if (!target) return;
@@ -3471,85 +3868,29 @@
     sugg.hidden = false;
   }
 
-  // ---------- 엣지 가리킴 칩과 조준 표식 반응(1-2) ----------
-  function showEdgeHoverChip(eg) {
-    if (!lastCenterEl || !eg) return;
-    const chip = lastCenterEl.querySelector('#gr-edge-chip');
-    if (!chip) return;
-    if (hoveredEdgeEl && hoveredEdgeEl !== eg) hoveredEdgeEl.classList.remove('is-hot');
-    hoveredEdgeEl = eg;
-    eg.classList.add('is-hot');
-    chip.textContent = eg.dataset.chip || '';
-    chip.style.setProperty('--ec-x', (eg.dataset.cx || 0) + 'px');
-    chip.style.setProperty('--ec-y', (eg.dataset.cy || 0) + 'px');
-    chip.classList.remove('is-press');
-    chip.hidden = false;
-    App.aim.set(chip);
-  }
-
-  function clearEdgeHoverChip() {
-    if (hoveredEdgeEl) {
-      hoveredEdgeEl.classList.remove('is-hot');
-      hoveredEdgeEl = null;
-    }
-    if (!lastCenterEl) return;
-    const chip = lastCenterEl.querySelector('#gr-edge-chip');
-    if (chip && !chip.hidden) {
-      chip.classList.remove('is-press');
-      chip.hidden = true;
-    }
-  }
-
   function reselectFromState() {
     const g = ensureGraph();
     const o = { animate: false, push: false, focus: false };
     if (state.selEdge) App.select('edge:' + state.selEdge, o);
     else if (state.selCat) App.select('mkc:' + state.selCat.slice(4), o);
+    else if (state.selNode != null) App.select('n:' + g.N[state.selNode].id, o);
     else if (state.selStd != null) App.select('n:' + g.N[state.selStd].id, o);
     else if (state.selGroup) App.select('grp:' + state.selGroup, o);
-    else if (state.selNode != null) App.select('n:' + g.N[state.selNode].id, o);
     else App.unselect({ push: false, restoreFocus: false });
   }
 
-  // 담보별 연결의 호버: 포인터에서 가장 가까운 노드 중심까지 max(r + 4, 12)px 이하면 그 노드(3.7)
-  document.addEventListener('pointermove', e => {
-    if (App.state.tab !== 'graph' || e.pointerType === 'touch' || !net.lay) return;
-    const svg = e.target.closest && e.target.closest('#gr-net-svg');
-    if (!svg) { if (net.hover) netHover(null); return; }
-    netHover(netHit(svg, e.clientX, e.clientY));
-  }, { passive: true });
-
-  // 포커스는 호버와 같은 포커스 표시로 보인다(4.7)
-  document.addEventListener('focusin', e => {
-    if (App.state.tab !== 'graph' || !net.lay) return;
-    const el = e.target.closest && e.target.closest('#gr-net-svg [data-gr-fk]');
-    if (!el) return;
-    setRoving(el.closest('#gr-net-svg'), el);
-    // 키보드 포커스일 때만 호버와 같은 강조를 보인다(마우스 클릭으로 생긴 포커스는 포인터 위치가 정한다)
-    let vis = true;
-    try { vis = el.matches(':focus-visible'); } catch (err) { /* */ }
-    if (vis) netHover(hitOfEl(el));
-  });
-  document.addEventListener('focusout', e => {
-    if (App.state.tab !== 'graph' || !net.lay) return;
-    const to = e.relatedTarget;
-    if (e.target.closest && e.target.closest('#gr-net-svg') && !(to && to.closest && to.closest('#gr-net-svg'))) netHover(null);
-  });
-
-  // ---------- 종형 구성 보기(6절)와 시장 동향 보기(7절) ----------
-  // 두 보기는 담보별 연결과 같은 그래프 영역(#gr-net)에 SVG 하나로 그린다. 수는 summary, 엣지 속성, 집합의 크기에서만 읽는다
+  // =========================================================================
+  // 2 & 3. 종형 구성 보기(방사형 계층 곡선 번들) & 시장 동향 보기(중력장 곡선 번들)
+  // =========================================================================
   const VT_MARGIN = 14, VT_RHO = { r: 0.42, b: 0.67, s: 0.90 }, VT_R = { r: 5, b: 4.5, s: 6 };
-  // VT_BOX: 가운데 종형 상자(오른쪽 VT_GO 폭은 클릭 표시 칸), VT_LB_PAD: 이름표 뒤에서 선을 끊는 여백
   const VT_GAP = 14, VT_STD_GAP = 16, VT_STD_PAD = 12, VT_BOX = [188, 46], VT_GO = 22, VT_LB_PAD = 2, VT_LBL_MAX = 16, VT_LBL_H = 16;
   const VT_SECTOR_MIN = 10, VT_SECTOR_PAD = 1;
   const MK_RO = 14, MK_RN = 7, MK_RC = 11, MK_MX = 96, MK_MY = 24, MK_CAT_RHO = 0.36, MK_CAT_GAP = 96, MK_U = 0.5;
-  // 보이는 동향이 MK_TITLE_N 건 이하면 날짜 옆에 제목 앞부분(MK_TITLE_LEN 글자, 자리가 없으면 더 짧게)을 붙인다
   const MK_TITLE_N = 12, MK_TITLE_LEN = [16, 10];
   const MK_NONE = { week: 'grNewsNoneWeek', allweek: 'grNewsNoneAllWeek', all: 'grNewsNoneAll' };
   const alt = { lay: null };
   const vtCache = new Map();
 
-  // 기준 타원: 둘레를 720등분한 누적 길이 표로 둘레 비율 t(0 이 12시, 시계 방향)를 각도로 바꾼다(6절 2, 3번)
   function ringOf(W, H) {
     const cx = W / 2, cy = H / 2, rx = W / 2 - VT_MARGIN, ry = H / 2 - VT_MARGIN, m = 720;
     const th = [], cum = [0];
@@ -3572,12 +3913,13 @@
     };
     return { cx, cy, rx, ry, P, theta, normal, pt };
   }
+
   function circMean(ts) {
     let sx = 0, sy = 0;
     ts.forEach(v => { sx += Math.cos(2 * Math.PI * v); sy += Math.sin(2 * Math.PI * v); });
     return ((Math.atan2(sy, sx) / (2 * Math.PI)) % 1 + 1) % 1;
   }
-  // 차례를 지키는 1차원 최소제곱 배치(PAVA). 다 들어가지 않으면 간격을 줄여 돌려준다
+
   function pavaSpread(targets, lo, hi, gap) {
     const n = targets.length;
     if (!n) return [[], gap];
@@ -3597,13 +3939,13 @@
     const umax = hi - (n - 1) * gap;
     return [out.map((v, i) => Math.min(Math.max(v, lo), umax) + i * gap), gap];
   }
-  // 간격이 모자랄 때 안팎으로 엇갈리는 폭(이웃 두 노드의 실제 거리가 gap 이 되게)
+
   function zigzag(gEff, gap) {
     if (gEff >= gap - 1e-9) return 0;
     const g2 = gap * 1.06;
     return Math.sqrt(Math.max(0, g2 * g2 - gEff * gEff)) / 2;
   }
-  // 원 하나에서 목표 t 의 차례를 지키며 간격을 둔다. 가장 큰 빈 구간에서 끊어 직선으로 편 뒤 PAVA
+
   function circSpread(items, P, gap) {
     const out = new Map();
     if (!items.length) return out;
@@ -3622,7 +3964,7 @@
     order.forEach(([k], i) => out.set(k, [((base + pos[i] / P) % 1 + 1) % 1, off ? (i % 2 ? off : -off) : 0]));
     return out;
   }
-  // 보장 대분류 부채꼴: 크기는 (사전 담보 수와 10 가운데 큰 값) + 1 에 비례, 담보의 목표 t 는 사전 차례로 고정(6절 4번)
+
   function sectorTable(g) {
     if (g.vtSectors) return g.vtSectors;
     const doms = domOrder(g);
@@ -3642,13 +3984,13 @@
     g.vtSectors = { sectors, target };
     return g.vtSectors;
   }
+
   const eOf = (g, s, tIdx, ek) => { const x = g.adj[s].find(y => y.isOut && y.j === tIdx && y.ek === ek); return x ? x.e : -1; };
   function revOf(g, vi) {
     if (vi == null) return null;
     const x = g.adj[vi].find(y => !y.isOut && y.ek === EK['개정']);
     return x ? { prev: x.j, e: x.e, p: g.E[x.e].p || {} } : null;
   }
-  // 특약계보에 직전 종형이 없으면 "직전 개정에 없음"(6절 10번)
   function lineageHas(g, ri, vi) {
     const tab = g.summary && g.summary['특약계보'] && g.summary['특약계보'][g.N[ri].o];
     const key = g.N[ri].p['특약계보키'];
@@ -3660,13 +4002,13 @@
     if (!rv) return [];
     return (g.varRiders.get(rv.prev) || []).filter(ri => !lineageHas(g, ri, vi));
   }
+
   const RENEW_KEY = { 갱신: 'grRenewY', 비갱신: 'grRenewN' };
   const renewText = ri => { const v = ensureGraph().N[ri].p['갱신여부']; return RENEW_KEY[v] ? t(RENEW_KEY[v]) : ''; };
   const riderBody = l => String(l || '').replace(/^무배당 /, '');
   const clipName = s => (s.length > VT_LBL_MAX ? s.slice(0, VT_LBL_MAX) + '…' : s);
-  // 요청 43 4번: 이름을 자르지 않고 두 줄 이상으로 나눈다. 끊는 자리는 띄어쓰기, 괄호 앞뒤, 그 밖의 글자 사이 순으로 고르고,
-  // 괄호 안은 되도록 피한다. maxW 는 줄 너비 상한(0이면 글자 수 VT_LBL_MAX 로 어림). 줄이 maxW 를 넘으면 줄 수를 늘린다
   const VT_NAME_LH = 16, VT_BOX_XW = 28;
+
   function wrapName(s, maxW, weight) {
     const w = x => textW(x, weight);
     const fits = x => (maxW ? w(x) <= maxW : x.length <= VT_LBL_MAX);
@@ -3689,7 +4031,6 @@
       if (!best || sc < best[0]) best = [sc, [p, q]];
     });
     if (best) return best[1];
-    // 두 줄로 안 맞으면 글자 단위로 채워 가며 줄을 늘린다(띄어쓰기 자리를 우선)
     const out = [];
     let cur = '';
     Array.from(s).forEach(ch => {
@@ -3701,13 +4042,12 @@
     if (cur) out.push(cur);
     return out;
   }
-  // 종형 구성 보기의 특약 라벨: 특약마다 반복되는 꼬리(갱신형 표기, 고지통합, 약관 버전 TA1.1, 상품 코드, 무배당)를 떼어
-  // 핵심 이름이 말줄임에 가려지지 않게 한다. 갱신 여부는 라벨 끝에 따로 붙고, 전체 이름은 툴팁과 상세 패널에 남는다(비평 5번)
+
   const riderCore = l => {
     const s = riderBody(l).replace(/\s*\((?:\d+년)?(?:비)?갱신형\)|\s*\(고지통합\)|\s*\(K?TA\d+(?:\.\d+)?\)|\s*무배당|^\[(?:비)?갱신형\]|\s+\d{4}$/g, '').trim();
     return s || riderBody(l);
   };
-  const boxOv = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
   const cbox = (x, y, r) => [x - r, y - r, x + r, y + r];
   function segBox(p, q, b) {
     let t0 = 0, t1 = 1;
@@ -3730,15 +4070,26 @@
     const u = Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / L2));
     return Math.hypot(a[0] + u * dx - c[0], a[1] + u * dy - c[1]);
   };
-  const quadPts = (p0, c, p1, k) => Array.from({ length: k + 1 }, (_, i) => { const u = i / k; return [(1 - u) * (1 - u) * p0[0] + 2 * (1 - u) * u * c[0] + u * u * p1[0], (1 - u) * (1 - u) * p0[1] + 2 * (1 - u) * u * c[1] + u * u * p1[1]]; });
-  const ptsBox = pts => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; };
-  // 직선을 상자 가장자리에서 자른다(가운데 상자에서 특약으로 가는 포함 엣지)
+  const quadPts = (p0, c, p1, k) => Array.from({ length: k + 1 }, (_, i) => {
+    const u = i / k, v = 1 - u;
+    return [v * v * p0[0] + 2 * v * u * c[0] + u * u * p1[0], v * v * p0[1] + 2 * v * u * c[1] + u * u * p1[1]];
+  });
+  const cubicPts = (p0, c1, c2, p1, k) => Array.from({ length: k + 1 }, (_, i) => {
+    const u = i / k, v = 1 - u;
+    const b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u;
+    return [b0 * p0[0] + b1 * c1[0] + b2 * c2[0] + b3 * p1[0], b0 * p0[1] + b1 * c1[1] + b2 * c2[1] + b3 * p1[1]];
+  });
+  const ptsBox = pts => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+    return [x0, y0, x1, y1];
+  };
   function clipToBox(cx, cy, hw, hh, x, y) {
     const dx = x - cx, dy = y - cy;
     const s = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
     return [cx + dx * Math.min(1, s), cy + dy * Math.min(1, s)];
   }
-  // 라벨 27곳: 바깥 방향, 오른쪽, 왼쪽, 위, 아래, 대각 넷, 같은 아홉 방향으로 8px, 18px 더(6절 11번)
+
   function labelCands(x, y, r, w, h, nx, ny) {
     const out = [];
     [0, 8, 18].forEach(ex => {
@@ -3752,19 +4103,16 @@
     });
     return out;
   }
-  // 이름표 자리 b 를 지나는 선의 수(그 노드에 이어진 선은 뺀다). eb 는 [엣지, 엣지 상자]
   function lineHits(b, eb, own) {
     let n = 0;
     eb.forEach(([e, bb]) => { if ((own == null || (e.s !== own && e.t !== own)) && boxOv(b, bb) && e.pts.some((p, i) => i > 0 && segBox(e.pts[i - 1], p, b))) n++; });
     return n;
   }
-  // 후보 가운데 지나는 선이 가장 적은 자리(같으면 앞 후보, 즉 노드에 가깝고 바깥 방향인 자리)
   function bestCand(cands, free, eb, own) {
     let best = null, bv = Infinity;
     cands.forEach((b, k) => { if (!free(b)) return; const v = lineHits(b, eb, own) * 10 + k * 0.05; if (v < bv) { bv = v; best = b; } });
     return best;
   }
-  // 요청 43 4번: 빠지면 안 되는 이름표용 먼 자리. 노드에서 24~96px 떨어진 곳을 16방향으로 본다(가까운 거리 먼저)
   function farCands(x, y, r, w, h) {
     const out = [];
     [24, 38, 52, 68, 84, 100].forEach(ex => {
@@ -3777,25 +4125,23 @@
     });
     return out;
   }
-  // 그리디 라벨 배치: 다른 라벨, 노드, 상자와 겹치지 않는 자리 가운데 선이 가장 적게 지나는 자리
   function placeLabels(items, obstacles, W, H, edges) {
     const placed = [], out = new Map();
     const eb = edges.map(e => [e, ptsBox(e.pts)]);
     items.forEach(it => {
       const free = b => b[0] >= 1 && b[1] >= 1 && b[2] <= W - 1 && b[3] <= H - 1 && !placed.some(q => boxOv(b, q)) && !obstacles.some(([k, q]) => k !== it.key && boxOv(b, q));
       const base = labelCands(it.x, it.y, it.r, it.w, it.h || VT_LBL_H, it.nx, it.ny);
-      // 빠지면 안 되는 이름표는 가까운 자리가 모두 막힌 경우에 더 먼 자리까지 본다
       const cands = it.must ? base.concat(farCands(it.x, it.y, it.r, it.w, it.h)) : base;
       const best = bestCand(cands, free, eb, it.ni);
       if (best) { placed.push(best); out.set(it.key, best); }
     });
     return out;
   }
-  // 이름표 뒤를 지나는 선을 이름표 앞에서 끊는 마스크(흰 바탕에 이름표 자리만 검게). 선 좌표는 그대로 둔다
   function lbMask(id, W, H, boxes) {
     const P = VT_LB_PAD;
     return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${boxes.map(b => `<rect x="${f1(b[0] - P)}" y="${f1(b[1] - 1)}" width="${f1(b[2] - b[0] + 2 * P)}" height="${f1(b[3] - b[1] + 2)}" fill="#000"/>`).join('')}</mask>`;
   }
+
   function vtRiders(g, vi) {
     const vf = state.vf;
     let rs = (g.varRiders.get(vi) || []).slice();
@@ -3808,6 +4154,7 @@
     return e >= 0 ? (g.E[e].p || {})['급부역할'] || '' : '';
   }
 
+  // 종형 구성 레이아웃(모든 간선 100% 방사형 계층 곡선 및 대분류 스파인 번들)
   function vtLayout(g, vi, W, H) {
     const vf = state.vf;
     const key = ['vt', vi, W, H, vf.renew || '', vf.main ? 1 : 0, vf.dom || '', vf.rev ? 1 : 0].join('|');
@@ -3822,11 +4169,10 @@
     riders.forEach(r => (g.riderBens.get(r) || []).forEach(b => { if (!benRider.has(b)) { benRider.set(b, r); bens.push(b); } }));
     const stdsOf = b => (g.benStds.get(b) || []).map(x => x.std).filter(s => target.has(s));
     let stds = Array.from(new Set(bens.flatMap(stdsOf))).sort((a, b) => target.get(a) - target.get(b) || a - b);
-    // 표시 수용량은 링을 키우기 전 반지름(0.36, 0.63)으로 정해 보이는 특약과 급부 수를 그대로 둔다
+
     const capR = Math.floor(ring.P * 0.36 / VT_GAP), capB = Math.floor(ring.P * 0.63 / VT_GAP);
     let kLim = null;
     const more = new Map();
-    // 표시 한도: 두 타원 수용량을 넘으면 표준담보마다 급부 k 개까지(특약 차례, 주급부 먼저면 주급부 먼저), 나머지는 "+N"(6절 6번)
     if (riders.length > capR || bens.length > capB) {
       const ordered = vf.main ? bens.slice().sort((a, b) => ((benRole(g, benRider.get(a), a) === '주급부' ? 0 : 1) - (benRole(g, benRider.get(b), b) === '주급부' ? 0 : 1)) || (rIdx.get(benRider.get(a)) - rIdx.get(benRider.get(b)))) : bens;
       const perStd = new Map();
@@ -3845,7 +4191,7 @@
       bens = bens.filter(b => shown.has(b));
       riders = riders.filter(r => rs.has(r));
     }
-    // 표준담보: 부채꼴마다 PAVA(간격 16px, 양끝 12px 안쪽)
+
     const PS = ring.P * VT_RHO.s;
     const st = new Map();
     sectors.forEach(({ dom, a, b }) => {
@@ -3855,7 +4201,7 @@
       mem.forEach((s, i) => st.set(s, [px[i] / PS, off ? (i % 2 ? off : -off) : 0]));
     });
     stds = stds.filter(s => st.has(s));
-    // 급부는 매핑된 표준담보 방향의 원형 평균, 특약은 매핑된 급부 방향의 원형 평균(6절 5번)
+
     const btg = new Map(), rtg = new Map();
     bens.forEach(b => { const ss = stdsOf(b).filter(s => st.has(s)); if (ss.length) btg.set(b, circMean(ss.map(s => st.get(s)[0]))); });
     riders.forEach(r => { const ts = (g.riderBens.get(r) || []).filter(b => btg.has(b) && benRider.get(b) === r).map(b => btg.get(b)); if (ts.length) rtg.set(r, circMean(ts)); });
@@ -3871,6 +4217,7 @@
       outT = (ts[gi] + gl / 2) % 1;
     }
     bens.forEach(b => { if (!btg.has(b)) btg.set(b, rtg.get(benRider.get(b))); });
+
     const spR = circSpread(riders.map((r, k) => [r, rtg.get(r) + 1e-6 * k]), ring.P * VT_RHO.r, VT_GAP);
     const spB = circSpread(bens.map((b, k) => [b, btg.get(b) + 1e-6 * k]), ring.P * VT_RHO.b, VT_GAP);
     const nodes = [], nmap = new Map(), edges = [];
@@ -3884,25 +4231,90 @@
     riders.forEach(r => { const [tt, off] = spR.get(r); add(r, 'r', tt, off, VT_RHO.r, VT_R.r); });
     bens.forEach(b => { const [tt, off] = spB.get(b); add(b, 'b', tt, off, VT_RHO.b, VT_R.b); });
     stds.forEach(s => { const [tt, off] = st.get(s); add(s, 's', tt, off, VT_RHO.s, VT_R.s); });
-    // 요청 43 4번: 종형명은 자르지 않고 상자 안에서 두 줄 이상으로 나눈다(상자 높이가 줄 수만큼 늘어난다)
+
     const fullNm = fullVarName(g, vi);
-    // 이름이 한 줄에 들어가도록 상자 폭을 VT_BOX_XW 까지 넓히고, 그래도 안 들어가면 두 줄 이상으로 나눈다(상자 높이를 줄 수만큼 키운다)
     const boxW = Math.min(Math.max(VT_BOX[0], Math.ceil(textW(fullNm, 600)) + 14 + VT_GO + 2), VT_BOX[0] + VT_BOX_XW);
     const nameLines = wrapName(fullNm, boxW - 14 - VT_GO, 600);
     const cx = ring.cx, cy = ring.cy, hw = boxW / 2, hh = (VT_BOX[1] + (nameLines.length - 1) * VT_NAME_LH) / 2;
     const box = [cx - hw, cy - hh, cx + hw, cy + hh];
-    // 엣지: 종형->특약, 특약->급부(포함), 급부->표준담보(매핑), 담보 관계, 특약 부가 조건
-    riders.forEach(r => { const n = nmap.get(r); edges.push({ k: '포함', s: vi, t: r, e: eOf(g, vi, r, EK['포함']), pts: [clipToBox(cx, cy, hw, hh, n.x, n.y), [n.x, n.y]] }); });
-    bens.forEach(b => { const r = benRider.get(b), p = nmap.get(r), q = nmap.get(b); edges.push({ k: '포함', s: r, t: b, e: eOf(g, r, b, EK['포함']), pts: [[p.x, p.y], [q.x, q.y]] }); });
-    bens.forEach(b => (g.benStds.get(b) || []).forEach(x => { const q = nmap.get(x.std); if (!q) return; const p = nmap.get(b); edges.push({ k: '매핑', s: b, t: x.std, e: x.e, pts: [[p.x, p.y], [q.x, q.y]] }); }));
+
+    // 보장 대분류별 내부 스파인 분기점(rho ≈ 0.21, 중앙 상자 바깥 여유 보장)
+    const spineOfSector = midT => {
+      let [sx, sy] = ring.pt(midT, 0.21);
+      if (sx > box[0] - 12 && sx < box[2] + 12 && sy > box[1] - 12 && sy < box[3] + 12) {
+        const bp = clipToBox(cx, cy, hw + 14, hh + 14, sx, sy);
+        sx = bp[0]; sy = bp[1];
+      }
+      return [sx, sy];
+    };
+    const domMidMap = new Map(sectors.map(sc => [sc.dom, spineOfSector((sc.a + sc.b) / 2)]));
+    const lonelySpine = outT != null ? spineOfSector(outT) : [cx, cy - hh - 16];
+    const lonelySet = new Set(lonely);
+
+    const riderSpine = r => {
+      if (lonelySet.has(r)) return lonelySpine;
+      const mappedDoms = (g.riderBens.get(r) || []).flatMap(b => stdsOf(b)).map(s => domOf(g, s)).filter(Boolean);
+      const primaryDom = mappedDoms[0] || ((g.N[r].p['보장대분류'] || [])[0]) || sectors[0].dom;
+      return domMidMap.get(primaryDom) || lonelySpine;
+    };
+
+    // 1) 종형 상자 -> 특약: 대분류 스파인 수렴(beta = 0.72) 3차 베지어 곡선
+    const BETA_VT = 0.72;
+    riders.forEach(r => {
+      const nd = nmap.get(r);
+      const sp = riderSpine(r);
+      const indiv = ring.pt(nd.t, 0.21);
+      const c1 = [indiv[0] * (1 - BETA_VT) + sp[0] * BETA_VT, indiv[1] * (1 - BETA_VT) + sp[1] * BETA_VT];
+      const p0 = clipToBox(cx, cy, hw, hh, c1[0], c1[1]);
+      const p3 = [nd.x, nd.y];
+      const d2 = Math.hypot(p3[0] - c1[0], p3[1] - c1[1]) * 0.38;
+      const c2 = [p3[0] - nd.nx * d2, p3[1] - nd.ny * d2];
+      edges.push({ k: '포함', s: vi, t: r, e: eOf(g, vi, r, EK['포함']), c1, c2, pts: cubicPts(p0, c1, c2, p3, 14) });
+    });
+
+    // 2) 특약 -> 급부(포함) & 3) 급부 -> 표준담보(매핑): 법선 기반 매끄러운 방사 S-커브
+    bens.forEach(b => {
+      const r = benRider.get(b), p = nmap.get(r), q = nmap.get(b);
+      const p0 = [p.x, p.y], p3 = [q.x, q.y];
+      const h = Math.hypot(q.x - p.x, q.y - p.y) * 0.36;
+      const c1 = [p.x + p.nx * h, p.y + p.ny * h];
+      const c2 = [q.x - q.nx * h, q.y - q.ny * h];
+      edges.push({ k: '포함', s: r, t: b, e: eOf(g, r, b, EK['포함']), c1, c2, pts: cubicPts(p0, c1, c2, p3, 12) });
+    });
+    bens.forEach(b => (g.benStds.get(b) || []).forEach(x => {
+      const q = nmap.get(x.std);
+      if (!q) return;
+      const p = nmap.get(b);
+      const p0 = [p.x, p.y], p3 = [q.x, q.y];
+      const h = Math.hypot(q.x - p.x, q.y - p.y) * 0.36;
+      const c1 = [p.x + p.nx * h, p.y + p.ny * h];
+      const c2 = [q.x - q.nx * h, q.y - q.ny * h];
+      edges.push({ k: '매핑', s: b, t: x.std, e: x.e, c1, c2, pts: cubicPts(p0, c1, c2, p3, 12) });
+    }));
+
+    // 4) 결합제약(특약 -> 특약): 중앙 상자를 피하는 완만한 아크 곡선 + 화살표
     const rSet = new Set(riders);
     riders.forEach(r => g.adj[r].forEach(x => {
       if (!x.isOut || x.ek !== EK['결합제약'] || !rSet.has(x.j)) return;
       const p = nmap.get(r), q = nmap.get(x.j);
-      const L = Math.hypot(q.x - p.x, q.y - p.y) || 1, ux = (q.x - p.x) / L, uy = (q.y - p.y) / L;
-      edges.push({ k: '결합제약', s: r, t: x.j, e: x.e, pts: [[p.x + ux * (VT_R.r + 1), p.y + uy * (VT_R.r + 1)], [q.x - ux * (VT_R.r + 3), q.y - uy * (VT_R.r + 3)]] });
+      const midT = circMean([p.t, q.t]);
+      let apex = ring.pt(midT, VT_RHO.r - 0.10);
+      const mx = (p.x + q.x) * 0.5, my = (p.y + q.y) * 0.5;
+      let ctrl = [2 * apex[0] - mx, 2 * apex[1] - my];
+      let sample = quadPts([p.x, p.y], ctrl, [q.x, q.y], 12);
+      const growBox = [box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6];
+      if (sample.some((pt, idx) => idx > 0 && segBox(sample[idx - 1], pt, growBox))) {
+        apex = ring.pt(midT, VT_RHO.r + 0.10);
+        ctrl = [2 * apex[0] - mx, 2 * apex[1] - my];
+      }
+      const d0 = Math.hypot(ctrl[0] - p.x, ctrl[1] - p.y) || 1;
+      const d1 = Math.hypot(q.x - ctrl[0], q.y - ctrl[1]) || 1;
+      const p0 = [p.x + (ctrl[0] - p.x) / d0 * (VT_R.r + 1), p.y + (ctrl[1] - p.y) / d0 * (VT_R.r + 1)];
+      const p3 = [q.x - (q.x - ctrl[0]) / d1 * (VT_R.r + 3), q.y - (q.y - ctrl[1]) / d1 * (VT_R.r + 3)];
+      edges.push({ k: '결합제약', s: r, t: x.j, e: x.e, ctrl, pts: quadPts(p0, ctrl, p3, 12) });
     }));
-    // 담보 관계: 2차 베지어 후보 여섯 가운데 (지나는 노드 x 100 + 교차 + 길이 x 0.01)이 가장 낮은 것(6절 7번)
+
+    // 5) 담보 관계(표준담보 -> 표준담보): 전부 2차 베지어 곡선 후보만 사용
     const rels = [];
     stds.forEach(s => (g.stdRels.get(s) || []).forEach(x => {
       if (x.dir !== 'out' || !nmap.has(x.other)) return;
@@ -3910,8 +4322,11 @@
       const p0 = [p.x, p.y], p1 = [q.x, q.y];
       const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
       const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, nxp = -(p1[1] - p0[1]) / L, nyp = (p1[0] - p0[0]) / L;
-      const cands = [[null, [p0, p1]]];
-      [0.2, 0.45].forEach(k => [1, -1].forEach(sg => { const c = [mx + sg * k * L * nxp, my + sg * k * L * nyp]; cands.push([c, quadPts(p0, c, p1, 12)]); }));
+      const cands = [];
+      [0.18, 0.34, 0.48].forEach(k => [1, -1].forEach(sg => {
+        const c = [mx + sg * k * L * nxp, my + sg * k * L * nyp];
+        cands.push([c, quadPts(p0, c, p1, 12)]);
+      }));
       const A = ring.pt(circMean([p.t, q.t]), Math.max(0.2, VT_RHO.s - 0.12));
       const ci = [2 * A[0] - mx, 2 * A[1] - my];
       cands.push([ci, quadPts(p0, ci, p1, 12)]);
@@ -3954,15 +4369,13 @@
       });
     }
     rels.forEach(rl => { const [c, pts] = rl.cands[rl.pick]; edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, ctrl: c, pts }); });
-    // 부채꼴 경계(급부 타원 바깥에서 기준 타원까지)
+
     const secLines = sectors.map(sc => [ring.pt(sc.a, VT_RHO.b + 0.08), ring.pt(sc.a, 1.0)]);
-    // "+N" 배지는 표준담보의 안쪽(가운데 쪽)에 붙인다
     const badges = [];
     more.forEach((n, s) => {
       const nd = nmap.get(s);
       if (!nd) return;
       const tx = '+' + fmt(n), w = textW(tx, 600) + 8, h = 16;
-      // 이웃 배지와 겹치면 가운데 쪽으로 한 칸씩 더 옮긴다
       let bb = null;
       for (let k = 0; k < 6 && !bb; k++) {
         const d = nd.r + 2 + k * 17;
@@ -3973,6 +4386,7 @@
       if (!bb) { const bx = nd.x - nd.nx * (nd.r + 2 + w / 2), by = nd.y - nd.ny * (nd.r + 2 + h / 2); bb = [bx - w / 2, by - h / 2, bx + w / 2, by + h / 2]; }
       badges.push({ s, n, tx, box: bb });
     });
+
     const obstacles = nodes.map(n => ['n' + n.ni, cbox(n.x, n.y, n.r + 2)]).concat([['box', box]], badges.map(b => ['b' + b.s, b.box]));
     const rv = vf.rev ? revOf(g, vi) : null;
     let revLine = null;
@@ -3982,11 +4396,9 @@
       revLine = { tx, box: [cx - w / 2, box[3] + 6, cx + w / 2, box[3] + 6 + VT_LBL_H] };
       obstacles.push(['rev', revLine.box]);
     }
-    // 부채꼴 라벨: 부채꼴 가운데 방향의 기준 타원 위에서 시작해 안쪽으로 옮기며 빈 자리
     const vs = g.summary && g.summary['종형'] && g.summary['종형'][g.N[vi].id];
     const secLabels = [];
     sectors.forEach(sc => {
-      // 요약의 보장분야별은 담보가 있는 대분류만 적으므로, 요약이 있는데 키가 없으면 그 종형의 담보는 0건이다
       const cnt = vs && vs['보장분야별'] ? (vs['보장분야별']['CAT:' + sc.dom] || 0) : null;
       const tx = cnt != null ? `${sc.dom} ${fmt(cnt)}` : sc.dom;
       const w = textW(tx, 600), h = VT_LBL_H;
@@ -4003,7 +4415,6 @@
       }
       if (best) { secLabels.push({ dom: sc.dom, tx, box: best, zero: cnt === 0 }); obstacles.push(['sec:' + sc.dom, best]); }
     });
-    // "표준담보 매핑 대상 외" 구간 제목: 매핑된 급부가 없는 특약이 놓인 구간
     let outLabel = null;
     if (lonely.length && outT != null) {
       const tx = t('grOutOfMap'), w = textW(tx, 600), h = VT_LBL_H;
@@ -4013,13 +4424,10 @@
         if (b[0] >= 1 && b[2] <= W - 1 && !obstacles.some(([, q]) => boxOv(b, q))) { outLabel = { tx, box: b }; obstacles.push(['out', b]); break; }
       }
     }
-    // 표준담보와 특약 라벨
+
     const items = [];
     const labelText = new Map();
     stds.forEach(s => { const nd = nmap.get(s); const tx = g.N[s].l; labelText.set(s, { body: tx, suffix: '' }); items.push({ key: 'n' + s, ni: s, x: nd.x, y: nd.y, r: nd.r, nx: nd.nx, ny: nd.ny, w: textW(tx) }); });
-    // "표준담보 매핑 대상 외" 특약의 급부: 이어지는 표준담보가 없어 이름이 보이지 않으므로 급부 이름표를 붙인다.
-    // 요청 43 4번: 이름은 자르지 않고 두 줄로 나누며, 빠지지 않도록 특약 이름표보다 먼저 자리를 잡는다(must)
-    const lonelySet = new Set(lonely);
     bens.filter(b => lonelySet.has(benRider.get(b))).forEach(b => {
       const nd = nmap.get(b), lines = wrapName(riderBody(g.N[b].l), 0);
       labelText.set(b, { body: lines[0], lines, suffix: '' });
@@ -4038,7 +4446,6 @@
     lab.forEach((b, k) => {
       const ni = +k.slice(1), nd = nmap.get(ni), it = itemOf.get(k);
       const lb = Object.assign({ box: b }, labelText.get(ni));
-      // 요청 43 4번: 노드에서 떨어져 놓인 급부 이름표는 노드와 이름표 사이에 가는 지시선을 긋는다
       if (it && it.must) {
         const qx = Math.min(Math.max(nd.x, b[0]), b[2]), qy = Math.min(Math.max(nd.y, b[1]), b[3]);
         const dd = Math.hypot(qx - nd.x, qy - nd.y);
@@ -4074,10 +4481,14 @@
       else if (e.k === '담보 관계') cls += ' gr-e-rel gr-ve-rel ' + (e.rel === '통합' ? 'gr-e-rel-uni' : 'gr-e-rel-inc');
       else if (e.k === '결합제약') cls += ' gr-ve-cons';
       const nm = g.ekindLabels[EK[e.k]] || e.k;
-      const attrs = `class="gr-e ${cls}" data-gr-ekind="${esc(e.k)}" data-gr-s="${esc(sId)}" data-gr-t="${esc(tId)}"${e.e >= 0 ? ` data-gr-e="${e.e}"` : ''} data-tip-title="${esc(nm)}" data-tip-sub="${esc(`${g.N[e.s].l} -> ${g.N[e.t].l}`)}"`;
-      const p = e.pts;
-      if (e.ctrl) parts.push(`<path ${attrs} d="M${f1(p[0][0])},${f1(p[0][1])} Q${f1(e.ctrl[0])},${f1(e.ctrl[1])} ${f1(p[p.length - 1][0])},${f1(p[p.length - 1][1])}"/>`);
-      else parts.push(`<line ${attrs} x1="${f1(p[0][0])}" y1="${f1(p[0][1])}" x2="${f1(p[1][0])}" y2="${f1(p[1][1])}"${e.k === '결합제약' ? ' marker-end="url(#gr-arrow)"' : ''}/>`);
+      const marker = e.k === '결합제약' ? ' marker-end="url(#gr-arrow)"' : '';
+      const attrs = `class="gr-e ${cls}" data-gr-ekind="${esc(e.k)}" data-gr-s="${esc(sId)}" data-gr-t="${esc(tId)}"${e.e >= 0 ? ` data-gr-e="${e.e}"` : ''} data-tip-title="${esc(nm)}" data-tip-sub="${esc(`${g.N[e.s].l} -> ${g.N[e.t].l}`)}"${marker}`;
+      const p0 = e.pts[0], pEnd = e.pts[e.pts.length - 1];
+      if (e.c1 && e.c2) {
+        parts.push(`<path ${attrs} d="M${f1(p0[0])},${f1(p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(pEnd[0])},${f1(pEnd[1])}"/>`);
+      } else if (e.ctrl) {
+        parts.push(`<path ${attrs} d="M${f1(p0[0])},${f1(p0[1])} Q${f1(e.ctrl[0])},${f1(e.ctrl[1])} ${f1(pEnd[0])},${f1(pEnd[1])}"/>`);
+      }
     });
     parts.push('</g><g class="gr-l-ghost" aria-hidden="true"></g><g class="gr-l-nodes">');
     lay.nodes.forEach(nd => {
@@ -4111,13 +4522,12 @@
       parts.push(`<g class="${cls}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(n.l)}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-mid="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="${KIND_NM[nd.kind]}" data-gr-r="${f1(nd.r)}"${nd.kind === 'r' && n.p['갱신여부'] ? ` data-gr-renew="${esc(n.p['갱신여부'])}"` : ''} data-aim="circle" data-tip-title="${esc(n.l)}" data-tip-sub="${esc(sub.join(' / '))}"><circle class="gr-v-c" r="${f1(nd.r)}"${fill}/>${glyph}</g>`);
     });
     parts.push('</g>');
-    // 가운데 종형 상자: 1행 회사 이름과 미매핑 급부 수, 2행 종형명
+
     const vs = g.summary && g.summary['종형'] && g.summary['종형'][vn.id];
     const um = vs && vs['미연결급부'] != null ? +vs['미연결급부'] : null;
     const [bx0, by0, bx1, by1] = lay.box;
     const bw = bx1 - bx0, bh = by1 - by0;
     const umTx = um != null ? t('grUnmappedTpl', { n: fmt(um) }) : '';
-    // 요청 43 4번: 종형명은 vtLayout 이 나눈 줄(nameLines)을 그대로 그린다(자르지 않는다)
     const maxW = bw - 14 - VT_GO;
     let org = orgLabel(vn.o);
     const orgMax = maxW - (umTx ? textW(umTx) + 8 : 0);
@@ -4128,10 +4538,9 @@
       + `<text class="gr-tx" x="${f1(-bw / 2 + 7)}" y="${f1(-bh / 2 + 4 + asc)}">${esc(org)}</text>`
       + (umTx ? `<text class="gr-tx gr-vbox-um" x="${f1(bw / 2 - 7 - VT_GO)}" y="${f1(-bh / 2 + 4 + asc)}" text-anchor="end">${esc(umTx)}</text>` : '')
       + `<text class="gr-tx gr-vbox-nm" x="${f1(-bw / 2 + 7)}" y="${f1(-bh / 2 + 4 + asc + NET_FS + 5)}">${lay.nameLines.map((ln, k) => `<tspan x="${f1(-bw / 2 + 7)}"${k ? ` dy="${VT_NAME_LH}"` : ''}>${esc(ln)}</tspan>`).join('')}</text>`
-      // 클릭할 수 있음을 알리는 셰브런: 오른쪽 칸의 세로 가운데, 높이 14px(글자 › 는 16px 로 써도 작게 보였다)
       + `<line class="gr-vbox-div" x1="${f1(bw / 2 - VT_GO)}" y1="${f1(-bh / 2 + 6)}" x2="${f1(bw / 2 - VT_GO)}" y2="${f1(bh / 2 - 6)}"/>`
       + `<path class="gr-vbox-go" d="M${f1(bw / 2 - VT_GO / 2 - 3)},-7 L${f1(bw / 2 - VT_GO / 2 + 4)},0 L${f1(bw / 2 - VT_GO / 2 - 3)},7"/></g></g>`);
-    // 라벨
+
     parts.push('<g class="gr-l-lead" aria-hidden="true">');
     lay.labels.forEach(lb => { if (lb.lead) parts.push(`<line class="gr-vlead" x1="${f1(lb.lead[0])}" y1="${f1(lb.lead[1])}" x2="${f1(lb.lead[2])}" y2="${f1(lb.lead[3])}"/>`); });
     parts.push('</g>');
@@ -4151,7 +4560,7 @@
     return `<svg class="gr-net-svg gr-alt-svg gr-vt-svg" id="gr-vt-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t('grPresetVariant'))}" data-gr-w="${W}" data-gr-h="${H}" data-gr-k-lim="${lay.kLim == null ? '' : lay.kLim}" data-gr-ms="${f1(lay.ms)}">${parts.join('')}</svg>`;
   }
 
-  // ---------- 시장 동향 보기(7절) ----------
+  // ---------- 시장 동향 보기(오비탈 아크 & 중력장 스파인 곡선 번들링) ----------
   function mkNewsSet(g, f) {
     const wk = App.S && App.S['시장소식'] ? App.S['시장소식']['주차'] : '';
     return g.N.filter(n => n.k === NK['시장 동향'] && (f === 'all' || (n.p['선별상태'] === 'passed' && (f === 'allweek' || n.p['수집주차'] === wk)))).map(n => n.i);
@@ -4165,7 +4574,6 @@
     (c.peerIds || []).forEach(id => { const vi = g.byId.get(id); const o = vi != null ? g.N[vi].o : null; if (o && !codes.includes(o)) codes.push(o); });
     return codes.map(cd => g.byId.get('ORG:' + cd)).filter(x => x != null);
   }
-  // 시장 동향 자료: 보이는 소식, 회사(지금 비교 대상 먼저), 동향 분류(자료의 분류유형 값)
   function mkData(g, c) {
     const news = mkNewsSet(g, state.nf).filter(ni => newsPub(g, ni));
     const byOrg = new Map();
@@ -4182,8 +4590,12 @@
     const cats = Array.from(catCnt.keys()).sort((a, b) => catCnt.get(b) - catCnt.get(a) || a.localeCompare(b));
     return { news, byOrg, cmp, orgs, cats, catCnt, catOf };
   }
-  // 시장 동향 네트워크: 동향 분류를 가운데 타원에, 회사를 바깥 타원에 두고, 동향 한 건을 그 회사와 그 분류 사이의 점으로 그린다.
-  // 동향은 종형이나 표준담보와 잇지 않는다(원천에 그 연결 값이 비어 있다)
+
+  function norm2(dx, dy) {
+    const L = Math.hypot(dx, dy) || 1;
+    return [dx / L, dy / L, L];
+  }
+
   function mkLayout(g, c, W, H) {
     const t0 = performance.now();
     const d = mkData(g, c);
@@ -4203,18 +4615,17 @@
       circSpread(items, perim(crx, cry), MK_CAT_GAP).forEach(([tt], k) => tC.set(k, tt));
     };
     placeCats();
-    // 회사 차례를 그 회사 소식의 분류 쪽으로 다시 맞춰 선이 덜 엇갈리게 한 뒤 분류 자리를 한 번 더 계산한다
     const Po = perim(rx, ry);
     for (let round = 0; round < 4; round++) {
       const tgt = d.orgs.map(oi => { const ks = (d.byOrg.get(oi) || []).map(([ni]) => tC.get(d.catOf(ni))); return [oi, ks.length ? circMean(ks) : tO.get(oi)]; });
       circSpread(tgt, Po, Po / Math.max(1, nO) * 0.9).forEach(([tt], oi) => tO.set(oi, tt));
       placeCats();
     }
-    // 정한 차례대로 둘레에 같은 간격으로 둔다(시작 위치는 원래 자리에서 가장 덜 움직이게)
     const ord = d.orgs.slice().sort((a, b) => tO.get(a) - tO.get(b) || a - b);
     const base = circMean(ord.map((oi, k) => tO.get(oi) - k / Math.max(1, nO)));
     ord.forEach((oi, k) => tO.set(oi, (base + k / Math.max(1, nO)) % 1));
     placeCats();
+
     const nodes = [], edges = [], cedges = [], labels = [];
     const pos = new Map();
     d.orgs.forEach(oi => {
@@ -4231,7 +4642,7 @@
       nodes.push(nd);
       pos.set('c' + k, nd);
     });
-    // 소식 점: 회사에서 분류 쪽으로 MK_U 만큼 간 자리, 같은 회사와 분류의 소식이 여럿이면 선의 수직 방향으로 편다
+
     const dots = [];
     d.orgs.forEach(oi => {
       const o = pos.get('o' + oi);
@@ -4246,7 +4657,7 @@
         });
       });
     });
-    // 점끼리, 점과 회사와 분류가 겹치지 않게 민다(점만 움직인다)
+
     const fixed = nodes.slice();
     for (let it = 0; it < 80; it++) {
       let moved = false;
@@ -4265,17 +4676,59 @@
       dots.forEach(a => { a.x = Math.min(Math.max(a.x, a.r + 1), W - a.r - 1); a.y = Math.min(Math.max(a.y, a.r + 1), H - a.r - 1); });
       if (!moved) break;
     }
-    const clip = (p, q) => { const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1; return [[p.x + dx / L * p.r, p.y + dy / L * p.r], [q.x - dx / L * q.r, q.y - dy / L * q.r]]; };
+
+    // 동향 분류 허브별 중력장 수렴 스파인 계산(beta = 0.68)
+    const BETA_MK = 0.68;
+    const gravMap = new Map();
+    d.cats.forEach(k => {
+      const q = pos.get('c' + k);
+      const mem = dots.filter(nd => nd.cat === k);
+      if (!mem.length) {
+        gravMap.set(k, [q.x + q.nx * 36, q.y + q.ny * 36]);
+        return;
+      }
+      let sx = 0, sy = 0, sDist = 0;
+      mem.forEach(nd => {
+        const [ux, uy, L] = norm2(nd.x - q.x, nd.y - q.y);
+        sx += ux; sy += uy; sDist += L;
+      });
+      const [gx, gy, gl] = norm2(sx, sy);
+      const distG = Math.max(26, (sDist / mem.length) * 0.44);
+      gravMap.set(k, gl > 1e-3 ? [q.x + gx * distG, q.y + gy * distG] : [q.x + q.nx * distG, q.y + q.ny * distG]);
+    });
+
     dots.forEach(nd => {
       nodes.push(nd);
-      edges.push({ s: nd.org, t: nd.ni, e: nd.e, pts: clip(pos.get('o' + nd.org), nd) });
-      cedges.push({ s: nd.ni, t: 'MKC:' + nd.cat, pts: clip(nd, pos.get('c' + nd.cat)) });
+      const o = pos.get('o' + nd.org);
+      const q = pos.get('c' + nd.cat);
+      const Gp = gravMap.get(nd.cat);
+
+      // 회사(.gr-mk-o) -> 시장 동향(.gr-mk-n): 외곽 회사 링 내측 법선 S-커브
+      const [uox, uoy] = norm2(nd.x - o.x, nd.y - o.y);
+      const [d1x, d1y] = norm2((-o.nx) * 0.55 + uox * 0.45, (-o.ny) * 0.55 + uoy * 0.45);
+      const [fx, fy] = norm2(q.x - o.x, q.y - o.y);
+      const p0e = [o.x + d1x * o.r, o.y + d1y * o.r];
+      const p3e = [nd.x - fx * nd.r, nd.y - fy * nd.r];
+      const spE = Math.hypot(p3e[0] - p0e[0], p3e[1] - p0e[1]);
+      const c1e = [p0e[0] + d1x * spE * 0.40, p0e[1] + d1y * spE * 0.40];
+      const c2e = [p3e[0] - fx * spE * 0.36, p3e[1] - fy * spE * 0.36];
+      edges.push({ s: nd.org, t: nd.ni, e: nd.e, p0: p0e, c1: c1e, c2: c2e, p3: p3e, pts: cubicPts(p0e, c1e, c2e, p3e, 14) });
+
+      // 시장 동향(.gr-mk-n) -> 동향 분류(.gr-mk-c): 중력장 스파인 코드 번들 곡선(beta = 0.68)
+      const p0c = [nd.x + fx * nd.r, nd.y + fy * nd.r];
+      const c2Indiv = [q.x + (p0c[0] - q.x) * 0.42, q.y + (p0c[1] - q.y) * 0.42];
+      const c2c = [c2Indiv[0] * (1 - BETA_MK) + Gp[0] * BETA_MK, c2Indiv[1] * (1 - BETA_MK) + Gp[1] * BETA_MK];
+      const [inx, iny] = norm2(c2c[0] - q.x, c2c[1] - q.y);
+      const p3c = [q.x + inx * q.r, q.y + iny * q.r];
+      const spC = Math.hypot(p3c[0] - p0c[0], p3c[1] - p0c[1]);
+      const c1Indiv = [p0c[0] + fx * spC * 0.34, p0c[1] + fy * spC * 0.34];
+      const c1c = [c1Indiv[0] * 0.76 + Gp[0] * 0.24, c1Indiv[1] * 0.76 + Gp[1] * 0.24];
+      cedges.push({ s: nd.ni, t: 'MKC:' + nd.cat, p0: p0c, c1: c1c, c2: c2c, p3: p3c, pts: cubicPts(p0c, c1c, c2c, p3c, 14) });
     });
-    // 이름표: 회사(이름과 업권, 건수 두 줄)와 분류를 먼저, 소식 날짜는 남는 자리에. 겹치는 자리는 쓰지 않는다
+
     const nodeBox = nodes.map(n => [n.kind === 'c' ? n.key : n.ni, cbox(n.x, n.y, n.r + 1)]);
     const placed = [];
     const free = (b, own) => b[0] >= 1 && b[1] >= 1 && b[2] <= W - 1 && b[3] <= H - 1 && !placed.some(q => boxOv(b, q)) && !nodeBox.some(([k, q]) => k !== own && boxOv(b, q));
-    // 선이 가장 적게 지나는 빈 자리(그 노드에 이어진 선은 세지 않는다)
     const eb = edges.concat(cedges).map(e => [e, ptsBox(e.pts)]);
     const block = (nd, own, w, h) => {
       const cands = labelCands(nd.x, nd.y, nd.r, w, h, nd.nx, nd.ny).concat(labelCands(nd.x, nd.y, nd.r + 18, w, h, nd.nx, nd.ny));
@@ -4288,7 +4741,6 @@
       if (n.p['기관구분'] && n.p['기관구분'] !== '보험회사') sub.push(App.label(n.p['기관구분']));
       if (n.p['업권'] === '생명보험' || n.p['업권'] === '손해보험') sub.push(App.label(n.p['업권']));
       if (nd.cmp && n.o !== 'EPOST') sub.push(t('grCmpPeer'));
-      // 동향이 없는 회사(비교 대상이라 늘 그린다)는 건수 대신 지금 필터에 동향이 없다는 안내
       sub.push(nd.cnt ? t('grNewsCntTpl', { n: fmt(nd.cnt) }) : t(MK_NONE[state.nf] || MK_NONE.week));
       const tx2 = sub.join(', '), w2 = textW(tx2), w = Math.max(w1, w2);
       const b = block(nd, oi, w, 2 * LH);
@@ -4307,7 +4759,6 @@
       placed.push(b);
       labels.push({ kind: 'cat', id: nd.key, tx, box: b, strong: true });
     });
-    // 동향 이름표: 날짜(점이 적으면 날짜와 제목 앞부분). 제목은 자료 값 그대로 말줄임만 하고, 선이 지나는 자리밖에 없으면 더 짧게 쓴다
     const withTitle = dots.length <= MK_TITLE_N;
     dots.forEach(nd => {
       const p = g.N[nd.ni].p, date = String(p['발표일자'] || ''), title = String(p['핵심요약'] || g.N[nd.ni].l).trim();
@@ -4324,18 +4775,20 @@
     });
     return { kind: 'mk', W, H, Hs: H, scroll: false, nodes, edges, cedges, labels, orgs: d.orgs, news: dots.map(x => x.ni), cats: d.cats, ms: performance.now() - t0 };
   }
+
   function mkNewsTip(g, ni) {
     const p = g.N[ni].p;
     const below = p['선별상태'] === 'below';
     const prob = p['판정확률'] != null && p['판정확률'] !== '' ? `${t('grNewsProbRow')} ${(+p['판정확률']).toFixed(2)}` : '';
     return [p['발표일자'], p['분류유형'] ? App.label(p['분류유형']) : '', p['매체명'], below ? `${App.label('below')}, ${prob}` : ''].filter(Boolean).join(' / ');
   }
+
   function mkSVG(g, c, lay) {
     const W = lay.W, H = lay.Hs, asc = textAsc();
     const parts = [`<defs>${lbMask('gr-mk-lbm', W, H, lay.labels.map(lb => lb.box))}</defs>`, '<g class="gr-l-edges" mask="url(#gr-mk-lbm)">'];
-    lay.cedges.forEach(e => parts.push(`<line class="gr-e gr-mc" data-gr-ekind="${esc(t('grMkCatEdge'))}" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(e.t)}" x1="${f1(e.pts[0][0])}" y1="${f1(e.pts[0][1])}" x2="${f1(e.pts[1][0])}" y2="${f1(e.pts[1][1])}"/>`));
-    lay.edges.forEach(e => parts.push(`<line class="gr-e gr-me" data-gr-ekind="발표" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(g.N[e.t].id)}" data-gr-e="${e.e}" x1="${f1(e.pts[0][0])}" y1="${f1(e.pts[0][1])}" x2="${f1(e.pts[1][0])}" y2="${f1(e.pts[1][1])}" data-tip-title="${esc(g.ekindLabels[EK['발표']])}"/>`));
-    parts.push('</g><g class="gr-l-nodes">');
+    lay.cedges.forEach(e => parts.push(`<path class="gr-e gr-mc" data-gr-ekind="${esc(t('grMkCatEdge'))}" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(e.t)}" d="M${f1(e.p0[0])},${f1(e.p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(e.p3[0])},${f1(e.p3[1])}"/>`));
+    lay.edges.forEach(e => parts.push(`<path class="gr-e gr-me" data-gr-ekind="발표" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(g.N[e.t].id)}" data-gr-e="${e.e}" d="M${f1(e.p0[0])},${f1(e.p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(e.p3[0])},${f1(e.p3[1])}" data-tip-title="${esc(g.ekindLabels[EK['발표']])}"/>`));
+    parts.push('</g><g class="gr-l-ghost" aria-hidden="true"></g><g class="gr-l-nodes">');
     lay.nodes.forEach(nd => {
       if (nd.kind === 'c') {
         const s2 = MK_RC * 0.7071;
@@ -4364,37 +4817,26 @@
     return `<svg class="gr-net-svg gr-alt-svg gr-mk-svg" id="gr-mk-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t('grPresetNews'))}" data-gr-w="${W}" data-gr-h="${H}" data-gr-ms="${f1(lay.ms)}">${parts.join('')}</svg>`;
   }
 
-  // ---------- 두 보기의 그리기, 선택, 위치 트랜지션 ----------
-  function renderAltView(g, c, animate) {
-    renderedEdges = new Map();
+  // ---------- 종형 구성 & 시장 동향 렌더링 및 상호작용 ----------
+  function renderAltView(g, c, _animate) {
     if (innerWidth < 1000) {
       lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-nl">${state.preset === 'variant' ? vtNarrowHTML(g) : mkNarrowHTML(g, c)}</div></div>`;
-      net.lay = null;
+      tensor.lay = null;
       alt.lay = null;
       syncLeftActive();
       return;
     }
-    const nav = lastCenterEl.querySelector('#gr-stage-root > .gr-trail');
-    let host = lastCenterEl.querySelector('#gr-net');
-    if (host && nav) nav.outerHTML = trailNavHTML();
-    else {
-      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-net" id="gr-net"></div></div>`;
-      host = lastCenterEl.querySelector('#gr-net');
-    }
-    host.classList.remove('is-scroll');
-    host.style.height = '';
+    lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-net" id="gr-net"></div></div>`;
+    const host = lastCenterEl.querySelector('#gr-net');
     const [W, H] = netArea(host);
     if (W < 200 || H < 200) {
-      if ((net.retry = (net.retry || 0) + 1) < 30) requestAnimationFrame(() => { if (App.state.tab === 'graph' && state.preset !== 'cover') rerenderGraph(false); });
+      if ((tensor.retry = (tensor.retry || 0) + 1) < 30) requestAnimationFrame(() => { if (App.state.tab === 'graph' && state.preset !== 'cover') rerenderGraph(false); });
       return;
     }
-    net.retry = 0;
-    const prevNet = host.querySelector('#gr-net-svg');
-    const prev = animate && prevNet && net.lay && state.preset === 'variant' && moveDur() ? capturePos(prevNet) : null;
-    endMove();
-    net.lay = null;
-    net.ex = null;
-    net.hover = null;
+    tensor.retry = 0;
+    tensor.lay = null;
+    tensor.canvas = null;
+    tensor.hover = null;
     const lay = state.preset === 'variant' ? vtLayout(g, state.varIdx, W, H) : mkLayout(g, c, W, H);
     alt.lay = lay;
     host.classList.toggle('is-scroll', !!lay.scroll);
@@ -4402,7 +4844,6 @@
     host.innerHTML = state.preset === 'variant' ? vtSVG(g, c, lay) : mkSVG(g, c, lay);
     syncLeftActive();
     const svg = host.querySelector('svg');
-    if (prev) morphIn(svg, prev);
     applyAltState();
     const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || (state.selCat && svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
     if (first) setRoving(svg, first);
@@ -4411,8 +4852,48 @@
   }
 
   function altSvg() { return lastCenterEl && lastCenterEl.querySelector('#gr-vt-svg, #gr-mk-svg'); }
+  function fkOf(el) { return el && el.dataset ? el.dataset.grFk || '' : ''; }
+  function focusables(svg) { return Array.from(svg.querySelectorAll('[data-gr-fk]')); }
 
-  // 선택: 선택한 노드와 연결한 엣지와 노드만 원래대로, 나머지는 흐리게(종형 상자 선택은 흐리지 않음)
+  function setRoving(svg, el) {
+    if (!svg || !el) return;
+    svg.querySelectorAll('[data-gr-fk][tabindex="0"]').forEach(x => { if (x !== el) x.setAttribute('tabindex', '-1'); });
+    el.setAttribute('tabindex', '0');
+  }
+
+  function elCenter(svg, el) {
+    const sr = svg.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return [r.left - sr.left + r.width / 2, r.top - sr.top + r.height / 2];
+  }
+
+  function svgArrow(svg, el, key) {
+    const list = focusables(svg).filter(x => x.getClientRects().length && getComputedStyle(x).opacity !== '0');
+    const [x0, y0] = elCenter(svg, el);
+    const dir = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: 270 }[key];
+    let target = null, bd = Infinity;
+    list.forEach(x => {
+      if (x === el) return;
+      const [x1, y1] = elCenter(svg, x);
+      const d = Math.hypot(x1 - x0, y1 - y0);
+      if (d < 0.5) return;
+      const ang = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
+      const diff = Math.abs(((ang - dir) % 360 + 540) % 360 - 180);
+      if (diff <= 48 && d < bd) { bd = d; target = x; }
+    });
+    if (!target) return;
+    setRoving(svg, target);
+    try { target.focus({ preventScroll: true }); } catch (e) { /* */ }
+  }
+
+  function restoreGraphNodeFocus(ni) {
+    if (ni == null || !lastCenterEl) return;
+    state.focusNode = ni;
+    const svg = altSvg();
+    const target = svg ? svg.querySelector(`[data-gr-idx="${ni}"]`) : lastCenterEl.querySelector(`.gr-nl-it[data-gr-idx="${ni}"]`);
+    if (svg && target) setRoving(svg, target);
+    if (target) { try { target.focus({ preventScroll: true }); } catch (e) { /* */ } }
+  }
+
   function applyAltState() {
     const svg = altSvg();
     if (!svg) return;
@@ -4449,7 +4930,6 @@
         dim = true;
         const keep = new Set([selId]);
         svg.querySelectorAll('.gr-e').forEach(e => { if (e.dataset.grS === selId || e.dataset.grT === selId) { e.classList.add('is-keep'); keep.add(e.dataset.grS); keep.add(e.dataset.grT); } });
-        // 시장 동향: 회사를 선택하면 그 회사 동향의 분류까지 남긴다
         svg.querySelectorAll('.gr-mc').forEach(e => { if (keep.has(e.dataset.grS) && !e.classList.contains('is-keep')) { e.classList.add('is-keep'); keep.add(e.dataset.grT); } });
         svg.querySelectorAll('[data-gr-id]').forEach(x => { if (keep.has(x.dataset.grId)) x.classList.add('is-keep'); });
         svg.querySelectorAll('[data-gr-for]').forEach(x => { if (keep.has(x.dataset.grFor)) x.classList.add('is-keep'); });
@@ -4480,10 +4960,10 @@
         App.unselect({ restoreFocus: false });
         return;
       }
+      pushUndo();
       state.selCat = catId;
       state.selNode = null;
       state.selEdge = null;
-      net.focusKey = net.selFk = fkOf(el);
       App.select('mkc:' + cat, { animate: true, focus: false });
       applyAltState();
       return;
@@ -4495,10 +4975,10 @@
         App.unselect({ restoreFocus: false });
         return;
       }
+      pushUndo();
       state.selNode = ni;
       state.selCat = null;
       state.selEdge = null;
-      net.focusKey = net.selFk = fkOf(el);
       App.select(key, { animate: true, focus: false });
       applyAltState();
     } else if (el.dataset.grE != null) {
@@ -4508,6 +4988,7 @@
         App.unselect({ restoreFocus: false });
         return;
       }
+      pushUndo();
       state.selEdge = ek;
       state.selNode = null;
       state.selCat = null;
@@ -4515,6 +4996,7 @@
       applyAltState();
     }
   }
+
   function altClick(e) {
     let el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-mkc], [data-gr-more], .gr-e[data-gr-e]');
     if (el && el.tagName && el.tagName.toLowerCase() === 'text' && el.dataset.grMkc != null) {
@@ -4525,83 +5007,6 @@
     altActivate(el || null);
   }
 
-  // 담보별 연결에서 종형 구성으로: 앵커는 가운데 상자로, 보유 표준담보는 바깥 타원으로 옮기고 나머지는 흐려지며 빠진다(4.4)
-  function morphIn(svg, prev) {
-    const dur = moveDur();
-    if (!dur || !svg) return;
-    const ms = App.motionScale ? App.motionScale() : 1;
-    const ghost = svg.querySelector('.gr-l-ghost');
-    const used = new Set();
-    const moves = [];
-    const anchorOf = id => { let hit = null; prev.a.forEach(q => { if (!hit && q.el.dataset.grId === id) hit = q; }); return hit; };
-    svg.querySelectorAll('[data-gr-mid]').forEach(el => {
-      const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(el.getAttribute('transform') || '');
-      if (!m) return;
-      const to = `translate(${m[1]}px, ${m[2]}px)`;
-      const isBox = el.classList.contains('gr-vbox');
-      const q = isBox ? anchorOf(el.dataset.grMid) : prev.n.get(el.dataset.grMid);
-      el.style.transition = 'none';
-      if (q) {
-        used.add(q.el);
-        el.style.transform = `translate(${f1(q.x)}px, ${f1(q.y)}px)` + (isBox ? ` scale(${Math.max(0.05, (2 * q.R) / (isBox ? (+el.querySelector('.gr-vbox-r').getAttribute('width') || VT_BOX[0]) : VT_BOX[0])).toFixed(3)})` : '');
-        moves.push([el, to, false]);
-      } else {
-        el.style.transform = `${to} scale(0.6)`;
-        el.style.opacity = '0';
-        moves.push([el, to, true]);
-      }
-    });
-    const gone = [];
-    prev.n.forEach(q => { if (!used.has(q.el)) gone.push(q); });
-    prev.a.forEach(q => { if (!used.has(q.el)) gone.push(q); });
-    gone.forEach(q => { q.el.classList.remove('is-keep', 'is-sel', 'is-big', 'is-on'); q.el.style.transition = 'none'; q.el.style.transform = `translate(${f1(q.x)}px, ${f1(q.y)}px)`; q.el.style.opacity = '1'; ghost.appendChild(q.el); });
-    prev.g.forEach(q => { q.el.style.transition = 'none'; q.el.style.opacity = '1'; ghost.appendChild(q.el); gone.push(q); });
-    prev.layers.forEach(l => { l.style.transition = 'none'; l.style.opacity = prev.opacity.get(l); ghost.appendChild(l); });
-    ghost.querySelectorAll('[data-gr-fk]').forEach(x => { x.removeAttribute('data-gr-fk'); x.removeAttribute('tabindex'); });
-    const newEdges = Array.from(svg.querySelectorAll(':scope > .gr-l-edges .gr-e'));
-    const layers = Array.from(svg.querySelectorAll(':scope > .gr-l-labels, :scope > .gr-l-sec'));
-    newEdges.forEach(el => { el.setAttribute('pathLength', '1'); el.style.strokeDasharray = '1'; el.style.strokeDashoffset = '1'; });
-    layers.forEach(l => { l.style.opacity = '0'; });
-    net.moving = true;
-    svg.getBoundingClientRect();
-    moves.forEach(([el, to, enter]) => {
-      if (enter) { el.style.transition = `opacity ${dur * 0.5}ms var(--ease-in) ${dur * 0.5}ms, transform ${dur * 0.5}ms var(--ease-in) ${dur * 0.5}ms`; el.style.opacity = '1'; }
-      else el.style.transition = `transform ${dur}ms var(--ease-graph-move)`;
-      el.style.transform = to;
-    });
-    gone.forEach(q => { q.el.style.transition = `opacity ${Math.round(dur * 0.4)}ms var(--ease-out)`; q.el.style.opacity = '0'; });
-    prev.layers.forEach(l => { l.style.transition = `opacity ${Math.round(dur * 0.25)}ms var(--ease-out)`; l.style.opacity = '0'; });
-    net.moveT = setTimeout(() => {
-      net.moveT = 0;
-      net.moving = false;
-      if (!svg.isConnected) return;
-      moves.forEach(([el]) => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; });
-      ghost.textContent = '';
-      const drawMs = Math.round(320 * ms), lbMs = Math.round(120 * ms);
-      newEdges.forEach(el => { el.style.transition = `stroke-dashoffset ${drawMs}ms var(--ease-in)`; el.style.strokeDashoffset = '0'; });
-      layers.forEach(l => { l.style.transition = `opacity ${lbMs}ms var(--ease-in)`; l.style.opacity = '1'; });
-      net.moveTs.push(setTimeout(() => {
-        newEdges.forEach(el => { el.style.transition = ''; el.style.strokeDasharray = ''; el.style.strokeDashoffset = ''; el.removeAttribute('pathLength'); });
-        layers.forEach(l => { l.style.transition = ''; l.style.opacity = ''; });
-      }, Math.max(drawMs, lbMs) + 40));
-    }, dur + 20);
-  }
-
-  // 종형 구성에서 담보별 연결로: 지금 보이는 위치를 담보별 연결의 위치 트랜지션(startMove) 입력으로 바꾼다
-  function capturePosVt(svg, lay) {
-    const sr = svg.getBoundingClientRect();
-    const c = el => { const r = el.getBoundingClientRect(); return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, R: r.width / 2 }; };
-    const pos = { n: new Map(), g: new Map(), a: new Map() };
-    svg.querySelectorAll('.gr-l-nodes > .gr-v').forEach(el => pos.n.set(el.dataset.grId, Object.assign(c(el.querySelector('.gr-v-c')), { el })));
-    const box = svg.querySelector('.gr-vbox');
-    const a = box && lay.anc.find(x => x.id === box.dataset.grId);
-    if (a) pos.a.set(a.key, Object.assign(c(box), { R: a.r, el: box }));
-    pos.layers = Array.from(svg.querySelectorAll(':scope > .gr-l-edges, :scope > .gr-l-labels, :scope > .gr-l-sec, :scope > .gr-l-box'));
-    pos.opacity = new Map(pos.layers.map(l => [l, getComputedStyle(l).opacity]));
-    return pos;
-  }
-
-  // 다른 보기로 넘어간다(앵커 클릭, 검색, 상세 패널의 "종형 구성에서 보기", 다른 탭에서 들어올 때)
   function openAlt(preset, vi, selNi) {
     const g = ensureGraph();
     const c = App.ctx();
@@ -4637,19 +5042,19 @@
       <div><span class="gr-sec-k">${esc(t('grPropDomain'))}</span><div class="gr-flts gr-flts-2">${domOrder(g).map(d => b('dom:' + d, d, vf.dom === d)).join('')}</div></div>
       ${legendBlockHTML(legendBodyHTML(g, App.ctx()))}`;
   }
+
   function mkLeftHTML(g, c) {
     const fl = [['week', t('grNfWeek')], ['allweek', t('grNfAllWeek')], ['all', t('grNfAll')]];
     return `<div><span class="gr-sec-k">${esc(t('grVtFilterHead'))}</span><div class="gr-flts">${fl.map(([k, nm]) => `<button type="button" class="gr-flt${state.nf === k ? ' is-on' : ''}" data-gr-nf="${k}" aria-pressed="${state.nf === k}"><span>${esc(nm)}</span><span class="num">${fmt(mkNewsSet(g, k).length)}</span></button>`).join('')}</div></div>
       <p class="gr-mk-note">${esc(t('grMkCmpNote'))}</p>
       ${legendBlockHTML(legendBodyHTML(g, c))}`;
   }
-  // drawn 을 주면 지금 그려진 것만(legendDrawn), 없으면 전체(1,000px 미만의 범례 창)
+
   function altLegendHTML(g, drawn) {
     const row = (sw, label) => `<span class="gr-lg-it">${swatchSVG(sw)}<span>${esc(label)}</span></span>`;
     const on = k => !drawn || drawn[k];
     const sec = (cls2, head, items) => (items.some(Boolean) ? `<div class="gr-lg-sec${cls2}"><span class="gr-lg-h">${esc(head)}</span>${items.filter(Boolean).join('')}</div>` : '');
     if (state.preset === 'news') {
-      // 당사(우체국, 금색 테두리): 지금 그린 회사 노드에 우체국이 있을 때만
       const ours = !drawn || !!(alt.lay && alt.lay.kind === 'mk' && alt.lay.nodes.some(n => n.kind === 'o' && g.N[n.ni].o === 'EPOST'));
       return sec('', t('grLgNodeHead'), [
         ours && row('<g class="gr-mk-o is-ours is-cmp" transform="translate(11 9)"><circle class="gr-v-c" r="6.5"/></g>', t('grLgOursOrg')),
@@ -4659,8 +5064,8 @@
         on('passed') && row('<g class="gr-mk-n" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', g.kindLabels[NK['시장 동향']]),
         on('below') && row('<g class="gr-mk-n is-below" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', App.label('below')),
       ]) + sec('', t('grLgEdgeHead'), [
-        on('pub') && row('<line class="gr-e gr-me" x1="2" y1="9" x2="20" y2="9"/>', g.ekindLabels[EK['발표']]),
-        on('catEdge') && row('<line class="gr-e gr-mc" x1="2" y1="9" x2="20" y2="9"/>', t('grMkCatEdge')),
+        on('pub') && row('<path class="gr-e gr-me" d="M2,13 C8,13 14,5 20,5"/>', g.ekindLabels[EK['발표']]),
+        on('catEdge') && row('<path class="gr-e gr-mc" d="M2,13 C8,13 14,5 20,5"/>', t('grMkCatEdge')),
       ]);
     }
     const doms = domOrder(g).slice(0, 5);
@@ -4675,15 +5080,14 @@
         on('link') && row('<g class="gr-v gr-v-r" transform="translate(9 10)"><circle class="gr-v-c" r="5"/><rect class="gr-v-link" x="4" y="-8" width="5" height="5"/></g>', App.label('가입금액연동')),
         on('more') && row('<g class="gr-vmore"><rect x="1" y="2" width="20" height="14"/></g>', t('grLgMore')),
       ]) + sec(' is-2col', t('grLgEdgeHead'), [
-        on('inc') && row('<line class="gr-e gr-ve gr-ve-inc" x1="2" y1="9" x2="20" y2="9"/>', g.ekindLabels[EK['포함']]),
-        on('map') && row('<line class="gr-e gr-ve gr-ve-map" x1="2" y1="9" x2="20" y2="9"/>', g.ekindLabels[EK['매핑']]),
-        on('relInc') && row('<line class="gr-e gr-e-rel gr-ve-rel gr-e-rel-inc" x1="2" y1="9" x2="20" y2="9"/>', t('grLgRelInc')),
-        on('relUni') && row('<line class="gr-e gr-e-rel gr-ve-rel gr-e-rel-uni" x1="2" y1="9" x2="20" y2="9"/>', t('grLgRelUni')),
-        on('cons') && row('<line class="gr-e gr-ve gr-ve-cons" x1="2" y1="9" x2="20" y2="9"/>', g.ekindLabels[EK['결합제약']]),
+        on('inc') && row('<path class="gr-e gr-ve gr-ve-inc" d="M2,13 C8,13 14,5 20,5"/>', g.ekindLabels[EK['포함']]),
+        on('map') && row('<path class="gr-e gr-ve gr-ve-map" d="M2,13 C8,13 14,5 20,5"/>', g.ekindLabels[EK['매핑']]),
+        on('relInc') && row('<path class="gr-e gr-e-rel gr-ve-rel gr-e-rel-inc" d="M2,13 Q11,3 20,13"/>', t('grLgRelInc')),
+        on('relUni') && row('<path class="gr-e gr-e-rel gr-ve-rel gr-e-rel-uni" d="M2,13 Q11,3 20,13"/>', t('grLgRelUni')),
+        on('cons') && row('<path class="gr-e gr-ve gr-ve-cons" d="M2,13 Q11,4 20,13"/>', g.ekindLabels[EK['결합제약']]),
       ]);
   }
 
-  // 1,000px 미만(8.3): 종형 구성은 보장 대분류별 구역에 표준담보 목록, 탭하면 그 담보로 가는 특약과 급부
   function vtNarrowHTML(g) {
     const vi = state.varIdx;
     if (vi == null) return '';
@@ -4696,6 +5100,7 @@
       <div class="gr-nl-chips">${list.map(si => nlChipHTML(g, si, [], i, state.selNode === si)
         + (state.selNode === si ? `<div class="gr-nl-exp"><button type="button" class="gr-nl-more" data-gr-detail="n:${esc(g.N[si].id)}">${esc(t('grNlDetail'))}</button><ul class="gr-nl-rs">${nlChainHTML(g, vi, si)}</ul></div>` : '')).join('')}</div></section>`).join('');
   }
+
   function mkNarrowHTML(g, c) {
     const d = mkData(g, c);
     return d.orgs.map(oi => { const list = d.byOrg.get(oi) || []; return `<div class="gr-nl-step"><div class="gr-nl-hd"><span>${esc(orgLabel(g.N[oi].o))}</span><span>${esc(t('grNewsCntTpl', { n: fmt(list.length) }))}</span></div>
@@ -4719,7 +5124,7 @@
     App.copyRows(t('grCopyMkCols').split(','), rows, { title: t('grPresetNews') });
   }
 
-  // ---------- 위임 이벤트(클릭, 검색, 엣지 가리킴 칩, 키보드 화살표 및 되돌리기) ----------
+  // ---------- 위임 이벤트 ----------
   document.addEventListener('input', e => {
     if (App.state.tab !== 'graph') return;
     if (e.target && e.target.id === 'gr-search') {
@@ -4727,39 +5132,23 @@
     }
   });
 
-  document.addEventListener('pointerover', e => {
-    if (App.state.tab !== 'graph' || !lastCenterEl || e.pointerType === 'touch') return;
-    const eg = e.target.closest && e.target.closest('[data-gr-edge]');
-    if (eg) showEdgeHoverChip(eg);
-    else if (hoveredEdgeEl) clearEdgeHoverChip();
-  });
-
-  document.addEventListener('pointerout', e => {
-    if (App.state.tab !== 'graph' || !hoveredEdgeEl) return;
-    const rel = e.relatedTarget;
-    if (!rel || !(rel.closest && rel.closest('[data-gr-edge]') === hoveredEdgeEl)) {
-      clearEdgeHoverChip();
-    }
-  });
-
-  document.addEventListener('pointerdown', e => {
-    if (App.state.tab !== 'graph' || !lastCenterEl) return;
-    const eg = e.target.closest && e.target.closest('[data-gr-edge]');
-    if (eg) {
-      const chip = lastCenterEl.querySelector('#gr-edge-chip');
-      if (chip && !chip.hidden) chip.classList.add('is-press');
-    }
-  }, { passive: true });
-
-  document.addEventListener('pointerup', () => {
-    if (!lastCenterEl) return;
-    const chip = lastCenterEl.querySelector('#gr-edge-chip');
-    if (chip) chip.classList.remove('is-press');
-  }, { passive: true });
-
   document.addEventListener('click', e => {
     if (App.state.tab !== 'graph') return;
     const c = App.ctx();
+
+    // 3D 시점 및 광섬유 번들 토글 바
+    const camBtn = e.target.closest && e.target.closest('[data-gr-cam]');
+    if (camBtn) {
+      e.stopPropagation();
+      setCamPreset(camBtn.dataset.grCam);
+      return;
+    }
+    const bmBtn = e.target.closest && e.target.closest('[data-gr-bundle-mode]');
+    if (bmBtn) {
+      e.stopPropagation();
+      setBundleMode(bmBtn.dataset.grBundleMode);
+      return;
+    }
 
     const altS = e.target.closest && e.target.closest('#gr-vt-svg, #gr-mk-svg');
     if (altS) {
@@ -4768,7 +5157,6 @@
       return;
     }
 
-    // 종형 구성과 시장 동향의 필터(6절 9, 10번, 7절 2번)
     const vfb = e.target.closest && e.target.closest('[data-gr-vf]');
     if (vfb) {
       e.stopPropagation();
@@ -4785,12 +5173,14 @@
       if (state.selNode != null) App.select('n:' + ensureGraph().N[state.selNode].id, { animate: false, push: false, focus: false });
       return;
     }
+
     const ltg = e.target.closest && e.target.closest('[data-gr-legtg]');
     if (ltg) {
       e.stopPropagation();
       setLegOpen(!legOpen, false);
       return;
     }
+
     const nfb = e.target.closest && e.target.closest('[data-gr-nf]');
     if (nfb) {
       e.stopPropagation();
@@ -4801,6 +5191,7 @@
       if (state.selCat) App.select('mkc:' + state.selCat.slice(4), { animate: false, push: false, focus: false });
       return;
     }
+
     const gst = e.target.closest && e.target.closest('[data-gr-go-std]');
     if (gst) {
       e.stopPropagation();
@@ -4810,6 +5201,27 @@
       netSelectStd(si, { rerender: true });
       return;
     }
+
+    // 상세 패널 내 L3 원문 특약/급부 드릴다운 버튼
+    const l3p = e.target.closest && e.target.closest('[data-gr-l3-pick]');
+    if (l3p) {
+      e.stopPropagation();
+      const ni = +l3p.dataset.grL3Pick;
+      const g = ensureGraph();
+      if (g.N[ni]) {
+        const keepStd = state.selStd;
+        pushUndo();
+        state.selNode = ni;
+        state.selEdge = null;
+        state.selStd = keepStd;
+        syncCoverTrail();
+        refreshTrail();
+        scheduleTensorTick(true);
+        App.select('n:' + g.N[ni].id, { animate: true, focus: false });
+      }
+      return;
+    }
+
     const sidx = e.target.closest && e.target.closest('[data-gr-sel-idx]');
     if (sidx) {
       e.stopPropagation();
@@ -4821,13 +5233,6 @@
       return;
     }
 
-    const netSvg = e.target.closest && e.target.closest('#gr-net-svg');
-    if (netSvg) {
-      e.stopPropagation();
-      netClick(e, netSvg);
-      return;
-    }
-
     const flt = e.target.closest && e.target.closest('[data-gr-filter]');
     if (flt) {
       e.stopPropagation();
@@ -4835,7 +5240,10 @@
       pushUndo();
       state.filter = state.filter === flt.dataset.grFilter ? null : flt.dataset.grFilter;
       syncLeftActive();
-      applyNetState();
+      syncFilterDefaultPanel();
+      if (state.preset === 'cover' && tensor.lay) {
+        drawTensorFrame(performance.now());
+      }
       return;
     }
 
@@ -4878,10 +5286,23 @@
       if (act.dataset.grAct === 'undo') {
         stepBack('any');
       } else if (act.dataset.grAct === 'reset') {
-        // 초기화는 선택과 탐색 경로와 함께 켜 둔 필터도 푼다(시장 동향 보기가 필터를 이번 주차로 되돌리는 것과 같게)
         state.filter = null;
         state.expSlot = null;
         if (state.preset === 'variant') state.vf = { renew: null, main: false, dom: null, rev: false };
+        if (state.preset === 'cover') {
+          cam.mode = 'iso';
+          cam.targetYaw = CAM_PRESETS.iso.yaw;
+          cam.targetPitch = CAM_PRESETS.iso.pitch;
+          cam.targetZoom = 1;
+          cam.targetPanX = 0;
+          cam.targetPanY = 0;
+          cam.bundleMode = 'bundle';
+          cam.targetBeta = 0.80;
+          if ((document.documentElement.dataset.motion || 'on') === 'off') {
+            cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
+            cam.zoom = 1; cam.panX = 0; cam.panY = 0; cam.beta = 0.80;
+          }
+        }
         initPresetState(state.preset, c, false);
         App.unselect({ push: false, restoreFocus: false });
         if (lastLeftEl) renderLeftZone(lastLeftEl);
@@ -4897,8 +5318,11 @@
       const item = trail[idx];
       if (!item) return;
       pushUndo();
+      const prevPreset = state.preset;
       restoreStateSnap(item.snap);
       trail = trail.slice(0, idx + 1);
+      if (lastLeftEl && prevPreset !== state.preset) renderLeftZone(lastLeftEl);
+      else syncLeftActive();
       rerenderGraph(true);
       reselectFromState();
       return;
@@ -4913,14 +5337,13 @@
       return;
     }
 
-    // 1,000px 미만 목록: 상세와 근거 버튼은 상세 시트를 연다
     const dt = e.target.closest && e.target.closest('[data-gr-detail]');
     if (dt) {
       e.stopPropagation();
       App.select(dt.dataset.grDetail, { animate: true, focus: false });
       return;
     }
-    // 1,000px 미만 목록의 노드. 담보 칩은 상세 시트를 열지 않고 그 아래에 펼치며, 다시 탭하면 접는다(8.3)
+
     const nd = e.target.closest && e.target.closest('[data-gr-node]');
     if (nd) {
       e.stopPropagation();
@@ -4946,7 +5369,6 @@
     }
   });
 
-
   document.addEventListener('keydown', e => {
     if (App.state.tab !== 'graph') return;
     if (e.target && e.target.id === 'gr-search') {
@@ -4960,33 +5382,9 @@
       return;
     }
 
-    // 담보별 연결: 화살표는 그 방향 ±45도 안의 가장 가까운 대상, Home 은 기준 앵커, End 는 마지막 그룹 라벨, Enter 와 Space 는 선택(4.7)
-    const fkEl = e.target.closest && e.target.closest('#gr-net-svg [data-gr-fk]');
-    if (fkEl && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const svg = fkEl.closest('#gr-net-svg');
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
-        e.preventDefault();
-        netArrow(svg, fkEl, e.key);
-        return;
-      }
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        net.focusKey = fkOf(fkEl);
-        netActivate(hitOfEl(fkEl));
-        // 선택 뒤 포커스가 body 로 빠지지 않게 같은 대상(다시 그렸으면 새 요소)에 둔다
-        requestAnimationFrame(() => {
-          const sv = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-          const el = sv && net.focusKey && sv.querySelector(`[data-gr-fk="${CSS.escape(net.focusKey)}"]`);
-          if (el && (document.activeElement === document.body || !document.activeElement || !document.activeElement.isConnected)) { setRoving(sv, el); try { el.focus({ preventScroll: true }); } catch (err) { /* */ } }
-        });
-        return;
-      }
-    }
-
-    // 종형 구성과 시장 동향: 화살표는 그 방향 ±45도 안의 가장 가까운 노드, Enter 와 Space 는 선택
     const avEl = e.target.closest && e.target.closest('#gr-vt-svg [data-gr-fk], #gr-mk-svg [data-gr-fk]');
     if (avEl && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); netArrow(avEl.closest('svg'), avEl, e.key); return; }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); svgArrow(avEl.closest('svg'), avEl, e.key); return; }
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); altActivate(avEl); return; }
     }
 
@@ -5002,6 +5400,7 @@
     if (!undoStack.length) return null;
     try { return JSON.parse(undoStack[undoStack.length - 1]); } catch (e) { return null; }
   }
+
   function canStepBack(scope) {
     const prev = peekUndoObj();
     if (!prev) return false;
@@ -5013,6 +5412,7 @@
     }
     return true;
   }
+
   function stepBack(scope) {
     if (!canStepBack(scope)) return false;
     const prev = undoStack.pop();
@@ -5040,15 +5440,16 @@
     reselectFromState();
     return true;
   }
+
   function syncUndoOnNavBack(restoredKey) {
     const prev = peekUndoObj();
     if (!prev || prev.preset !== state.preset || prev.varIdx !== state.varIdx) return;
     const g = ensureGraph();
     const matchKey = prev.selEdge ? ('edge:' + prev.selEdge)
       : prev.selCat ? ('mkc:' + prev.selCat.slice(4))
+      : prev.selNode != null && g.N[prev.selNode] ? ('n:' + g.N[prev.selNode].id)
       : prev.selStd != null && g.N[prev.selStd] ? ('n:' + g.N[prev.selStd].id)
       : prev.selGroup ? ('grp:' + prev.selGroup)
-      : prev.selNode != null && g.N[prev.selNode] ? ('n:' + g.N[prev.selNode].id)
       : null;
     if (matchKey === restoredKey) {
       undoStack.pop();
@@ -5059,19 +5460,12 @@
   App.on('select', (tabId, key) => {
     if (tabId !== 'graph') return;
     if (key == null) {
+      syncUndoOnNavBack(null);
       if (state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
-        const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-        const fk = net.selFk || net.focusKey;
-        net.selFk = null;
-        const ae = document.activeElement;
-        const hadFocus = !ae || ae === document.body || (svg && svg.contains(ae));
         clearSel();
         dropSelTrail();
-        applyNetState();
+        rebuildTensor(false);
         refreshTrail();
-        // Esc 로 풀면 포커스는 선택했던 노드로 돌아간다(4.7)
-        const el = svg && fk && svg.querySelector(`[data-gr-fk="${CSS.escape(fk)}"]`);
-        if (el && hadFocus) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
         return;
       }
       if (state.selNode != null || state.selEdge != null || state.selCat) {
@@ -5090,22 +5484,33 @@
       return;
     }
     if (state.preset === 'cover') {
-      applyNetState();
-      if (state.selStd != null || state.selGroup) syncCoverTrail();
+      rebuildTensor(false);
+      syncCoverTrail();
       refreshTrail();
     } else {
       applyAltState();
     }
   });
+
+  App.on('change', () => {
+    if (App.state.tab !== 'graph') {
+      cancelTensorRaf();
+      return;
+    }
+    tensor.themeCache = null;
+    if (state.preset === 'cover' && tensor.canvas && tensor.lay) {
+      drawTensorFrame(performance.now());
+    }
+  });
+
   App.on('resize', () => {
     if (App.state.tab !== 'graph' || !lastCenterEl) return;
     if (state.preset !== 'cover') { rerenderGraph(false); return; }
-    // 브라우저 리사이즈는 150ms 뒤 한 번 다시 계산하고 트랜지션 없이 변경한다(3.1)
-    clearTimeout(net.resizeT);
-    net.resizeT = setTimeout(() => { if (App.state.tab === 'graph') rerenderGraph(false); }, 150);
+    clearTimeout(tensor.resizeT);
+    tensor.resizeT = setTimeout(() => { if (App.state.tab === 'graph') rerenderGraph(false); }, 120);
   });
 
-  ui.registerLegend('graph', 'grLegendTitle', () => `<div class="gr-legend is-pop">${state.preset === 'cover' ? legendItemsHTML(ensureGraph(), false, !!(net.lay && net.lay.sc && net.lay.sc.nPeer > 3)) : altLegendHTML(ensureGraph())}</div>`);
+  ui.registerLegend('graph', 'grLegendTitle', () => `<div class="gr-legend is-pop">${state.preset === 'cover' ? legendItemsHTML(ensureGraph(), false, false) : altLegendHTML(ensureGraph())}</div>`);
 
   function path() {
     const base = [App.TAB_NAME.graph];
@@ -5122,7 +5527,6 @@
     }
     altCopy(g);
   }
-
 
   App.registerTab({
     id: 'graph',
