@@ -483,7 +483,7 @@ App.registerTab((function () {
         <dt>${esc(t('mkRevAgeChg'))}</dt><dd>${ages.length ? esc(ages.join(', ')) : esc(t('mkRevNone'))}</dd></dl>
       <p class="note">${esc(t('mkRevNote'))}</p>
       <div class="nadd">${esc(t('mkNewsNonAddNote'))}</div>
-      ${ui.table({ id: 'mk-rev-tbl', head: cols, rows, pick: i => 'rv' + i })}
+      <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({ id: 'mk-rev-tbl', head: cols, rows, pick: i => 'rv' + i })}</div></div>
     </div>`;
 
     const cls = Object.entries(NEWS['분류별'] || {});
@@ -517,6 +517,7 @@ App.registerTab((function () {
       title: t('mkRevModalTitle'),
       badges: [ui.scope('all')],
       html: lead + renderRevModalHTML(),
+      after(body) { syncModalTables(body); },
     };
   }
 
@@ -558,7 +559,7 @@ App.registerTab((function () {
           </div>
         </div>
         ${ui.eq({ total: { t: t('mkGroupAll'), n: tl.total }, parts: LABELS.map(l => ({ t: l, n: tl.lab[l] || 0 })) })}
-        ${ui.table({ id: 'mk-tally', head: [t('mkTallyCol1'), t('mkTallyCol2')], rows, num: [1] })}
+        <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({ id: 'mk-tally', head: [t('mkTallyCol1'), t('mkTallyCol2')], rows, num: [1] })}</div></div>
         ${tl.closedCells
           ? `<p class="note">${esc(t('mkClosedNoteTpl', { cells: fmt(tl.closedCells), why: closedT }))}</p>${closedSum > tl.closedCells ? `<div class="nadd">${esc(t('mkClosedNonAddTpl', { sum: fmt(closedSum), cells: fmt(tl.closedCells) }))}</div>` : ''}`
           : `<p class="note">${esc(t('mkClosedZero'))}</p>`}
@@ -566,14 +567,14 @@ App.registerTab((function () {
         <p class="note">${esc(t('mkStaticNote'))}</p>
       </div>
       <div class="dm-sec">
-        ${ui.table({
+        <div class="dm-tbl-box"><div class="dm-tbl-x">${ui.table({
           id: 'mk-cells-tbl',
           caption: `${App.TAB_NAME.market} ${fmt(cellRows.length)}${t('mkClosedUnit')} (${txt.sexText(map['성별'])})`,
           head: ['이력', t('condAge'), t('mkTallyCol1'), txt.orgShort('EPOST'), t('mkOpenPeersCol'), t('scopeClosedWhy')],
           rows: cellRows.map(r => r.cells),
           num: [4],
           pick: i => cellRows[i].pk,
-        })}
+        })}</div></div>
       </div>
       <div class="dm-sec">
         ${ui.notes(S['탭'][1])}
@@ -585,6 +586,7 @@ App.registerTab((function () {
       title: t('mkGroupTally'),
       badges: [ui.scope('all'), ui.fullScopeTag()].filter(Boolean),
       html,
+      after(body) { syncModalTables(body); },
     };
   }
 
@@ -666,6 +668,8 @@ App.registerTab((function () {
       if (dmBody) {
         const spec = renderRevModal(App.ctx());
         dmBody.innerHTML = spec.html;
+        resetModalScroll(dmBody);
+        syncModalTables(dmBody);
       }
       return;
     }
@@ -688,6 +692,184 @@ App.registerTab((function () {
       }
     }
   });
+
+  // ---------- 모달 내부 표 상단 고정 헤더 동기화 ----------
+  let dmMo = null;
+  let dmAttrMo = null;
+  let dmRo = null;
+  let dmSyncRaf = 0;
+  let dmRetryCount = 0;
+  const dmObserved = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  function ensureModalTableWrap(tbl) {
+    let scrollerX = tbl.parentElement;
+    if (!scrollerX || !scrollerX.matches('.dm-tbl-x, .gt-scroll, .cv-pd-t')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'dm-tbl-x';
+      if (scrollerX) scrollerX.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+      scrollerX = wrap;
+    }
+    let box = scrollerX.parentElement;
+    if (!box || !box.classList.contains('dm-tbl-box')) {
+      box = document.createElement('div');
+      box.className = 'dm-tbl-box';
+      if (scrollerX.parentElement) scrollerX.parentElement.insertBefore(box, scrollerX);
+      box.appendChild(scrollerX);
+    }
+    let hd = box.firstElementChild && box.firstElementChild.classList.contains('dm-tbl-hd')
+      ? box.firstElementChild
+      : null;
+    if (!hd) {
+      hd = document.createElement('div');
+      hd.className = 'dm-tbl-hd no-print';
+      hd.setAttribute('aria-hidden', 'true');
+      box.insertBefore(hd, scrollerX);
+    }
+    if (!scrollerX._dmScrollBound) {
+      scrollerX._dmScrollBound = true;
+      scrollerX.addEventListener('scroll', () => {
+        const b = scrollerX.parentElement;
+        const hEl = b && b.classList.contains('dm-tbl-box') ? b.firstElementChild : null;
+        if (hEl && hEl.classList.contains('dm-tbl-hd')) hEl.scrollLeft = scrollerX.scrollLeft;
+      }, { passive: true });
+    }
+    if (dmRo && dmObserved) {
+      if (!dmObserved.has(scrollerX)) { dmObserved.add(scrollerX); dmRo.observe(scrollerX); }
+      if (!dmObserved.has(tbl)) { dmObserved.add(tbl); dmRo.observe(tbl); }
+    }
+    return { box, scrollerX, hd };
+  }
+
+  function syncOneModalTable(tbl) {
+    const thead = tbl.tHead;
+    if (!thead || !thead.rows.length) return true;
+    const { scrollerX, hd } = ensureModalTableWrap(tbl);
+    const tblW = tbl.offsetWidth;
+    const h = thead.offsetHeight;
+    const scW = scrollerX.clientWidth;
+    if (!tblW || !h || !scW) return false;
+
+    const rect = tbl.getBoundingClientRect();
+    const k = tblW && rect.width ? rect.width / tblW : 1;
+    const refCells = thead.rows[0].cells;
+    const widths = [...refCells].map(c => (c.getBoundingClientRect().width / k).toFixed(2));
+    const cs = getComputedStyle(scrollerX);
+    const scRect = scrollerX.getBoundingClientRect();
+    const thRect = thead.getBoundingClientRect();
+    const topOff = Math.max(0, Math.round((thRect.top - scRect.top) / k));
+    const leftOff = scrollerX.offsetLeft + scrollerX.clientLeft;
+
+    const sig = [tblW, h, topOff, scW, leftOff, cs.paddingLeft, cs.paddingRight, widths.join(','), thead.textContent].join('|');
+    if (hd._dmSig !== sig || !hd.firstElementChild) {
+      const ct = tbl.cloneNode(false);
+      ct.removeAttribute('id');
+      ct.classList.add('no-copy');
+      ct.style.width = tblW + 'px';
+      ct.innerHTML = '<colgroup>' + widths.map(w => `<col style="width:${w}px">`).join('') + '</colgroup>';
+      const thClone = thead.cloneNode(true);
+      thClone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      ct.appendChild(thClone);
+      hd.replaceChildren(ct);
+      hd._dmSig = sig;
+    }
+    hd.style.height = h + 'px';
+    hd.style.marginTop = topOff ? (topOff + 'px') : '';
+    hd.style.marginBottom = -(topOff + h) + 'px';
+    hd.style.marginLeft = leftOff + 'px';
+    hd.style.width = scW + 'px';
+    hd.style.paddingLeft = cs.paddingLeft;
+    hd.style.paddingRight = cs.paddingRight;
+    hd.scrollLeft = scrollerX.scrollLeft;
+    return true;
+  }
+
+  function scheduleModalTableSync(root, keepRetry) {
+    if (!keepRetry) dmRetryCount = 0;
+    cancelAnimationFrame(dmSyncRaf);
+    dmSyncRaf = requestAnimationFrame(() => {
+      const dmBody = root || document.getElementById('dm-body');
+      const modal = document.getElementById('data-modal');
+      if (!dmBody || (modal && modal.hidden)) return;
+      syncModalTables(dmBody);
+    });
+  }
+
+  function bindModalTableObservers() {
+    const dmBody = document.getElementById('dm-body');
+    const modal = document.getElementById('data-modal');
+    if (dmBody && !dmMo && typeof MutationObserver === 'function') {
+      dmMo = new MutationObserver(() => { scheduleModalTableSync(dmBody, false); });
+      dmMo.observe(dmBody, { childList: true, subtree: true });
+    }
+    if (modal && !dmAttrMo && typeof MutationObserver === 'function') {
+      dmAttrMo = new MutationObserver(() => {
+        if (!modal.hidden) scheduleModalTableSync(dmBody, false);
+      });
+      dmAttrMo.observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    if (dmBody && !dmRo && typeof ResizeObserver === 'function') {
+      dmRo = new ResizeObserver(() => {
+        if (modal && modal.hidden) return;
+        scheduleModalTableSync(dmBody, false);
+      });
+      dmRo.observe(dmBody);
+    }
+  }
+
+  function syncModalTables(root) {
+    const dmBody = root || document.getElementById('dm-body');
+    if (!dmBody) return;
+    bindModalTableObservers();
+    const modal = document.getElementById('data-modal');
+    if (modal && modal.hidden) {
+      scheduleModalTableSync(dmBody, true);
+      return;
+    }
+    let allReady = true;
+    try {
+      const tables = dmBody.querySelectorAll('table.tbl:not(#cover-tbl):not(.no-copy)');
+      tables.forEach(tbl => {
+        if (tbl.closest('.dm-tbl-hd, .cv-hd')) return;
+        if (!syncOneModalTable(tbl)) allReady = false;
+      });
+    } finally {
+      if (dmMo) dmMo.takeRecords();
+    }
+    if (!allReady) {
+      if (dmRetryCount < 12) {
+        dmRetryCount++;
+        scheduleModalTableSync(dmBody, true);
+      }
+    } else {
+      dmRetryCount = 0;
+    }
+  }
+
+  function resetModalScroll(dmBody) {
+    if (!dmBody) return;
+    dmBody.scrollTop = 0;
+    dmBody.scrollLeft = 0;
+    dmBody.querySelectorAll('.dm-tbl-x, .gt-scroll, .cv-tw, .cv-pd-t').forEach(el => {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+    });
+  }
+
+  window.__syncModalTables = syncModalTables;
+  bindModalTableObservers();
+  window.addEventListener('resize', () => {
+    const modal = document.getElementById('data-modal');
+    const dmBody = document.getElementById('dm-body');
+    if (modal && !modal.hidden && dmBody) scheduleModalTableSync(dmBody, false);
+  }, { passive: true });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      const modal = document.getElementById('data-modal');
+      const dmBody = document.getElementById('dm-body');
+      if (modal && !modal.hidden && dmBody) scheduleModalTableSync(dmBody, false);
+    });
+  }
 
   App.on('aim', aimEl => { if (App.state.tab === 'market') syncMarketHot(aimEl); });
   App.on('select', tab => { if (tab === 'market') syncMarketHot(null); });

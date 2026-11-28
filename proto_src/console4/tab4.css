@@ -253,7 +253,7 @@
 .cv-tbox{position:relative}
 #data-modal .cv-hd{position:sticky;top:calc(-18px + var(--cv-bar-h,0px));z-index:5;overflow:hidden;background:var(--cv-sticky-bg);pointer-events:none;
   box-shadow:0 2px 0 var(--line-2),0 8px 10px -8px rgba(21,29,36,.30)}
-#data-modal .cv-hd .cv-t{table-layout:fixed;min-width:0;max-width:none;margin:0}
+#data-modal .cv-hd .cv-t{table-layout:fixed;min-width:0;max-width:none;margin:0;background:var(--cv-sticky-bg)}
 /* 열 구분: 회사 열 사이 세로선, 기준 회사(우체국) 열의 옅은 바탕, 비교 결과 열 묶음 앞의 굵은 선 */
 #data-modal .cv-t :is(th,td).cv-c{border-left:1px solid var(--line-2)}
 #data-modal .cv-t :is(th,td).cv-c.k0{background-color:var(--hover)}

@@ -602,6 +602,8 @@ App.registerTab((function () {
             const fresh = tmp.firstElementChild;
             old.replaceWith(fresh);
             bindPurposeSlot(fresh);
+            fresh.querySelectorAll('.dm-tbl-x, .gt-scroll').forEach(el => { el.scrollLeft = 0; el.scrollTop = 0; });
+            if (typeof window.__syncModalTables === 'function') window.__syncModalTables(dmBody);
           }
         },
       }));
@@ -622,7 +624,10 @@ App.registerTab((function () {
       title: t('gtModalTitle'),
       badges: [ui.scope('now'), ui.scope('base'), ui.fullScopeTag()].filter(Boolean),
       html,
-      after: body => bindPurposeSlot(body),
+      after: body => {
+        bindPurposeSlot(body);
+        if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body);
+      },
     };
   }
 
