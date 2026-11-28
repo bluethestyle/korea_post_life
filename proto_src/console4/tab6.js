@@ -23,6 +23,7 @@
     nf: 'week',          // 시장 동향 필터: 'week' 이번 주차 통과 | 'allweek' 전체 주차 통과 | 'all' 전체
     selNode: null,       // node index
     selEdge: null,       // edge key ('e:12' | 'vb:v:d' | 'vs:v:s')
+    selCat: null,        // 시장 동향에서 선택한 동향 분류 키('MKC:' + cat)
     focusNode: null,     // roving tabindex node index
     selStd: null,        // 담보별 연결에서 선택한 표준담보 노드 번호
     selGroup: null,      // 담보별 연결에서 선택한 그룹 키
@@ -378,6 +379,7 @@
       nf: state.nf,
       selNode: state.selNode,
       selEdge: state.selEdge,
+      selCat: state.selCat,
       focusNode: state.focusNode,
       selStd: state.selStd,
       selGroup: state.selGroup,
@@ -395,6 +397,7 @@
     state.nf = o.nf || 'week';
     state.selNode = o.selNode;
     state.selEdge = o.selEdge;
+    state.selCat = o.selCat ?? null;
     state.focusNode = o.focusNode ?? null;
     state.selStd = o.selStd ?? null;
     state.selGroup = o.selGroup ?? null;
@@ -451,6 +454,7 @@
     state.preset = presetName;
     state.selNode = null;
     state.selEdge = null;
+    state.selCat = null;
     state.focusNode = null;
     state.selStd = null;
     state.selGroup = null;
@@ -2273,6 +2277,7 @@
     state.selGroup = null;
     state.selNode = null;
     state.selEdge = null;
+    state.selCat = null;
     state.expSlot = null;
   }
 
@@ -2312,10 +2317,24 @@
       if (App.state.sel.graph != null || state.selStd != null || state.selGroup || state.selEdge) App.unselect({ restoreFocus: false });
       return;
     }
-    if (h.t === 'std') netSelectStd(h.si);
-    else if (h.t === 'group') netSelectGroup(h.key);
-    else if (h.t === 'anchor') netOpenVariant(net.lay.anc[h.slot].vi);
+    if (h.t === 'std') {
+      if (state.selStd === h.si && App.state.sel.graph === 'n:' + g.N[h.si].id) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      netSelectStd(h.si);
+    } else if (h.t === 'group') {
+      if (state.selGroup === h.key && App.state.sel.graph === 'grp:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      netSelectGroup(h.key);
+    } else if (h.t === 'anchor') netOpenVariant(net.lay.anc[h.slot].vi);
     else if (h.t === 'edge') {
+      if (state.selEdge === h.key && App.state.sel.graph === 'edge:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
       state.selEdge = h.key;
       applyNetState();
       App.select('edge:' + h.key, { animate: true, focus: false });
@@ -3199,13 +3218,64 @@
 
 
 
+  function buildMkCatEv(g, cat) {
+    const c = App.ctx();
+    const d = mkData(g, c);
+    const items = d.news.filter(ni => d.catOf(ni) === cat)
+      .sort((a, b) => String(g.N[b].p['발표일자'] || '').localeCompare(String(g.N[a].p['발표일자'] || '')) || a - b);
+    const byOrg = new Map();
+    items.forEach(ni => {
+      const pb = newsPub(g, ni);
+      if (!pb) return;
+      const code = g.N[pb.org].o;
+      if (!byOrg.has(pb.org)) byOrg.set(pb.org, { oi: pb.org, code, name: orgLabel(code), cnt: 0 });
+      byOrg.get(pb.org).cnt += 1;
+    });
+    const orgList = Array.from(byOrg.values()).sort((a, b) => b.cnt - a.cnt || a.name.localeCompare(b.name));
+    const orgRows = orgList.map(o => `<dt><button type="button" class="cv-lk" data-gr-sel-idx="${o.oi}">${esc(o.name)}</button></dt><dd class="num">${esc(t('grNewsCntTpl', { n: fmt(o.cnt) }))}</dd>`).join('');
+    const itemRows = items.map(ni => {
+      const n = g.N[ni], p = n.p, pb = newsPub(g, ni);
+      const org = pb ? orgLabel(g.N[pb.org].o) : '';
+      const dt = p['발표일자'] || '';
+      const title = String(p['핵심요약'] || n.l);
+      const meta = [dt, org, p['매체명'] || ''].filter(Boolean).join(', ');
+      const below = p['선별상태'] === 'below' ? ' ' + ui.tag(App.label('below')) : '';
+      return `<li><button type="button" class="cv-lk" data-gr-sel-idx="${ni}">${esc(title)}</button>${below}${meta ? `<p class="note">${esc(meta)}</p>` : ''}</li>`;
+    }).join('');
+    const badges = [
+      ui.tag(t('grMkCatNode')),
+      ui.tag(t('grNewsCntTpl', { n: fmt(items.length) })),
+      ui.tag(t('grMkCatOrgCntTpl', { n: fmt(orgList.length) })),
+    ];
+    const body = items.length
+      ? `<div class="ev-sec"><h3>${esc(t('grMkCatByOrgHead'))}</h3><dl class="kv">${orgRows}</dl></div>
+        <div class="ev-sec"><h3>${esc(t('grMkCatListHeadTpl', { n: fmt(items.length) }))}</h3><ul class="evl gr-glist">${itemRows}</ul></div>`
+      : `<div class="ev-sec"><p class="note">${esc(t('grMkCatEmpty'))}</p></div>`;
+    return {
+      kicker: t('grNodeKickerTpl', { kind: t('grMkCatNode') }),
+      title: App.label(cat),
+      badges,
+      body,
+    };
+  }
+
   function pick(key) {
     syncLegend();
     const g = ensureGraph();
+    if (key.startsWith('mkc:')) {
+      const cat = key.slice(4);
+      state.selCat = 'MKC:' + cat;
+      state.selStd = null;
+      state.selGroup = null;
+      state.selNode = null;
+      state.selEdge = null;
+      return buildMkCatEv(g, cat);
+    }
     if (key.startsWith('n:')) {
       const id = key.slice(2);
       const ni = g.byId.get(id);
       if (ni == null) return null;
+      state.selCat = null;
       if (state.preset === 'cover' && g.N[ni].k === NK['표준담보'] && sceneOf(g, App.ctx()).info.has(ni)) {
         state.selStd = ni;
         state.selGroup = null;
@@ -3229,11 +3299,13 @@
       state.selStd = null;
       state.selNode = null;
       state.selEdge = null;
+      state.selCat = null;
       return buildGroupEv(g, key.slice(4));
     }
     if (key.startsWith('edge:')) {
       const ek = key.slice(5);
       state.selEdge = ek;
+      state.selCat = null;
       return buildNetEdgeEv(g, ek);
     }
     return null;
@@ -3432,6 +3504,7 @@
     const g = ensureGraph();
     const o = { animate: false, push: false, focus: false };
     if (state.selEdge) App.select('edge:' + state.selEdge, o);
+    else if (state.selCat) App.select('mkc:' + state.selCat.slice(4), o);
     else if (state.selStd != null) App.select('n:' + g.N[state.selStd].id, o);
     else if (state.selGroup) App.select('grp:' + state.selGroup, o);
     else if (state.selNode != null) App.select('n:' + g.N[state.selNode].id, o);
@@ -4266,7 +4339,7 @@
     lay.nodes.forEach(nd => {
       if (nd.kind === 'c') {
         const s2 = MK_RC * 0.7071;
-        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g>`);
+        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(App.label(nd.cat))}" data-gr-fk="mkc:${esc(nd.cat)}" data-gr-mkc="${esc(nd.cat)}" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g>`);
         return;
       }
       const n = g.N[nd.ni];
@@ -4284,7 +4357,8 @@
     lay.labels.forEach(lb => {
       const b = lb.box;
       const forId = lb.kind === 'cat' ? lb.id : g.N[lb.ni].id;
-      parts.push(`<text class="gr-tx gr-mlb${lb.strong ? ' gl-1' : ''}" data-gr-lb="${lb.kind}" data-gr-for="${esc(forId)}" data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + 1 + asc)}">${esc(lb.tx)}</text>`);
+      const mkcAttr = lb.kind === 'cat' ? ` data-gr-mkc="${esc(lb.id.slice(4))}"` : '';
+      parts.push(`<text class="gr-tx gr-mlb${lb.strong ? ' gl-1' : ''}" data-gr-lb="${lb.kind}" data-gr-for="${esc(forId)}"${mkcAttr} data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + 1 + asc)}">${esc(lb.tx)}</text>`);
     });
     parts.push('</g>');
     return `<svg class="gr-net-svg gr-alt-svg gr-mk-svg" id="gr-mk-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t('grPresetNews'))}" data-gr-w="${W}" data-gr-h="${H}" data-gr-ms="${f1(lay.ms)}">${parts.join('')}</svg>`;
@@ -4330,7 +4404,7 @@
     const svg = host.querySelector('svg');
     if (prev) morphIn(svg, prev);
     applyAltState();
-    const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
+    const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || (state.selCat && svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
     if (first) setRoving(svg, first);
     requestAnimationFrame(() => App.updateSelLink(false));
     syncLegend();
@@ -4338,22 +4412,44 @@
 
   function altSvg() { return lastCenterEl && lastCenterEl.querySelector('#gr-vt-svg, #gr-mk-svg'); }
 
-  // 선택: 선택한 노드와 이어진 엣지와 노드만 원래대로, 나머지는 흐리게(종형 상자 선택은 흐리지 않음)
+  // 선택: 선택한 노드와 연결한 엣지와 노드만 원래대로, 나머지는 흐리게(종형 상자 선택은 흐리지 않음)
   function applyAltState() {
     const svg = altSvg();
     if (!svg) return;
     const g = ensureGraph();
     svg.querySelectorAll('.is-sel, .is-keep, .is-esel').forEach(x => x.classList.remove('is-sel', 'is-keep', 'is-esel'));
+    let dim = false;
+    if (state.selCat) {
+      const catEl = svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`);
+      if (catEl) {
+        catEl.classList.add('is-sel', 'is-keep');
+        dim = true;
+        const keep = new Set([state.selCat]);
+        svg.querySelectorAll('.gr-mc').forEach(e => {
+          if (e.dataset.grT === state.selCat) {
+            e.classList.add('is-keep', 'is-esel');
+            keep.add(e.dataset.grS);
+          }
+        });
+        svg.querySelectorAll('.gr-me').forEach(e => {
+          if (keep.has(e.dataset.grT)) {
+            e.classList.add('is-keep');
+            keep.add(e.dataset.grS);
+          }
+        });
+        svg.querySelectorAll('[data-gr-id]').forEach(x => { if (keep.has(x.dataset.grId)) x.classList.add('is-keep'); });
+        svg.querySelectorAll('[data-gr-for]').forEach(x => { if (keep.has(x.dataset.grFor)) x.classList.add('is-keep'); });
+      }
+    }
     const selId = state.selNode != null && g.N[state.selNode] ? g.N[state.selNode].id : null;
     const el = selId ? svg.querySelector(`[data-gr-id="${CSS.escape(selId)}"]`) : null;
-    let dim = false;
     if (el) {
       el.classList.add('is-sel', 'is-keep');
       if (!el.classList.contains('gr-vbox')) {
         dim = true;
         const keep = new Set([selId]);
         svg.querySelectorAll('.gr-e').forEach(e => { if (e.dataset.grS === selId || e.dataset.grT === selId) { e.classList.add('is-keep'); keep.add(e.dataset.grS); keep.add(e.dataset.grT); } });
-        // 시장 동향: 회사를 고르면 그 회사 소식의 분류까지 남긴다
+        // 시장 동향: 회사를 선택하면 그 회사 동향의 분류까지 남긴다
         svg.querySelectorAll('.gr-mc').forEach(e => { if (keep.has(e.dataset.grS) && !e.classList.contains('is-keep')) { e.classList.add('is-keep'); keep.add(e.dataset.grT); } });
         svg.querySelectorAll('[data-gr-id]').forEach(x => { if (keep.has(x.dataset.grId)) x.classList.add('is-keep'); });
         svg.querySelectorAll('[data-gr-for]').forEach(x => { if (keep.has(x.dataset.grFor)) x.classList.add('is-keep'); });
@@ -4373,26 +4469,59 @@
   function altActivate(el) {
     const g = ensureGraph();
     if (!el) {
-      if (App.state.sel.graph != null) App.unselect({ restoreFocus: false });
+      if (App.state.sel.graph != null || state.selNode != null || state.selEdge != null || state.selCat) App.unselect({ restoreFocus: false });
       return;
     }
     if (el.dataset.grMore != null) el = altSvg().querySelector(`[data-gr-idx="${el.dataset.grForIdx}"]`) || el;
-    if (el.dataset.grIdx != null) {
-      const ni = +el.dataset.grIdx;
-      state.selNode = ni;
+    if (el.dataset.grMkc != null) {
+      const cat = el.dataset.grMkc;
+      const catId = 'MKC:' + cat;
+      if (state.selCat === catId && App.state.sel.graph === 'mkc:' + cat) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selCat = catId;
+      state.selNode = null;
       state.selEdge = null;
       net.focusKey = net.selFk = fkOf(el);
-      App.select('n:' + g.N[ni].id, { animate: true, focus: false });
+      App.select('mkc:' + cat, { animate: true, focus: false });
+      applyAltState();
+      return;
+    }
+    if (el.dataset.grIdx != null) {
+      const ni = +el.dataset.grIdx;
+      const key = 'n:' + g.N[ni].id;
+      if (state.selNode === ni && App.state.sel.graph === key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selNode = ni;
+      state.selCat = null;
+      state.selEdge = null;
+      net.focusKey = net.selFk = fkOf(el);
+      App.select(key, { animate: true, focus: false });
       applyAltState();
     } else if (el.dataset.grE != null) {
-      state.selEdge = 'e:' + el.dataset.grE;
+      const ek = 'e:' + el.dataset.grE;
+      const key = 'edge:' + ek;
+      if (state.selEdge === ek && App.state.sel.graph === key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      state.selEdge = ek;
       state.selNode = null;
-      App.select('edge:e:' + el.dataset.grE, { animate: true, focus: false });
+      state.selCat = null;
+      App.select(key, { animate: true, focus: false });
       applyAltState();
     }
   }
   function altClick(e) {
-    const el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-more], .gr-e[data-gr-e]');
+    let el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-mkc], [data-gr-more], .gr-e[data-gr-e]');
+    if (el && el.tagName && el.tagName.toLowerCase() === 'text' && el.dataset.grMkc != null) {
+      const svg = altSvg();
+      const node = svg && svg.querySelector(`.gr-mk-c[data-gr-mkc="${CSS.escape(el.dataset.grMkc)}"]`);
+      if (node) el = node;
+    }
     altActivate(el || null);
   }
 
@@ -4486,6 +4615,7 @@
     state.selNode = target;
     state.focusNode = target;
     state.selEdge = null;
+    state.selCat = null;
     if (lastLeftEl) renderLeftZone(lastLeftEl);
     rerenderGraph(fromNet);
     if (target != null) App.select('n:' + g.N[target].id, { animate: true, focus: false });
@@ -4667,6 +4797,7 @@
       state.nf = nfb.dataset.grNf;
       syncLeftActive();
       rerenderGraph(false);
+      if (state.selCat) App.select('mkc:' + state.selCat.slice(4), { animate: false, push: false, focus: false });
       return;
     }
     const gst = e.target.closest && e.target.closest('[data-gr-go-std]');
@@ -4735,13 +4866,7 @@
     if (act) {
       e.stopPropagation();
       if (act.dataset.grAct === 'undo') {
-        const prev = undoStack.pop();
-        if (!prev) return;
-        restoreStateSnap(prev);
-        if (state.preset === 'cover') syncCoverTrail();
-        else if (trail.length > 1) trail.pop();
-        rerenderGraph(true);
-        reselectFromState();
+        stepBack('any');
       } else if (act.dataset.grAct === 'reset') {
         // 초기화는 선택과 탐색 경로와 함께 켜 둔 필터도 푼다(시장 동향 보기가 필터를 이번 주차로 되돌리는 것과 같게)
         state.filter = null;
@@ -4863,35 +4988,96 @@
     }
   });
 
-  App.on('select', (tabId) => {
+  function peekUndoObj() {
+    if (!undoStack.length) return null;
+    try { return JSON.parse(undoStack[undoStack.length - 1]); } catch (e) { return null; }
+  }
+  function canStepBack(scope) {
+    const prev = peekUndoObj();
+    if (!prev) return false;
+    const isViewChange = prev.preset !== state.preset || prev.varIdx !== state.varIdx;
+    if (scope === 'viewChange') return isViewChange;
+    if (scope === 'sel') {
+      if (isViewChange) return true;
+      return prev.selStd != null || prev.selGroup != null || prev.selNode != null || prev.selEdge != null || prev.selCat != null;
+    }
+    return true;
+  }
+  function stepBack(scope) {
+    if (!canStepBack(scope)) return false;
+    const prev = undoStack.pop();
+    if (!prev) return false;
+    const prevPreset = state.preset;
+    restoreStateSnap(prev);
+    if (state.preset === 'cover') syncCoverTrail();
+    else if (trail.length > 1) trail.pop();
+    if (lastLeftEl && state.preset !== prevPreset) renderLeftZone(lastLeftEl);
+    else syncLeftActive();
+    rerenderGraph(true);
+    reselectFromState();
+    return true;
+  }
+  function syncUndoOnNavBack(restoredKey) {
+    const prev = peekUndoObj();
+    if (!prev || prev.preset !== state.preset || prev.varIdx !== state.varIdx) return;
+    const g = ensureGraph();
+    const matchKey = prev.selEdge ? ('edge:' + prev.selEdge)
+      : prev.selCat ? ('mkc:' + prev.selCat.slice(4))
+      : prev.selStd != null && g.N[prev.selStd] ? ('n:' + g.N[prev.selStd].id)
+      : prev.selGroup ? ('grp:' + prev.selGroup)
+      : prev.selNode != null && g.N[prev.selNode] ? ('n:' + g.N[prev.selNode].id)
+      : null;
+    if (matchKey === restoredKey) {
+      undoStack.pop();
+      syncLeftActive();
+    }
+  }
+
+  App.on('select', (tabId, key) => {
     if (tabId !== 'graph') return;
-    if (App.state.sel.graph == null && state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
-      const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
-      const fk = net.selFk || net.focusKey;
-      net.selFk = null;
-      const ae = document.activeElement;
-      const hadFocus = !ae || ae === document.body || (svg && svg.contains(ae));
-      clearSel();
-      dropSelTrail();
-      applyNetState();
-      refreshTrail();
-      // Esc 로 풀면 포커스는 선택했던 노드로 돌아간다(4.7)
-      const el = svg && fk && svg.querySelector(`[data-gr-fk="${CSS.escape(fk)}"]`);
-      if (el && hadFocus) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+    if (key == null) {
+      if (state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
+        const svg = lastCenterEl && lastCenterEl.querySelector('#gr-net-svg');
+        const fk = net.selFk || net.focusKey;
+        net.selFk = null;
+        const ae = document.activeElement;
+        const hadFocus = !ae || ae === document.body || (svg && svg.contains(ae));
+        clearSel();
+        dropSelTrail();
+        applyNetState();
+        refreshTrail();
+        // Esc 로 풀면 포커스는 선택했던 노드로 돌아간다(4.7)
+        const el = svg && fk && svg.querySelector(`[data-gr-fk="${CSS.escape(fk)}"]`);
+        if (el && hadFocus) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+        return;
+      }
+      if (state.selNode != null || state.selEdge != null || state.selCat) {
+        const prevIdx = state.selNode;
+        const prevCat = state.selCat;
+        state.selNode = null;
+        state.selEdge = null;
+        state.selCat = null;
+        applyAltState();
+        if (prevIdx != null && altSvg()) restoreGraphNodeFocus(prevIdx);
+        else if (prevCat && altSvg()) {
+          const el = altSvg().querySelector(`[data-gr-id="${CSS.escape(prevCat)}"]`);
+          if (el) { setRoving(altSvg(), el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
+        }
+      }
       return;
     }
-    if (App.state.sel.graph == null && (state.selNode != null || state.selEdge != null)) {
-      const prevIdx = state.selNode;
-      state.selNode = null;
-      state.selEdge = null;
+    if (state.preset === 'cover') {
+      applyNetState();
+      if (state.selStd != null || state.selGroup) syncCoverTrail();
+      refreshTrail();
+    } else {
       applyAltState();
-      if (prevIdx != null && altSvg()) restoreGraphNodeFocus(prevIdx);
     }
   });
   App.on('resize', () => {
     if (App.state.tab !== 'graph' || !lastCenterEl) return;
     if (state.preset !== 'cover') { rerenderGraph(false); return; }
-    // 브라우저 리사이즈는 150ms 뒤 한 번 다시 계산하고 트랜지션 없이 바꾼다(3.1)
+    // 브라우저 리사이즈는 150ms 뒤 한 번 다시 계산하고 트랜지션 없이 변경한다(3.1)
     clearTimeout(net.resizeT);
     net.resizeT = setTimeout(() => { if (App.state.tab === 'graph') rerenderGraph(false); }, 150);
   });
@@ -4901,6 +5087,7 @@
   function path() {
     const base = [App.TAB_NAME.graph];
     if (trail.length > 1) base.push(trail[trail.length - 1].label);
+    else if (state.preset === 'news' && state.selCat) base.push(App.label(state.selCat.slice(4)));
     return base;
   }
 
@@ -4924,6 +5111,9 @@
     focus,
     path,
     copySummary,
+    canStepBack,
+    stepBack,
+    syncUndoOnNavBack,
     noSelLink: true,
   });
 })();

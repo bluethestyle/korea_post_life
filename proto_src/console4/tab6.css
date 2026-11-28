@@ -295,9 +295,13 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-mk-o.is-cmp .gr-v-c{fill:var(--panel-t);stroke-width:4}
 .gr-mk-o.is-ours .gr-v-c{stroke:var(--gold-line)}
 .gr-mk-c .gr-v-c{fill:var(--panel-t);stroke:var(--ink-0);stroke-width:2}
-.gr-alt-svg .gr-mk-c{cursor:default}
-.gr-mc{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 2;pointer-events:none;transition:opacity 220ms var(--ease-in)}
+.gr-alt-svg .gr-mk-c{cursor:pointer}
+.gr-mk-svg .gr-tx[data-gr-lb="cat"]{cursor:pointer;pointer-events:auto}
+.gr-mk-svg .gr-mk-c.is-sel .gr-v-c{fill:var(--red)!important;stroke:var(--red);stroke-width:2.2px}
+.gr-mc{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 2;pointer-events:none;transition:opacity 220ms var(--ease-in),stroke 160ms var(--ease-in)}
 .gr-alt-svg.is-selm .gr-mc:not(.is-keep){opacity:.3}
+.gr-mk-svg.is-selm .gr-mc.is-keep,.gr-mk-svg .gr-mc.is-esel{stroke:var(--red);stroke-opacity:.92;stroke-width:1.7px;opacity:1}
+.gr-mk-svg.is-selm .gr-me.is-keep{stroke:var(--ink-0);stroke-opacity:.88;stroke-width:1.5px;opacity:1}
 @media (max-width:999px){.gr-left-more,.gr-mk-note{display:none!important}}
 /* 2차 개선: 담보 선택 펼침과 선택 표시 */
 /* 담보 선택: 보유 회사마다 요약 노드 하나, 앵커와 요약 노드와 담보를 잇는 굵은 선은 선택 강조(빨강) */
