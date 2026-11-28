@@ -124,6 +124,10 @@
     evKickerPick: '상세와 근거',
     evPanelName: '상세와 근거',
     evCloseAria: '상세 닫기',
+    evBackPrev: '이전 선택',
+    evBackClear: '선택 해제',
+    evBackList: '목록으로',
+    evBackTalk: `${TERM.talk}로`,
     evMoreBtn: '아래 내용 더 보기',
     zlSecTitle: '섹션 이동',
     footNoticeHead: '유의사항.',
@@ -871,6 +875,10 @@
     grMkCatNode: '동향 분류',
     grMkCatEdge: '분류',
     grMkCatTipTpl: '{cat}, {n}건',
+    grMkCatOrgCntTpl: '관련 회사 {n}개사',
+    grMkCatByOrgHead: '회사별 건수',
+    grMkCatListHeadTpl: '시장 동향 목록 ({n}건)',
+    grMkCatEmpty: '현재 필터 조건에 해당하는 시장 동향이 없습니다.',
     grMkCmpNote: '굵은 테두리: 현재 비교 대상 타사(비교 대상이 아닌 회사의 동향도 함께 표시)',
     grLgOursOrg: '우체국(당사)',
     grNewsNoneWeek: '이번 주차 동향 없음',
@@ -1506,7 +1514,51 @@
     };
   }
 
+  const navStack = [];
+  const NAV_MAX = 40;
+  let inNavRestore = false;
+
+  function snapNavState() {
+    return {
+      tab: st.tab,
+      grp: { ...st.grp },
+      sel: { ...st.sel },
+      sub: { ...st.sub },
+    };
+  }
+  function sameNavSnap(a, b) {
+    if (!a || !b || a.tab !== b.tab) return false;
+    return JSON.stringify(a.grp) === JSON.stringify(b.grp)
+      && JSON.stringify(a.sel) === JSON.stringify(b.sel)
+      && JSON.stringify(a.sub) === JSON.stringify(b.sub);
+  }
+  function pushNavSnap(snap) {
+    if (!booted || inNavRestore || inPop) return;
+    const s = snap || snapNavState();
+    if (navStack.length && sameNavSnap(navStack[navStack.length - 1], s)) return;
+    navStack.push(s);
+    if (navStack.length > NAV_MAX) navStack.shift();
+  }
+  function peekInTabPrevSel() {
+    if (st.tab === 'brief' || st.sel[st.tab] == null) return null;
+    const cur = snapNavState();
+    for (let i = navStack.length - 1; i >= 0; i--) {
+      const s = navStack[i];
+      if (s.tab !== st.tab) return null;
+      if (sameNavSnap(s, cur)) continue;
+      const pk = s.sel[st.tab];
+      if (pk != null && pk !== st.sel[st.tab]) return { idx: i, snap: s };
+      return null;
+    }
+    return null;
+  }
+  function tabCanStepBack(scope) {
+    const t = tabs[st.tab];
+    return !!(t && typeof t.canStepBack === 'function' && t.canStepBack(scope));
+  }
+
   function set(patch, opts = {}) {
+    const prevNav = ('tab' in patch && patch.tab !== st.tab && opts.push !== false && opts.recordNav !== false) ? snapNavState() : null;
     const changed = new Set();
     for (const [k, v] of Object.entries(patch)) {
       if (!(k in st)) continue;
@@ -1514,6 +1566,7 @@
       if (JSON.stringify(st[k]) !== JSON.stringify(v)) { st[k] = v; changed.add(k); }
     }
     if (!changed.size) return;
+    if (prevNav && changed.has('tab')) pushNavSnap(prevNav);
     if (changed.has('since') && st.since == null && st.surg) { st.surg = false; changed.add('surg'); }
     if (changed.has('skin')) applySkin();
     if (changed.has('motion')) applyMotion();
@@ -2808,7 +2861,7 @@
     if (!box) return;
     const curC = c || ctx();
     const btns = [];
-    if (st.tab !== 'brief') {
+    if (st.tab !== 'brief' || navStack.length > 0) {
       btns.push(btn(cp('actBack'), { sm: true, ghost: true, icon: 'chevL', attrs: 'id="act-back" data-layer-up="1"' }));
     }
     const t = tabs[st.tab];
@@ -3171,13 +3224,18 @@
       backBtn.hidden = true;
       return;
     }
-    const lbl = zr._backLabel || (mode() === 'sheet' ? '목록으로' : '');
-    if (lbl) {
-      backBtn.textContent = lbl;
-      backBtn.hidden = false;
+    let lbl = '';
+    if (peekInTabPrevSel() || tabCanStepBack('sel')) {
+      lbl = cp('evBackPrev');
+    } else if (mode() === 'sheet') {
+      lbl = cp('evBackList');
+    } else if (st.tab === 'insight') {
+      lbl = cp('evBackTalk');
     } else {
-      backBtn.hidden = true;
+      lbl = cp('evBackClear');
     }
+    backBtn.textContent = lbl;
+    backBtn.hidden = false;
   }
 
   function syncRightScrollCue() {
@@ -3883,6 +3941,7 @@
     if (same && o.toggleOff) return unselect(o);
     const preSheetY = (mode() === 'sheet' && !EV.open && overlaySavedY === null) ? window.scrollY : null;
     const prevBox = (!same && o.animate !== false) ? measureSelBox(st.tab) : null;
+    if (!same && o.push !== false && o.recordNav !== false) pushNavSnap(snapNavState());
     st.sel[st.tab] = String(key);
     if (o.push !== false && booted && !same) pushHistory(new Set(['pick']));
     const curC = ctx();
@@ -3901,6 +3960,7 @@
     placeGuides();
     requestAnimationFrame(() => updateSelLink(o.animate !== false && !same));
     emit('select', st.tab, String(key));
+    syncEvBackBtn();
   }
 
   function unselect(o = {}) {
@@ -3908,6 +3968,10 @@
     const had = prevKey != null;
     delete st.sel[st.tab];
     delete st.sub[st.tab];
+    const curGrp = st.grp[st.tab] || '';
+    while (navStack.length && navStack[navStack.length - 1].tab === st.tab && (navStack[navStack.length - 1].grp[st.tab] || '') === curGrp) {
+      navStack.pop();
+    }
     hideSelGlide();
     if (o.push !== false && booted && had) pushHistory(new Set(['pick']));
     const curC = ctx();
@@ -3928,6 +3992,7 @@
   function setGroup(grpVal, o = {}) {
     const id = st.tab;
     if (id === 'brief') return;
+    const prevNav = (o.push !== false && o.recordNav !== false) ? snapNavState() : null;
     const next = grpVal == null ? '' : String(grpVal);
     if ((st.grp[id] || '') === next) {
       if (o.toggleOff && next !== '') st.grp[id] = '';
@@ -3935,6 +4000,7 @@
     } else {
       st.grp[id] = next;
     }
+    if (prevNav) pushNavSnap(prevNav);
     if (o.clearSel !== false) delete st.sel[id];
     if (o.push !== false && booted) pushHistory(new Set(['grp']));
     renderActiveScreen(ctx(), 'grp');
@@ -3942,6 +4008,66 @@
       const btnEl = $(`#z-left [data-zl="${CSS.escape(String(o.focusKey))}"]`);
       if (btnEl) { try { btnEl.focus({ preventScroll: true }); } catch (e) { /* */ } }
     }
+  }
+
+  function restoreNavSnap(snap, opts = {}) {
+    if (!snap) return false;
+    inNavRestore = true;
+    try {
+      const prevTab = st.tab;
+      const prevGrp = st.grp[st.tab] || '';
+      st.grp = { ...snap.grp };
+      st.sel = { ...snap.sel };
+      st.sub = { ...snap.sub };
+      if (snap.tab !== prevTab) {
+        st.tab = snap.tab;
+        if (booted) pushHistory(new Set(['tab']));
+        showTab(st.tab, { preserveScroll: true, scroll: false });
+      } else if ((st.grp[st.tab] || '') !== prevGrp) {
+        if (booted) pushHistory(new Set(['grp']));
+        renderActiveScreen(ctx(), 'grp');
+      } else {
+        if (booted) pushHistory(new Set(['pick']));
+        const curC = ctx();
+        applySelectionState(opts.animate !== false, curC);
+        const key = st.sel[st.tab];
+        if (key != null && mode() === 'sheet') openEv();
+        emit('select', st.tab, key != null ? String(key) : null);
+      }
+      renderActBar(ctx());
+      syncEvBackBtn();
+      return true;
+    } finally {
+      inNavRestore = false;
+    }
+  }
+
+  function evBackStep() {
+    const t = tabs[st.tab];
+    if (tabCanStepBack('viewChange')) {
+      if (t && typeof t.stepBack === 'function' && t.stepBack('viewChange')) {
+        if (navStack.length && navStack[navStack.length - 1].tab === st.tab) navStack.pop();
+        syncEvBackBtn();
+        return true;
+      }
+    }
+    const prev = peekInTabPrevSel();
+    if (prev) {
+      navStack.length = prev.idx;
+      if (t && typeof t.syncUndoOnNavBack === 'function') {
+        try { t.syncUndoOnNavBack(prev.snap.sel[st.tab]); } catch (e) { /* */ }
+      }
+      restoreNavSnap(prev.snap, { animate: true });
+      return true;
+    }
+    if (tabCanStepBack('sel')) {
+      if (t && typeof t.stepBack === 'function' && t.stepBack('sel')) {
+        syncEvBackBtn();
+        return true;
+      }
+    }
+    unselect({ restoreFocus: true });
+    return true;
   }
 
   function returnToHome(fromTab) {
@@ -3962,6 +4088,16 @@
     if (bx && bx._dmAnim) { bx._dmAnim.cancel(); bx._dmAnim = null; }
     if (m) m._closing = false;
   }
+  const SCROLL_RESET_SEL = '.gt-scroll, .cv-tw, .cv-pd-t, .mk-pane-scroll, .dm-tbl-x, [data-scroll-reset]';
+  function resetScrollTree(root) {
+    if (!root) return;
+    root.scrollTop = 0;
+    root.scrollLeft = 0;
+    $$(SCROLL_RESET_SEL, root).forEach(el => {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    });
+  }
   function openModal(spec) {
     const m = $('#data-modal');
     if (!m || !spec) return;
@@ -3978,8 +4114,8 @@
     modalTrigger = spec.trigger || document.activeElement || null;
     modalRefreshFn = typeof spec.render === 'function' ? spec.render : null;
     const content = modalRefreshFn ? modalRefreshFn(ctx()) : spec;
-    fillModal(content);
     m.hidden = false;
+    fillModal(content);
     const { dur, easing } = panelTiming(true);
     if (dur > 0) {
       const sc = $('.dm-scrim', m);
@@ -4007,10 +4143,24 @@
     const body = $('#dm-body', m);
     body.innerHTML = typeof content.html === 'string' ? content.html : '';
     if (content.html && typeof content.html !== 'string') body.appendChild(content.html);
-    body.scrollTop = 0;
+    resetScrollTree(body);
     if (typeof content.after === 'function') {
       try { content.after(body, ctx()); } catch (e) { console.error(e); }
     }
+    if (typeof window.__syncModalTables === 'function') {
+      try { window.__syncModalTables(body); } catch (e) { console.error(e); }
+    }
+    resetScrollTree(body);
+    requestAnimationFrame(() => {
+      const dm = $('#data-modal');
+      if (!dm || dm.hidden || dm._closing) return;
+      const b = $('#dm-body', dm);
+      if (!b) return;
+      if (typeof window.__syncModalTables === 'function') {
+        try { window.__syncModalTables(b); } catch (e) { console.error(e); }
+      }
+      resetScrollTree(b);
+    });
   }
   function refreshModalIfOpen() {
     const m = $('#data-modal');
@@ -4022,6 +4172,7 @@
     if (!m || m.hidden) return false;
     if (m._closing && !immediate) return true;
     modalRefreshFn = null;
+    resetScrollTree($('#dm-body', m));
     const prev = modalTrigger;
     modalTrigger = null;
     if (restoreFocus && prev && document.contains(prev)) {
@@ -4046,7 +4197,9 @@
         if (token !== modalAnimToken) return;
         cancelModalAnims(m);
         m.hidden = true;
-        $('#dm-body', m).innerHTML = '';
+        const dmBody = $('#dm-body', m);
+        resetScrollTree(dmBody);
+        dmBody.innerHTML = '';
         restoreOverlayScroll();
       };
       return true;
@@ -4054,7 +4207,9 @@
     modalAnimToken++;
     cancelModalAnims(m);
     m.hidden = true;
-    $('#dm-body', m).innerHTML = '';
+    const dmBody = $('#dm-body', m);
+    resetScrollTree(dmBody);
+    dmBody.innerHTML = '';
     restoreOverlayScroll();
     return true;
   }
@@ -4104,20 +4259,51 @@
     }
   }
 
-  function stepUp() {
+  function stepUp(opts = {}) {
     if (closeActMenu()) { const mb = $('#act-menu-btn'); if (mb) { try { mb.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (closeHelp(true)) return true;
     if (closeModal(true)) return true;
     if (condOpen) { setCondOpen(false); const b = $('#cond-sum'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (scopeOpen) { setScopeOpen(false); const b = $('#scope-tgl'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
+    if (st.tab !== 'brief') {
+      const t = tabs[st.tab];
+      if (tabCanStepBack('viewChange')) {
+        if (t && typeof t.stepBack === 'function' && t.stepBack('viewChange')) {
+          if (navStack.length && navStack[navStack.length - 1].tab === st.tab) navStack.pop();
+          syncEvBackBtn();
+          return true;
+        }
+      }
+      const prevSel = peekInTabPrevSel();
+      if (prevSel && !opts.clearSelectionOnly) {
+        navStack.length = prevSel.idx;
+        if (t && typeof t.syncUndoOnNavBack === 'function') {
+          try { t.syncUndoOnNavBack(prevSel.snap.sel[st.tab]); } catch (e) { /* */ }
+        }
+        restoreNavSnap(prevSel.snap, { animate: true });
+        return true;
+      }
+    }
     if (EV.open && mode() === 'sheet') { unselect({ restoreFocus: true }); return true; }
     if (st.sel[st.tab] != null) { unselect({ restoreFocus: true }); return true; }
+    if (st.tab !== 'brief' && tabCanStepBack('any')) {
+      const t = tabs[st.tab];
+      if (t && typeof t.stepBack === 'function' && t.stepBack('any')) return true;
+    }
     const curGrp = st.grp[st.tab];
     if (st.tab !== 'brief' && curGrp) {
-      setGroup('', { focusKey: '' });
+      setGroup('', { focusKey: '', recordNav: false });
       const firstZl = $('#z-left .zl-item');
       if (firstZl) { try { firstZl.focus({ preventScroll: true }); } catch (e) { /* */ } }
       return true;
+    }
+    const curSnap = snapNavState();
+    while (navStack.length) {
+      const snap = navStack.pop();
+      if (!sameNavSnap(snap, curSnap)) {
+        restoreNavSnap(snap, { animate: true });
+        return true;
+      }
     }
     if (st.tab !== 'brief') {
       returnToHome(st.tab);
@@ -4134,7 +4320,15 @@
     renderActiveScreen(ctx(new Set(['tab'])), 'tab');
     overlaySavedY = null;
     overlayPinY = null;
-    if (opts.scroll !== false && booted && innerWidth < 1280) scrollTo({ top: 0, behavior: 'auto' });
+    if (opts.scroll !== false && !opts.preserveScroll && booted) {
+      if (innerWidth >= 1000) {
+        ['#z-center', '#z-left', '#ev-body', '#home-panel'].forEach(sel => {
+          const el = $(sel);
+          if (el) { el.scrollTop = 0; el.scrollLeft = 0; }
+        });
+      }
+      if (innerWidth < 1280) scrollTo({ top: 0, behavior: 'auto' });
+    }
     emit('tab', id);
   }
 
@@ -4204,8 +4398,11 @@
     if (!TAB_IDS.includes(tabId)) tabId = TAB_BY_NAME[tabId] || tabId;
     if (!TAB_IDS.includes(tabId)) return;
     closeModal(false, true);
+    const prevNav = snapNavState();
+    const grpChanged = o.grp != null && st.grp[tabId] !== o.grp;
+    if (tabId !== st.tab || grpChanged) pushNavSnap(prevNav);
     if (o.grp != null) st.grp[tabId] = o.grp;
-    set({ tab: tabId });
+    set({ tab: tabId }, { recordNav: false });
     const nextBtn = $('#tab-' + tabId);
     if (nextBtn && !o.focus) { try { nextBtn.focus({ preventScroll: true }); } catch (e) { /* */ } }
     const t = tabs[tabId];
@@ -4394,7 +4591,12 @@
     helpAnimToken++;
     cancelHelpAnim(pop);
     pop.hidden = false;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     positionPop(pop, btnEl);
+    requestAnimationFrame(() => {
+      if (!pop.hidden && !pop._closing) { pop.scrollTop = 0; pop.scrollLeft = 0; }
+    });
     const { dur, easing } = panelTiming(true);
     if (dur > 0 && typeof pop.animate === 'function') {
       pop._popAnim = pop.animate([
@@ -4407,6 +4609,8 @@
     const pop = $('#help-pop');
     if (!pop || pop.hidden) return false;
     if (pop._closing && !immediate) return false;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     const prev = helpAnchor;
     helpAnchor = null;
     if (prev) {
@@ -4429,6 +4633,8 @@
         if (token !== helpAnimToken) return;
         cancelHelpAnim(pop);
         pop.hidden = true;
+        pop.scrollTop = 0;
+        pop.scrollLeft = 0;
         pop.classList.remove('is-leg', 'is-peer');
         pop.innerHTML = '';
       };
@@ -4437,6 +4643,8 @@
     helpAnimToken++;
     cancelHelpAnim(pop);
     pop.hidden = true;
+    pop.scrollTop = 0;
+    pop.scrollLeft = 0;
     pop.classList.remove('is-leg', 'is-peer');
     pop.innerHTML = '';
     return true;
@@ -5169,7 +5377,7 @@
     const p = e.target.closest('#z-center [data-pick]');
     if (p && !e.target.closest('.live')) {
       if (p.dataset.nodata === '1') { showHudTip(p); return; }
-      select(p.dataset.pick, { focus: true, toggleOff: p.dataset.toggle === '1' });
+      select(p.dataset.pick, { focus: true, toggleOff: p.dataset.toggle !== '0' });
       return;
     }
     const sr = e.target.closest('#z-center [data-scrub-row]');
@@ -5177,7 +5385,14 @@
       const cand = findScrubCandidate(sr, e.clientX);
       if (cand && cand.dataset.pick) {
         if (cand.dataset.nodata === '1') { showHudTip(cand); return; }
-        select(cand.dataset.pick, { focus: true, toggleOff: cand.dataset.toggle === '1' });
+        select(cand.dataset.pick, { focus: true, toggleOff: cand.dataset.toggle !== '0' });
+        return;
+      }
+    }
+    if (st.tab !== 'brief' && st.tab !== 'graph' && st.sel[st.tab] != null && e.target.closest('#z-center')) {
+      const interactive = e.target.closest('button, a, input, select, textarea, summary, details, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [data-pick], [data-scrub-row], [data-act], [data-go], [data-zl], [data-jump-sec], [data-path-idx], .tbl, .live');
+      if (!interactive) {
+        unselect({ restoreFocus: false });
       }
     }
   });
@@ -5249,7 +5464,7 @@
         closeModal(false, true);
         select(pk, { focus: true, reveal: true });
       } else {
-        select(trPick.dataset.pick, { focus: true });
+        select(trPick.dataset.pick, { focus: true, toggleOff: trPick.dataset.toggle !== '0' });
       }
       return;
     }
@@ -5354,7 +5569,7 @@
     });
     $('#ev-x').addEventListener('click', () => unselect({ restoreFocus: true }));
     const evBackBtn = $('#ev-back-btn');
-    if (evBackBtn) evBackBtn.addEventListener('click', () => unselect({ restoreFocus: true }));
+    if (evBackBtn) evBackBtn.addEventListener('click', () => evBackStep());
     const rtabsEl = $('#rtabs'), rtCueL = $('#rt-cue-l'), rtCueR = $('#rt-cue-r');
     if (rtabsEl) {
       rtabsEl.addEventListener('scroll', () => { syncRtabsCue(false); placeGuides(); }, { passive: true });
