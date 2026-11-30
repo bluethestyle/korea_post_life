@@ -27,6 +27,13 @@
 @media (max-width:1599px) and (min-width:1280px){
   .hm-stage{--hm-h:calc(100vh - 147px)}
 }
+/* 높이가 낮은 화면: 전체 높이의 하한(style.css, 폭 1600px 이상 760px, 그 아래 720px)에 맞춘다 */
+@media (min-width:1600px) and (max-height:759px){
+  .hm-stage{--hm-h:calc(760px - 166px)}
+}
+@media (max-width:1599px) and (min-width:1280px) and (max-height:719px){
+  .hm-stage{--hm-h:calc(720px - 147px)}
+}
 .hm-axis-wrap{position:relative;display:grid;grid-template-columns:1.44fr 1.04fr 1.02fr 0.98fr 0.76fr;
   align-items:stretch;border-bottom:2px solid var(--axis);padding-left:28px}
 .hm-ruler{height:124px;left:0;bottom:0}
