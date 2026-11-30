@@ -914,7 +914,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
         self.wait(3.20)
 
         # ===================================================================
-        # 8장: 지식그래프 담보 분석과 응대 화법
+        # 8장: 지식그래프 담보 분석과 비교 요약지
         # ===================================================================
         hl, hr, hb = self.switch_hud(
             fg_7c,
@@ -1469,7 +1469,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
         self.wait(3.00)
 
         # -------------------------------------------------------------------
-        # Beat 8C: 본부 영업 인사이트 가로형 데이터 콘솔(축소 없음) + 다크 A4 응대 화법 장표
+        # Beat 8C: 본부 영업 인사이트 가로형 데이터 콘솔(축소 없음) + 다크 A4 비교 요약지 장표
         # -------------------------------------------------------------------
         ins_cats = fact("sales_insight_categories")
         n_ins_cats = len(ins_cats)
@@ -1787,7 +1787,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             1.54,
             C_VIOLET,
             "cpu_decide",
-            "③ 비생성 확률 산정, 표준담보",
+            "③ 의사결정 모델 검증, 표준담보",
             (
                 f"{decide_model} 정형 확률 산정",
                 f"표준담보 {num(cov_use)}개 ({rel_kinds_str} 관계)",

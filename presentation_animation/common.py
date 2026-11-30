@@ -67,7 +67,7 @@ TERM: dict[str, str] = {
     "disc_range": "고지 범위",
     "base_cond": "기본 조건",
     "seg_status": "고객군별 가입 가능 현황",
-    "script_doc": "응대 화법",
+    "script_doc": "비교 요약지",
     "main_limit": "주계약 가입한도",
     "rider_limit": "특약 가입한도",
     "rel_cov": "관련 담보",
@@ -811,7 +811,7 @@ def make_npu_chip(
     label_mob: Mobject | None = None,
     z: int = 6,
 ) -> VGroup:
-    """회로 리드 핀과 내부 실리콘 다이 프레임을 갖춘 확률 산정 모델 칩."""
+    """회로 리드 핀과 내부 실리콘 다이 프레임을 갖춘 의사결정 모델 칩."""
     p = np.array(pos, dtype=float)
     pins = VGroup()
     for i in range(6):

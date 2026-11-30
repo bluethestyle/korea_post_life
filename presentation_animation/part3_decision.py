@@ -79,12 +79,12 @@ class Part3DecisionScene(PostLifeBaseScene):
         quota_fails = fact("decide_quota_failures_logged")
 
         # ===================================================================
-        # 5장: 확률 산정 모델의 원리와 단일 호출 아키텍처
+        # 5장: 의사결정 모델의 원리와 단일 호출 아키텍처
         # ===================================================================
         hl, hr, hb = self.make_hud(
             5,
-            f"확률 산정 모델 {decide_model}: 선택지 확률 반환 방식",
-            "확률 산정 모델은 텍스트를 생성하지 않고 지정된 선택지별 확률만 반환합니다",
+            f"의사결정 모델 {decide_model}: 선택지 확률 반환 방식",
+            "의사결정 모델은 텍스트를 생성하지 않고 지정된 선택지별 확률만 반환합니다",
         )
 
         # -------------------------------------------------------------------
@@ -128,7 +128,7 @@ class Part3DecisionScene(PostLifeBaseScene):
         dec_hdr_row = fit(
             VGroup(
                 pill(f"{rel_date} 출시", fg=C_CYAN, bg=C_PANEL_HI, border=C_CYAN, size=13.0, px=0.11, py=0.04),
-                txt(f"비생성 확률 산정 모델 {decide_model} (최대 {num(d_spec['items_per_call'])}문항 사양)", size=14.8, color=C_GOLD, bold=True, z=7),
+                txt(f"비생성 의사결정 모델 {decide_model} (최대 {num(d_spec['items_per_call'])}문항 사양)", size=14.8, color=C_GOLD, bold=True, z=7),
             ).arrange(RIGHT, buff=0.14),
             max_w=7.40,
         ).move_to([-2.26, -0.44, 0]).set_z_index(7)
@@ -162,7 +162,7 @@ class Part3DecisionScene(PostLifeBaseScene):
 
         # 우측 적용 파이프라인 스택
         use_hdr = fit(
-            pill(f"확률 산정 모델 적용 {num(len(d_uses))}개 영역", fg=C_GOLD, bg=C_PANEL_HI, border=C_GOLD_DEEP, size=14.8, z=8),
+            pill(f"의사결정 모델 적용 {num(len(d_uses))}개 영역", fg=C_GOLD, bg=C_PANEL_HI, border=C_GOLD_DEEP, size=14.8, z=8),
             max_w=4.16,
         ).move_to([4.20, 2.38, 0])
         use_specs = [

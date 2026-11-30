@@ -226,7 +226,7 @@ _ICON_SPECS: dict[str, list[tuple[str, Any, bool, float]]] = {
         ("segs", [((12, 9.5), (12, 14.2))], True, 0.0),
         ("circle", (12.0, 16.8, 0.55), True, 0.90),
     ],
-    # A4 응대 화법 브리프 장표
+    # A4 비교 요약지 브리프 장표
     "brief_sheet": [
         ("poly", [(5.5, 3), (15.5, 3), (19, 6.5), (19, 21), (5.5, 21)], False, 0.18),
         ("segs", [((5.5, 5.2), (17.5, 5.2))], True, 0.0),
@@ -388,7 +388,7 @@ def make_dark_a4_sheet(
     foot_s: str,
     z: int = 5,
 ) -> VGroup:
-    """전체 다크 테마와 조화를 이루는 세련된 다크 슬레이트, 골드 A4 응대 화법 장표 인포그래픽."""
+    """전체 다크 테마와 조화를 이루는 세련된 다크 슬레이트, 골드 A4 비교 요약지 장표 인포그래픽."""
     pt = np.array(center, dtype=float)
     x0, y0 = pt[0], pt[1]
     fold = min(w, h) * 0.11
