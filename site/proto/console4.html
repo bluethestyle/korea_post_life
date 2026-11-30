@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>우체국보험 상품-영업 분석</title>
+<title>보험상품 LENS ON</title>
 <style id="fonts">/* 시안 4에 심는 글꼴 (2026-11-20). 원본과 서브셋 방법은 fonts/sources.md 맨 끝 절, 고지 글은 fonts_v4_notice.txt.
    PLKo  = SUIT 400, 600 (한글 2,350자 + ASCII + 기호). 숫자와 영문도 들어 있다.
    PLNum = Saira Semi Condensed 400, 600 (ASCII + 기호). 숫자 열에 쓰고 font-variant-numeric: tabular-nums 를 켠다.
@@ -184,10 +184,33 @@ button{cursor:pointer}
 .tgl .tgl-ic{display:none;flex:none}
 
 .shell{position:relative;z-index:1;padding:6px var(--pad) 20px}
-.top-head{position:relative;z-index:12;display:grid;grid-template-columns:minmax(200px,auto) minmax(0,1fr) auto;align-items:center;gap:8px 24px;padding:4px 0 6px}
+.top-head{position:relative;z-index:12;display:grid;grid-template-columns:minmax(240px,auto) minmax(0,1fr) auto;align-items:center;gap:8px 24px;padding:4px 0 6px}
 .top-head:has(.th-act-wrap.is-open){z-index:32}
-.th-left{position:relative;z-index:1;min-width:0}
-.th-title{margin:2px 0 0;font:600 36px/1.12 var(--f-ko);color:var(--ink-0);letter-spacing:-.01em;word-break:keep-all}
+.th-left{position:relative;z-index:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.th-brand{display:flex;align-items:center;min-width:0}
+.brand-lockup{display:inline-flex;align-items:center;gap:10px;border:0;background:transparent;padding:0;margin:0;color:var(--ink-0);text-align:left;white-space:nowrap}
+.brand-lockup.is-link{cursor:pointer}
+.br-mark{width:36px;height:36px;flex:none;display:block;color:var(--ink-0);transition:transform 180ms var(--ease-in),color 180ms var(--ease-in)}
+.br-prism{fill:var(--gold);fill-opacity:.38;stroke:var(--gold-line)}
+.br-core{fill:var(--red)}
+.br-words{display:inline-flex;align-items:center}
+.br-ko{font:600 33px/1.06 var(--f-ko);color:var(--ink-0);letter-spacing:-.025em;transition:color 180ms var(--ease-in)}
+.br-en{font:600 36px/1 var(--f-num);color:var(--ink-0);letter-spacing:.045em;margin-left:8px;transition:color 180ms var(--ease-in)}
+.br-en::before,.br-on::before{content:attr(data-tx)}
+.br-on{display:inline-flex;align-items:center;justify-content:center;height:25px;padding:0 8px;margin-left:6px;
+  background:var(--red);color:#FFFFFF;font:600 18px/1 var(--f-num);letter-spacing:.06em;
+  border-top:2px solid rgba(255,255,255,.72);box-shadow:0 1px 0 rgba(0,0,0,.16)}
+:root[data-theme="dark"] .br-on{background:var(--red-deep)}
+.brand-lockup.is-link .br-mark{width:30px;height:30px}
+.brand-lockup.is-link .br-ko{font-size:27px}
+.brand-lockup.is-link .br-en{font-size:30px;margin-left:7px}
+.brand-lockup.is-link .br-on{height:22px;padding:0 7px;font-size:16.5px;margin-left:5px}
+.brand-lockup.is-link:hover .br-mark,.brand-lockup.is-link:focus-visible .br-mark{transform:scale(1.06);color:var(--red-ink)}
+.brand-lockup.is-link:hover .br-ko,.brand-lockup.is-link:hover .br-en{color:var(--red-ink)}
+.th-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:20px;min-width:0;max-width:100%}
+.th-title{margin:0;padding-left:9px;box-shadow:inset 3px 0 0 var(--red);font:600 16px/1.25 var(--f-ko);color:var(--ink-0);letter-spacing:-.01em;word-break:keep-all;white-space:nowrap;flex:none}
+.th-ttl-btn{border:0;background:transparent;padding:0;margin:0;font:inherit;color:var(--ink-1);text-decoration:underline;text-underline-offset:3px}
+.th-ttl-btn:hover{color:var(--red-ink)}
 .th-mid{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:0}
 .th-cond-line{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   padding:1px 0;background:transparent;font:600 13.5px/1.35 var(--f-ko);color:var(--ink-0)}
@@ -210,8 +233,17 @@ button{cursor:pointer}
   font:600 16px/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-0);letter-spacing:-.03em}
 .tht-val small{font-size:13px;font-weight:600;color:var(--ink-0);margin-left:0}
 @media (max-width:1599px){
-  .top-head{grid-template-columns:minmax(180px,410px) minmax(0,1fr) auto;gap:6px 14px;padding:2px 0 5px}
-  .th-title{font-size:29px}
+  .top-head{grid-template-columns:minmax(210px,410px) minmax(0,1fr) auto;gap:6px 14px;padding:2px 0 5px}
+  .brand-lockup{gap:8px}
+  .br-mark{width:30px;height:30px}
+  .br-ko{font-size:27px}
+  .br-en{font-size:29px;margin-left:6px}
+  .br-on{height:21px;padding:0 7px;font-size:16px;margin-left:5px}
+  .brand-lockup.is-link .br-mark{width:26px;height:26px}
+  .brand-lockup.is-link .br-ko{font-size:23px}
+  .brand-lockup.is-link .br-en{font-size:25px}
+  .brand-lockup.is-link .br-on{height:19px;padding:0 6px;font-size:14.5px}
+  .th-title{font-size:15px}
   .th-act-btns .btn.sm{padding:0 8px}
   .scope-tgl{padding:0 8px}
   .tht-ring{width:72px;height:72px}
@@ -219,10 +251,16 @@ button{cursor:pointer}
 }
 @media (min-width:1000px) and (min-aspect-ratio:1/1){
   .th-cond-btns{flex-wrap:nowrap;height:28px}
+  .th-sub{flex-wrap:nowrap;overflow:hidden}
 }
 @media (max-width:1279px) and (min-width:1000px) and (min-aspect-ratio:1/1){
-  .top-head{grid-template-columns:minmax(150px,290px) minmax(0,1fr) auto;gap:4px 10px}
-  .th-title{font-size:25px}
+  .top-head{grid-template-columns:minmax(180px,295px) minmax(0,1fr) auto;gap:4px 10px}
+  .brand-lockup,.brand-lockup.is-link{gap:7px}
+  .br-mark,.brand-lockup.is-link .br-mark{width:23px;height:23px}
+  .br-ko,.brand-lockup.is-link .br-ko{font-size:20px}
+  .br-en,.brand-lockup.is-link .br-en{font-size:22px;margin-left:5px}
+  .br-on,.brand-lockup.is-link .br-on{height:18px;padding:0 6px;font-size:13.5px;margin-left:4px}
+  .th-title{font-size:14px}
   .th-cond-btns{gap:5px}
   .th-act-btns{gap:4px}
   .th-act-btns .btn.sm{padding:0 7px}
@@ -247,7 +285,15 @@ button{cursor:pointer}
   .notice .tgl .tgl-tx{display:none}
   .notice .tgl .tgl-ic{display:block}
   .top-head{grid-template-columns:minmax(0,1fr);gap:4px;padding:2px 0 4px}
-  .th-title{font-size:23px}
+  .br-mark{width:28px;height:28px}
+  .br-ko{font-size:25px}
+  .br-en{font-size:27px;margin-left:6px}
+  .br-on{height:20px;padding:0 7px;font-size:15px;margin-left:5px}
+  .brand-lockup.is-link .br-mark{width:24px;height:24px}
+  .brand-lockup.is-link .br-ko{font-size:22px}
+  .brand-lockup.is-link .br-en{font-size:24px}
+  .brand-lockup.is-link .br-on{height:19px;padding:0 6px;font-size:14px}
+  .th-title{font-size:15px}
   .th-total{display:none!important}
   .lpath{flex-wrap:wrap;overflow:visible}
   .lpath .lp-cur{white-space:normal}
@@ -260,7 +306,15 @@ button{cursor:pointer}
   .scope-tgl,.th-act-menu-btn,.leg-btn{height:30px}
 }
 @media (max-width:640px){
-  .th-title{font-size:21px}
+  .br-mark{width:26px;height:26px}
+  .br-ko{font-size:23px}
+  .br-en{font-size:25px;margin-left:5px}
+  .br-on{height:19px;padding:0 6px;font-size:14px;margin-left:4px}
+  .brand-lockup.is-link .br-mark{width:22px;height:22px}
+  .brand-lockup.is-link .br-ko{font-size:20px}
+  .brand-lockup.is-link .br-en{font-size:22px}
+  .brand-lockup.is-link .br-on{height:18px;padding:0 6px;font-size:13.5px}
+  .th-title{font-size:14.5px}
   #th-act-sep{display:none}
   .th-cond-btns{gap:4px}
   .scope-tgl,.th-act-menu-btn{padding:0 7px;gap:3px}
@@ -956,7 +1010,8 @@ body.ev-open .toast{bottom:calc(var(--sheet-h) + 24px)}
 .view[hidden]{display:none}
 
 /* ---------- 11. 경로, 물음표(13px), 범례 및 비교 범위 팝오버(380px 에서도 19곳 2열 표시), 말풍선, 여는 화면 ---------- */
-.lpath{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:20px;font:600 13px/1.3 var(--f-ko);color:var(--ink-1)}
+.lpath{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:20px;min-width:0;font:600 13.5px/1.3 var(--f-ko);color:var(--ink-1)}
+.lpath[hidden]{display:none!important}
 .lpath .lp-b{flex:none;white-space:nowrap;border:0;background:transparent;padding:1px 0;font:600 13px/1.3 var(--f-ko);color:var(--ink-1);text-decoration:underline;text-underline-offset:3px}
 .lpath .lp-b:hover{color:var(--red-ink)}
 .lpath .lp-sep{flex:none;white-space:nowrap;color:var(--ink-2);font-weight:400}
@@ -2894,8 +2949,11 @@ button.gr-lg-it.is-filter.is-on{background:var(--slate);color:var(--on-slate);bo
   <section class="top-head" id="top-head">
     <div class="dots" aria-hidden="true"></div>
     <div class="th-left">
-      <nav class="lpath" id="lpath" aria-label="현재 위치"></nav>
-      <h1 class="th-title" id="th-title">전체 요약</h1>
+      <div class="th-brand" id="th-brand"></div>
+      <div class="th-sub" id="th-sub">
+        <h1 class="th-title" id="th-title">전체 요약</h1>
+        <nav class="lpath" id="lpath" aria-label="현재 위치" hidden></nav>
+      </div>
     </div>
     <div class="th-mid" id="th-mid"></div>
     <div class="th-total" id="th-total" hidden></div>
@@ -3019,7 +3077,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     return k && nm.startsWith(k) ? label(k) + nm.slice(k.length) : nm;
   }
   const TERM = {
-    app: '상품-영업 분석',
+    app: '보험상품 LENS ON',
     graph: '관계 그래프',
     seg: '고객군별 가입 가능 현황',
     segShort: '가입 가능 현황',
@@ -5917,32 +5975,77 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     }
   }
 
-  // ---------- 제목, 경로(#lpath), 상단 화면 단추(#th-act-btns) ----------
+  // ---------- 브랜드 로고(#th-brand), 제목(#th-title), 경로(#lpath), 상단 화면 단추(#th-act-btns) ----------
+  function brandEmblemSVG() {
+    return '<svg class="br-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">' +
+      '<path d="M3 10.5V3h7.5M25.5 3H33v7.5M33 25.5V33h-7.5M10.5 33H3v-7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square"/>' +
+      '<circle cx="18" cy="18" r="10.8" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+      '<path class="br-prism" d="M18 9.8L26.2 18 18 26.2 9.8 18Z" stroke-width="1.5"/>' +
+      '<circle class="br-core" cx="18" cy="18" r="3.3"/>' +
+      '<circle cx="14" cy="14" r="1.25" fill="currentColor" opacity=".62"/>' +
+      '</svg>';
+  }
+
+  function brandWordmarkHTML() {
+    const raw = cp('appTitle') || '';
+    const m = raw.match(/^(.*?)\s+(LENS)\s+(ON)$/i);
+    if (m) {
+      return `${brandEmblemSVG()}<span class="br-words"><span class="br-ko">${esc(m[1])}</span><span class="br-en" data-tx="${esc(m[2])}" aria-hidden="true"></span><span class="br-on" data-tx="${esc(m[3])}" aria-hidden="true"></span><span class="sr"> ${esc(m[2])} ${esc(m[3])}</span></span>`;
+    }
+    return `${brandEmblemSVG()}<span class="br-words"><span class="br-ko">${esc(raw)}</span></span>`;
+  }
+
   function syncHeaderAndPath(c) {
     const curC = c || ctx();
+    const brandBox = $('#th-brand');
+    const isHome = st.tab === 'brief';
+    if (brandBox) {
+      const mode = isHome ? 'home' : 'inner';
+      if (brandBox.dataset.mode !== mode) {
+        brandBox.dataset.mode = mode;
+        const appNm = cp('appTitle');
+        brandBox.innerHTML = isHome
+          ? `<div class="brand-lockup is-home" aria-label="${esc(appNm)}">${brandWordmarkHTML()}</div>`
+          : `<button type="button" class="brand-lockup is-link" data-path-idx="0" title="${esc(appNm)} (${esc(cp('homeTitle'))})">${brandWordmarkHTML()}</button>`;
+      }
+    }
     const ttl = $('#th-title');
-    if (ttl) ttl.textContent = TAB_NAME[st.tab] || cp('homeTitle');
     const nav = $('#lpath');
-    if (!nav) return;
-    if (st.tab === 'brief') {
-      nav.innerHTML = `<span class="lp-cur" title="${esc(cp('homePathRoot'))}">${esc(cp('homePathRoot'))}</span>`;
+    if (isHome) {
+      if (ttl) ttl.textContent = cp('homeTitle');
+      if (nav) { nav.innerHTML = ''; nav.hidden = true; }
       return;
     }
     const t = tabs[st.tab];
-    let parts = [cp('homePathRoot'), TAB_NAME[st.tab]];
+    let tabParts = [TAB_NAME[st.tab] || cp('homeTitle')];
     if (t && t.path) {
       try {
         const custom = t.path(curC);
-        if (Array.isArray(custom) && custom.length) parts = [cp('homePathRoot')].concat(custom);
+        if (Array.isArray(custom) && custom.length) tabParts = custom.slice();
       } catch (e) { console.error(e); }
     } else if (st.sel[st.tab] != null) {
       const evT = $('#ev-t') ? $('#ev-t').textContent : String(st.sel[st.tab]);
-      if (evT) parts.push(evT);
+      if (evT) tabParts.push(evT);
     }
-    nav.innerHTML = parts.map((label, idx) => {
-      const last = idx === parts.length - 1;
-      if (last) return `<span class="lp-cur" title="${esc(label)}">${esc(label)}</span>`;
-      return `<button type="button" class="lp-b" data-path-idx="${idx}">${esc(label)}</button><span class="lp-sep" aria-hidden="true">&gt;</span>`;
+    const headLabel = tabParts[0] || TAB_NAME[st.tab] || cp('homeTitle');
+    const subParts = tabParts.slice(1);
+    if (ttl) {
+      ttl.innerHTML = subParts.length
+        ? `<button type="button" class="th-ttl-btn" data-path-idx="1">${esc(headLabel)}</button>`
+        : esc(headLabel);
+    }
+    if (!nav) return;
+    if (!subParts.length) {
+      nav.innerHTML = '';
+      nav.hidden = true;
+      return;
+    }
+    nav.hidden = false;
+    nav.innerHTML = subParts.map((label, i) => {
+      const last = i === subParts.length - 1;
+      const sep = '<span class="lp-sep" aria-hidden="true">&gt;</span>';
+      if (last) return `${sep}<span class="lp-cur" title="${esc(label)}">${esc(label)}</span>`;
+      return `${sep}<button type="button" class="lp-b" data-path-idx="${i + 2}">${esc(label)}</button>`;
     }).join('');
   }
 
@@ -8412,6 +8515,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
       } else if (idx === 1) {
         if (st.sel[st.tab] != null) unselect({ restoreFocus: true });
         else if (st.grp[st.tab]) setGroup('', { focusKey: '' });
+      } else if (idx >= 2) {
+        if (st.sel[st.tab] != null) unselect({ restoreFocus: true });
       }
       return;
     }

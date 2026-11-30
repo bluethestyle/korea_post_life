@@ -247,7 +247,8 @@ class Frame:
                 f'{inner}{self.notes(s)}</section>')
 
     def header(self, s: dict, dark: bool = False) -> str:
-        return (f'<header class="hd"><p class="doc">{P.esc(self.ctx.deck.get("app_name", ""))}</p>'
+        app_nm = self.ctx.deck.get("app_name", "")
+        return (f'{brand_header_html(app_nm)}'
                 f'{P.chapter_bar(self.ctx, s["chapter"], dark)}</header>')
 
     def bands(self, s: dict) -> tuple[str, float]:
@@ -307,7 +308,7 @@ class Frame:
                        f'<p class="v">{self.ctx.t(m.get("v", ""), 24, f"meta[{i}].v")}</p></div>'
                        for i, m in enumerate(s.get("meta", [])))
         title = (f'<div class="cover-body"><p class="badge">{self.ctx.t(s.get("badge", d.get("badge", "")), 30, "badge")}</p>'
-                 f'<h1 class="cover-h1">{d.get("cover_title") or P.esc(d.get("app_name", ""))}</h1>'
+                 f'{brand_cover_h1_html(d)}'
                  + (f'<p class="cover-sub">{self.ctx.t(sub, 40, "subtitle")}</p>' if sub else "") +
                  f'<p class="cover-lead">{self.ctx.t(s["headline"], P.LIMITS["cover_lead"], "headline")}</p>'
                  + (f'<div class="cover-meta">{meta}</div>' if meta else "") + "</div>")
@@ -415,17 +416,57 @@ def digits_outside(slides: list[dict]) -> list[str]:
     return found
 
 
+BRAND_EMBLEM_SVG = (
+    '<svg class="dk-br-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">'
+    '<path d="M3 10.5V3h7.5M25.5 3H33v7.5M33 25.5V33h-7.5M10.5 33H3v-7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/>'
+    '<circle cx="18" cy="18" r="10.8" fill="none" stroke="currentColor" stroke-width="2"/>'
+    '<path class="dk-br-prism" d="M18 9.8L26.2 18 18 26.2 9.8 18Z" stroke-width="1.6"/>'
+    '<circle class="dk-br-core" cx="18" cy="18" r="3.4"/>'
+    '<circle cx="14" cy="14" r="1.3" fill="currentColor" opacity=".62"/>'
+    '</svg>'
+)
+
+
+def brand_header_html(app_name: str) -> str:
+    m = re.match(r"^(.*?)\s+(LENS)\s+(ON)$", app_name.strip(), re.I)
+    if m:
+        return (
+            f'<header class="hd"><p class="doc dk-brand-hd">{BRAND_EMBLEM_SVG}'
+            f'<span class="dk-br-ko">{P.esc(m.group(1))}</span>'
+            f'<span class="dk-br-en">{P.esc(m.group(2))}</span>'
+            f'<span class="dk-br-on">{P.esc(m.group(3))}</span></p>'
+        )
+    return f'<header class="hd"><p class="doc">{P.esc(app_name)}</p>'
+
+
+def brand_cover_h1_html(deck: dict) -> str:
+    app_name = str(deck.get("app_name", "")).strip()
+    m = re.match(r"^(.*?)\s+(LENS)\s+(ON)$", app_name, re.I)
+    if m:
+        return (
+            f'<h1 class="cover-h1 dk-brand-cover">{BRAND_EMBLEM_SVG}'
+            f'<span class="dk-cv-words">'
+            f'<span class="dk-cv-ko">{P.esc(m.group(1))}</span>'
+            f'<span class="dk-cv-row2"><span class="dk-cv-en">{P.esc(m.group(2))}</span>'
+            f'<span class="dk-cv-on">{P.esc(m.group(3))}</span></span>'
+            f'</span></h1>'
+        )
+    return f'<h1 class="cover-h1">{deck.get("cover_title") or P.esc(app_name)}</h1>'
+
+
 def font_faces(css_path: Path) -> str:
     css = css_path.read_text(encoding="utf-8")
     blocks = re.findall(r"@font-face\s*\{[^{}]*\}", css)
-    keep = [b for b in blocks if re.search(r'font-family:\s*"PLKo"', b)]
-    if not keep:
+    pl_ko = [b for b in blocks if re.search(r'font-family:\s*"PLKo"', b)]
+    pl_num = [b for b in blocks if re.search(r'font-family:\s*"PLNum"', b)]
+    if not pl_ko:
         raise SystemExit(f"PLKo @font-face 를 찾지 못했습니다: {css_path}")
-    return "\n".join(keep)
+    return "\n".join(pl_ko + pl_num)
 
 
 FONT_NOTICE = ("<!-- 글꼴: SUIT (Regular 400, SemiBold 600), Copyright (c) 2022, SUNN (http://sun.fo/suit), "
-               "with Reserved Font Name SUIT. SIL Open Font License 1.1 (https://openfontlicense.org). "
+               "with Reserved Font Name SUIT; Saira Semi Condensed (Regular 400, SemiBold 600), Copyright 2020 The Saira Project Authors. "
+               "SIL Open Font License 1.1 (https://openfontlicense.org). "
                "쓰는 글자만 남긴 서브셋이며, 글꼴 파일 안의 글꼴 이름은 \"PL Sub <원래 이름의 머리글자> <굵기>\" 꼴로 바꿨고 "
                "원래의 저작권과 라이선스 표기는 파일 안에 그대로 있다. -->")
 

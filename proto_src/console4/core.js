@@ -27,7 +27,7 @@
     return k && nm.startsWith(k) ? label(k) + nm.slice(k.length) : nm;
   }
   const TERM = {
-    app: '상품-영업 분석',
+    app: '보험상품 LENS ON',
     graph: '관계 그래프',
     seg: '고객군별 가입 가능 현황',
     segShort: '가입 가능 현황',
@@ -2925,32 +2925,77 @@
     }
   }
 
-  // ---------- 제목, 경로(#lpath), 상단 화면 단추(#th-act-btns) ----------
+  // ---------- 브랜드 로고(#th-brand), 제목(#th-title), 경로(#lpath), 상단 화면 단추(#th-act-btns) ----------
+  function brandEmblemSVG() {
+    return '<svg class="br-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">' +
+      '<path d="M3 10.5V3h7.5M25.5 3H33v7.5M33 25.5V33h-7.5M10.5 33H3v-7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square"/>' +
+      '<circle cx="18" cy="18" r="10.8" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+      '<path class="br-prism" d="M18 9.8L26.2 18 18 26.2 9.8 18Z" stroke-width="1.5"/>' +
+      '<circle class="br-core" cx="18" cy="18" r="3.3"/>' +
+      '<circle cx="14" cy="14" r="1.25" fill="currentColor" opacity=".62"/>' +
+      '</svg>';
+  }
+
+  function brandWordmarkHTML() {
+    const raw = cp('appTitle') || '';
+    const m = raw.match(/^(.*?)\s+(LENS)\s+(ON)$/i);
+    if (m) {
+      return `${brandEmblemSVG()}<span class="br-words"><span class="br-ko">${esc(m[1])}</span><span class="br-en" data-tx="${esc(m[2])}" aria-hidden="true"></span><span class="br-on" data-tx="${esc(m[3])}" aria-hidden="true"></span><span class="sr"> ${esc(m[2])} ${esc(m[3])}</span></span>`;
+    }
+    return `${brandEmblemSVG()}<span class="br-words"><span class="br-ko">${esc(raw)}</span></span>`;
+  }
+
   function syncHeaderAndPath(c) {
     const curC = c || ctx();
+    const brandBox = $('#th-brand');
+    const isHome = st.tab === 'brief';
+    if (brandBox) {
+      const mode = isHome ? 'home' : 'inner';
+      if (brandBox.dataset.mode !== mode) {
+        brandBox.dataset.mode = mode;
+        const appNm = cp('appTitle');
+        brandBox.innerHTML = isHome
+          ? `<div class="brand-lockup is-home" aria-label="${esc(appNm)}">${brandWordmarkHTML()}</div>`
+          : `<button type="button" class="brand-lockup is-link" data-path-idx="0" title="${esc(appNm)} (${esc(cp('homeTitle'))})">${brandWordmarkHTML()}</button>`;
+      }
+    }
     const ttl = $('#th-title');
-    if (ttl) ttl.textContent = TAB_NAME[st.tab] || cp('homeTitle');
     const nav = $('#lpath');
-    if (!nav) return;
-    if (st.tab === 'brief') {
-      nav.innerHTML = `<span class="lp-cur" title="${esc(cp('homePathRoot'))}">${esc(cp('homePathRoot'))}</span>`;
+    if (isHome) {
+      if (ttl) ttl.textContent = cp('homeTitle');
+      if (nav) { nav.innerHTML = ''; nav.hidden = true; }
       return;
     }
     const t = tabs[st.tab];
-    let parts = [cp('homePathRoot'), TAB_NAME[st.tab]];
+    let tabParts = [TAB_NAME[st.tab] || cp('homeTitle')];
     if (t && t.path) {
       try {
         const custom = t.path(curC);
-        if (Array.isArray(custom) && custom.length) parts = [cp('homePathRoot')].concat(custom);
+        if (Array.isArray(custom) && custom.length) tabParts = custom.slice();
       } catch (e) { console.error(e); }
     } else if (st.sel[st.tab] != null) {
       const evT = $('#ev-t') ? $('#ev-t').textContent : String(st.sel[st.tab]);
-      if (evT) parts.push(evT);
+      if (evT) tabParts.push(evT);
     }
-    nav.innerHTML = parts.map((label, idx) => {
-      const last = idx === parts.length - 1;
-      if (last) return `<span class="lp-cur" title="${esc(label)}">${esc(label)}</span>`;
-      return `<button type="button" class="lp-b" data-path-idx="${idx}">${esc(label)}</button><span class="lp-sep" aria-hidden="true">&gt;</span>`;
+    const headLabel = tabParts[0] || TAB_NAME[st.tab] || cp('homeTitle');
+    const subParts = tabParts.slice(1);
+    if (ttl) {
+      ttl.innerHTML = subParts.length
+        ? `<button type="button" class="th-ttl-btn" data-path-idx="1">${esc(headLabel)}</button>`
+        : esc(headLabel);
+    }
+    if (!nav) return;
+    if (!subParts.length) {
+      nav.innerHTML = '';
+      nav.hidden = true;
+      return;
+    }
+    nav.hidden = false;
+    nav.innerHTML = subParts.map((label, i) => {
+      const last = i === subParts.length - 1;
+      const sep = '<span class="lp-sep" aria-hidden="true">&gt;</span>';
+      if (last) return `${sep}<span class="lp-cur" title="${esc(label)}">${esc(label)}</span>`;
+      return `${sep}<button type="button" class="lp-b" data-path-idx="${i + 2}">${esc(label)}</button>`;
     }).join('');
   }
 
@@ -5420,6 +5465,8 @@
       } else if (idx === 1) {
         if (st.sel[st.tab] != null) unselect({ restoreFocus: true });
         else if (st.grp[st.tab]) setGroup('', { focusKey: '' });
+      } else if (idx >= 2) {
+        if (st.sel[st.tab] != null) unselect({ restoreFocus: true });
       }
       return;
     }

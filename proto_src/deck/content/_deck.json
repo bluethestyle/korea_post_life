@@ -1,9 +1,9 @@
 {
  "format": 2,
  "about": "개편 발표 덱 공통 설정 (본문 20장 + 시연 애니메이션 4장). 기존 우체국보험 디자인 시스템을 100% 유지하면서 실무자·비즈니스 친화 용어로 정돈하였다.",
- "app_name": "우체국보험 상품-영업 분석",
- "html_title": "우체국보험 상품-영업 분석 발표 자료",
- "cover_title": "우체국보험<br>상품-영업 분석",
+ "app_name": "보험상품 LENS ON",
+ "html_title": "보험상품 LENS ON 발표 자료",
+ "cover_title": "보험상품<br>LENS ON",
  "cover_subtitle": "AI 의사결정 모델 × 온톨로지(지식그래프) 기반 상품·영업 지원 도구",
  "badge": "AI 도구와 에이전트 활용 공모전 출품작",
  "closing_label": "핵심 요약",

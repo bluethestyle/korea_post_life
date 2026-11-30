@@ -2,8 +2,8 @@
  "format": "작품설명서 버전 2 내용 파일(평가기준 표시 없이 4쪽 이내로 줄인 판). 13쪽 판(content.json)과 같은 빌더(build.py)로 만든다: python proto_src/form/build.py --strict --content proto_src/form/content_v2.json. 문체는 개조식 문어체(명사구와 명사형 종결, 경어체 종결과 마침표 없음)다. 수치는 {{fact:}}, {{ref:}}, {{len:}}, {{asof:}}, {{name:}} 자리 표시로만 적고 사실 자료(presentation_animation/facts.json)에서 채운다. {{pg:블록id}}는 그 블록이 놓인 쪽 번호다. 절 번호는 pages 의 순서(1 개요, 2 활용 업무와 기존 방식 대비 변화, 3 사용 AI와 기술과 사용 방법, 4 신뢰 근거, 5 확장과 한계, 6 사용 실적)이고 layout 의 블록 id(p2.head 등)가 이 번호를 따른다. 평가기준은 심사위원이 판단할 일이라 자기 표시(평가기준별 근거 카드, 소제목 옆 알약, 꼬리말의 근거 알약)를 두지 않는다(show_criteria false). 성명과 소속부서는 이 파일에 적지 않는다(빌드할 때 identity 파일에서 읽는다). 이 문서에는 주소(URL)와 클릭 링크를 두지 않고, 제출할 때 함께 첨부하는 HTML 파일 이름(output.files)으로 안내한다. form 아래의 양식 원래 문구와 literal_digits 의 글자만 숫자를 직접 적을 수 있다.",
  "variant": "v2",
  "show_criteria": false,
- "html_title": "우체국보험 상품-영업 분석 작품설명서(버전 2)",
- "footer_name": "우체국보험 상품-영업 분석 | 작품설명서",
+ "html_title": "보험상품 LENS ON 작품설명서(버전 2)",
+ "footer_name": "보험상품 LENS ON | 작품설명서",
  "form": {
   "doc_title": "2026년 PoSID AI 공모전 왕중왕전 작품설명서",
   "head": ["항 목", "작 성 내 용"],
@@ -34,7 +34,7 @@
   "effect": "효과",
   "no_record": "실적 없음"
  },
- "title": {"main": "우체국보험 상품-영업 분석", "sub": "타사 공시 문서의 가입조건과 보장 내용을 AI로 추출해 한 화면에서 비교하는 도구"},
+ "title": {"main": "보험상품 LENS ON", "sub": "타사 공시 문서의 가입조건과 보장 내용을 AI로 추출해 한 화면에서 비교하는 도구"},
  "tools": {
   "lines": [
    {"label": "도구 내 AI 기능", "text": "Gemini API(Google): 공시 문서 추출, 추출값 검증과 담보 매핑의 확률 산정, 시장 동향 검색"},

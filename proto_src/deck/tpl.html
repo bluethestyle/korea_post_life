@@ -117,6 +117,19 @@ u.g { border-bottom: 3px solid var(--border-default); }
   border-bottom: 1px solid var(--border-default);
 }
 .hd .doc { font-size: 22px; font-weight: 700; color: var(--fg-muted); }
+.hd .dk-brand-hd { display: inline-flex; align-items: center; gap: 10px; color: var(--kp-ink); white-space: nowrap; }
+.dk-br-mark { display: block; flex: none; color: var(--kp-ink); }
+.dk-br-prism { fill: #d8cca0; fill-opacity: 0.48; stroke: #8a7d45; }
+.dk-br-core { fill: var(--kp-red); }
+.dk-brand-hd .dk-br-mark { width: 32px; height: 32px; }
+.dk-br-ko { font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--kp-ink); }
+.dk-br-en { font-family: "PLNum", var(--font-display); font-size: 27px; font-weight: 600; line-height: 1; letter-spacing: 0.05em; color: var(--kp-ink); }
+.dk-br-on {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: "PLNum", var(--font-display); font-size: 22px; font-weight: 600; line-height: 1; letter-spacing: 0.06em;
+  padding: 4px 10px 5px; background: var(--kp-red); color: #ffffff;
+  border-top: 2px solid rgba(255, 255, 255, 0.78);
+}
 .cb { display: flex; align-items: center; gap: 24px; }
 .cb-l { font-size: 22px; font-weight: 700; color: var(--kp-ink); white-space: nowrap; }
 .cb-svg { display: block; overflow: visible; }
@@ -173,6 +186,20 @@ u.g { border-bottom: 3px solid var(--border-default); }
 .cover-h1 {
   font-family: var(--font-display); font-size: 84px; font-weight: 800; line-height: 1.2; letter-spacing: -0.03em;
   color: var(--kp-ink); margin-bottom: 32px;
+}
+.cover-h1.dk-brand-cover {
+  display: flex; align-items: center; gap: 28px; margin-bottom: 46px;
+}
+.dk-brand-cover .dk-br-mark { width: 142px; height: 142px; }
+.dk-cv-words { display: flex; flex-direction: column; align-items: flex-start; gap: 30px; }
+.dk-cv-ko { font-family: var(--font-display); font-size: 76px; font-weight: 800; line-height: 1.04; letter-spacing: -0.03em; color: var(--kp-ink); }
+.dk-cv-row2 { display: inline-flex; align-items: center; gap: 18px; }
+.dk-cv-en { font-family: "PLNum", var(--font-display); font-size: 78px; font-weight: 600; line-height: 1; letter-spacing: 0.05em; color: var(--kp-ink); }
+.dk-cv-on {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: "PLNum", var(--font-display); font-size: 50px; font-weight: 600; line-height: 1; letter-spacing: 0.06em;
+  padding: 9px 22px 11px; background: var(--kp-red); color: #ffffff;
+  border-top: 4px solid rgba(255, 255, 255, 0.8); box-shadow: 0 6px 18px rgba(218, 41, 28, 0.2);
 }
 .cover-sub { font-size: 28px; line-height: 1.45; font-weight: 600; color: var(--fg-muted); margin: -8px 0 36px; max-width: 860px; }
 .cover-lead { font-size: 40px; line-height: 1.4; font-weight: 700; color: var(--text-default); }

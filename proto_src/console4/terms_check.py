@@ -175,7 +175,7 @@ ALLOWED_PHRASES: list[str] = ["판매종료", "예상 질문", "개정과 시장
 
 # 확정 이름 직접 기재 검사(console4 화면만). core.js의 TERM 정의 블록과 tpl.html의 <title>은 뺀다
 NAME_LITERALS: list[tuple[str, str]] = [
-    (r"상품-영업 분석", "TERM.app"),
+    (r"보험상품 LENS ON", "TERM.app"),
     (r"관계 그래프", "TERM.graph"),
     (r"고객군별 가입 가능 현황", "TERM.seg"),
     (r"(?<!고객군별 )(?<!종형별 )가입 가능 현황", "TERM.segShort"),

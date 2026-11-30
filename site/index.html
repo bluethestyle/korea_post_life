@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>우체국보험 상품, 영업 분석</title>
+<title>보험상품 LENS ON</title>
 <style>
   :root { --ink: #1d232b; --muted: #5a6470; --line: #d5dae0; --paper: #ffffff; --bg: #f3f5f7; --accent: #c8102e; }
   * { box-sizing: border-box; }
@@ -11,7 +11,10 @@
   body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
          font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
   main { max-width: 960px; margin: 0 auto; padding: 48px 24px 40px; }
-  h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.35; }
+  h1.brand { margin: 0 0 10px; display: inline-flex; align-items: center; gap: 10px; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+  .br-mark { width: 34px; height: 34px; flex: none; color: var(--ink); }
+  .br-en { letter-spacing: 0.04em; font-weight: 700; margin-left: 2px; }
+  .br-on { display: inline-flex; align-items: center; padding: 3px 9px 4px; background: var(--accent); color: #fff; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; border-top: 2px solid rgba(255,255,255,.75); }
   .lead { margin: 0 0 4px; color: var(--muted); font-size: 16px; }
   .note { margin: 0 0 32px; color: var(--muted); font-size: 14px; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -29,14 +32,16 @@
   footer a { color: inherit; }
   @media (max-width: 640px) {
     main { padding: 28px 16px 32px; }
-    h1 { font-size: 23px; }
+    h1.brand { font-size: 24px; gap: 8px; }
+    .br-mark { width: 28px; height: 28px; }
+    .br-on { font-size: 15px; padding: 2px 7px 3px; }
     ul { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
 </head>
 <body>
 <main>
-  <h1>우체국보험 상품, 영업 분석</h1>
+  <h1 class="brand"><svg class="br-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path d="M3 10.5V3h7.5M25.5 3H33v7.5M33 25.5V33h-7.5M10.5 33H3v-7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square"/><circle cx="18" cy="18" r="10.8" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M18 9.8L26.2 18 18 26.2 9.8 18Z" fill="#d8cca0" fill-opacity=".46" stroke="#8a7d45" stroke-width="1.5"/><circle cx="18" cy="18" r="3.3" fill="#c8102e"/><circle cx="14" cy="14" r="1.25" fill="currentColor" opacity=".62"/></svg><span>보험상품</span><span class="br-en">LENS</span><span class="br-on">ON</span></h1>
   <p class="lead">상품요약서와 사업방법서 같은 공시 문서에서 추출한 급부와 가입조건으로 우체국보험과 타사 상품을 비교합니다.</p>
   <p class="note">공모전 시연용 화면이며 영업 자료가 아닙니다. 모든 화면은 외부 요청 없이 동작합니다.</p>
   <ul>
