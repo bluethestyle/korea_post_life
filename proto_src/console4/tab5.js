@@ -653,7 +653,7 @@ App.registerTab((function () {
       if (ck.checked) sel.add(id); else sel.delete(id);
       body.querySelectorAll(`input[data-act="ins-pick"][data-id="${CSS.escape(id)}"]`).forEach(x => { x.checked = ck.checked; });
       updateRightPreviewWithToggle(id, ck.checked);
-      if (innerWidth < 1000) {
+      if (App.isSheetMode ? App.isSheetMode() : innerWidth < 1000) {
         App.toast(ck.checked ? t('insToastAddedCntTpl', { n: fmt(sel.size) }) : t('insToastRemovedCntTpl', { n: fmt(sel.size) }), {
           actLabel: '보기',
           onAct: () => {
@@ -776,7 +776,13 @@ App.registerTab((function () {
     const sid = p['표준담보ID'];
     const relOk = sid && App.cover && App.cover.hasRow(c.baseId, sid);
     const pvList = relOk && App.cover.peerVerdicts ? App.cover.peerVerdicts(c.baseId, sid, c) : null;
-    const tvItems = pvList ? pvList.map(({ peer, v }) => (v ? `<span class="cv-bd"><span>${esc(txt.josa(orgN(peer), '과'))}</span>${App.cover.chip(v)}</span>` : '')).filter(Boolean) : [];
+    const tvItems = pvList ? pvList.map(({ peer, v }) => {
+      if (!v) return '';
+      const nm = orgN(peer);
+      if (v.kind === 'none') return `<span class="cv-bd"><span>${esc(nm)}</span>${ui.verdict('none', t('grEvHeldOurMissTpl', { miss: App.label('우체국에 없음') }), v.why)}</span>`;
+      if (v.kind === 'only') return `<span class="cv-bd"><span>${esc(nm)}</span>${ui.verdict('only', t('grEvMissOurOnly'), v.why)}</span>`;
+      return `<span class="cv-bd"><span>${esc(txt.josa(nm, '과'))}</span>${App.cover.chip(v)}</span>`;
+    }).filter(Boolean) : [];
     const tableV = tvItems.length <= 4
       ? tvItems.join(' ')
       : `${tvItems.slice(0, 3).join(' ')}<details class="zr-det" style="margin-top:6px"><summary><span>${esc(t('insEvRestPeersTpl', { n: fmt(tvItems.length - 3) }))}</span>${ui.IC.chevD}</summary><div class="zr-det-b"><div class="cv-bds">${tvItems.slice(3).join(' ')}</div></div></details>`;

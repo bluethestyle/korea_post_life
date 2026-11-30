@@ -1,6 +1,6 @@
 /* 탭 6 관계 그래프(tab6.js):
    - proto_src/graph/graph.json(#graph-data)을 유휴 시간이나 처음 진입할 때 읽고, 수치는 summary, 엣지 속성, 집합 크기에서만 읽는다.
-   - 보기 방식 셋: 담보별 연결(3D 뉴럴 텐서 슬래브 및 광섬유 번들), 종형 구성(방사형 계층 곡선 번들), 시장 동향(오비탈 아크 및 중력장 스파인 곡선 번들).
+   - 보기 방식 셋: 담보별 연결(3D 곡면 궤도 및 교집합 성좌), 종형 구성(방사형 계층 곡선 번들), 시장 동향(오비탈 아크 및 중력장 스파인 곡선 번들).
 */
 (function () {
   const { ui, txt, t } = App;
@@ -27,18 +27,21 @@
     selStd: null,        // 담보별 연결에서 선택한 L2 표준담보 노드 번호
     selGroup: null,      // 호환용 보유 그룹 키
     expSlot: null,
+    expSec: null,        // 다기관 L3 업권 허브 펼침 키('life' | 'nonlife' | null)
     filter: null,        // 'f:<비교결과>' | 'cls:<보유구분>' | 'dom:<보장대분류>'
     query: '',
+    mobGapOnly: false,   // 세로 모바일에서 격차 핵심 담보만 강조
+    mobExpand: false,    // 세로 모바일에서 그래프 캔버스 확장 보기
   };
 
   let undoStack = [];
   let trail = [];
 
-  // 3D 카메라 및 광섬유 번들 상태
+  // 3D 카메라, 성좌 배치 방식 및 광섬유 번들 상태
   const CAM_PRESETS = {
-    iso: { yaw: -0.58, pitch: 0.24 },
+    iso: { yaw: -0.36, pitch: 0.24 },
     front: { yaw: 0, pitch: 0 },
-    side: { yaw: -1.24, pitch: 0.12 },
+    side: { yaw: -1.42, pitch: 0.08 },
   };
   const cam = {
     yaw: CAM_PRESETS.iso.yaw,
@@ -52,9 +55,10 @@
     targetPanX: 0,
     targetPanY: 0,
     mode: 'iso',          // 'iso' | 'front' | 'side' | 'free'
+    layoutPref: 'auto',   // 'auto' | 'venn' | 'constellation' | 'spectrum'
     bundleMode: 'bundle', // 'bundle' | 'curve'
-    beta: 0.80,
-    targetBeta: 0.80,
+    beta: 0.82,
+    targetBeta: 0.82,
   };
 
   function ensureGraph() {
@@ -401,6 +405,7 @@
       selStd: state.selStd,
       selGroup: state.selGroup,
       expSlot: state.expSlot,
+      expSec: state.expSec,
       filter: state.filter,
     });
   }
@@ -418,6 +423,7 @@
     state.selStd = o.selStd ?? null;
     state.selGroup = o.selGroup ?? null;
     state.expSlot = o.expSlot ?? null;
+    state.expSec = o.expSec ?? null;
     state.filter = o.filter ?? null;
   }
 
@@ -479,6 +485,7 @@
     state.focusNode = null;
     state.selStd = null;
     state.selGroup = null;
+    state.expSec = null;
     if (presetName === 'variant') {
       const vi = varIdx ?? g.byId.get(c.baseId) ?? (g.N.find(n => n.k === NK['종형'] && n.o === 'EPOST') || {}).i;
       if (state.varIdx !== vi) state.vf = { renew: null, main: false, dom: null, rev: false };
@@ -566,6 +573,7 @@
       if (grp.cls === 'only') line1 = t('grGrpOnly');
       else if (slots.length === sc.types.length) line1 = t('grGrpAll');
       else if (slots.length === 1) line1 = t('grGrpOneTpl', { org: orgOf(sc.codes[slots[0]]) });
+      else if (grp.cls === 'peer') line1 = t('grGrpPeerManyTpl', { orgs: slots.map(s => orgOf(sc.codes[s])).join(', ') });
       else line1 = t('grGrpManyTpl', { orgs: slots.map(s => orgOf(sc.codes[s])).join(', ') });
     }
     return [line1, line2];
@@ -596,10 +604,22 @@
     return out;
   }
 
+  function peerVerdictPhrase(org, v, vdText) {
+    if (!v) return '';
+    const baseVd = vdText || App.cover.chipText(v);
+    if (v.kind === 'none') return t('grPeerVdNoneTpl', { org, miss: App.label('우체국에 없음') });
+    if (v.kind === 'only') return t('grPeerVdOnlyTpl', { org });
+    if (v.kind === 'same') return t('grPeerVdSameTpl', { orgJosa: txt.josa(org, '과') });
+    return t('grPeerVdVsTpl', { org, vd: baseVd });
+  }
+
   function verdictChips(jdMap, si) {
     const jd = jdMap.get(si);
     if (!jd || !jd.cov) return [];
-    return jd.cov.pv.filter(x => x.v).map(x => [x.v.kind, `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])} ${App.cover.chipText(x.v)}`]);
+    return jd.cov.pv.filter(x => x.v).map(x => {
+      const org = orgOf((txt.vinfo(x.peer) || {})['기관코드']);
+      return [x.v.kind, peerVerdictPhrase(org, x.v)];
+    });
   }
 
   function markGlyph(m, r) {
@@ -710,16 +730,20 @@
     });
   }
 
+  const isPortraitGraph = () => (App.isSheetMode ? App.isSheetMode() : (innerWidth < 1000 || innerHeight > innerWidth));
+  let mobToolsOpen = false;
+
   // ---------- 왼쪽 영역 및 범례 ----------
   function renderLeftZone(leftEl) {
     if (!leftEl) return;
+    const g = ensureGraph();
+    const c = App.ctx();
     const presets = [
       { id: 'cover', nm: t('grPresetCover'), sub: t('grPresetCoverSub') },
       { id: 'variant', nm: t('grPresetVariant'), sub: t('grPresetVariantSub') },
       { id: 'news', nm: t('grPresetNews'), sub: t('grPresetNewsSub') },
     ];
-    leftEl.innerHTML = `<div class="gr-left-wrap">
-      <div>
+    const presetRow = `<div>
         <span class="gr-sec-k">${esc(t('grLeftHead'))}</span>
         <div class="gr-presets" role="listbox" aria-label="${esc(t('grPresetsAria'))}">
           ${presets.map(p => `<button type="button" class="gr-preset${state.preset === p.id ? ' is-on' : ''}" role="option" aria-selected="${state.preset === p.id}" data-gr-preset="${p.id}" data-aim="rect" data-tip-title="${esc(p.nm)}" data-tip-sub="${esc(p.sub)}">
@@ -727,8 +751,8 @@
             <span class="gp-s">${esc(p.sub)}</span>
           </button>`).join('')}
         </div>
-      </div>
-      <div class="gr-tools">
+      </div>`;
+    const toolsRow = `<div class="gr-tools">
         <div class="gr-search-box">
           <label class="gr-sec-k" for="gr-search">${esc(t('grSearchLabel'))}</label>
           <input id="gr-search" class="gr-search-in" type="search" autocomplete="off" placeholder="${esc(t('grSearchPh'))}" value="${esc(state.query)}">
@@ -738,8 +762,29 @@
           <button type="button" class="btn sm ghost" id="gr-btn-undo" data-gr-act="undo"${undoStack.length ? '' : ' disabled'}>${esc(t('grUndoBtn'))}</button>
           <button type="button" class="btn sm ghost" id="gr-btn-reset" data-gr-act="reset">${esc(t('grResetBtn'))}</button>
         </div>
-      </div>
-      ${state.preset === 'cover' ? netLeftHTML(ensureGraph(), App.ctx()) : state.preset === 'variant' ? vtLeftHTML(ensureGraph()) : mkLeftHTML(ensureGraph(), App.ctx())}
+      </div>`;
+
+    if (isPortraitGraph()) {
+      const bodyHTML = state.preset === 'cover' ? netLeftHTML(g, c) : state.preset === 'variant' ? vtLeftFiltersHTML(g) : mkLeftHTML(g, c);
+      leftEl.innerHTML = `<div class="gr-left-wrap is-portrait-left">
+        ${presetRow}
+        ${state.preset === 'variant' ? vtPickerHTML(g) : ''}
+        <details class="gr-mob-fold" id="gr-mob-fold"${mobToolsOpen ? ' open' : ''}>
+          <summary class="gr-mob-sum"><span>${esc(t('grMobToolsSum'))}</span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></summary>
+          <div class="gr-mob-fold-b">${toolsRow}${bodyHTML}</div>
+        </details>
+        <div class="gr-left-more" aria-hidden="true" hidden>${esc(t('grLeftMore'))}</div>
+      </div>`;
+      const foldEl = leftEl.querySelector('#gr-mob-fold');
+      if (foldEl) foldEl.addEventListener('toggle', () => { mobToolsOpen = foldEl.open; });
+      syncLeftMore();
+      return;
+    }
+
+    leftEl.innerHTML = `<div class="gr-left-wrap">
+      ${presetRow}
+      ${toolsRow}
+      ${state.preset === 'cover' ? netLeftHTML(g, c) : state.preset === 'variant' ? vtLeftHTML(g) : mkLeftHTML(g, c)}
       <div class="gr-left-more" aria-hidden="true" hidden>${esc(t('grLeftMore'))}</div>
     </div>`;
     syncLeftMore();
@@ -759,12 +804,12 @@
 
   function prismSwatchSVG(role) {
     if (role === 'gold') {
-      return swatchSVG('<polygon points="4,12 10,8 18,10 12,14" fill="var(--gold)" stroke="var(--gold-line)" stroke-width="1"/><polygon points="4,12 4,6 10,2 10,8" fill="var(--gold-open)" stroke="var(--gold-line)" stroke-width="1"/><polygon points="10,2 18,4 18,10 10,8" fill="var(--gold)" stroke="var(--gold-line)" stroke-width="1"/>');
+      return swatchSVG('<circle cx="11" cy="9" r="6.8" fill="var(--gold-soft)" stroke="var(--gold-line)" stroke-width="1.2"/><polygon points="11,4.4 15.6,9 11,13.6 6.4,9" fill="var(--gold)" stroke="var(--gold-line)" stroke-width="1"/>');
     }
     if (role === 'red') {
-      return swatchSVG('<polygon points="4,14 10,11 16,13 10,16" fill="var(--red)" stroke="var(--red-deep)" stroke-width="1"/><polygon points="4,14 4,7 10,4 10,11" fill="var(--red-hi)" stroke="var(--red-deep)" stroke-width="1"/><polygon points="16,4 19,7 16,10 13,7" fill="var(--red)" stroke="#fff" stroke-width=".9"/>');
+      return swatchSVG('<circle cx="11" cy="9" r="6.8" fill="var(--panel-t)" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="2.5 2"/><polygon points="11,4.6 15.4,9 11,13.4 6.6,9" fill="var(--red)" stroke="#fff" stroke-width=".8"/>');
     }
-    return swatchSVG('<polygon points="4,13 10,9 18,11 12,15" fill="var(--neutral-pil)" stroke="var(--ink-0)" stroke-width="1"/><polygon points="4,13 4,7 10,3 10,9" fill="var(--slate-solid)" stroke="var(--ink-0)" stroke-width="1"/><polygon points="10,3 18,5 18,11 10,9" fill="var(--neutral-pil)" stroke="var(--ink-0)" stroke-width="1"/>');
+    return swatchSVG('<circle cx="11" cy="9" r="6.8" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.3"/><circle cx="11" cy="9" r="2.6" fill="var(--ink-0)"/>');
   }
 
   function legendDrawn(g, c) {
@@ -780,10 +825,12 @@
         if (m === 'wait' || si === s || (fset && fset.has(s))) marks.add(m);
       }));
       const edges = new Set([cam.bundleMode === 'bundle' ? 'bundle' : 'held']);
-      if (si != null) {
-        edges.add('sel');
-        netRelEdges(g, sc, si).map(x => x.e).concat(evidenceEdges(g, sc, jd, si)).forEach(e => edges.add(e.p['관계'] === '통합' ? 'rel-uni' : 'rel-inc'));
-      } else if (state.selNode != null) {
+      sc.stds.forEach(s => {
+        (g.stdRels.get(s) || []).forEach(rl => {
+          if (sc.info.has(rl.other)) edges.add(g.E[rl.e].p['관계'] === '통합' ? 'rel-uni' : 'rel-inc');
+        });
+      });
+      if (si != null || state.selNode != null || state.selGroup) {
         edges.add('sel');
       }
       const clsSet = new Set();
@@ -818,32 +865,42 @@
     };
   }
 
+  function resolveLayoutMode(sc) {
+    const nP = sc ? sc.nPeer : 0;
+    if (cam.layoutPref === 'spectrum') return 'spectrum';
+    if (cam.layoutPref === 'constellation') return 'constellation';
+    if (cam.layoutPref === 'venn' && nP <= 3) return 'venn';
+    return nP > 3 ? 'constellation' : 'venn';
+  }
+
   function legendItemsHTML(g, clickable, _ring, drawn) {
     const doms = domOrder(g).slice(0, 5);
     const on = (set, k) => !drawn || (drawn[set] && drawn[set].has(k));
-    const btn = (f, sw, label) => (clickable
-      ? `<button type="button" class="gr-lg-it${state.filter === f ? ' is-on' : ''}" data-gr-filter="${esc(f)}" aria-pressed="${state.filter === f}">${sw}<span>${esc(label)}</span></button>`
-      : `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`);
-    const row = (sw, label) => `<span class="gr-lg-it">${sw}<span>${esc(label)}</span></span>`;
+    const btn = (f, sw, label, wide) => (clickable
+      ? `<button type="button" class="gr-lg-it is-filter${wide ? ' is-wide' : ''}${state.filter === f ? ' is-on' : ''}" data-gr-filter="${esc(f)}" aria-pressed="${state.filter === f}">${sw}<span>${esc(label)}</span></button>`
+      : `<span class="gr-lg-it${wide ? ' is-wide' : ''}">${sw}<span>${esc(label)}</span></span>`);
+    const row = (sw, label, wide) => `<span class="gr-lg-it is-ref${wide ? ' is-wide' : ''}">${sw}<span>${esc(label)}</span></span>`;
 
     const cls = [
-      ['only', t('grClsOnly'), 'gold'],
-      ['shared', t('grClsShared'), 'slate'],
-      ['peer', t('grClsPeer'), 'red'],
-    ].filter(([k]) => on('cls', k)).map(([k, nm, role]) => btn('cls:' + k, prismSwatchSVG(role), nm)).join('');
+      ['only', t('grClsOnly'), 'gold', false],
+      ['shared', t('grClsShared'), 'slate', false],
+      ['peer', t('grClsPeer'), 'red', true],
+    ].filter(([k]) => on('cls', k)).map(([k, nm, role, wide]) => btn('cls:' + k, prismSwatchSVG(role), nm, wide)).join('');
 
+    const showCorona = _ring || resolveLayoutMode(sceneOf(g, App.ctx())) !== 'venn';
     const nodes = [
-      row(swatchSVG('<rect x="4" y="4" width="14" height="10" fill="var(--panel-t)" stroke="var(--gold-line)" stroke-width="1.8"/><rect x="8" y="7" width="6" height="4" fill="var(--red)"/>'), t('grLgL1Node')),
-      row(swatchSVG('<polygon points="11,2 19,9 11,16 3,9" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.4"/>'), t('grLgL3Node')),
+      row(swatchSVG('<polygon points="11,2.2 16.8,5.6 16.8,12.4 11,15.8 5.2,12.4 5.2,5.6" fill="var(--panel-t)" stroke="var(--gold-line)" stroke-width="1.6"/><polygon points="11,5.6 14.4,9 11,12.4 7.6,9" fill="var(--red)"/>'), t('grLgL1Node'), true),
+      row(swatchSVG('<polygon points="11,2.2 18.2,9 11,15.8 3.8,9" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.4"/><circle cx="11" cy="9" r="2" fill="var(--ink-0)"/>'), t('grLgL3Node'), true),
+      showCorona ? row(swatchSVG('<path d="M5.2,6.8 A6.4,6.4 0 0,1 16.8,6.8" fill="none" stroke="var(--ink-0)" stroke-width="1.8" stroke-linecap="round"/><path d="M5.2,11.2 A6.4,6.4 0 0,0 16.8,11.2" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-linecap="round"/><circle cx="11" cy="9" r="2.2" fill="var(--ink-0)"/>'), t('grLgCorona'), true) : '',
     ].join('');
 
     const dom = doms.map((d, i) => [d, i]).filter(([, i]) => on('dom', i))
-      .map(([d, i]) => btn('dom:' + d, swatchSVG(`<rect class="gr-n-c" x="5" y="3" width="12" height="12" style="fill:var(--gr-dom-${i})"/>`), d)).join('');
+      .map(([d, i]) => btn('dom:' + d, swatchSVG(`<circle class="gr-n-c" cx="11" cy="9" r="5.5" style="fill:var(--gr-dom-${i})"/>`), d, false)).join('');
 
     const mk = [
-      ['wait', swatchSVG('<rect x="5" y="3" width="12" height="12" fill="none" stroke="var(--ink-0)" stroke-width="1.5" stroke-dasharray="2.5 2"/>'), t('grMkWait')],
-    ].filter(([m]) => on('marks', m)).map(([, sw, nm]) => row(sw, nm)).join('')
-      + (!drawn || drawn.fltOn ? row(swatchSVG('<rect x="4" y="3" width="14" height="12" fill="var(--gold-soft)" stroke="var(--ink-0)" stroke-width="2.2"/>'), t('grLgFltOn')) : '');
+      ['wait', swatchSVG('<circle cx="11" cy="9" r="6.4" fill="none" stroke="var(--ink-0)" stroke-width="1.5" stroke-dasharray="2.5 2"/>'), t('grMkWait')],
+    ].filter(([m]) => on('marks', m)).map(([, sw, nm]) => row(sw, nm, false)).join('')
+      + (!drawn || drawn.fltOn ? row(swatchSVG('<circle cx="11" cy="9" r="6.8" fill="var(--gold-soft)" stroke="var(--ink-0)" stroke-width="2.2"/>'), t('grLgFltOn'), false) : '');
 
     const edges = [
       ['bundle', '<path class="gr-e gr-e-bundle" d="M2,14 C9,14 9,4 20,4" stroke-width="2.2"/>', t('grLgBundle')],
@@ -851,10 +908,17 @@
       ['rel-inc', '<path class="gr-e gr-e-rel gr-e-rel-inc" d="M2,13 Q11,3 20,13"/>', t('grLgRelInc')],
       ['rel-uni', '<path class="gr-e gr-e-rel gr-e-rel-uni" d="M2,13 Q11,3 20,13"/>', t('grLgRelUni')],
       ['sel', '<path class="gr-e gr-lg-sel" d="M2,13 C9,13 13,5 20,5"/>', t('grLgSelEdge')],
-    ].filter(([k]) => on('edges', k)).map(([, sw, nm]) => row(swatchSVG(sw), nm)).join('');
+    ].filter(([k]) => on('edges', k)).map(([, sw, nm]) => row(swatchSVG(sw), nm, false)).join('');
 
-    const sec = (cls2, head, items) => (items ? `<div class="gr-lg-sec${cls2}"><span class="gr-lg-h">${esc(head)}</span>${items}</div>` : '');
-    return sec('', t('grLgCls'), cls) + sec('', t('grPrismHead'), nodes) + sec(' is-2col', t('grPropDomain'), dom) + sec('', t('grLgMark'), mk) + sec(' is-2col', t('grLgEdgeHead'), edges);
+    const sec = (cls2, head, items, badge) => (items
+      ? `<div class="gr-lg-sec${cls2}"><span class="gr-lg-h">${esc(badge ? `${head} (${badge})` : head)}</span>${items}</div>`
+      : '');
+    const filterBadge = clickable ? t('grLgFilterBadge') : '';
+    const filterZone = (cls || dom)
+      ? `<div class="gr-lg-zone is-filters">${sec(' is-2col', t('grLgCls'), cls, filterBadge)}${sec(' is-2col', t('grPropDomain'), dom, filterBadge)}</div>`
+      : '';
+    const refZone = `<div class="gr-lg-zone is-refs">${sec(' is-1col', t('grPrismHead'), nodes)}${sec(' is-2col', t('grLgMark'), mk)}${sec(' is-2col', t('grLgEdgeHead'), edges)}</div>`;
+    return filterZone + refZone;
   }
 
   function legendBodyHTML(g, c) {
@@ -890,12 +954,12 @@
     const more = zl && zl.querySelector('.gr-left-more');
     if (!more) return;
     const rest = zl.scrollHeight - zl.clientHeight - zl.scrollTop;
-    more.hidden = !(innerWidth >= 1000 && rest > 4);
+    more.hidden = !(!isPortraitGraph() && rest > 4);
   }
 
   function syncLegBtn() {
     document.querySelectorAll('[data-legend="graph"]').forEach(b => {
-      if (App.state.tab === 'graph' && innerWidth >= 1000) {
+      if (App.state.tab === 'graph' && !isPortraitGraph()) {
         b.setAttribute('aria-expanded', String(legOpen));
         b.setAttribute('aria-controls', 'gr-legend-body');
         b.title = t(legOpen ? 'grLegendHide' : 'grLegendShow');
@@ -932,7 +996,7 @@
   }
 
   window.addEventListener('click', e => {
-    if (App.state.tab !== 'graph' || innerWidth < 1000) return;
+    if (App.state.tab !== 'graph' || isPortraitGraph()) return;
     const b = e.target.closest && e.target.closest('[data-legend="graph"]');
     if (!b) return;
     e.stopPropagation();
@@ -950,19 +1014,43 @@
   }
 
   function camBarHTML() {
+    const sc = sceneOf(ensureGraph(), App.ctx());
+    const lm = resolveLayoutMode(sc);
+    const allowVenn = sc.nPeer <= 3;
     const cm = cam.mode;
     const bm = cam.bundleMode;
+    const dm = tensor.dragMode || 'orbit';
     return `<div class="gr-cam-bar" id="gr-cam-bar" role="toolbar" aria-label="${esc(t('grCamBarAria'))}">
-      <div class="gr-cam-grp" role="group">
-        <button type="button" class="gr-cam-btn${cm === 'iso' ? ' is-on' : ''}" data-gr-cam="iso" aria-pressed="${cm === 'iso'}">${esc(t('grCamIso'))}</button>
-        <button type="button" class="gr-cam-btn${cm === 'front' ? ' is-on' : ''}" data-gr-cam="front" aria-pressed="${cm === 'front'}">${esc(t('grCamFront'))}</button>
-        <button type="button" class="gr-cam-btn${cm === 'side' ? ' is-on' : ''}" data-gr-cam="side" aria-pressed="${cm === 'side'}">${esc(t('grCamSide'))}</button>
-        <button type="button" class="gr-cam-btn" data-gr-cam="reset">${esc(t('grCamReset'))}</button>
+      <div class="gr-cam-pod" role="group" aria-label="${esc(t('grBarCatLay'))}">
+        <span class="gr-cam-cat">${esc(t('grBarCatLay'))}</span>
+        <div class="gr-cam-grp">
+          ${allowVenn ? `<button type="button" class="gr-cam-btn${lm === 'venn' ? ' is-on' : ''}" data-gr-lay="venn" aria-pressed="${lm === 'venn'}">${esc(t('grLayVenn'))}</button>` : ''}
+          <button type="button" class="gr-cam-btn${lm === 'constellation' ? ' is-on' : ''}" data-gr-lay="constellation" aria-pressed="${lm === 'constellation'}">${esc(t('grLayConst'))}</button>
+          <button type="button" class="gr-cam-btn${lm === 'spectrum' ? ' is-on' : ''}" data-gr-lay="spectrum" aria-pressed="${lm === 'spectrum'}">${esc(t('grLaySpec'))}</button>
+        </div>
       </div>
-      <span class="gr-cam-sep" aria-hidden="true"></span>
-      <div class="gr-cam-grp" role="group">
-        <button type="button" class="gr-cam-btn${bm === 'bundle' ? ' is-on' : ''}" data-gr-bundle-mode="bundle" aria-pressed="${bm === 'bundle'}">${esc(t('grBundleOn'))}</button>
-        <button type="button" class="gr-cam-btn${bm === 'curve' ? ' is-on' : ''}" data-gr-bundle-mode="curve" aria-pressed="${bm === 'curve'}">${esc(t('grBundleOff'))}</button>
+      <div class="gr-cam-pod" role="group" aria-label="${esc(t('grBarCatCam'))}">
+        <span class="gr-cam-cat">${esc(t('grBarCatCam'))}</span>
+        <div class="gr-cam-grp">
+          <button type="button" class="gr-cam-btn${cm === 'iso' ? ' is-on' : ''}" data-gr-cam="iso" aria-pressed="${cm === 'iso'}">${esc(t('grCamIso'))}</button>
+          <button type="button" class="gr-cam-btn${cm === 'front' ? ' is-on' : ''}" data-gr-cam="front" aria-pressed="${cm === 'front'}">${esc(t('grCamFront'))}</button>
+          <button type="button" class="gr-cam-btn${cm === 'side' ? ' is-on' : ''}" data-gr-cam="side" aria-pressed="${cm === 'side'}">${esc(t('grCamSide'))}</button>
+          <button type="button" class="gr-cam-btn" data-gr-cam="reset">${esc(t('grCamReset'))}</button>
+        </div>
+      </div>
+      <div class="gr-cam-pod" role="group" aria-label="${esc(t('grBarCatLine'))}">
+        <span class="gr-cam-cat">${esc(t('grBarCatLine'))}</span>
+        <div class="gr-cam-grp">
+          <button type="button" class="gr-cam-btn${bm === 'bundle' ? ' is-on' : ''}" data-gr-bundle-mode="bundle" aria-pressed="${bm === 'bundle'}">${esc(t('grBundleOn'))}</button>
+          <button type="button" class="gr-cam-btn${bm === 'curve' ? ' is-on' : ''}" data-gr-bundle-mode="curve" aria-pressed="${bm === 'curve'}">${esc(t('grBundleOff'))}</button>
+        </div>
+      </div>
+      <div class="gr-cam-pod" role="group" aria-label="${esc(t('grBarCatDrag'))}">
+        <span class="gr-cam-cat">${esc(t('grBarCatDrag'))}</span>
+        <div class="gr-cam-grp">
+          <button type="button" class="gr-cam-btn${dm === 'orbit' ? ' is-on' : ''}" data-gr-drag-mode="orbit" aria-pressed="${dm === 'orbit'}">${esc(t('grDragOrbit'))}</button>
+          <button type="button" class="gr-cam-btn${dm === 'pan' ? ' is-on' : ''}" data-gr-drag-mode="pan" aria-pressed="${dm === 'pan'}">${esc(t('grDragPan'))}</button>
+        </div>
       </div>
       <span class="gr-cam-hint">${esc(t('grCamHint'))}</span>
     </div>`;
@@ -971,6 +1059,18 @@
   function syncCamBar() {
     const bar = lastCenterEl && lastCenterEl.querySelector('#gr-cam-bar');
     if (!bar) return;
+    const sc = sceneOf(ensureGraph(), App.ctx());
+    const hasVennBtn = !!bar.querySelector('[data-gr-lay="venn"]');
+    if (hasVennBtn !== (sc.nPeer <= 3)) {
+      bar.outerHTML = camBarHTML();
+      return;
+    }
+    const lm = resolveLayoutMode(sc);
+    bar.querySelectorAll('[data-gr-lay]').forEach(btn => {
+      const on = btn.dataset.grLay === lm;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
     bar.querySelectorAll('[data-gr-cam]').forEach(btn => {
       const m = btn.dataset.grCam;
       if (m === 'reset') return;
@@ -983,6 +1083,43 @@
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-pressed', String(on));
     });
+    const dm = tensor.dragMode || 'orbit';
+    bar.querySelectorAll('[data-gr-drag-mode]').forEach(btn => {
+      const on = dm === btn.dataset.grDragMode;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  function mobDensityBarHTML(preset) {
+    if (!isPortraitGraph()) return '';
+    const isCover = (preset || state.preset) === 'cover';
+    const expOn = !!state.mobExpand;
+    const gapOn = !!state.mobGapOnly;
+    return `<div class="gr-mob-dbar" id="gr-mob-dbar">
+      ${isCover ? `<div class="gr-mob-dseg" role="group">
+        <button type="button" class="gr-mob-dbtn${!gapOn ? ' is-on' : ''}" data-gr-mob-gap="0" aria-pressed="${!gapOn}">${esc(t('grMobFocusAll'))}</button>
+        <button type="button" class="gr-mob-dbtn${gapOn ? ' is-on' : ''}" data-gr-mob-gap="1" aria-pressed="${gapOn}">${esc(t('grMobFocusGap'))}</button>
+      </div>` : `<span class="gr-mob-dhint">${esc(t('grAltTouchHint'))}</span>`}
+      ${isCover ? `<span class="gr-mob-dhint">${esc(t('grTouchHint'))}</span>` : ''}
+      <button type="button" class="gr-mob-dbtn gr-mob-exp${expOn ? ' is-on' : ''}" data-gr-mob-exp="1" aria-pressed="${expOn}">${esc(t(expOn ? 'grMobShrink' : 'grMobExpand'))}</button>
+    </div>`;
+  }
+
+  function syncMobDensityBar() {
+    if (!lastCenterEl) return;
+    const cur = lastCenterEl.querySelector('#gr-mob-dbar');
+    if (!isPortraitGraph()) {
+      if (cur) cur.remove();
+      return;
+    }
+    const html = mobDensityBarHTML(state.preset);
+    if (cur) {
+      cur.outerHTML = html;
+    } else {
+      const host = lastCenterEl.querySelector('#gr-net');
+      if (host) host.insertAdjacentHTML('beforebegin', html);
+    }
   }
 
   function syncLeftActive() {
@@ -1021,12 +1158,9 @@
   }
 
   // =========================================================================
-  // 1. 주력 보기: 담보별 연결 (3D 뉴럴 텐서 슬래브 & 광섬유 번들 엔진)
+  // 1. 주력 보기: 담보별 연결 (다중 스케일 3D 별자리 돔, 업권 스펙트럼, 교집합 성좌 엔진)
   // =========================================================================
-  const X_SPAN = 435;
-  const L2_HALF_Y = 204;
-  const L2_HALF_Z = 185;
-  const FOV_DIST = 1520;
+  const FOV_DIST = 1680;
 
   const tensor = {
     canvas: null,
@@ -1040,7 +1174,7 @@
     morphStart: 0,
     morphDur: 0,
     raf: 0,
-    hover: null,      // { kind: 'std'|'l1'|'l3Hub'|'l3Node'|'l3More'|'domHead'|'edge', ... }
+    hover: null,      // { kind: 'std'|'grp'|'l1'|'l3Hub'|'secHub'|'l3Node'|'l3More'|'domHead'|'edge', ... }
     kbCursor: null,   // { kind, id }
     drag: null,
     suppressClick: false,
@@ -1049,7 +1183,16 @@
     themeSig: '',
     lastDrawnLabels: [],
     lastDrawnHeaders: [],
+    lastWaypoints: [],
+    lastRelArcs: [],
+    ambientRelArcs: [],
     lastScale: 1,
+    lastProjMeta: null,
+    dragMode: 'orbit',
+    focusZone: null,
+    autoSpin: false,
+    autoSpinDir: 1,
+    lastSpinAt: 0,
     ms: 0,
     resizeT: 0,
     retry: 0,
@@ -1060,6 +1203,16 @@
       cancelAnimationFrame(tensor.raf);
       tensor.raf = 0;
     }
+  }
+
+  function fnvHash(str) {
+    let h = 2166136261 >>> 0;
+    const s = String(str);
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
   }
 
   function readThemeTokens() {
@@ -1083,33 +1236,47 @@
       line2: val('--line-2', dark ? 'rgba(255,255,255,0.22)' : 'rgba(21,29,36,0.22)'),
       gold: val('--gold', dark ? '#CDC081' : '#CDBE7E'),
       goldLine: val('--gold-line', dark ? '#9D905A' : '#8A7D45'),
+      goldSoft: dark ? 'rgba(205,192,129,0.16)' : 'rgba(205,190,126,0.22)',
       red: val('--red', dark ? '#CC2222' : '#A30D0D'),
       redHi: val('--red-hi', dark ? '#E03B3B' : '#B01212'),
+      redText: dark ? '#FF7474' : val('--red', '#A30D0D'),
       redDeep: val('--red-deep', dark ? '#A31616' : '#860000'),
+      redSoft: dark ? 'rgba(204,34,34,0.14)' : 'rgba(163,13,13,0.085)',
       worse: val('--worse', dark ? '#38434E' : '#1E242B'),
       slate: val('--neutral-pil', dark ? '#6F7C89' : '#4A535D'),
       slateSolid: val('--slate-solid', dark ? '#424C56' : '#424A52'),
+      lifeArc: dark ? '#58B4FF' : '#1B5E9E',
+      nonlifeArc: dark ? '#F0944D' : '#B85A14',
+      constLine: dark ? 'rgba(195,222,250,0.44)' : 'rgba(32,52,74,0.34)',
+      constGold: dark ? 'rgba(225,206,134,0.62)' : 'rgba(138,125,69,0.56)',
+      sectorRay: dark ? 'rgba(185,212,240,0.13)' : 'rgba(21,29,36,0.10)',
       fontKo: val('--f-ko', 'sans-serif'),
       fontBody: val('--f-body', 'sans-serif'),
       fontNum: val('--f-num', 'sans-serif'),
-      slabFill: dark ? 'rgba(20,28,38,0.52)' : 'rgba(238,242,246,0.52)',
-      slabAlt: dark ? 'rgba(255,255,255,0.03)' : 'rgba(21,29,36,0.032)',
-      labelBg: dark ? 'rgba(18,25,33,0.94)' : 'rgba(241,244,247,0.95)',
-      labelSelBg: dark ? 'rgba(34,44,56,0.97)' : 'rgba(250,251,252,0.98)',
-      prismGoldTop: dark ? '#DECFA0' : '#D8CA8E',
-      prismGoldA: dark ? '#C4B576' : '#C5B574',
-      prismGoldB: dark ? '#9B8D54' : '#9E9054',
-      prismRedTop: dark ? '#E23A3A' : '#C41B1B',
-      prismRedA: dark ? '#C42222' : '#A30D0D',
-      prismRedB: dark ? '#8C1414' : '#780808',
-      prismSlateTop: dark ? '#7E8C9B' : '#636E7B',
-      prismSlateA: dark ? '#5D6A77' : '#4A535D',
-      prismSlateB: dark ? '#414B56' : '#333B44',
-      prismWorseTop: dark ? '#535F6C' : '#353E48',
-      prismWorseA: dark ? '#3C4652' : '#252C34',
-      prismWorseB: dark ? '#272F38' : '#171D23',
+      specRim: dark ? 'rgba(195,220,245,0.24)' : 'rgba(255,255,255,0.78)',
+      specSilk: dark ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.82)',
+      silkUnder: dark ? 'rgba(8,13,19,0.56)' : 'rgba(255,255,255,0.52)',
+      haloStroke: dark ? 'rgba(14,20,27,0.94)' : 'rgba(224,229,234,0.95)',
+      glassReadout: dark ? 'rgba(18,26,36,0.90)' : 'rgba(246,248,250,0.88)',
+      grpChipFill: dark ? 'rgba(16,23,31,0.78)' : 'rgba(240,244,248,0.80)',
+      sharedDish: dark ? 'rgba(160,190,220,0.065)' : 'rgba(255,255,255,0.32)',
+      domeGlow: dark ? 'rgba(180,210,240,0.055)' : 'rgba(255,255,255,0.26)',
     };
     return tensor.themeCache;
+  }
+
+  let themeObsBound = false;
+  function ensureThemeObserver() {
+    if (themeObsBound || typeof MutationObserver === 'undefined') return;
+    themeObsBound = true;
+    const obs = new MutationObserver(() => {
+      tensor.themeCache = null;
+      tensor.themeSig = '';
+      if (App.state && App.state.tab === 'graph' && state.preset === 'cover' && tensor.canvas && tensor.lay) {
+        drawTensorFrame(performance.now());
+      }
+    });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
   }
 
   function moveDur() {
@@ -1117,133 +1284,68 @@
     return Math.round(v * (App.motionScale ? App.motionScale() : 1));
   }
 
-  // 3계층 텐서 슬래브 월드 좌표 계산(완전 결정론)
+  // 중앙 성좌의 비평면 포물 돔 고도(보급률 중심 정점이 솟아오르고 외곽 궤도로 완만히 하강)
+  function domeSurfX(y, z) {
+    const nz = (z + 20) / 268;
+    const ny = y / 238;
+    const r2 = Math.min(1.28, nz * nz + ny * ny);
+    return 18 + 58 * Math.max(0, 1 - r2 * 0.85);
+  }
+
+  function domSectorRank(domName, fallbackIdx) {
+    const s = String(domName || '');
+    if (s.includes('암')) return 0;
+    if (s.includes('뇌혈')) return 1;
+    if (s.includes('뇌심')) return 2;
+    if (s.includes('심장') || s.includes('허혈')) return 3;
+    if (s.includes('공통') || s.includes('기타')) return 4;
+    return fallbackIdx;
+  }
+
+  // 3계층 비평면 곡면 궤도 및 다중 스케일 성좌 월드 좌표 계산(완전 결정론)
   function buildTensorLayout(g, c) {
     const t0 = performance.now();
     const sc = sceneOf(g, c);
     const jd = judgeOf(g, c, sc);
     const doms = domOrder(g).slice(0, 5);
     const colNames = btypeNames();
+    const layoutMode = resolveLayoutMode(sc);
 
-    // 5x5 셀 분류
-    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => []));
-    const clsOrder = { only: 0, peer: 1, shared: 2 };
+    // 1. 상시 가시화용 표준담보 간 온톨로지 관계(포함과 통합) 및 연결 성좌 컴포넌트 산출
+    const allRelEdges = [];
+    const seenAllRel = new Set();
+    const relAdj = new Map();
     sc.stds.forEach(si => {
-      const it = sc.info.get(si);
-      const ri = doms.indexOf(it.dom);
-      const r = ri < 0 ? 4 : Math.min(ri, 4);
-      const col = it.col;
-      cells[r][col].push(si);
+      (g.stdRels.get(si) || []).forEach(rl => {
+        if (!sc.info.has(rl.other) || seenAllRel.has(rl.e)) return;
+        seenAllRel.add(rl.e);
+        const edgeObj = g.E[rl.e];
+        allRelEdges.push(edgeObj);
+        if (!relAdj.has(edgeObj.s)) relAdj.set(edgeObj.s, []);
+        if (!relAdj.has(edgeObj.t)) relAdj.set(edgeObj.t, []);
+        relAdj.get(edgeObj.s).push(edgeObj.t);
+        relAdj.get(edgeObj.t).push(edgeObj.s);
+      });
     });
-    for (let r = 0; r < 5; r++) {
-      for (let col = 0; col < 5; col++) {
-        cells[r][col].sort((a, b) => {
-          const ia = sc.info.get(a), ib = sc.info.get(b);
-          return (clsOrder[ia.cls] - clsOrder[ib.cls]) || (ib.bens - ia.bens) || (a - b);
+    const compOfSi = new Map();
+    let compSeq = 0;
+    sc.stds.slice().sort((a, b) => a - b).forEach(si => {
+      if (compOfSi.has(si) || !relAdj.has(si)) return;
+      const cid = compSeq++;
+      const q = [si];
+      compOfSi.set(si, cid);
+      while (q.length) {
+        const cur = q.shift();
+        (relAdj.get(cur) || []).slice().sort((a, b) => a - b).forEach(nx => {
+          if (!compOfSi.has(nx)) {
+            compOfSi.set(nx, cid);
+            q.push(nx);
+          }
         });
       }
-    }
-
-    // 행 높이와 열 너비(다중 담보 셀에 여유 공간 배정)
-    const rowWeights = cells.map(row => {
-      const mx = Math.max(1, ...row.map(arr => arr.length));
-      const nr = mx <= 2 ? 1 : mx <= 6 ? 2 : mx <= 12 ? 3 : 4;
-      return 1 + (nr - 1) * 0.24;
     });
-    const colWeights = [0, 1, 2, 3, 4].map(col => {
-      const mx = Math.max(1, ...cells.map(row => row[col].length));
-      const nc = mx <= 1 ? 1 : mx <= 4 ? 2 : mx <= 9 ? 3 : 4;
-      return 1 + (nc - 1) * 0.14;
-    });
-    const rSum = rowWeights.reduce((a, b) => a + b, 0);
-    const cSum = colWeights.reduce((a, b) => a + b, 0);
 
-    const rowBounds = [];
-    let curY = -L2_HALF_Y;
-    for (let r = 0; r < 5; r++) {
-      const h = (2 * L2_HALF_Y) * (rowWeights[r] / rSum);
-      rowBounds.push([curY, curY + h, curY + h / 2]);
-      curY += h;
-    }
-    const colBounds = [];
-    let curZ = -L2_HALF_Z;
-    for (let col = 0; col < 5; col++) {
-      const w = (2 * L2_HALF_Z) * (colWeights[col] / cSum);
-      colBounds.push([curZ, curZ + w, curZ + w / 2]);
-      curZ += w;
-    }
-
-    // L2 표준담보 노드 및 3D 프리즘
-    const l2 = [];
-    const l2BySi = new Map();
-    for (let r = 0; r < 5; r++) {
-      const [y0, y1, rcy] = rowBounds[r];
-      for (let col = 0; col < 5; col++) {
-        const [z0, z1, ccz] = colBounds[col];
-        const mem = cells[r][col];
-        if (!mem.length) continue;
-        const m = mem.length;
-        const nc = m === 1 ? 1 : m <= 2 ? 2 : m <= 6 ? 3 : 4;
-        const nr = Math.ceil(m / nc);
-        const cellH = y1 - y0, cellW = z1 - z0;
-        const padY = cellH * (nr === 1 ? 0.5 : 0.20);
-        const padZ = cellW * (nc === 1 ? 0.5 : 0.18);
-        const stepY = nr > 1 ? (cellH - 2 * padY) / (nr - 1) : 0;
-        const stepZ = nc > 1 ? (cellW - 2 * padZ) / (nc - 1) : 0;
-        const halfS = Math.max(4.8, Math.min(8.6, Math.min(cellH / (nr + 0.9), cellW / (nc + 0.9)) * 0.34));
-        mem.forEach((si, idx) => {
-          const sr = Math.floor(idx / nc);
-          const scCol = idx % nc;
-          const itemsInRow = sr === nr - 1 ? m - sr * nc : nc;
-          const rowZOffset = itemsInRow < nc ? ((nc - itemsInRow) * stepZ) * 0.5 : 0;
-          const y = nr === 1 ? rcy : y0 + padY + sr * stepY;
-          const z = nc === 1 ? ccz : z0 + padZ + rowZOffset + scCol * stepZ;
-          const it = sc.info.get(si);
-          const j = jd.per.get(si);
-          const peerRatio = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
-          let role = 'slate';
-          if (it.cls === 'only' || j.hits.has('win')) role = 'gold';
-          else if (it.cls === 'peer') role = 'red';
-          else if (j.hits.has('lose')) role = 'worse';
-          const prismH = it.cls === 'only'
-            ? 22 + Math.min(14, it.bens * 1.3)
-            : it.cls === 'peer'
-              ? 20 + 44 * peerRatio
-              : 12 + 34 * peerRatio + (j.hits.has('win') ? 6 : 0);
-          const wait = j.marks.includes('wait') || j.hits.has('wait');
-          const nd = {
-            si,
-            id: g.N[si].id,
-            name: g.N[si].l,
-            dom: it.dom,
-            btype: colNames[col],
-            row: r,
-            col,
-            cls: it.cls,
-            group: it.key,
-            mark: j.marks.join(' '),
-            marks: j.marks,
-            hits: Array.from(j.hits),
-            kp: it.kp,
-            nPeer: sc.nPeer,
-            ours: it.ours,
-            bens: it.bens,
-            slots: it.slots,
-            role,
-            wait,
-            prismH,
-            halfS,
-            x3: 0,
-            y3: y,
-            z3: z,
-          };
-          l2.push(nd);
-          l2BySi.set(si, nd);
-        });
-      }
-    }
-
-    // L1 입력층(회사 및 종형 층, X = -X_SPAN): 우체국 맨 위, 아래 생명보험군과 손해보험군 정돈 배치
+    // 2. L1 기관 및 종형 이중 복선 자오선 궤도(서측 당사 기준극 + 북측 생명보험 크라운 + 남측 손해보험 크라운)
     const l1 = [];
     const l1BySlot = new Map();
     const peerSlots = [];
@@ -1255,8 +1357,11 @@
     const lifePeers = peerSlots.filter(p => p.sec === 'life');
     const nonlifePeers = peerSlots.filter(p => p.sec === 'nonlife');
     const orderedPeers = lifePeers.concat(nonlifePeers);
+    const nP = orderedPeers.length;
+    const nLifePeers = lifePeers.length;
+    const nNonlifePeers = nonlifePeers.length;
 
-    const addL1 = (slot, vi, code, sec, y3, z3) => {
+    const addL1 = (slot, vi, code, sec, x3, y3, z3, trackIdx = 0) => {
       const heldMap = g.heldBy.get(vi);
       const heldCount = heldMap ? Array.from(heldMap.keys()).filter(si => sc.info.has(si)).length : 0;
       const nd = {
@@ -1269,7 +1374,8 @@
         varName: fullVarName(g, vi),
         shortVar: clipShortVar(fullVarName(g, vi)),
         heldCount,
-        x3: -X_SPAN,
+        trackIdx,
+        x3,
         y3,
         z3,
       };
@@ -1278,78 +1384,774 @@
     };
 
     if (sc.types.length > 0) {
-      addL1(0, sc.types[0], sc.codes[0], 'ours', orderedPeers.length ? -178 : 0, 0);
+      const oursY = nP === 1 ? 36 : 0;
+      const oursZ = nP >= 3 ? -348 : -334;
+      const oursX = nP >= 3 ? -242 : -236;
+      addL1(0, sc.types[0], sc.codes[0], 'ours', oursX, oursY, oursZ, 0);
     }
-    const nP = orderedPeers.length;
-    if (nP > 0 && nP <= 7) {
-      const yStart = -96, yEnd = 158;
-      const hasBoth = lifePeers.length > 0 && nonlifePeers.length > 0;
-      const extraGap = hasBoth ? 18 : 0;
-      const step = nP > 1 ? (yEnd - yStart - extraGap) / (nP - 1) : 0;
-      orderedPeers.forEach((p, idx) => {
-        const afterGap = hasBoth && idx >= lifePeers.length ? extraGap : 0;
-        const y = nP === 1 ? 24 : yStart + idx * step + afterGap;
-        addL1(p.slot, p.vi, p.code, p.sec, y, 0);
-      });
-    } else if (nP > 7) {
-      // 다기관(예: 20개사) 2열 업권 분리 배치
-      const placeCol = (arr, zVal) => {
-        const m = arr.length;
-        if (!m) return;
-        const yStart = -112, yEnd = 192;
-        const step = m > 1 ? (yEnd - yStart) / (m - 1) : 0;
+
+    if (nP === 1) {
+      const p = orderedPeers[0];
+      addL1(p.slot, p.vi, p.code, p.sec, -218, -284, 134, 0);
+    } else if (nP === 2) {
+      const p0 = orderedPeers[0], p1 = orderedPeers[1];
+      addL1(p0.slot, p0.vi, p0.code, p0.sec, -218, -296, 138, 0);
+      addL1(p1.slot, p1.vi, p1.code, p1.sec, -218, 224, 144, 0);
+    } else if (nP >= 3) {
+      let northList = lifePeers.slice();
+      let southList = nonlifePeers.slice();
+      if (!northList.length || !southList.length) {
+        const half = Math.ceil(orderedPeers.length / 2);
+        northList = orderedPeers.slice(0, half);
+        southList = orderedPeers.slice(half);
+      }
+      const placeCrownArc = (arr, signY) => {
+        const k = arr.length;
         arr.forEach((p, idx) => {
-          addL1(p.slot, p.vi, p.code, p.sec, m === 1 ? 30 : yStart + idx * step, zVal);
+          const u = k === 1 ? 0.52 : idx / (k - 1);
+          const z3 = lerp(-252, 234, u);
+          const arch = Math.max(0, 1 - Math.pow((u - 0.50) * 1.48, 2)) * 22;
+          const stagger = k >= 4 ? (idx % 2 === 1 ? 38 : 0) : 0;
+          const baseH = signY < 0 ? 256 : 226;
+          const y3 = signY * (baseH + arch + stagger);
+          const x3 = -218 - 18 * (1 - u) + (k >= 4 && idx % 2 === 1 ? -14 : 6);
+          addL1(p.slot, p.vi, p.code, p.sec, x3, y3, z3, idx % 2);
         });
       };
-      if (lifePeers.length && nonlifePeers.length) {
-        placeCol(lifePeers, -46);
-        placeCol(nonlifePeers, 46);
-      } else {
-        const half = Math.ceil(nP / 2);
-        placeCol(orderedPeers.slice(0, half), -46);
-        placeCol(orderedPeers.slice(half), 46);
-      }
+      placeCrownArc(northList, -1);
+      placeCrownArc(southList, 1);
     }
 
-    // 업권 x 대분류 광섬유 스파인 수렴점 계산
-    const secMeanY = { ours: -178, life: -40, nonlife: 100 };
-    ['ours', 'life', 'nonlife'].forEach(sec => {
-      const mem = l1.filter(n => n.sec === sec);
-      if (mem.length) secMeanY[sec] = mem.reduce((s, n) => s + n.y3, 0) / mem.length;
-    });
-    const secZ = { ours: 0, life: -24, nonlife: 24 };
+    // 표준담보 3차원 공간 깊이 산출(시장 위상과 치료 단계에 따른 의미 있는 3D 성단 볼륨 층위)
+    const volDepthX = (si) => {
+      const it = sc.info.get(si);
+      const j = jd.per.get(si);
+      const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
+      const stageShift = (2 - Math.min(4, it.col)) * 4.2;
+      const harm = ((fnvHash(g.N[si].id + '|vx') % 100) / 100 - 0.5) * 14;
+      if (it.cls === 'only') return 88 + stageShift + harm * 0.8;
+      if (j.hits.has('win')) return 52 + 12 * pr + stageShift + harm;
+      if (it.cls === 'peer') return -30 + 18 * pr + stageShift * 0.6 + harm;
+      return 4 + 28 * pr + stageShift + harm;
+    };
 
-    // L1 -> L2 보유 광섬유
+    const isoScreenXY = (x, y, z) => {
+      const cy0 = Math.cos(CAM_PRESETS.iso.yaw), sy0 = Math.sin(CAM_PRESETS.iso.yaw);
+      const cp0 = Math.cos(CAM_PRESETS.iso.pitch), sp0 = Math.sin(CAM_PRESETS.iso.pitch);
+      const rx = z * cy0 - x * sy0;
+      const d0 = -z * sy0 - x * cy0;
+      const ry = y * cp0 + d0 * sp0;
+      return [rx, ry];
+    };
+
+    // 표준담보 공통 메타데이터 생성 헬퍼
+    const makeStdNode = (si, y, z, pinHOverride, x3Direct) => {
+      const it = sc.info.get(si);
+      const j = jd.per.get(si);
+      const ri = doms.indexOf(it.dom);
+      const r = ri < 0 ? 4 : Math.min(ri, 4);
+      const col = it.col;
+      let kpLife = 0, kpNonlife = 0;
+      it.slots.forEach(s => {
+        if (s === 0) return;
+        const p1 = l1BySlot.get(s);
+        if (!p1) return;
+        if (p1.sec === 'nonlife') kpNonlife += 1;
+        else kpLife += 1;
+      });
+      const lifeRatio = nLifePeers > 0 ? kpLife / nLifePeers : 0;
+      const nonlifeRatio = nNonlifePeers > 0 ? kpNonlife / nNonlifePeers : 0;
+      const peerRatio = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
+      let role = 'slate';
+      if (it.cls === 'only' || j.hits.has('win')) role = 'gold';
+      else if (it.cls === 'peer') role = 'red';
+      else if (j.hits.has('lose')) role = 'worse';
+      const xBase = x3Direct != null ? x3Direct : domeSurfX(y, z);
+      const pinH = x3Direct != null
+        ? 0
+        : (pinHOverride != null
+          ? pinHOverride
+          : (it.cls === 'only' ? 30 : j.hits.has('win') ? 22 : it.cls === 'peer' ? 11 + 6 * peerRatio : 15 + 9 * peerRatio));
+      const xTip = x3Direct != null ? x3Direct : (xBase + pinH);
+      const wait = j.marks.includes('wait') || j.hits.has('wait');
+      const baseR = 4.6 + Math.min(2.5, Math.sqrt(Math.max(1, it.bens)) * 0.54);
+      return {
+        si,
+        id: g.N[si].id,
+        name: g.N[si].l,
+        dom: it.dom,
+        btype: colNames[col],
+        row: r,
+        col,
+        cls: it.cls,
+        group: it.key,
+        mark: j.marks.join(' '),
+        marks: j.marks,
+        hits: Array.from(j.hits),
+        kp: it.kp,
+        nPeer: sc.nPeer,
+        kpLife,
+        nLifePeers,
+        kpNonlife,
+        nNonlifePeers,
+        lifeRatio,
+        nonlifeRatio,
+        peerRatio,
+        ours: it.ours,
+        bens: it.bens,
+        slots: it.slots,
+        compId: compOfSi.has(si) ? compOfSi.get(si) : -1,
+        role,
+        wait,
+        xBase,
+        pinH,
+        prismH: Math.max(12, xTip + 60),
+        baseR,
+        x3: xTip,
+        y3: y,
+        z3: z,
+      };
+    };
+
+    const l2 = [];
+    const l2BySi = new Map();
+    let clusters = [];
+    let clusterByKey = new Map();
+    const domRimHeaders = [];
+    const specAxisHeaders = [];
+    const sectorWedges = [];
+    let specBandY = [-152, -76, 0, 76, 152];
+
+    if (layoutMode === 'venn') {
+      // 3사 이하 전용: 7개 보유 조합 교집합 성좌 배치(여유 간격 강화)
+      const rawClusters = sc.groups.map(grp => {
+        const m = grp.members.length;
+        const rawR = m === 1 ? 19 : m === 2 ? 28 : 20 + Math.sqrt(m) * 16.4;
+        let tz = 0, ty = 0;
+        if (grp.cls === 'only') {
+          tz = -212;
+          ty = nP === 1 ? 24 : 0;
+        } else if (grp.slots && grp.slots.length === 1) {
+          const p = l1BySlot.get(grp.slots[0]);
+          tz = p ? Math.max(72, Math.min(152, p.z3 * 0.66)) : 98;
+          ty = p ? (p.y3 < 0 ? -142 : 142) : 0;
+        } else if (grp.slots && grp.slots.length === sc.types.length) {
+          tz = nP === 1 ? -54 : -36;
+          ty = nP === 1 ? -18 : 0;
+        } else if (grp.slots && grp.slots.length >= 2) {
+          const hasOurs = grp.slots[0] === 0;
+          const peers = hasOurs ? grp.slots.slice(1) : grp.slots.slice();
+          if (hasOurs) {
+            const pOurs = l1BySlot.get(0);
+            let pz = 0, py = 0;
+            peers.forEach(s => {
+              const pn = l1BySlot.get(s);
+              if (pn) { pz += pn.z3; py += (pn.y3 < 0 ? -214 : 214); }
+            });
+            pz /= Math.max(1, peers.length);
+            py /= Math.max(1, peers.length);
+            tz = (pOurs ? pOurs.z3 : -320) * 0.44 + pz * 0.42;
+            ty = (pOurs ? pOurs.y3 : 0) * 0.34 + py * 0.47;
+          } else {
+            let pz = 0, py = 0;
+            peers.forEach(s => {
+              const pn = l1BySlot.get(s);
+              if (pn) { pz += pn.z3; py += (pn.y3 < 0 ? -214 : 214); }
+            });
+            tz = Math.max(86, (pz / Math.max(1, peers.length)) * 0.66);
+            ty = (py / Math.max(1, peers.length)) * 0.46;
+          }
+        }
+        const titles = groupLines(sc, grp);
+        return {
+          key: grp.key,
+          cls: grp.cls,
+          bin: grp.bin,
+          slots: grp.slots || null,
+          members: grp.members.slice(),
+          title: titles[0],
+          sub: titles[1],
+          rawR,
+          R: rawR,
+          tz,
+          ty,
+          z: tz,
+          y: ty,
+        };
+      });
+
+      const sumArea = rawClusters.reduce((s, cl) => s + Math.PI * (cl.rawR + 16) * (cl.rawR + 16), 0);
+      const maxArenaArea = 452 * 396 * 0.58;
+      const kCluster = sumArea > maxArenaArea ? Math.max(0.74, Math.sqrt(maxArenaArea / sumArea)) : 1;
+      rawClusters.forEach(cl => { cl.R = Math.max(18, cl.rawR * kCluster); });
+
+      for (let iter = 0; iter < 150; iter++) {
+        const pull = iter < 85 ? 0.09 : 0.04;
+        rawClusters.forEach(cl => {
+          cl.z += (cl.tz - cl.z) * pull;
+          cl.y += (cl.ty - cl.y) * pull;
+        });
+        for (let i = 0; i < rawClusters.length; i++) {
+          for (let j = i + 1; j < rawClusters.length; j++) {
+            const a = rawClusters[i], b = rawClusters[j];
+            let dz = b.z - a.z, dy = b.y - a.y;
+            let d = Math.hypot(dz, dy);
+            const minD = a.R + b.R + 26 * kCluster;
+            if (d < minD) {
+              if (d < 0.01) {
+                const ang = ((fnvHash(a.key + '|' + b.key) % 360) * Math.PI) / 180;
+                dz = Math.cos(ang); dy = Math.sin(ang); d = 1;
+              }
+              const push = (minD - d) * 0.52;
+              const ux = dz / d, uy = dy / d;
+              a.z -= ux * push; a.y -= uy * push;
+              b.z += ux * push; b.y += uy * push;
+            }
+          }
+        }
+        rawClusters.forEach(cl => {
+          l1.forEach(p1 => {
+            let dz = cl.z - p1.z3, dy = cl.y - p1.y3;
+            let d = Math.hypot(dz, dy);
+            const minP = cl.R + 48;
+            if (d < minP) {
+              if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+              const push = (minP - d) * 0.65;
+              cl.z += (dz / d) * push;
+              cl.y += (dy / d) * push;
+            }
+          });
+          const zMin = -246 + cl.R * 0.48;
+          const zMax = 182 - cl.R * 0.48;
+          const yLim = 184 - cl.R * 0.44;
+          cl.z = Math.max(zMin, Math.min(zMax, cl.z));
+          cl.y = Math.max(-yLim, Math.min(yLim, cl.y));
+        });
+      }
+
+      clusters = rawClusters.map(cl => Object.assign(cl, { x3: domeSurfX(cl.y, cl.z) }));
+      clusterByKey = new Map(clusters.map(cl => [cl.key, cl]));
+
+      clusters.forEach(cl => {
+        const mem = cl.members.slice().sort((a, b) => {
+          const ia = sc.info.get(a), ib = sc.info.get(b);
+          const da = doms.indexOf(ia.dom), db = doms.indexOf(ib.dom);
+          return (da - db) || (ia.col - ib.col) || (ib.bens - ia.bens) || (a - b);
+        });
+        const m = mem.length;
+        const pts = [];
+        if (m === 1) {
+          pts.push({ z: cl.z, y: cl.y });
+        } else if (m === 2) {
+          const ang = Math.atan2(cl.y, cl.z + 18) + Math.PI * 0.5;
+          const sp = Math.min(13, cl.R * 0.44);
+          pts.push({ z: cl.z - Math.cos(ang) * sp, y: cl.y - Math.sin(ang) * sp });
+          pts.push({ z: cl.z + Math.cos(ang) * sp, y: cl.y + Math.sin(ang) * sp });
+        } else {
+          const usableR = Math.max(12, cl.R - 6.5);
+          mem.forEach((si, idx) => {
+            const it = sc.info.get(si);
+            const di = Math.max(0, doms.indexOf(it.dom));
+            const secAng = -Math.PI * 0.5 + di * ((Math.PI * 2) / 5);
+            const goldAng = idx * 2.39996323 + (fnvHash(g.N[si].id) % 100) * 0.004;
+            const rr = usableR * Math.sqrt((idx + 0.55) / m);
+            const z0 = cl.z + Math.cos(goldAng) * rr * 0.76 + Math.cos(secAng) * usableR * 0.20;
+            const y0 = cl.y + Math.sin(goldAng) * rr * 0.76 + Math.sin(secAng) * usableR * 0.20;
+            pts.push({ z: z0, y: y0 });
+          });
+          const minNodeD = Math.max(17.2, Math.min(27, (usableR * 1.76) / Math.sqrt(m)));
+          for (let itStep = 0; itStep < 100; itStep++) {
+            for (let i = 0; i < m; i++) {
+              for (let j = i + 1; j < m; j++) {
+                let dz = pts[j].z - pts[i].z, dy = pts[j].y - pts[i].y;
+                let d = Math.hypot(dz, dy);
+                if (d < minNodeD) {
+                  if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+                  const push = (minNodeD - d) * 0.5;
+                  pts[i].z -= (dz / d) * push; pts[i].y -= (dy / d) * push;
+                  pts[j].z += (dz / d) * push; pts[j].y += (dy / d) * push;
+                }
+              }
+            }
+            for (let i = 0; i < m; i++) {
+              const dz = pts[i].z - cl.z, dy = pts[i].y - cl.y;
+              const d = Math.hypot(dz, dy);
+              if (d > usableR) {
+                pts[i].z = cl.z + (dz / d) * usableR;
+                pts[i].y = cl.y + (dy / d) * usableR;
+              }
+            }
+          }
+        }
+        mem.forEach((si, idx) => {
+          const nd = makeStdNode(si, pts[idx].y, pts[idx].z, null);
+          l2.push(nd);
+          l2BySi.set(si, nd);
+        });
+      });
+
+      for (let gStep = 0; gStep < 30; gStep++) {
+        for (let i = 0; i < l2.length; i++) {
+          for (let j = i + 1; j < l2.length; j++) {
+            const a = l2[i], b = l2[j];
+            let dz = b.z3 - a.z3, dy = b.y3 - a.y3;
+            let d = Math.hypot(dz, dy);
+            if (d < 14.5) {
+              if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+              const push = (14.5 - d) * 0.5;
+              a.z3 -= (dz / d) * push; a.y3 -= (dy / d) * push;
+              b.z3 += (dz / d) * push; b.y3 += (dy / d) * push;
+              a.xBase = domeSurfX(a.y3, a.z3); a.x3 = a.xBase + a.pinH; a.prismH = a.x3;
+              b.xBase = domeSurfX(b.y3, b.z3); b.x3 = b.xBase + b.pinH; b.prismH = b.x3;
+            }
+          }
+        }
+      }
+    } else if (layoutMode === 'constellation') {
+      // 안 B+: 3D 보급률 별자리 타원 포물 돔(면적 균등 보급률 반경 + 넉넉한 성좌 간격)
+      const centerZ = -12, centerY = 0;
+      const scaleZ = 1.15, scaleY = 0.98;
+      const onlyStds = sc.stds.filter(si => sc.info.get(si).cls === 'only').sort((a, b) => {
+        const ia = sc.info.get(a), ib = sc.info.get(b);
+        return (doms.indexOf(ia.dom) - doms.indexOf(ib.dom)) || (ia.col - ib.col) || (a - b);
+      });
+      const mainStds = sc.stds.filter(si => sc.info.get(si).cls !== 'only');
+
+      const seeds = [];
+      if (onlyStds.length) {
+        const k = onlyStds.length;
+        onlyStds.forEach((si, idx) => {
+          const u = k === 1 ? 0.5 : idx / (k - 1);
+          const ang = Math.PI + (u - 0.5) * Math.min(0.86, 0.28 * k);
+          const r = 178 + (idx % 2 === 1 ? 18 : -8);
+          const tz = centerZ + Math.cos(ang) * r * scaleZ;
+          const ty = centerY + Math.sin(ang) * r * scaleY;
+          seeds.push({ si, secIdx: -1, vx: volDepthX(si), tz, ty, z: tz, y: ty });
+        });
+      }
+
+      const orderedDoms = doms.map((d, r) => ({ d, r, ord: domSectorRank(d, r) }))
+        .sort((a, b) => a.ord - b.ord || a.r - b.r);
+      const activeDoms = orderedDoms.filter(o => mainStds.some(si => sc.info.get(si).dom === o.d));
+      const startSpan = onlyStds.length ? -2.48 : -Math.PI + 0.08;
+      const endSpan = onlyStds.length ? 2.48 : Math.PI - 0.08;
+      const gapRad = 0.145;
+      const totalAvail = (endSpan - startSpan) - gapRad * Math.max(0, activeDoms.length - 1);
+      const weights = activeDoms.map(o => {
+        const cnt = mainStds.filter(si => sc.info.get(si).dom === o.d).length;
+        return Math.pow(Math.max(3, cnt), 0.78);
+      });
+      const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+
+      let curAng = startSpan;
+      activeDoms.forEach((o, idx) => {
+        const span = totalAvail * (weights[idx] / wSum);
+        const a0 = curAng;
+        const a1 = curAng + span;
+        curAng = a1 + gapRad;
+
+        const secMem = mainStds.filter(si => sc.info.get(si).dom === o.d);
+        const allDomCnt = sc.stds.filter(si => sc.info.get(si).dom === o.d).length;
+        sectorWedges.push({ dom: o.d, row: o.r, a0, a1, count: allDomCnt });
+
+        const midA = (a0 + a1) * 0.5;
+        const rimR = 214;
+        const hz = centerZ + Math.cos(midA) * rimR * scaleZ;
+        const hy = centerY + Math.sin(midA) * rimR * scaleY;
+        domRimHeaders.push({
+          dom: o.d,
+          row: o.r,
+          count: allDomCnt,
+          text: t('grDomStarCntTpl', { dom: o.d, n: fmt(allDomCnt) }),
+          ang: midA,
+          x3: domeSurfX(hy, hz) + 10,
+          y3: hy,
+          z3: hz,
+        });
+
+        // 보급률 순위 기반 면적 균등 반경 산출(중심 과밀 원천 차단 + 보급률 위계 보존)
+        const byPrev = secMem.slice().sort((a, b) => (sc.info.get(b).kp - sc.info.get(a).kp) || (a - b));
+        const rankMap = new Map();
+        byPrev.forEach((si, rIdx) => rankMap.set(si, rIdx));
+
+        // 각도 순서는 온톨로지 연결 컴포넌트를 이웃 슬롯에 묶어 별자리 선 꼬임 방지
+        const compBuckets = new Map();
+        const singles = [];
+        secMem.forEach(si => {
+          const cid = compOfSi.has(si) ? compOfSi.get(si) : -1;
+          if (cid >= 0) {
+            if (!compBuckets.has(cid)) compBuckets.set(cid, []);
+            compBuckets.get(cid).push(si);
+          } else {
+            singles.push(si);
+          }
+        });
+        const orderedUnits = [];
+        Array.from(compBuckets.entries()).sort((a, b) => b[1].length - a[1].length || a[0] - b[0]).forEach(([, arr]) => {
+          arr.sort((a, b) => (sc.info.get(b).kp - sc.info.get(a).kp) || (a - b));
+          arr.forEach(si => orderedUnits.push(si));
+        });
+        singles.sort((a, b) => {
+          const ia = sc.info.get(a), ib = sc.info.get(b);
+          return (ia.col - ib.col) || (ib.kp - ia.kp) || (a - b);
+        }).forEach(si => orderedUnits.push(si));
+
+        const m = orderedUnits.length;
+        const innerPad = Math.min(0.08, span * 0.12);
+        orderedUnits.forEach((si, kIdx) => {
+          const it = sc.info.get(si);
+          const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
+          const uAng = m === 1 ? 0.5 : (kIdx + 0.5) / m;
+          const jitterA = ((fnvHash(g.N[si].id) % 100) / 100 - 0.5) * Math.min(0.07, span * 0.09);
+          const ang = lerp(a0 + innerPad, a1 - innerPad, uAng) + jitterA;
+          const rIdx = rankMap.get(si) || 0;
+          const uQuant = Math.sqrt((rIdx + 0.45) / Math.max(1, m));
+          const uBlend = 0.72 * uQuant + 0.28 * (1 - pr);
+          const rTarget = 38 + 160 * uBlend;
+          const tz = centerZ + Math.cos(ang) * rTarget * scaleZ;
+          const ty = centerY + Math.sin(ang) * rTarget * scaleY;
+          seeds.push({ si, secIdx: idx, compId: compOfSi.get(si) ?? -1, vx: volDepthX(si), tz, ty, z: tz, y: ty });
+        });
+      });
+
+      const minStarDist = 35.4;
+      for (let iter = 0; iter < 185; iter++) {
+        const pull = iter < 90 ? 0.072 : 0.030;
+        seeds.forEach(s => {
+          s.z += (s.tz - s.z) * pull;
+          s.y += (s.ty - s.y) * pull;
+        });
+        if (iter < 95) {
+          allRelEdges.forEach(e => {
+            const sa = seeds.find(x => x.si === e.s), sb = seeds.find(x => x.si === e.t);
+            if (!sa || !sb || sa.secIdx !== sb.secIdx) return;
+            const dz = sb.z - sa.z, dy = sb.y - sa.y;
+            const d = Math.hypot(dz, dy);
+            if (d > 68) {
+              const kPull = (d - 68) * 0.024;
+              sa.z += (dz / d) * kPull; sa.y += (dy / d) * kPull;
+              sb.z -= (dz / d) * kPull; sb.y -= (dy / d) * kPull;
+            }
+          });
+        }
+        for (let i = 0; i < seeds.length; i++) {
+          for (let j = i + 1; j < seeds.length; j++) {
+            const a = seeds[i], b = seeds[j];
+            let wz = b.z - a.z, wy = b.y - a.y;
+            let wd = Math.hypot(wz, wy);
+            if (wd < 18) {
+              if (wd < 0.01) {
+                const ang0 = ((fnvHash(a.si + ':w:' + b.si) % 360) * Math.PI) / 180;
+                wz = Math.cos(ang0); wy = Math.sin(ang0); wd = 1;
+              }
+              const wp = (18 - wd) * 0.52;
+              a.z -= (wz / wd) * wp; a.y -= (wy / wd) * wp;
+              b.z += (wz / wd) * wp; b.y += (wy / wd) * wp;
+            }
+            const [ax, ay] = isoScreenXY(a.vx, a.y, a.z);
+            const [bx, by] = isoScreenXY(b.vx, b.y, b.z);
+            let dz = bx - ax, dy = by - ay;
+            let d = Math.hypot(dz, dy);
+            const need = a.secIdx === b.secIdx ? minStarDist : minStarDist + 4.8;
+            if (d < need) {
+              if (d < 0.01) {
+                const ang = ((fnvHash(a.si + ':' + b.si) % 360) * Math.PI) / 180;
+                dz = Math.cos(ang); dy = Math.sin(ang); d = 1;
+              }
+              const push = (need - d) * 0.53;
+              const ux = dz / d, uy = dy / d;
+              a.z -= ux * push; a.y -= uy * push;
+              b.z += ux * push; b.y += uy * push;
+            }
+          }
+        }
+        seeds.forEach(s => {
+          if (s.secIdx === -1) {
+            s.z = Math.max(-246, Math.min(-138, s.z));
+            s.y = Math.max(-124, Math.min(124, s.y));
+          } else {
+            const nz = (s.z - centerZ) / (214 * scaleZ);
+            const ny = (s.y - centerY) / (208 * scaleY);
+            const er = Math.hypot(nz, ny);
+            if (er > 1) {
+              s.z = centerZ + (nz / er) * (214 * scaleZ);
+              s.y = centerY + (ny / er) * (208 * scaleY);
+            }
+            if (onlyStds.length && s.z < -122 && Math.abs(s.y) < 88) {
+              s.y = s.y >= 0 ? 88 : -88;
+            }
+          }
+          l1.forEach(p1 => {
+            let dz = s.z - p1.z3, dy = s.y - p1.y3;
+            let d = Math.hypot(dz, dy);
+            if (d < 48) {
+              if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+              const push = (48 - d) * 0.65;
+              s.z += (dz / d) * push; s.y += (dy / d) * push;
+            }
+          });
+        });
+      }
+
+      seeds.forEach(s => {
+        const nd = makeStdNode(s.si, s.y, s.z, null, s.vx);
+        l2.push(nd);
+        l2BySi.set(s.si, nd);
+      });
+    } else {
+      // 안 D: 생손보 업권 편향 양극 스펙트럼 볼트(대분류별 비례 밴드 높이 + 하단 축 헤더 전용 청정 회랑 확보)
+      const domCnts = doms.map(d => sc.stds.filter(si => sc.info.get(si).dom === d).length);
+      const bandWeights = domCnts.map(cnt => Math.max(1.0, Math.sqrt(Math.max(4, cnt) / 8.5)));
+      const wTotal = bandWeights.reduce((a, b) => a + b, 0) || 5;
+      const topLim = -164, botLim = 176, totalH = botLim - topLim;
+      let accH = topLim;
+      specBandY = bandWeights.map(bw => {
+        const seg = totalH * (bw / wTotal);
+        const cy = accH + seg * 0.5;
+        accH += seg;
+        return cy;
+      });
+
+      const rowCursor = [0, 0, 0, 0, 0];
+      const seeds = [];
+      sc.stds.slice().sort((a, b) => {
+        const ia = sc.info.get(a), ib = sc.info.get(b);
+        return (ia.kp - ib.kp) || (a - b);
+      }).forEach(si => {
+        const it = sc.info.get(si);
+        const ri = doms.indexOf(it.dom);
+        const row = ri < 0 ? 4 : Math.min(ri, 4);
+        const seq = rowCursor[row]++;
+        let kpL = 0, kpN = 0;
+        it.slots.forEach(s => {
+          if (s === 0) return;
+          const p1 = l1BySlot.get(s);
+          if (!p1) return;
+          if (p1.sec === 'nonlife') kpN += 1;
+          else kpL += 1;
+        });
+        const rL = nLifePeers > 0 ? kpL / nLifePeers : 0;
+        const rN = nNonlifePeers > 0 ? kpN / nNonlifePeers : 0;
+        const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
+        const bias = (nLifePeers > 0 && nNonlifePeers > 0) ? (rN - rL) : ((it.col - 2) * 0.25);
+        const jitZ = ((fnvHash(g.N[si].id + '|z') % 100) / 100 - 0.5) * 34;
+        const subBand = domCnts[row] >= 18
+          ? ((seq % 3 - 1) * 19)
+          : ((seq % 2 === 0 ? -1 : 1) * 9);
+        const tz = it.cls === 'only' ? -224 : (2 + bias * 176 + jitZ);
+        const ty = specBandY[row] + subBand + (pr - 0.5) * 8;
+        seeds.push({ si, row, only: it.cls === 'only', pr, vx: volDepthX(si), tz, ty, z: tz, y: ty });
+      });
+
+      const minSpecDist = 38.6;
+      for (let iter = 0; iter < 225; iter++) {
+        const pullZ = iter < 95 ? 0.066 : 0.026;
+        const pullY = iter < 95 ? 0.096 : 0.040;
+        seeds.forEach(s => {
+          s.z += (s.tz - s.z) * pullZ;
+          s.y += (s.ty - s.y) * pullY;
+        });
+        for (let i = 0; i < seeds.length; i++) {
+          for (let j = i + 1; j < seeds.length; j++) {
+            const a = seeds[i], b = seeds[j];
+            let wz = b.z - a.z, wy = b.y - a.y;
+            let wd = Math.hypot(wz, wy);
+            if (wd < 18) {
+              if (wd < 0.01) {
+                const ang0 = ((fnvHash(a.si + '#w#' + b.si) % 360) * Math.PI) / 180;
+                wz = Math.cos(ang0); wy = Math.sin(ang0); wd = 1;
+              }
+              const wp = (18 - wd) * 0.52;
+              a.z -= (wz / wd) * wp; a.y -= (wy / wd) * wp;
+              b.z += (wz / wd) * wp; b.y += (wy / wd) * wp;
+            }
+            const [ax, ay] = isoScreenXY(a.vx, a.y, a.z);
+            const [bx, by] = isoScreenXY(b.vx, b.y, b.z);
+            let dz = bx - ax, dy = by - ay;
+            let d = Math.hypot(dz, dy);
+            const need = a.row === b.row ? minSpecDist : minSpecDist + 4.0;
+            if (d < need) {
+              if (d < 0.01) {
+                const ang = ((fnvHash(a.si + '#' + b.si) % 360) * Math.PI) / 180;
+                dz = Math.cos(ang); dy = Math.sin(ang); d = 1;
+              }
+              const push = (need - d) * 0.54;
+              a.z -= (dz / d) * push; a.y -= (dy / d) * push;
+              b.z += (dz / d) * push; b.y += (dy / d) * push;
+            }
+          }
+        }
+        seeds.forEach(s => {
+          if (s.only) {
+            s.z = Math.max(-248, Math.min(-188, s.z));
+          } else {
+            s.z = Math.max(-188, Math.min(202, s.z));
+          }
+          s.y = Math.max(-164, Math.min(176, s.y));
+          l1.forEach(p1 => {
+            let dz = s.z - p1.z3, dy = s.y - p1.y3;
+            let d = Math.hypot(dz, dy);
+            if (d < 48) {
+              if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+              const push = (48 - d) * 0.65;
+              s.z += (dz / d) * push; s.y += (dy / d) * push;
+            }
+          });
+        });
+      }
+
+      seeds.forEach(s => {
+        const nd = makeStdNode(s.si, s.y, s.z, null, s.vx);
+        l2.push(nd);
+        l2BySi.set(s.si, nd);
+      });
+
+      doms.forEach((d, r) => {
+        const cnt = domCnts[r];
+        if (!cnt) return;
+        const hy = specBandY[r];
+        const hz = 218;
+        domRimHeaders.push({
+          dom: d,
+          row: r,
+          count: cnt,
+          text: t('grDomStarCntTpl', { dom: d, n: fmt(cnt) }),
+          ang: 0,
+          x3: domeSurfX(hy, hz) + 10,
+          y3: hy,
+          z3: hz,
+        });
+      });
+      [
+        ['SPEC:life', t('grSpecAxisLife'), 20, 206, -158],
+        ['SPEC:mid', t('grSpecAxisMid'), 22, 202, 0],
+        ['SPEC:nonlife', t('grSpecAxisNonlife'), 18, 214, 164],
+      ].forEach(([id, tx, ax, ay, az]) => {
+        specAxisHeaders.push({ id, text: tx, x3: ax, y3: ay, z3: az });
+      });
+    }
+
+    // 별자리/스펙트럼 모드에서도 그룹 메타 참조 호환성 유지
+    if (!clusters.length) {
+      clusters = sc.groups.map(grp => {
+        const memNodes = grp.members.map(si => l2BySi.get(si)).filter(Boolean);
+        const mz = memNodes.length ? memNodes.reduce((s, n) => s + n.z3, 0) / memNodes.length : 0;
+        const my = memNodes.length ? memNodes.reduce((s, n) => s + n.y3, 0) / memNodes.length : 0;
+        const titles = groupLines(sc, grp);
+        return {
+          key: grp.key,
+          cls: grp.cls,
+          bin: grp.bin,
+          slots: grp.slots || null,
+          members: grp.members.slice(),
+          title: titles[0],
+          sub: titles[1],
+          R: 28,
+          z: mz,
+          y: my,
+          x3: domeSurfX(my, mz),
+          sx: 0,
+          sy: 0,
+          sr: 24,
+        };
+      });
+      clusterByKey = new Map(clusters.map(cl => [cl.key, cl]));
+    }
+
+    // 4. L1 -> L2 실크 트렁크 및 개별 광섬유 경로 생성
+    const trunkMap = new Map();
     const fibersL12 = [];
+    const domHubAnchors = doms.map((d, r) => {
+      const domNodes = l2.filter(n => n.row === r && n.cls !== 'only');
+      if (!domNodes.length) return { y: -140 + r * 70, z: -18, x: domeSurfX(-140 + r * 70, -18) + 14 };
+      const my = domNodes.reduce((s, n) => s + n.y3, 0) / domNodes.length;
+      const mz = domNodes.reduce((s, n) => s + n.z3, 0) / domNodes.length;
+      return { y: my, z: mz, x: domeSurfX(my, mz) + 14 };
+    });
+
     l2.forEach(nd2 => {
-      const domMidY = rowBounds[nd2.row][2];
+      const cl = clusterByKey.get(nd2.group);
+      const domAnc = domHubAnchors[nd2.row] || { y: 0, z: -18, x: 64 };
       nd2.slots.forEach(slot => {
         const nd1 = l1BySlot.get(slot);
         if (!nd1) return;
+        const groupKey = layoutMode === 'venn' ? (cl ? cl.key : nd2.group) : (nd2.cls === 'only' ? 'ONLY' : 'DOM:' + nd2.row);
+        const tKey = `${slot}|${groupKey}`;
+        let trk = trunkMap.get(tKey);
+        if (!trk) {
+          const targetZ = layoutMode === 'venn' && cl ? cl.z : (nd2.cls === 'only' ? nd2.z3 : domAnc.z);
+          const targetY = layoutMode === 'venn' && cl ? cl.y : (nd2.cls === 'only' ? nd2.y3 : domAnc.y);
+          const dz = targetZ - nd1.z3, dy = targetY - nd1.y3;
+          const dist = Math.hypot(dz, dy) || 1;
+          const gateDist = layoutMode === 'venn' && cl ? Math.min(cl.R * 0.58, dist * 0.32) : Math.min(36, dist * 0.25);
+          const gz = targetZ - (dz / dist) * gateDist;
+          const gy = targetY - (dy / dist) * gateDist;
+          const gx = domeSurfX(gy, gz) + 12;
+          const c1 = [
+            lerp(nd1.x3, gx, 0.42) + 18,
+            lerp(nd1.y3, gy, 0.34),
+            lerp(nd1.z3, gz, 0.36),
+          ];
+          const c2 = [
+            gx + 10,
+            lerp(nd1.y3, gy, 0.80),
+            lerp(nd1.z3, gz, 0.78),
+          ];
+          trk = {
+            key: tKey,
+            slot,
+            vi: nd1.vi,
+            sec: nd1.sec,
+            group: cl ? cl.key : nd2.group,
+            cls: nd2.cls === 'only' ? 'only' : (cl ? cl.cls : 'shared'),
+            count: 0,
+            sis: [],
+            p0: [nd1.x3, nd1.y3, nd1.z3],
+            c1,
+            c2,
+            p3: [gx, gy, gz],
+          };
+          trunkMap.set(tKey, trk);
+        }
+        trk.count += 1;
+        trk.sis.push(nd2.si);
+
         const he = g.heldBy.get(nd1.vi) && g.heldBy.get(nd1.vi).get(nd2.si);
-        const sec = nd1.sec;
-        const s1 = [-X_SPAN * 0.64, nd1.y3 * 0.62 + domMidY * 0.38, nd1.z3 * 0.4 + secZ[sec] * 0.6];
-        const s2 = [-X_SPAN * 0.28, domMidY * 0.82 + nd2.y3 * 0.18, nd2.z3 * 0.40];
-        const i1 = [-X_SPAN * 0.64, nd1.y3, nd1.z3];
-        const i2 = [-X_SPAN * 0.32, nd2.y3, nd2.z3];
+        const s1 = trk.c1.slice();
+        const s2 = [
+          lerp(trk.p3[0], nd2.x3, 0.35) + 8,
+          lerp(trk.p3[1], nd2.y3, 0.38),
+          lerp(trk.p3[2], nd2.z3, 0.38),
+        ];
+        const i1 = [
+          lerp(nd1.x3, nd2.x3, 0.38) + 14,
+          lerp(nd1.y3, nd2.y3, 0.26),
+          lerp(nd1.z3, nd2.z3, 0.32),
+        ];
+        const i2 = [
+          nd2.x3 + 12,
+          lerp(nd1.y3, nd2.y3, 0.74),
+          lerp(nd1.z3, nd2.z3, 0.72),
+        ];
         fibersL12.push({
           slot,
           vi: nd1.vi,
           si: nd2.si,
-          sec,
+          group: nd2.group,
+          sec: nd1.sec,
           row: nd2.row,
           cls: nd2.cls,
           role: nd2.role,
           eIdx: he ? he.i : -1,
           p0: [nd1.x3, nd1.y3, nd1.z3],
           s1, s2, i1, i2,
-          p3: [0, nd2.y3, nd2.z3],
+          p3: [nd2.x3, nd2.y3, nd2.z3],
         });
       });
     });
+    const trunksL12 = Array.from(trunkMap.values());
 
-    // L3 출력층: 미선택 시 5대 대분류 허브 / 표준담보 선택 시 실제 회사별 특약 및 급부 계보
+    // 5. L3 동측 곡면 계보 아크(미선택 시 5대 대분류 허브 / 다기관 담보 선택 시 계층형 업권 허브 및 특약 계보)
     const activeStd = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
     const l3 = [];
     const fibersL23 = [];
@@ -1369,7 +2171,10 @@
             });
           });
         });
-        const hubY = rowBounds[r][2];
+        const hubY = -170 + r * 85;
+        const arcNorm = hubY / 170;
+        const hubZ = 336 - 24 * arcNorm * arcNorm;
+        const hubX = 250 - 14 * arcNorm * arcNorm;
         const hub = {
           kind: 'hub',
           id: 'HUB:' + d,
@@ -1380,19 +2185,20 @@
           rCount: rSet.size,
           bCount: bSet.size,
           stdCount: domStdsInScene.length,
-          x3: X_SPAN,
+          x3: hubX,
           y3: hubY,
-          z3: 0,
+          z3: hubZ,
         };
         l3.push(hub);
         domStdsInScene.forEach(nd => {
-          const p0 = [nd.prismH, nd.y3, nd.z3];
-          const s1 = [X_SPAN * 0.34, hubY * 0.75 + nd.y3 * 0.25, nd.z3 * 0.35];
-          const s2 = [X_SPAN * 0.68, hubY, 0];
-          const i1 = [nd.prismH + (X_SPAN - nd.prismH) * 0.35, nd.y3, nd.z3];
-          const i2 = [X_SPAN * 0.68, hubY, 0];
+          const p0 = [nd.x3, nd.y3, nd.z3];
+          const s1 = [lerp(nd.x3, hubX, 0.42) + 12, lerp(nd.y3, hubY, 0.56), lerp(nd.z3, hubZ, 0.46)];
+          const s2 = [lerp(nd.x3, hubX, 0.78), lerp(nd.y3, hubY, 0.90), lerp(nd.z3, hubZ, 0.80)];
+          const i1 = [lerp(nd.x3, hubX, 0.36), lerp(nd.y3, hubY, 0.28), lerp(nd.z3, hubZ, 0.36)];
+          const i2 = [lerp(nd.x3, hubX, 0.72), lerp(nd.y3, hubY, 0.76), lerp(nd.z3, hubZ, 0.74)];
           fibersL23.push({
             si: nd.si,
+            group: nd.group,
             hubDom: d,
             row: r,
             role: nd.role,
@@ -1406,7 +2212,6 @@
       const stdNd = l2BySi.get(activeStd);
       const it = sc.info.get(activeStd);
       const groups = [];
-      let totalPairs = 0;
       it.per.forEach(per => {
         const ch = chainOf(g, per.vi, activeStd);
         const flat = [];
@@ -1414,14 +2219,19 @@
           const bens = rc.bens;
           if (bens.length) flat.push({ ri: rc.ri, bi: bens[0].b, rec: bens[0].rec, extraBens: bens.length - 1 });
         });
-        totalPairs += flat.length;
-        groups.push({ slot: per.slot, vi: per.vi, code: per.code, org: orgOf(per.code), flat, rawChain: ch });
+        groups.push({
+          slot: per.slot,
+          vi: per.vi,
+          code: per.code,
+          sec: per.slot === 0 ? 'ours' : (App.orgSector(per.code) === 'nonlife' ? 'nonlife' : 'life'),
+          org: orgOf(per.code),
+          flat,
+          rawChain: ch,
+        });
       });
 
-      const maxRows = Math.min(12, Math.max(6, groups.length * 2));
-      const perOrgCap = groups.length > 6 ? 1 : groups.length > 3 ? 2 : Math.max(2, Math.floor(maxRows / Math.max(1, groups.length)));
       const rows = [];
-      groups.forEach(grp => {
+      const pushOrgRows = (grp, perOrgCap, allowMore) => {
         const take = grp.flat.slice(0, perOrgCap);
         const omittedRiders = Math.max(0, grp.flat.length - take.length);
         const extraBens = grp.rawChain.reduce((s, rc) => s + Math.max(0, rc.bens.length - 1), 0);
@@ -1439,16 +2249,7 @@
           });
         });
         const moreCnt = omittedRiders + (take.length ? extraBens : 0);
-        if (moreCnt > 0 && rows.length < 15) {
-          rows.push({
-            type: 'more',
-            slot: grp.slot,
-            vi: grp.vi,
-            code: grp.code,
-            org: grp.org,
-            moreCount: moreCnt,
-          });
-        } else if (!take.length) {
+        if (!take.length) {
           const hp = grp.slot != null && g.heldBy.get(grp.vi) && g.heldBy.get(grp.vi).get(activeStd);
           const waitCnt = hp ? (+(hp.p['매핑검수대기급부수'] || 0) + +(hp.p['추출검수대기급부수'] || 0)) : 0;
           rows.push({
@@ -1459,39 +2260,145 @@
             org: grp.org,
             moreCount: Math.max(1, waitCnt),
           });
+        } else if (allowMore && moreCnt > 0 && rows.length < 13) {
+          rows.push({
+            type: 'more',
+            slot: grp.slot,
+            vi: grp.vi,
+            code: grp.code,
+            org: grp.org,
+            moreCount: moreCnt,
+          });
         }
-      });
+      };
+
+      if (groups.length <= 4) {
+        const maxRows = Math.min(11, Math.max(6, groups.length * 2));
+        const perOrgCap = groups.length > 3 ? 2 : Math.max(2, Math.floor(maxRows / Math.max(1, groups.length)));
+        groups.forEach(grp => pushOrgRows(grp, perOrgCap, true));
+      } else {
+        // 5개사 이상 다기관 모드: 우체국 직접 표시 + 생명보험/손해보험 업권 요약 허브(클릭 시 대표 특약 아코디언 펼침)
+        const oursGrp = groups.find(x => x.slot === 0);
+        if (oursGrp) pushOrgRows(oursGrp, state.expSec ? 1 : 2, !state.expSec);
+
+        const appendSectorHub = (secKey, tplKey, secLabel, arr) => {
+          if (!arr.length) return;
+          const rSet = new Set(), bSet = new Set();
+          arr.forEach(grp => {
+            grp.rawChain.forEach(rc => {
+              rSet.add(rc.ri);
+              rc.bens.forEach(b => bSet.add(b.b));
+            });
+          });
+          const expanded = state.expSec === secKey;
+          rows.push({
+            type: 'secHub',
+            sec: secKey,
+            id: 'SEC:' + secKey,
+            slots: arr.map(x => x.slot),
+            orgCount: arr.length,
+            rCount: rSet.size,
+            bCount: bSet.size,
+            expanded,
+            name: t(tplKey, { n: fmt(arr.length) }),
+            sub: t('grHubSubTpl', { r: fmt(rSet.size), b: fmt(bSet.size) }),
+          });
+          if (expanded) {
+            const sample = arr.slice(0, 2);
+            sample.forEach(grp => pushOrgRows(grp, 1, false));
+            if (arr.length > sample.length) {
+              rows.push({
+                type: 'secMore',
+                sec: secKey,
+                id: 'SECMORE:' + secKey,
+                slots: arr.slice(sample.length).map(x => x.slot),
+                moreCount: arr.length - sample.length,
+                name: t('grSecMoreTpl', { sec: secLabel, n: fmt(arr.length - sample.length) }),
+              });
+            }
+          }
+        };
+        appendSectorHub('life', 'grSecLifeHubTpl', t('peerLifeGroup'), groups.filter(x => x.sec === 'life'));
+        appendSectorHub('nonlife', 'grSecNonlifeHubTpl', t('peerNonLifeGroup'), groups.filter(x => x.sec === 'nonlife'));
+      }
 
       const nRows = rows.length || 1;
-      const ySpan = Math.min(196, Math.max(70, (nRows - 1) * 21));
-      const yTop = nRows === 1 ? 0 : -ySpan;
-      const stepY = nRows > 1 ? (2 * ySpan) / (nRows - 1) : 0;
-      const zRider = -46, zBen = 50;
-      const p0 = [stdNd.prismH, stdNd.y3, stdNd.z3];
+      const rowHalf = rows.map(rw => (rw.type === 'secHub' ? 1.68 : 1.0));
+      const rowOffs = [0];
+      for (let i = 1; i < nRows; i++) {
+        rowOffs.push(rowOffs[i - 1] + (rowHalf[i - 1] + rowHalf[i]) * 0.5);
+      }
+      const totalUnits = rowOffs[nRows - 1] || 0;
+      const stepBase = nRows <= 4 ? 46 : nRows <= 7 ? 42 : 28;
+      const ySpan = Math.min(state.expSec ? 194 : 184, Math.max(54, totalUnits * stepBase * 0.5));
+      const yTop = nRows === 1 ? 0 : (-ySpan + (state.expSec ? 12 : 0));
+      const unitY = totalUnits > 0 ? (2 * ySpan) / totalUnits : 0;
+      const p0 = [stdNd.x3, stdNd.y3, stdNd.z3];
 
       rows.forEach((rw, idx) => {
-        const ry = nRows === 1 ? 0 : yTop + idx * stepY;
-        if (rw.type === 'more') {
-          const mNode = {
-            kind: 'more',
-            id: `MORE:${rw.vi}:${idx}`,
-            vi: rw.vi,
-            slot: rw.slot,
-            code: rw.code,
-            org: rw.org,
-            name: `${rw.org} +${fmt(rw.moreCount)}`,
-            moreCount: rw.moreCount,
-            x3: X_SPAN,
+        const ry = nRows === 1 ? 0 : yTop + rowOffs[idx] * unitY;
+        const arcN = ry / 192;
+        const arcDrop = 16 * arcN * arcN;
+        if (rw.type === 'secHub') {
+          const hx = 248 - arcDrop * 0.5;
+          const hz = 330 - arcDrop;
+          const sNode = {
+            kind: 'secHub',
+            id: rw.id,
+            sec: rw.sec,
+            slots: rw.slots,
+            orgCount: rw.orgCount,
+            rCount: rw.rCount,
+            bCount: rw.bCount,
+            expanded: rw.expanded,
+            name: rw.name,
+            sub: rw.sub,
+            x3: hx,
             y3: ry,
-            z3: 0,
+            z3: hz,
           };
-          l3.push(mNode);
-          const s1 = [X_SPAN * 0.36, stdNd.y3 * 0.5 + ry * 0.5, stdNd.z3 * 0.3];
-          const s2 = [X_SPAN * 0.70, ry, 0];
+          l3.push(sNode);
+          const s1 = [lerp(p0[0], hx, 0.40) + 14, lerp(p0[1], ry, 0.44), lerp(p0[2], hz, 0.40)];
+          const s2 = [lerp(p0[0], hx, 0.76), ry, lerp(p0[2], hz, 0.78)];
           fibersL23.push({
             si: activeStd,
-            slot: rw.slot,
-            vi: rw.vi,
+            sec: rw.sec,
+            slots: rw.slots,
+            targetId: sNode.id,
+            role: stdNd.role,
+            active: true,
+            dashed: false,
+            p0, s1, s2, i1: s1, i2: s2,
+            p3: [sNode.x3, sNode.y3, sNode.z3],
+          });
+          return;
+        }
+        if (rw.type === 'secMore' || rw.type === 'more') {
+          const mx = 250 - arcDrop * 0.5;
+          const mz = 336 - arcDrop;
+          const mNode = {
+            kind: rw.type === 'secMore' ? 'secMore' : 'more',
+            id: rw.type === 'secMore' ? rw.id : `MORE:${rw.vi}:${idx}`,
+            vi: rw.vi ?? null,
+            slot: rw.slot ?? null,
+            slots: rw.slots || null,
+            sec: rw.sec || '',
+            code: rw.code || '',
+            org: rw.org || '',
+            name: rw.type === 'secMore' ? rw.name : `${rw.org} +${fmt(rw.moreCount)}`,
+            moreCount: rw.moreCount,
+            x3: mx,
+            y3: ry,
+            z3: mz,
+          };
+          l3.push(mNode);
+          const s1 = [lerp(p0[0], mx, 0.40) + 12, lerp(p0[1], ry, 0.46), lerp(p0[2], mz, 0.40)];
+          const s2 = [lerp(p0[0], mx, 0.76), ry, lerp(p0[2], mz, 0.78)];
+          fibersL23.push({
+            si: activeStd,
+            slot: rw.slot ?? null,
+            slots: rw.slots || null,
+            vi: rw.vi ?? null,
             targetId: mNode.id,
             role: rw.slot === 0 ? 'gold' : stdNd.role,
             active: true,
@@ -1503,6 +2410,8 @@
         }
         const rN = g.N[rw.ri];
         const bN = g.N[rw.bi];
+        const rx3 = 244 - arcDrop * 0.5, rz3 = 318 - arcDrop;
+        const bx3 = 264 - arcDrop * 0.5, bz3 = 358 - arcDrop;
         const rNode = {
           kind: 'rider',
           ni: rw.ri,
@@ -1512,11 +2421,11 @@
           code: rw.code,
           org: rw.org,
           firstInOrg: rw.firstInOrg,
-          name: riderCore(rN.l),
+          name: clipShortRider(rN.l),
           fullName: rN.l,
-          x3: X_SPAN,
+          x3: rx3,
           y3: ry,
-          z3: zRider,
+          z3: rz3,
         };
         const bNode = {
           kind: 'ben',
@@ -1529,15 +2438,15 @@
           rec: rw.rec,
           name: clipShortBen(bN.l),
           fullName: bN.l,
-          x3: X_SPAN,
+          x3: bx3,
           y3: ry,
-          z3: zBen,
+          z3: bz3,
         };
         l3.push(rNode, bNode);
-        const s1 = [X_SPAN * 0.35, stdNd.y3 * 0.65 + ry * 0.35, stdNd.z3 * 0.35];
-        const s2 = [X_SPAN * 0.68, ry, zRider * 0.7];
-        const i1 = [stdNd.prismH + (X_SPAN - stdNd.prismH) * 0.36, stdNd.y3, stdNd.z3];
-        const i2 = [X_SPAN * 0.68, ry, zRider];
+        const s1 = [lerp(p0[0], rx3, 0.38) + 14, lerp(p0[1], ry, 0.42), lerp(p0[2], rz3, 0.38)];
+        const s2 = [lerp(p0[0], rx3, 0.74), ry, lerp(p0[2], rz3, 0.76)];
+        const i1 = [lerp(p0[0], rx3, 0.34), p0[1], lerp(p0[2], rz3, 0.34)];
+        const i2 = [lerp(p0[0], rx3, 0.72), ry, lerp(p0[2], rz3, 0.74)];
         const mapEdge = (g.benStds.get(rw.bi) || []).find(x => x.std === activeStd);
         fibersL23.push({
           si: activeStd,
@@ -1570,9 +2479,10 @@
     const ms = performance.now() - t0;
     tensor.ms = ms;
     return {
-      sc, jd, doms, colNames, rowBounds, colBounds,
+      sc, jd, doms, colNames, layoutMode, specBandY,
+      clusters, clusterByKey, domRimHeaders, specAxisHeaders, sectorWedges,
       l1, l1BySlot, l2, l2BySi, l3, l3Mode, activeStd,
-      fibersL12, fibersL23, l3Intra, ms,
+      trunksL12, fibersL12, fibersL23, l3Intra, allRelEdges, ms,
     };
   }
 
@@ -1580,43 +2490,87 @@
     const s = String(nm || '').replace(/^무배당\s*/, '').trim();
     return s.length > 14 ? s.slice(0, 13) + '…' : s;
   }
+  function clipShortRider(nm) {
+    let s = String(riderCore(nm) || '').replace(/^무배당\s*/, '').trim();
+    const stripped = s.replace(/^비급여\([^)]*\)\s*/, '').trim();
+    if (stripped) s = stripped;
+    return s.length > 10 ? s.slice(0, 9) + '…' : s;
+  }
   function clipShortBen(nm) {
     const s = String(nm || '').replace(/^무배당\s*/, '').trim();
-    return s.length > 15 ? s.slice(0, 14) + '…' : s;
+    return s.length > 11 ? s.slice(0, 10) + '…' : s;
   }
 
-  // 원근 투영(정면 평면 시점에서는 왜곡 제로 직교 매트릭스 + L1/L3 좌우 레일 자동 전개)
-  function makeProjector(W, H) {
+  // 원근 투영(전 회전 각도와 해상도에서 여백과 전체 수용을 자동 보장하는 정규화 투영기)
+  function makeProjector(W, H, lay) {
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    const frontness = Math.pow(Math.max(0, 1 - Math.hypot(cam.yaw / 0.42, cam.pitch / 0.32)), 2);
-    const spanW = Math.max(820, 2 * (X_SPAN * Math.abs(sy) + 75 * Math.abs(cy)) + 150);
-    const baseScale = Math.min((W - 190) / spanW, (H - 86) / 490) * cam.zoom;
-    const cx = W * 0.5 + cam.panX;
-    const cyScreen = H * 0.53 + cam.panY;
+    const frontness = Math.pow(Math.max(0, 1 - Math.hypot(cam.yaw / 0.28, cam.pitch / 0.24)), 2);
+    const persp = 1 - frontness;
+
+    const rawUnit = (x, y, z) => {
+      const rx = z * cy - x * sy;
+      const d0 = -z * sy - x * cy;
+      const ry = y * cp + d0 * sp;
+      const rz = -y * sp + d0 * cp;
+      const k = FOV_DIST / Math.max(380, FOV_DIST + rz * persp);
+      return [rx * k, ry * k, rz, k];
+    };
+
+    let minX = -380, maxX = 390, minY = -260, maxY = 260;
+    if (lay) {
+      minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
+      const acc = (x, y, z, pad) => {
+        const [ux, uy] = rawUnit(x, y, z);
+        if (ux - pad < minX) minX = ux - pad;
+        if (ux + pad > maxX) maxX = ux + pad;
+        if (uy - pad < minY) minY = uy - pad;
+        if (uy + pad > maxY) maxY = uy + pad;
+      };
+      lay.l1.forEach(n => acc(n.x3, n.y3, n.z3, 26));
+      lay.l2.forEach(n => acc(n.x3, n.y3, n.z3, 22));
+      if (lay.domRimHeaders) lay.domRimHeaders.forEach(h => acc(h.x3, h.y3, h.z3, 22));
+      if (lay.specAxisHeaders) lay.specAxisHeaders.forEach(h => acc(h.x3, h.y3, h.z3, 18));
+      [-192, -96, 0, 96, 192].forEach(hy => {
+        const u = hy / 192;
+        const drop = 16 * u * u;
+        acc(244 - drop * 0.5, hy, 318 - drop, 22);
+        if (W >= 560) acc(266 - drop * 0.5, hy, 364 - drop, 26);
+      });
+      acc(16, -244, -20, 16);
+      acc(16, 244, -20, 16);
+    }
+
+    const padL = W >= 920 ? 104 : (W >= 560 ? 74 : 16);
+    const padR = W >= 860 ? 176 : (W >= 620 ? 148 : (W >= 560 ? 112 : 20));
+    const padT = W < 560 ? 20 : 36;
+    const padB = W < 560 ? 34 : 28;
+    const availW = Math.max(160, W - padL - padR);
+    const availH = Math.max(160, H - padT - padB);
+    const spanX = Math.max(360, maxX - minX);
+    const spanY = Math.max(280, maxY - minY);
+    const fitScale = Math.min(availW / spanX, availH / spanY);
+    const baseScale = fitScale * cam.zoom;
+    const midUnitX = (minX + maxX) * 0.5;
+    const midUnitY = (minY + maxY) * 0.5;
+    const cx0 = padL + availW * 0.5;
+    const cy0 = padT + availH * 0.5;
+    const cx = cx0 - midUnitX * baseScale + cam.panX;
+    const cyScreen = cy0 - midUnitY * baseScale + cam.panY;
     tensor.lastScale = baseScale;
+    tensor.lastProjMeta = { cx0, cy0, availW, availH, fitScale, midUnitX, midUnitY };
 
     return {
       frontness,
       baseScale,
       cx,
       cyScreen,
+      rawUnit,
       proj(x, y, z) {
-        let rx = z * cy - x * sy;
-        let d0 = -z * sy - x * cy;
-        if (frontness > 1e-4 && Math.abs(x) > 160) {
-          // 정면 평면(yaw=0, pitch=0)에서 L1과 L3가 중앙 5x5 매트릭스를 가리지 않도록 좌우 레일로 부드럽게 펼침
-          const railShift = (x < 0 ? -1 : 1) * 350 - z * 0.45;
-          rx = rx * (1 - frontness) + railShift * frontness;
-          d0 *= (1 - frontness);
-        }
-        const ry = y * cp + d0 * sp;
-        const rz = -y * sp + d0 * cp;
-        const persp = 1 - frontness + frontness * 0; // 1 in 3D, 0 in pure front
-        const k = FOV_DIST / Math.max(320, FOV_DIST + rz * persp);
+        const [ux, uy, rz, k] = rawUnit(x, y, z);
         return {
-          sx: cx + rx * baseScale * k,
-          sy: cyScreen + ry * baseScale * k,
+          sx: cx + ux * baseScale,
+          sy: cyScreen + uy * baseScale,
           rz,
           k: baseScale * k,
         };
@@ -1627,7 +2581,6 @@
   function lerp(a, b, u) { return a + (b - a) * u; }
   function lerp3(a, b, u) { return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]; }
 
-  // 3D 큐빅 베지어 평가(시냅스 광자 펄스 및 엣지 히트 테스트용)
   function cubicAt2D(s0, s1, s2, s3, u) {
     const v = 1 - u;
     const b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u;
@@ -1637,207 +2590,682 @@
     ];
   }
 
-  // 슬래브 사각 평면 렌더링(네 모서리 직각 FUI 눈금 포함)
-  function drawSlabPlane(ctx, prj, x, y0, y1, z0, z1, th, titleTx, alignTop) {
-    const c0 = prj.proj(x, y0, z0);
-    const c1 = prj.proj(x, y0, z1);
-    const c2 = prj.proj(x, y1, z1);
-    const c3 = prj.proj(x, y1, z0);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(c0.sx, c0.sy);
-    ctx.lineTo(c1.sx, c1.sy);
-    ctx.lineTo(c2.sx, c2.sy);
-    ctx.lineTo(c3.sx, c3.sy);
-    ctx.closePath();
-    ctx.fillStyle = th.slabFill;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = th.line2;
-    ctx.stroke();
-
-    // 네 모서리 직각 FUI 브래킷
-    const corners = [[c0, c1, c3], [c1, c0, c2], [c2, c1, c3], [c3, c0, c2]];
-    ctx.strokeStyle = th.ink1;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    corners.forEach(([o, a, b]) => {
-      const dax = a.sx - o.sx, day = a.sy - o.sy, la = Math.hypot(dax, day) || 1;
-      const dbx = b.sx - o.sx, dby = b.sy - o.sy, lb = Math.hypot(dbx, dby) || 1;
-      const len = 7;
-      ctx.moveTo(o.sx + dax / la * len, o.sy + day / la * len);
-      ctx.lineTo(o.sx, o.sy);
-      ctx.lineTo(o.sx + dbx / lb * len, o.sy + dby / lb * len);
-    });
-    ctx.stroke();
-    ctx.restore();
-
-    return {
-      c0, c1, c2, c3,
-      rz: (c0.rz + c2.rz) * 0.5,
-      headAnchor: alignTop ? { sx: (c0.sx + c1.sx) * 0.5, sy: Math.min(c0.sy, c1.sy) - 10 } : null,
-      titleTx,
-    };
+  function cubicTan2D(s0, s1, s2, s3, u) {
+    const v = 1 - u;
+    const tx = 3 * v * v * (s1.sx - s0.sx) + 6 * v * u * (s2.sx - s1.sx) + 3 * u * u * (s3.sx - s2.sx);
+    const ty = 3 * v * v * (s1.sy - s0.sy) + 6 * v * u * (s2.sy - s1.sy) + 3 * u * u * (s3.sy - s2.sy);
+    const len = Math.hypot(tx, ty) || 1;
+    return [tx / len, ty / len];
   }
 
-  // L2 5x5 매트릭스 내부 격자선 렌더링
-  function drawL2MatrixGrid(ctx, prj, lay, th, activeDom) {
-    const { rowBounds, colBounds, doms } = lay;
+  function drawSilkRibbon(ctx, s0, s1, s2, s3, wMid, colorStart, colorEnd, alpha, th, withSheen) {
+    const N = 20;
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const [px, py] = cubicAt2D(s0, s1, s2, s3, u);
+      const [tx, ty] = cubicTan2D(s0, s1, s2, s3, u);
+      const nx = -ty, ny = tx;
+      const hw = (0.35 + (wMid - 0.35) * Math.pow(Math.sin(Math.PI * u), 0.82)) * 0.5;
+      leftPts.push([px + nx * hw, py + ny * hw]);
+      rightPts.push([px - nx * hw, py - ny * hw]);
+    }
     ctx.save();
-    // 짝수 행 및 선택 대분류 행 은은한 배경
-    for (let r = 0; r < 5; r++) {
-      const [y0, y1] = rowBounds[r];
-      const isDomOn = activeDom && doms[r] === activeDom;
-      if (r % 2 === 1 || isDomOn) {
-        const a = prj.proj(0, y0, -L2_HALF_Z);
-        const b = prj.proj(0, y0, L2_HALF_Z);
-        const c = prj.proj(0, y1, L2_HALF_Z);
-        const d = prj.proj(0, y1, -L2_HALF_Z);
-        ctx.beginPath();
-        ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.lineTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy);
-        ctx.closePath();
-        ctx.fillStyle = isDomOn ? (th.dark ? 'rgba(205,192,129,0.12)' : 'rgba(205,190,126,0.20)') : th.slabAlt;
-        ctx.fill();
-      }
-    }
-    ctx.strokeStyle = th.line;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let r = 1; r < 5; r++) {
-      const y = rowBounds[r][0];
-      const p = prj.proj(0, y, -L2_HALF_Z), q = prj.proj(0, y, L2_HALF_Z);
-      ctx.moveTo(p.sx, p.sy); ctx.lineTo(q.sx, q.sy);
-    }
-    for (let col = 1; col < 5; col++) {
-      const z = colBounds[col][0];
-      const p = prj.proj(0, -L2_HALF_Y, z), q = prj.proj(0, L2_HALF_Y, z);
-      ctx.moveTo(p.sx, p.sy); ctx.lineTo(q.sx, q.sy);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 3D 직육면체 프리즘 렌더링(6면 깊이 정렬로 어느 회전 각도에서도 무결점 입체 표현)
-  function drawPrism3D(ctx, prj, xBase, xTip, y, z, hs, colors, alpha, isSel, isOn, isWait, hasBeacon) {
-    const x0 = xBase, x1 = xTip;
-    const y0 = y - hs, y1 = y + hs;
-    const z0 = z - hs, z1 = z + hs;
-    const V = [
-      prj.proj(x0, y0, z0), // 0
-      prj.proj(x0, y0, z1), // 1
-      prj.proj(x0, y1, z1), // 2
-      prj.proj(x0, y1, z0), // 3
-      prj.proj(x1, y0, z0), // 4
-      prj.proj(x1, y0, z1), // 5
-      prj.proj(x1, y1, z1), // 6
-      prj.proj(x1, y1, z0), // 7
-    ];
-    const faces = [
-      { idx: [0, 1, 2, 3], fill: colors.sideB }, // base
-      { idx: [4, 5, 1, 0], fill: colors.sideA }, // top wall (-Y)
-      { idx: [7, 6, 2, 3], fill: colors.sideB }, // bottom wall (+Y)
-      { idx: [4, 0, 3, 7], fill: colors.sideB }, // left wall (-Z)
-      { idx: [5, 6, 2, 1], fill: colors.sideA }, // right wall (+Z)
-      { idx: [4, 5, 6, 7], fill: colors.top },   // front/tip cap (+X)
-    ];
-    faces.forEach(f => {
-      f.rz = (V[f.idx[0]].rz + V[f.idx[1]].rz + V[f.idx[2]].rz + V[f.idx[3]].rz) * 0.25;
-    });
-    faces.sort((a, b) => b.rz - a.rz);
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    // 뒤쪽 3개 면은 내부에 가려지므로 앞쪽 3개 면만 그려 깔끔한 입체 모서리 완성
-    for (let i = 3; i < 6; i++) {
-      const f = faces[i];
+    if (withSheen) {
       ctx.beginPath();
-      ctx.moveTo(V[f.idx[0]].sx, V[f.idx[0]].sy);
-      ctx.lineTo(V[f.idx[1]].sx, V[f.idx[1]].sy);
-      ctx.lineTo(V[f.idx[2]].sx, V[f.idx[2]].sy);
-      ctx.lineTo(V[f.idx[3]].sx, V[f.idx[3]].sy);
-      ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      ctx.lineWidth = isSel ? 1.8 : isOn ? 1.5 : 0.9;
-      ctx.strokeStyle = isSel ? '#FFFFFF' : colors.edge;
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.bezierCurveTo(s1.sx, s1.sy, s2.sx, s2.sy, s3.sx, s3.sy);
+      ctx.strokeStyle = th.silkUnder;
+      ctx.lineWidth = wMid + 1.8;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha * 0.72;
       ctx.stroke();
     }
 
-    const tip = prj.proj(x1, y, z);
-    const base = prj.proj(x0, y, z);
-    const sr = Math.max(5.5, Math.hypot(V[5].sx - V[4].sx, V[5].sy - V[4].sy) * 0.62);
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0][0], leftPts[0][1]);
+    for (let i = 1; i <= N; i++) ctx.lineTo(leftPts[i][0], leftPts[i][1]);
+    for (let i = N; i >= 0; i--) ctx.lineTo(rightPts[i][0], rightPts[i][1]);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(s0.sx, s0.sy, s3.sx, s3.sy);
+    grad.addColorStop(0, colorStart);
+    grad.addColorStop(1, colorEnd);
+    ctx.fillStyle = grad;
+    ctx.globalAlpha = alpha;
+    ctx.fill();
 
-    // 검수 대기 점선 테두리 링
-    if (isWait) {
+    if (withSheen) {
+      ctx.beginPath();
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.bezierCurveTo(s1.sx, s1.sy, s2.sx, s2.sy, s3.sx, s3.sy);
+      ctx.strokeStyle = th.specSilk;
+      ctx.lineWidth = Math.max(0.55, wMid * 0.24);
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 애니머스 비평면 아스트롤라베 및 별자리 천체구 프레임
+  function drawAstrolabeFramework(ctx, prj, lay, th) {
+    ctx.save();
+    const centerZ = lay.layoutMode === 'constellation' ? -12 : -20;
+    const outerRZ = lay.layoutMode === 'spectrum' ? 236 : (lay.layoutMode === 'constellation' ? 248 : 244);
+    const outerRY = lay.layoutMode === 'constellation' ? 214 : 218;
+    const segs = 72;
+
+    const cMid = prj.proj(domeSurfX(0, centerZ), 0, centerZ);
+    const domeGrad = ctx.createRadialGradient(cMid.sx, cMid.sy, 8, cMid.sx, cMid.sy, 200);
+    domeGrad.addColorStop(0, th.domeGlow);
+    domeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = domeGrad;
+    ctx.beginPath();
+    ctx.arc(cMid.sx, cMid.sy, 200, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (lay.layoutMode === 'spectrum') {
+      // 업권 스펙트럼 모드: 5개 보장 대분류 비례 수평 레일 + 생손보 중앙 기준 자오선
       ctx.save();
-      ctx.setLineDash([2.5, 2]);
-      ctx.strokeStyle = colors.ink0;
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(tip.sx - sr - 2.5, tip.sy - sr - 2.5, (sr + 2.5) * 2, (sr + 2.5) * 2);
+      lay.doms.forEach((_, r) => {
+        const ry = (lay.specBandY && lay.specBandY[r] != null) ? lay.specBandY[r] : (-152 + r * 76);
+        ctx.beginPath();
+        for (let i = 0; i <= 28; i++) {
+          const z = lerp(-232, 198, i / 28);
+          const p = prj.proj(domeSurfX(ry, z) - 3, ry, z);
+          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        }
+        ctx.strokeStyle = th.line;
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      });
+      [-158, 0, 164].forEach((az, idx) => {
+        ctx.beginPath();
+        ctx.setLineDash(idx === 1 ? [4, 3] : [2, 4]);
+        for (let i = 0; i <= 24; i++) {
+          const y = lerp(-180, 198, i / 24);
+          const p = prj.proj(domeSurfX(y, az) - 2, y, az);
+          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        }
+        ctx.strokeStyle = idx === 1 ? th.goldLine : th.line2;
+        ctx.lineWidth = idx === 1 ? 1.15 : 0.85;
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else {
+      // 천체구 외곽 버니어 눈금 링
+      const outerPts = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const z = centerZ + Math.cos(a) * outerRZ;
+        const y = Math.sin(a) * outerRY;
+        outerPts.push(prj.proj(domeSurfX(y, z) - 4, y, z));
+      }
+      ctx.beginPath();
+      outerPts.forEach((p, i) => (i ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy)));
+      ctx.strokeStyle = th.specRim;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.strokeStyle = th.line2;
+      ctx.lineWidth = 0.95;
+      ctx.stroke();
+
+      ctx.beginPath();
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const major = i % 6 === 0;
+        const len = major ? 7.5 : 3.2;
+        const z0 = centerZ + Math.cos(a) * outerRZ;
+        const y0 = Math.sin(a) * outerRY;
+        const z1 = centerZ + Math.cos(a) * (outerRZ + len);
+        const y1 = Math.sin(a) * (outerRY + len);
+        const p0 = prj.proj(domeSurfX(y0, z0) - 4, y0, z0);
+        const p1 = prj.proj(domeSurfX(y1, z1) - 4, y1, z1);
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+      }
+      ctx.strokeStyle = th.line2;
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      // 동심 보급률 위도 링(내측 핵심 보급권 / 중측 경쟁권)
+      ctx.save();
+      ctx.setLineDash([2.5, 4.5]);
+      ctx.strokeStyle = th.line2;
+      ctx.lineWidth = 0.85;
+      [82, 146].forEach(rRing => {
+        ctx.beginPath();
+        for (let i = 0; i <= 56; i++) {
+          const a = (i / 56) * Math.PI * 2;
+          const z = centerZ + Math.cos(a) * rRing;
+          const y = Math.sin(a) * (rRing * 0.94);
+          const p = prj.proj(domeSurfX(y, z) - 2, y, z);
+          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        }
+        ctx.stroke();
+      });
+
+      // 별자리 모드 전용: 5대 대분류 성좌 경계 채널 광선 + 서측 단독 보유 골드 포켓 아크
+      if (lay.layoutMode === 'constellation' && lay.sectorWedges.length) {
+        ctx.setLineDash([3, 5]);
+        ctx.strokeStyle = th.sectorRay;
+        ctx.lineWidth = 1.0;
+        lay.sectorWedges.forEach(w => {
+          [w.a0 - 0.065, w.a1 + 0.065].forEach(ang => {
+            ctx.beginPath();
+            for (let s = 0; s <= 12; s++) {
+              const rr = lerp(38, outerRZ - 6, s / 12);
+              const z = centerZ + Math.cos(ang) * rr;
+              const y = Math.sin(ang) * (rr * 0.94);
+              const p = prj.proj(domeSurfX(y, z) - 3, y, z);
+              if (s) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+            }
+            ctx.stroke();
+          });
+        });
+        if (lay.l2.some(n => n.cls === 'only')) {
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          for (let s = 0; s <= 24; s++) {
+            const ang = lerp(Math.PI - 0.56, Math.PI + 0.56, s / 24);
+            const z = centerZ + Math.cos(ang) * 196;
+            const y = Math.sin(ang) * 184;
+            const p = prj.proj(domeSurfX(y, z), y, z);
+            if (s) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+          }
+          ctx.strokeStyle = th.goldLine;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // 3차원 혼천의 경사 자오선 볼륨 링(평면 판이 아닌 3차원 성단 공간 깊이감 부여)
+      ctx.setLineDash([2, 5]);
+      ctx.lineWidth = 0.85;
+      ctx.strokeStyle = th.line2;
+      ctx.globalAlpha = 0.56;
+      [0.52, -0.52].forEach(tilt => {
+        ctx.beginPath();
+        for (let i = 0; i <= 56; i++) {
+          const a = (i / 56) * Math.PI * 2;
+          const z = centerZ + Math.cos(a) * 188;
+          const y = Math.sin(a) * 168 * Math.cos(tilt);
+          const x = 28 + Math.sin(a) * 90 * Math.sin(tilt);
+          const p = prj.proj(x, y, z);
+          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        }
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
       ctx.restore();
     }
 
-    // 선택 강조 외곽 프레임을 또렷하게 표시
-    if (isSel) {
-      ctx.strokeStyle = colors.red;
-      ctx.lineWidth = 2.2;
-      ctx.strokeRect(tip.sx - sr - 4, tip.sy - sr - 4, (sr + 4) * 2, (sr + 4) * 2);
-    } else if (isOn) {
-      ctx.strokeStyle = colors.ink0;
-      ctx.lineWidth = 2.0;
-      ctx.strokeRect(tip.sx - sr - 2.5, tip.sy - sr - 2.5, (sr + 2.5) * 2, (sr + 2.5) * 2);
+    ctx.beginPath();
+    ctx.moveTo(cMid.sx - 5, cMid.sy); ctx.lineTo(cMid.sx + 5, cMid.sy);
+    ctx.moveTo(cMid.sx, cMid.sy - 5); ctx.lineTo(cMid.sx, cMid.sy + 5);
+    ctx.strokeStyle = th.line2;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // L1 기관 자오선 곡면 궤도 아크(다기관 시 복선 궤도 가이드 포함)
+    if (lay.l1.length >= 2) {
+      ctx.save();
+      const drawPeerTrack = (peers) => {
+        if (peers.length < 2) return;
+        const sorted = peers.slice().sort((a, b) => a.z3 - b.z3);
+        ctx.beginPath();
+        sorted.forEach((pNode, idx) => {
+          const p = prj.proj(pNode.x3, pNode.y3, pNode.z3);
+          if (idx) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        });
+        ctx.strokeStyle = th.line2;
+        ctx.lineWidth = 0.95;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      };
+      if (lay.l1.length > 5) {
+        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 < 0 && n.trackIdx === 0));
+        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 < 0 && n.trackIdx === 1));
+        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 > 0 && n.trackIdx === 0));
+        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 > 0 && n.trackIdx === 1));
+      } else {
+        ctx.beginPath();
+        for (let i = 0; i <= 44; i++) {
+          const a = Math.PI - (i / 44) * Math.PI * 1.48;
+          const z = -92 + 244 * Math.cos(a);
+          const y = -296 * Math.sin(a);
+          const x = -226 + 8 * Math.cos(a);
+          const p = prj.proj(x, y, z);
+          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+        }
+        if (lay.l1.length >= 3) {
+          for (let i = 0; i <= 44; i++) {
+            const a = Math.PI + (i / 44) * Math.PI * 1.48;
+            const z = -90 + 246 * Math.cos(a);
+            const y = -224 * Math.sin(a);
+            const x = -226 + 8 * Math.cos(a);
+            const p = prj.proj(x, y, z);
+            if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+          }
+        }
+        ctx.strokeStyle = th.specRim;
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = th.line2;
+        ctx.lineWidth = 0.95;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    // 타사만 보유(시장 공백 기회) 상단 적색 마름모 비콘
-    if (hasBeacon) {
-      const bc = prj.proj(x1 + 11 * (1 - prj.frontness * 0.7), y - (prj.frontness > 0.5 ? hs * 0.8 : 0), z);
-      const br = isSel || isOn ? 4.8 : 3.8;
+    // L3 계보 자오선 곡면 아크
+    ctx.beginPath();
+    for (let i = 0; i <= 28; i++) {
+      const ry = -186 + (i / 28) * 372;
+      const u = ry / 170;
+      const hz = 336 - 24 * u * u;
+      const hx = 250 - 14 * u * u;
+      const p = prj.proj(hx, ry, hz);
+      if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+    }
+    ctx.strokeStyle = th.specRim;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.strokeStyle = th.line2;
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.restore();
+
+    const pL1Head = lay.l1.length
+      ? prj.proj(lay.l1[0].x3, -196, lay.l1[0].z3 + 38)
+      : prj.proj(-236, -196, -296);
+    const pL2Head = prj.proj(domeSurfX(-outerRY - 12, centerZ) + 16, -outerRY - 22, centerZ);
+    const pL3Head = prj.proj(250, -218, 322);
+    return { L1: pL1Head, L2: pL2Head, L3: pL3Head };
+  }
+
+  function drawVennClusterHalos(ctx, prj, lay, fc, th) {
+    if (lay.layoutMode !== 'venn') return [];
+    const clusterAnchors = [];
+    lay.clusters.forEach(cl => {
+      const isGrpSel = state.selGroup === cl.key;
+      const isGrpHov = tensor.hover && tensor.hover.kind === 'grp' && tensor.hover.key === cl.key;
+      const hasKeep = fc.mode === 'none' || cl.members.some(si => fc.keepL2.has(si));
+      const alpha = isGrpSel || isGrpHov ? 1 : hasKeep ? 0.92 : 0.22;
+
+      const ringPts = [];
+      const N = 36;
+      let topPt = null;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const z = cl.z + Math.cos(a) * cl.R;
+        const y = cl.y + Math.sin(a) * cl.R;
+        const p = prj.proj(domeSurfX(y, z), y, z);
+        ringPts.push(p);
+        if (!topPt || p.sy < topPt.sy) topPt = p;
+      }
+      const cPt = prj.proj(cl.x3, cl.y, cl.z);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.moveTo(bc.sx, bc.sy - br);
-      ctx.lineTo(bc.sx + br, bc.sy);
-      ctx.lineTo(bc.sx, bc.sy + br);
-      ctx.lineTo(bc.sx - br, bc.sy);
+      ringPts.forEach((p, i) => (i ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy)));
       ctx.closePath();
-      ctx.fillStyle = colors.redHi;
+
+      if (cl.cls === 'only') {
+        ctx.fillStyle = th.goldSoft;
+        ctx.fill();
+        ctx.strokeStyle = isGrpSel || isGrpHov ? th.red : th.goldLine;
+        ctx.lineWidth = isGrpSel || isGrpHov ? 2.0 : 1.35;
+        ctx.stroke();
+      } else if (cl.cls === 'peer') {
+        ctx.fillStyle = th.redSoft;
+        ctx.fill();
+        ctx.setLineDash(isGrpSel ? [] : [6, 3.8]);
+        ctx.strokeStyle = isGrpSel || isGrpHov ? th.redHi : th.red;
+        ctx.lineWidth = isGrpSel || isGrpHov ? 2.1 : 1.4;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = th.sharedDish;
+        ctx.fill();
+        ctx.strokeStyle = th.specRim;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+        ctx.strokeStyle = isGrpSel || isGrpHov ? th.red : th.ink2;
+        ctx.lineWidth = isGrpSel || isGrpHov ? 2.0 : 1.1;
+        ctx.stroke();
+      }
+
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) * 0.5 + (cl.cls === 'peer' ? Math.PI * 0.25 : 0);
+        const z0 = cl.z + Math.cos(a) * (cl.R - 2.5), y0 = cl.y + Math.sin(a) * (cl.R - 2.5);
+        const z1 = cl.z + Math.cos(a) * (cl.R + 3.2), y1 = cl.y + Math.sin(a) * (cl.R + 3.2);
+        const q0 = prj.proj(domeSurfX(y0, z0), y0, z0);
+        const q1 = prj.proj(domeSurfX(y1, z1), y1, z1);
+        ctx.beginPath();
+        ctx.moveTo(q0.sx, q0.sy);
+        ctx.lineTo(q1.sx, q1.sy);
+        ctx.strokeStyle = cl.cls === 'only' ? th.goldLine : cl.cls === 'peer' ? th.red : th.ink1;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      cl.sx = cPt.sx;
+      cl.sy = cPt.sy;
+      cl.topX = topPt ? topPt.sx : cPt.sx;
+      cl.topY = topPt ? topPt.sy : cPt.sy - 20;
+      cl.sr = Math.max(14, Math.hypot(ringPts[0].sx - cPt.sx, ringPts[0].sy - cPt.sy));
+      clusterAnchors.push(cl);
+    });
+    return clusterAnchors;
+  }
+
+  // 주얼리 성좌 표준담보 노드 렌더링(생손보 양반구 코로나 링 게이지 + 광학 스템 + 패싯 보석 기호)
+  function drawStarJewel(ctx, prj, nd, th, alpha, isSel, isHov, isFltOn, showCorona) {
+    const x0 = nd._xBase;
+    const x1 = nd._xTip;
+    const base = prj.proj(x0, nd._y3, nd._z3);
+    const tip = prj.proj(x1, nd._y3, nd._z3);
+    const kScale = Math.max(0.80, Math.min(1.16, tip.k));
+    const narrowOverview = tensor.W < 580 && cam.zoom < 1.35 && !isSel && !isHov && !isFltOn;
+    const compactCanvas = tensor.W < 780 && cam.zoom <= 1.15;
+    const sr = narrowOverview
+      ? Math.max(2.4, Math.min(3.6, nd.baseR * 0.56 * kScale * Math.max(0.92, cam.zoom)))
+      : showCorona
+        ? (compactCanvas ? Math.max(3.3, Math.min(4.8, nd.baseR * 0.70 * kScale)) : Math.max(4.0, Math.min(6.4, nd.baseR * 0.84 * kScale)))
+        : Math.max(4.6, Math.min(8.2, nd.baseR * kScale));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const stemDist = Math.hypot(tip.sx - base.sx, tip.sy - base.sy);
+    if (stemDist > 2.0 && !narrowOverview) {
+      ctx.beginPath();
+      ctx.arc(base.sx, base.sy, 1.25, 0, Math.PI * 2);
+      ctx.fillStyle = th.line2;
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = '#FFFFFF';
+
+      ctx.beginPath();
+      ctx.moveTo(base.sx, base.sy);
+      ctx.lineTo(tip.sx, tip.sy);
+      ctx.strokeStyle = nd.role === 'gold' ? th.goldLine : nd.role === 'red' ? th.red : th.line2;
+      ctx.globalAlpha = alpha * (isSel || isHov ? 0.90 : 0.42);
+      ctx.lineWidth = isSel || isHov ? 1.4 : 0.8;
       ctx.stroke();
+      ctx.globalAlpha = alpha;
+    }
+
+    if (nd.wait && !narrowOverview) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr + 3.6, 0, Math.PI * 2);
+      ctx.setLineDash([2.2, 2.2]);
+      ctx.strokeStyle = th.ink1;
+      ctx.globalAlpha = alpha * 0.68;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 생손보 양반구 코로나 보유율 호(미선택 시 섬세한 세선 광륜, 확대 및 포커스 시 선명 게이지)
+    if (showCorona && !narrowOverview && nd.nPeer >= 2 && (nd.nLifePeers > 0 || nd.nNonlifePeers > 0)) {
+      const hi = isSel || isHov || isFltOn || cam.zoom > 1.28;
+      const cr = sr + (compactCanvas ? 1.55 : 1.9);
+      const topA0 = -Math.PI * 0.88, topSpan = Math.PI * 0.76;
+      const botA0 = Math.PI * 0.88, botSpan = Math.PI * 0.76;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = hi ? 1.25 : 0.95;
+      ctx.strokeStyle = th.line2;
+      ctx.globalAlpha = alpha * (hi ? 0.30 : 0.16);
+      if (nd.nLifePeers > 0) {
+        ctx.beginPath();
+        ctx.arc(tip.sx, tip.sy, cr, topA0, topA0 + topSpan);
+        ctx.stroke();
+      }
+      if (nd.nNonlifePeers > 0) {
+        ctx.beginPath();
+        ctx.arc(tip.sx, tip.sy, cr, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = alpha * (hi ? 0.94 : 0.56);
+      ctx.lineWidth = hi ? 1.6 : 1.15;
+      if (nd.lifeRatio > 0) {
+        ctx.beginPath();
+        ctx.arc(tip.sx, tip.sy, cr, topA0, topA0 + topSpan * Math.min(1, nd.lifeRatio));
+        ctx.strokeStyle = th.lifeArc;
+        ctx.stroke();
+      }
+      if (nd.nonlifeRatio > 0) {
+        ctx.beginPath();
+        ctx.arc(tip.sx, tip.sy, cr, botA0 - botSpan * Math.min(1, nd.nonlifeRatio), botA0);
+        ctx.strokeStyle = nd.cls === 'peer' ? th.redHi : th.nonlifeArc;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (nd.role === 'gold') {
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr + 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? th.red : th.panelT;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#FFFFFF' : th.goldLine;
+      ctx.lineWidth = isSel || isHov || isFltOn ? 2.0 : 1.25;
+      ctx.stroke();
+
+      const dr = sr * 0.78;
+      ctx.beginPath();
+      ctx.moveTo(tip.sx, tip.sy - dr);
+      ctx.lineTo(tip.sx + dr * 0.34, tip.sy - dr * 0.34);
+      ctx.lineTo(tip.sx + dr, tip.sy);
+      ctx.lineTo(tip.sx + dr * 0.34, tip.sy + dr * 0.34);
+      ctx.lineTo(tip.sx, tip.sy + dr);
+      ctx.lineTo(tip.sx - dr * 0.34, tip.sy + dr * 0.34);
+      ctx.lineTo(tip.sx - dr, tip.sy);
+      ctx.lineTo(tip.sx - dr * 0.34, tip.sy - dr * 0.34);
+      ctx.closePath();
+      ctx.fillStyle = isSel ? '#FFFFFF' : th.gold;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? th.red : th.goldLine;
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    } else if (nd.role === 'red') {
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? th.red : th.panelT;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#FFFFFF' : th.red;
+      ctx.globalAlpha = alpha * (isSel || isHov || isFltOn ? 1 : 0.76);
+      ctx.lineWidth = isSel || isHov || isFltOn ? 1.9 : 1.1;
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+
+      const dr = sr * 0.62;
+      ctx.beginPath();
+      ctx.moveTo(tip.sx, tip.sy - dr);
+      ctx.lineTo(tip.sx + dr, tip.sy);
+      ctx.lineTo(tip.sx, tip.sy + dr);
+      ctx.lineTo(tip.sx - dr, tip.sy);
+      ctx.closePath();
+      ctx.fillStyle = isSel ? '#FFFFFF' : th.redHi;
+      ctx.fill();
+
+      if (nd.marks.includes('ours-wide') || nd.marks.includes('ours-part')) {
+        const px = tip.sx + sr * 0.74, py = tip.sy - sr * 0.74;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+        ctx.fillStyle = th.gold;
+        ctx.fill();
+        ctx.strokeStyle = th.ink0;
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    } else if (nd.role === 'worse') {
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? th.red : th.worse;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#FFFFFF' : th.ink0;
+      ctx.lineWidth = isSel || isHov || isFltOn ? 1.9 : 1.15;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr * 0.34, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? th.red : th.panelT;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#FFFFFF' : th.ink1;
+      ctx.globalAlpha = alpha * (isSel || isHov || isFltOn ? 1 : 0.78);
+      ctx.lineWidth = isSel || isHov || isFltOn ? 1.9 : 1.08;
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+
+      ctx.beginPath();
+      ctx.arc(tip.sx, tip.sy, sr * 0.36, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? '#FFFFFF' : th.ink0;
+      ctx.fill();
+    }
+
+    if (isSel || isHov || isFltOn) {
+      const rr = sr + (isSel ? 5.6 : 4.2);
+      ctx.strokeStyle = isSel ? th.red : th.ink0;
+      ctx.lineWidth = isSel ? 1.9 : 1.5;
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI * 0.25 + k * Math.PI * 0.5;
+        const xA = tip.sx + Math.cos(a) * (rr - 1.5), yA = tip.sy + Math.sin(a) * (rr - 1.5);
+        const xB = tip.sx + Math.cos(a) * (rr + 2.8), yB = tip.sy + Math.sin(a) * (rr + 2.8);
+        ctx.beginPath();
+        ctx.moveTo(xA, yA);
+        ctx.lineTo(xB, yB);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
     return {
-      sx: (tip.sx * 0.65 + base.sx * 0.35),
-      sy: (tip.sy * 0.65 + base.sy * 0.35),
+      sx: tip.sx,
+      sy: tip.sy,
       tipX: tip.sx,
       tipY: tip.sy,
-      sr: Math.max(7, sr + 2),
+      sr: Math.max(5.2, sr + (showCorona ? (compactCanvas ? 1.65 : 2.1) : 1.5)),
       rz: tip.rz,
     };
   }
 
-  function prismColorsOf(nd, th, isSel) {
-    if (isSel) {
-      return { top: th.prismRedTop, sideA: th.prismRedA, sideB: th.prismRedB, edge: '#FFFFFF', ink0: th.ink0, red: th.red, redHi: th.redHi };
+  // L1 기관 종형 육각 스테이션 크레스트(L2 원형 별과 즉각 구분되는 입체 배지 기호)
+  function drawHexPath(ctx, cx, cy, rad, rot = -Math.PI * 0.5) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * Math.PI) / 3;
+      const px = cx + Math.cos(a) * rad;
+      const py = cy + Math.sin(a) * rad;
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     }
-    if (nd.role === 'gold') {
-      return { top: th.prismGoldTop, sideA: th.prismGoldA, sideB: th.prismGoldB, edge: th.goldLine, ink0: th.ink0, red: th.red, redHi: th.redHi };
-    }
-    if (nd.role === 'red') {
-      return { top: th.prismRedTop, sideA: th.prismRedA, sideB: th.prismRedB, edge: th.redDeep, ink0: th.ink0, red: th.red, redHi: th.redHi };
-    }
-    if (nd.role === 'worse') {
-      return { top: th.prismWorseTop, sideA: th.prismWorseA, sideB: th.prismWorseB, edge: th.ink0, ink0: th.ink0, red: th.red, redHi: th.redHi };
-    }
-    return { top: th.prismSlateTop, sideA: th.prismSlateA, sideB: th.prismSlateB, edge: th.ink1, ink0: th.ink0, red: th.red, redHi: th.redHi };
+    ctx.closePath();
   }
 
-  // 포커스/강조 대상 집합 계산
+  function drawL1Emblem(ctx, nd, th, alpha, isSel, isHov) {
+    const r = nd.sr;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (nd.slot === 0) {
+      // 우체국 기준극: 이중 육각 골드 크레스트 + 나침반 눈금 + 적색 코어
+      ctx.beginPath();
+      ctx.arc(nd.sx, nd.sy, r + 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = th.goldSoft;
+      ctx.fill();
+
+      drawHexPath(ctx, nd.sx, nd.sy, r + 3.2, 0);
+      ctx.strokeStyle = isSel || isHov ? th.red : th.goldLine;
+      ctx.lineWidth = isSel || isHov ? 2.4 : 1.7;
+      ctx.stroke();
+
+      drawHexPath(ctx, nd.sx, nd.sy, r, 0);
+      ctx.fillStyle = isSel ? th.red : th.panelT;
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#FFFFFF' : th.goldLine;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(nd.sx + Math.cos(a) * (r + 3.2), nd.sy + Math.sin(a) * (r + 3.2));
+        ctx.lineTo(nd.sx + Math.cos(a) * (r + 6.4), nd.sy + Math.sin(a) * (r + 6.4));
+        ctx.strokeStyle = isSel || isHov ? th.red : th.goldLine;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+
+      const cr = 5.0;
+      ctx.beginPath();
+      ctx.moveTo(nd.sx, nd.sy - cr);
+      ctx.lineTo(nd.sx + cr, nd.sy);
+      ctx.lineTo(nd.sx, nd.sy + cr);
+      ctx.lineTo(nd.sx - cr, nd.sy);
+      ctx.closePath();
+      ctx.fillStyle = isSel ? '#FFFFFF' : th.red;
+      ctx.fill();
+    } else {
+      // 비교 타사: 업권 컬러 이중 베벨 육각 스테이션 배지
+      const secCol = nd.sec === 'life' ? th.lifeArc : th.nonlifeArc;
+      if (isSel || isHov) {
+        ctx.beginPath();
+        ctx.arc(nd.sx, nd.sy, r + 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = th.redSoft;
+        ctx.fill();
+      }
+
+      drawHexPath(ctx, nd.sx, nd.sy, r + 2.0, -Math.PI / 6);
+      ctx.fillStyle = isSel ? th.red : th.panelT;
+      ctx.fill();
+      ctx.strokeStyle = isSel || isHov ? th.red : secCol;
+      ctx.lineWidth = isSel || isHov ? 2.4 : 1.95;
+      ctx.stroke();
+
+      drawHexPath(ctx, nd.sx, nd.sy, r * 0.62, -Math.PI / 6);
+      ctx.fillStyle = isSel ? '#FFFFFF' : secCol;
+      ctx.globalAlpha = alpha * (isSel ? 0.95 : 0.24);
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = isSel ? '#FFFFFF' : secCol;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+
+      // 내부 방향성 셰브론 코어(클릭 가능한 기관 노드임을 암시)
+      const cw = Math.max(2.3, r * 0.30);
+      ctx.beginPath();
+      ctx.moveTo(nd.sx - cw * 0.55, nd.sy - cw);
+      ctx.lineTo(nd.sx + cw * 0.65, nd.sy);
+      ctx.lineTo(nd.sx - cw * 0.55, nd.sy + cw);
+      ctx.strokeStyle = isSel ? th.red : (isHov ? th.red : th.ink0);
+      ctx.lineWidth = 1.45;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function computeTensorFocus(g, lay) {
     const hov = tensor.hover;
     const selStd = lay.activeStd;
     const selNode = state.selNode;
+    const selGroup = state.selGroup;
     const flt = filterSetOf(lay.sc, lay.jd);
 
     const keepL1 = new Set();
@@ -1846,20 +3274,30 @@
     let mode = 'none';
 
     const focusStd = hov && hov.kind === 'std' ? hov.si : selStd;
+    const focusGrp = hov && hov.kind === 'grp' ? hov.key : selGroup;
     const focusL1Slot = hov && hov.kind === 'l1' ? hov.slot
       : (selNode != null && g.N[selNode] && g.N[selNode].k === NK['종형'] ? (lay.l1.find(x => x.vi === selNode) || {}).slot : null);
     const focusHubDom = hov && (hov.kind === 'l3Hub' || hov.kind === 'domHead') ? hov.dom : null;
+    const focusSecHub = hov && hov.kind === 'secHub' ? hov.sec : null;
     const focusL3Ni = hov && hov.kind === 'l3Node' ? hov.ni
       : (selNode != null && g.N[selNode] && (g.N[selNode].k === NK['특약'] || g.N[selNode].k === NK['급부']) ? selNode : null);
 
-    if (focusL3Ni != null && selStd != null) {
+    if (focusSecHub != null && selStd != null) {
+      mode = 'secHub';
+      keepL2.add(selStd);
+      lay.l3.forEach(n => {
+        if (n.sec === focusSecHub) {
+          keepL3.add(n.id);
+          (n.slots || []).forEach(s => keepL1.add(s));
+        }
+      });
+    } else if (focusL3Ni != null && selStd != null) {
       mode = 'l3child';
       keepL2.add(selStd);
       lay.l3.forEach(n => {
         if (n.ni === focusL3Ni) {
           keepL3.add(n.id);
           keepL1.add(n.slot);
-          // 같은 행의 짝 특약/급부도 함께 유지
           lay.l3Intra.forEach(ed => {
             if (ed.ri === focusL3Ni || ed.bi === focusL3Ni) {
               keepL3.add(g.N[ed.ri].id);
@@ -1880,6 +3318,19 @@
       } else {
         const d = domOf(g, focusStd);
         keepL3.add('HUB:' + d);
+      }
+    } else if (focusGrp) {
+      mode = 'grp';
+      const cl = lay.clusterByKey.get(focusGrp);
+      if (cl) {
+        cl.members.forEach(si => {
+          keepL2.add(si);
+          const it = lay.sc.info.get(si);
+          if (it) {
+            it.slots.forEach(s => keepL1.add(s));
+            keepL3.add('HUB:' + it.dom);
+          }
+        });
       }
     } else if (focusL1Slot != null) {
       mode = 'l1';
@@ -1911,19 +3362,39 @@
           keepL3.add('HUB:' + it.dom);
         }
       });
+    } else if (state.mobGapOnly && isPortraitGraph()) {
+      const gapSet = new Set();
+      lay.l2.forEach(nd => {
+        const jp = lay.jd && lay.jd.per ? lay.jd.per.get(nd.si) : null;
+        const hasWorse = !!(jp && jp.cov && jp.cov.pv && jp.cov.pv.some(x => x.v && x.v.kind === 'worse'));
+        const multiPeerMiss = nd.cls === 'peer' && (nd.nPeer <= 1 || nd.kp >= Math.max(2, Math.ceil(nd.nPeer * 0.5)));
+        if (nd.cls === 'only' || multiPeerMiss || hasWorse) {
+          gapSet.add(nd.si);
+          keepL2.add(nd.si);
+          const it = lay.sc.info.get(nd.si);
+          if (it) {
+            it.slots.forEach(s => keepL1.add(s));
+            keepL3.add('HUB:' + it.dom);
+          }
+        }
+      });
+      if (gapSet.size) {
+        mode = 'flt';
+        return { mode, keepL1, keepL2, keepL3, flt: gapSet, focusStd, focusGrp, focusL1Slot, focusHubDom, focusSecHub, focusL3Ni };
+      }
     }
 
-    return { mode, keepL1, keepL2, keepL3, flt, focusStd, focusL1Slot, focusHubDom, focusL3Ni };
+    return { mode, keepL1, keepL2, keepL3, flt, focusStd, focusGrp, focusL1Slot, focusHubDom, focusSecHub, focusL3Ni };
   }
 
-  // 라벨 충돌 검사(겹침 0건 보장)
+  // 라벨 충돌 검사(겹침 0건 및 여유 여백 보장)
   const boxOv = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-  function tryPlaceCanvasLabel(placed, nodeObstacles, W, H, cands, ownKey) {
+  function tryPlaceCanvasLabel(placed, nodeObstacles, W, H, cands, ownKey, marginX = 6, marginY = 4) {
     for (let i = 0; i < cands.length; i++) {
       const b = cands[i];
-      if (b[0] < 4 || b[1] < 4 || b[2] > W - 4 || b[3] > H - 4) continue;
-      if (placed.some(q => boxOv(b, q))) continue;
+      if (b[0] < 3 || b[1] < 3 || b[2] > W - 3 || b[3] > H - 3) continue;
+      if (placed.some(q => (b[0] - marginX) < q[2] && (q[0] - marginX) < b[2] && (b[1] - marginY) < q[3] && (q[1] - marginY) < b[3])) continue;
       if (nodeObstacles.some(o => o.key !== ownKey && boxOv(b, o.box))) continue;
       placed.push(b);
       return b;
@@ -1932,56 +3403,88 @@
   }
 
   function candsAroundPoint(sx, sy, sr, w, h, preferSide) {
-    const pad = sr + 4;
+    const pad = sr + 5;
     const right = [sx + pad, sy - h / 2, sx + pad + w, sy + h / 2];
     const left = [sx - pad - w, sy - h / 2, sx - pad, sy + h / 2];
     const top = [sx - w / 2, sy - pad - h, sx + w / 2, sy - pad];
     const bot = [sx - w / 2, sy + pad, sx + w / 2, sy + pad + h];
-    const tr = [sx + pad * 0.7, sy - pad * 0.7 - h, sx + pad * 0.7 + w, sy - pad * 0.7];
-    const tl = [sx - pad * 0.7 - w, sy - pad * 0.7 - h, sx - pad * 0.7, sy - pad * 0.7];
-    const br = [sx + pad * 0.7, sy + pad * 0.7, sx + pad * 0.7 + w, sy + pad * 0.7 + h];
-    const bl = [sx - pad * 0.7 - w, sy + pad * 0.7, sx - pad * 0.7, sy + pad * 0.7 + h];
+    const tr = [sx + pad * 0.72, sy - pad * 0.72 - h, sx + pad * 0.72 + w, sy - pad * 0.72];
+    const tl = [sx - pad * 0.72 - w, sy - pad * 0.72 - h, sx - pad * 0.72, sy - pad * 0.72];
+    const br = [sx + pad * 0.72, sy + pad * 0.72, sx + pad * 0.72 + w, sy + pad * 0.72 + h];
+    const bl = [sx - pad * 0.72 - w, sy + pad * 0.72, sx - pad * 0.72, sy + pad * 0.72 + h];
     if (preferSide === 'left') return [left, tl, bl, top, bot, right];
     if (preferSide === 'right') return [right, tr, br, top, bot, left];
     if (preferSide === 'top') return [top, tr, tl, right, left, bot];
+    if (preferSide === 'bot') return [bot, br, bl, right, left, top];
     return [right, left, top, bot, tr, tl, br, bl];
   }
 
-  function drawBackplateLabel(ctx, box, lines, th, opts = {}) {
+  function drawAnimusLabel(ctx, box, lines, th, opts = {}) {
     const [x0, y0, x1, y1] = box;
     const w = x1 - x0, h = y1 - y0;
     ctx.save();
-    ctx.fillStyle = opts.sel ? th.labelSelBg : th.labelBg;
-    ctx.fillRect(x0, y0, w, h);
-    ctx.lineWidth = opts.sel ? 1.6 : opts.accent ? 1.25 : 1;
-    ctx.strokeStyle = opts.sel ? th.red : opts.gold ? th.goldLine : opts.accent ? th.ink1 : th.line2;
-    if (opts.dashed) ctx.setLineDash([4, 2.5]);
-    ctx.strokeRect(x0, y0, w, h);
-    ctx.setLineDash([]);
-    if (opts.leftBar) {
-      ctx.fillStyle = opts.leftBar;
-      ctx.fillRect(x0, y0, 3, h);
+
+    if (opts.sel || opts.chip) {
+      ctx.fillStyle = th.glassReadout;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(x0, y0, w, 1.5);
+      const accentColor = opts.sel ? th.red : opts.gold ? th.goldLine : opts.red ? th.red : th.ink0;
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(x0, y0, 2.6, h);
+      ctx.strokeStyle = th.line2;
+      ctx.lineWidth = 0.8;
+      if (opts.dashed) ctx.setLineDash([4, 2.5]);
+      ctx.strokeRect(x0, y0, w, h);
+      ctx.setLineDash([]);
+    } else if (opts.grpPill) {
+      ctx.fillStyle = th.grpChipFill;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = opts.gold ? th.goldLine : opts.red ? th.red : th.ink1;
+      ctx.fillRect(x0, y0, w, 1.6);
+      ctx.strokeStyle = th.line;
+      ctx.lineWidth = 0.75;
+      if (opts.dashed) ctx.setLineDash([4, 2.5]);
+      ctx.strokeRect(x0, y0, w, h);
+      ctx.setLineDash([]);
+    } else if (opts.underbar) {
+      ctx.beginPath();
+      ctx.moveTo(x0 + 2, y1 - 1);
+      ctx.lineTo(x1 - 2, y1 - 1);
+      ctx.strokeStyle = opts.gold ? th.goldLine : opts.red ? th.red : th.line2;
+      if (opts.dashed) ctx.setLineDash([4, 2.5]);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
-    const padX = opts.leftBar ? 7 : 5;
-    const lh = 16;
+
+    const padX = (opts.sel || opts.chip) ? 7 : 4;
+    const lh = 15.5;
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+
     lines.forEach((ln, idx) => {
       const weight = idx === 0 && (opts.bold !== false) ? 600 : 400;
       ctx.font = `${weight} ${NET_FS}px ${th.fontKo}`;
-      ctx.fillStyle = idx === 0 ? th.ink0 : th.ink1;
-      const ty = y0 + 9 + idx * lh;
-      if (opts.align === 'center') {
-        ctx.textAlign = 'center';
-        ctx.fillText(ln, (x0 + x1) * 0.5, ty);
-      } else {
-        ctx.textAlign = 'left';
-        ctx.fillText(ln, x0 + padX, ty);
+      const ty = y0 + 9.5 + idx * lh;
+      const tx = opts.align === 'center' ? (x0 + x1) * 0.5 : x0 + padX;
+      ctx.textAlign = opts.align === 'center' ? 'center' : 'left';
+
+      if (!opts.sel && !opts.chip && !opts.grpPill) {
+        ctx.strokeStyle = th.haloStroke;
+        ctx.lineWidth = 3.8;
+        ctx.strokeText(ln, tx, ty);
       }
+      ctx.fillStyle = idx === 0
+        ? (opts.red ? th.redText : th.ink0)
+        : th.ink1;
+      ctx.fillText(ln, tx, ty);
     });
     ctx.restore();
   }
 
-  // 메인 3D 프레임 렌더링
+  // 메인 3D 다중 스케일 별자리 및 아스트롤라베 프레임 렌더링
   function drawTensorFrame(now) {
     const canvas = tensor.canvas;
     const ctx = tensor.ctx2d;
@@ -1990,11 +3493,11 @@
     const g = ensureGraph();
     const W = tensor.W, H = tensor.H;
     const th = readThemeTokens();
-    const prj = makeProjector(W, H);
+    const prj = makeProjector(W, H, lay);
     const beta = cam.beta;
-    const frontPrismScale = 1 - prj.frontness * 0.92;
+    const isConstOrSpec = lay.layoutMode !== 'venn';
+    const showCorona = lay.sc.nPeer > 3 || isConstOrSpec;
 
-    // 조건 전환 모핑 보간 비율
     let morphU = 1;
     if (tensor.prevPos && tensor.morphDur > 0) {
       const el = (now || performance.now()) - tensor.morphStart;
@@ -2010,35 +3513,56 @@
     ctx.clearRect(0, 0, W, H);
 
     const fc = computeTensorFocus(g, lay);
-    const activeDom = state.filter && state.filter.startsWith('dom:') ? state.filter.slice(4) : fc.focusHubDom;
 
-    // 1. 3개 레이어 슬래브(깊이 정렬)
-    const slabs = [
-      { id: 'L1', x: -X_SPAN, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -88, z1: 88, title: t('grLayerL1') },
-      { id: 'L2', x: 0, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -L2_HALF_Z, z1: L2_HALF_Z, title: t('grLayerL2') },
-      { id: 'L3', x: X_SPAN, y0: -L2_HALF_Y, y1: L2_HALF_Y, z0: -92, z1: 92, title: lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grLayerL3Hub') },
-    ];
-    slabs.forEach(s => { s.rz = prj.proj(s.x, 0, 0).rz; });
-    slabs.sort((a, b) => b.rz - a.rz);
-    const slabMeta = {};
-    slabs.forEach(s => {
-      slabMeta[s.id] = drawSlabPlane(ctx, prj, s.x, s.y0, s.y1, s.z0, s.z1, th, s.title, true);
-      if (s.id === 'L2') drawL2MatrixGrid(ctx, prj, lay, th, activeDom);
-    });
+    // 1. 아스트롤라베 궤도 눈금 링 및 교집합 성좌 디쉬
+    const layerHeads = drawAstrolabeFramework(ctx, prj, lay, th);
+    const clusterHalos = drawVennClusterHalos(ctx, prj, lay, fc, th);
 
-    // 2. 비활성 배경 광섬유(선택이나 필터 시 은은하게 감쇠)
-    const bgAlpha = fc.mode === 'none' ? (lay.l1.length > 8 ? 0.13 : 0.20) : 0.045;
+    // 2. 광섬유 경로 투영 및 실크 트렁크 번들(별자리/스펙트럼 미선택 시 헤어볼을 완전 억제하고 기준극 황금 가이드만 유지)
     const activeL12 = [];
     const activeL23 = [];
 
+    if (beta > 0.15) {
+      lay.trunksL12.forEach(trk => {
+        if (isConstOrSpec && fc.mode === 'none' && trk.slot !== 0) return;
+        const isTrkAct = fc.mode === 'none'
+          || (fc.mode === 'grp' && fc.focusGrp === trk.group)
+          || (fc.mode === 'l1' && fc.focusL1Slot === trk.slot)
+          || (fc.mode === 'std' && trk.sis.includes(fc.focusStd) && fc.keepL1.has(trk.slot))
+          || (fc.mode === 'secHub' && trk.sis.includes(lay.activeStd) && fc.keepL1.has(trk.slot))
+          || ((fc.mode === 'dom' || fc.mode === 'flt') && trk.sis.some(si => fc.keepL2.has(si)) && fc.keepL1.has(trk.slot));
+        if (isConstOrSpec && !isTrkAct) return;
+        const s0 = prj.proj(trk.p0[0], trk.p0[1], trk.p0[2]);
+        const sc1 = prj.proj(trk.c1[0], trk.c1[1], trk.c1[2]);
+        const sc2 = prj.proj(trk.c2[0], trk.c2[1], trk.c2[2]);
+        const s3 = prj.proj(trk.p3[0], trk.p3[1], trk.p3[2]);
+        const wMid = (1.6 + Math.min(3.0, Math.sqrt(trk.count) * 0.72)) * beta;
+        const cStart = trk.slot === 0 ? th.goldLine : (trk.cls === 'peer' ? th.red : th.ink1);
+        const cEnd = trk.cls === 'only' ? th.gold : (trk.cls === 'peer' ? th.redHi : th.slate);
+        const alpha = fc.mode === 'none'
+          ? (isConstOrSpec ? (trk.cls === 'only' ? 0.44 : 0.22) : 0.54) * beta
+          : isTrkAct ? 0.84 * beta : 0.04 * beta;
+        drawSilkRibbon(ctx, s0, sc1, sc2, s3, wMid, cStart, cEnd, alpha, th, (isTrkAct && fc.mode !== 'none') || !isConstOrSpec);
+      });
+    }
+
+    const narrowMob = W < 680;
+    const narrowOverview = narrowMob && cam.zoom < 1.35;
+
+    const drawBgFilaments = !isConstOrSpec && lay.l1.length <= 5 && !narrowOverview;
+    const bgFilamentAlpha = fc.mode === 'none'
+      ? (beta > 0.5 ? 0.10 : 0.22)
+      : 0.03;
+
     ctx.save();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = beta > 0.5 ? 0.8 : 1.05;
     ctx.strokeStyle = th.ink2;
-    ctx.globalAlpha = bgAlpha;
+    ctx.globalAlpha = bgFilamentAlpha;
     ctx.beginPath();
     lay.fibersL12.forEach(fb => {
       const isAct = fc.mode !== 'none' && fc.keepL1.has(fb.slot) && fc.keepL2.has(fb.si)
         && (fc.mode !== 'std' || fb.si === fc.focusStd)
+        && (fc.mode !== 'secHub' || fb.si === lay.activeStd)
         && (fc.mode !== 'l3child' || fb.si === lay.activeStd);
       const c1 = lerp3(fb.i1, fb.s1, beta);
       const c2 = lerp3(fb.i2, fb.s2, beta);
@@ -2047,52 +3571,151 @@
       fb.sc2 = prj.proj(c2[0], c2[1], c2[2]);
       fb.s3 = prj.proj(fb.p3[0], fb.p3[1], fb.p3[2]);
       if (isAct) { activeL12.push(fb); return; }
-      ctx.moveTo(fb.s0.sx, fb.s0.sy);
-      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      if (drawBgFilaments) {
+        ctx.moveTo(fb.s0.sx, fb.s0.sy);
+        ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      }
     });
     lay.fibersL23.forEach(fb => {
       const isAct = fb.active
-        ? (fc.mode !== 'l3child' || (fb.ri === fc.focusL3Ni || fb.bi === fc.focusL3Ni))
+        ? (fc.mode === 'secHub' ? fb.sec === fc.focusSecHub : (fc.mode !== 'l3child' || (fb.ri === fc.focusL3Ni || fb.bi === fc.focusL3Ni)))
         : (fc.mode !== 'none' && fc.keepL2.has(fb.si) && fc.keepL3.has('HUB:' + fb.hubDom));
-      const p0x = fb.p0[0] * frontPrismScale;
-      const c1 = lerp3([p0x + (fb.i1[0] - fb.p0[0]), fb.i1[1], fb.i1[2]], fb.s1, beta);
+      const c1 = lerp3(fb.i1, fb.s1, beta);
       const c2 = lerp3(fb.i2, fb.s2, beta);
-      fb.s0 = prj.proj(p0x, fb.p0[1], fb.p0[2]);
+      fb.s0 = prj.proj(fb.p0[0], fb.p0[1], fb.p0[2]);
       fb.sc1 = prj.proj(c1[0], c1[1], c1[2]);
       fb.sc2 = prj.proj(c2[0], c2[1], c2[2]);
       fb.s3 = prj.proj(fb.p3[0], fb.p3[1], fb.p3[2]);
       if (isAct) { activeL23.push(fb); return; }
-      ctx.moveTo(fb.s0.sx, fb.s0.sy);
-      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      if (drawBgFilaments) {
+        ctx.moveTo(fb.s0.sx, fb.s0.sy);
+        ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+      }
     });
-    ctx.stroke();
+    if (drawBgFilaments) ctx.stroke();
     ctx.restore();
 
-    // 3. L1, L2, L3 모든 입체 노드를 깊이(rz) 순으로 정렬해 그리기(Painter's Algorithm)
+    // 별자리/스펙트럼 미선택 시 동측 5대 계보 허브로 이어지는 은은한 성좌 가이드선 5가닥만 표시
+    if (isConstOrSpec && fc.mode === 'none' && lay.l3Mode === 'hubs') {
+      ctx.save();
+      lay.l3.forEach(hub => {
+        const rimH = lay.domRimHeaders.find(h => h.dom === hub.dom);
+        if (!rimH) return;
+        const pA = prj.proj(rimH.x3, rimH.y3, rimH.z3);
+        const pB = prj.proj(hub.x3, hub.y3, hub.z3);
+        const pM = prj.proj(lerp(rimH.x3, hub.x3, 0.5) + 12, lerp(rimH.y3, hub.y3, 0.5), lerp(rimH.z3, hub.z3, 0.5));
+        ctx.beginPath();
+        ctx.moveTo(pA.sx, pA.sy);
+        ctx.quadraticCurveTo(pM.sx, pM.sy, pB.sx, pB.sy);
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = th.line2;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 0.95;
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // 3. 상시 가시화 천문 별자리 온톨로지 선(포함과 통합 32개 관계를 또렷한 성좌 라인으로 표현)
+    const focusRelSet = new Set();
+    const activeRelEdges = [];
+    if (fc.focusStd != null) {
+      netRelEdges(g, lay.sc, fc.focusStd).forEach(({ e }) => { if (!focusRelSet.has(e.i)) { focusRelSet.add(e.i); activeRelEdges.push(e); } });
+      evidenceEdges(g, lay.sc, lay.jd, fc.focusStd).forEach(e => { if (!focusRelSet.has(e.i)) { focusRelSet.add(e.i); activeRelEdges.push(e); } });
+    }
+    tensor.lastRelArcs = [];
+    const ambientRelArcs = [];
+
+    ctx.save();
+    lay.allRelEdges.forEach(e => {
+      if (focusRelSet.has(e.i)) return;
+      const a = lay.l2BySi.get(e.s), b = lay.l2BySi.get(e.t);
+      if (!a || !b) return;
+      const dist = Math.hypot(a.y3 - b.y3, a.z3 - b.z3);
+      const lift = isConstOrSpec ? (18 + dist * 0.11) : (34 + dist * 0.16);
+      const archX = (Math.max(a.x3, b.x3) + lift) * (1 - prj.frontness * 0.42);
+      const s0 = prj.proj(a.x3, a.y3, a.z3);
+      const s3 = prj.proj(b.x3, b.y3, b.z3);
+      const sc1 = prj.proj(archX, lerp(a.y3, b.y3, 0.32), lerp(a.z3, b.z3, 0.32));
+      const sc2 = prj.proj(archX, lerp(a.y3, b.y3, 0.68), lerp(a.z3, b.z3, 0.68));
+      const isRelHighlight = (fc.mode === 'flt' && state.filter === 'f:rel' && (fc.keepL2.has(e.s) || fc.keepL2.has(e.t)))
+        || state.selEdge === 'e:' + e.i;
+      const crossOursPeer = (a.ours && !b.ours) || (!a.ours && b.ours);
+      const isUni = e.p['관계'] === '통합';
+
+      if ((fc.mode === 'none' && !narrowOverview) || isRelHighlight) {
+        ctx.beginPath();
+        ctx.moveTo(s0.sx, s0.sy);
+        ctx.bezierCurveTo(sc1.sx, sc1.sy, sc2.sx, sc2.sy, s3.sx, s3.sy);
+        ctx.strokeStyle = th.silkUnder;
+        ctx.lineWidth = isRelHighlight ? 3.4 : 2.4;
+        ctx.globalAlpha = isRelHighlight ? 0.65 : 0.42;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.bezierCurveTo(sc1.sx, sc1.sy, sc2.sx, sc2.sy, s3.sx, s3.sy);
+      ctx.setLineDash(isUni ? [2, 3.4] : (isConstOrSpec ? [] : [5.5, 3.2]));
+      ctx.lineCap = 'round';
+      ctx.lineWidth = isRelHighlight ? 2.1 : narrowOverview ? 0.85 : (isConstOrSpec ? 1.35 : 1.25);
+      ctx.strokeStyle = state.selEdge === 'e:' + e.i
+        ? th.red
+        : isRelHighlight
+          ? th.goldLine
+          : crossOursPeer ? (isConstOrSpec ? th.constGold : th.goldLine) : (isConstOrSpec ? th.constLine : th.ink1);
+      ctx.globalAlpha = state.selEdge === 'e:' + e.i ? 0.96 : isRelHighlight ? 0.90 : (fc.mode === 'none' ? (narrowOverview ? 0.16 : (isConstOrSpec ? 0.82 : 0.48)) : 0.10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if ((fc.mode === 'none' && !narrowOverview) || isRelHighlight) {
+        const [mx, my] = cubicAt2D(s0, sc1, sc2, s3, 0.5);
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 2.2); ctx.lineTo(mx + 2.2, my); ctx.lineTo(mx, my + 2.2); ctx.lineTo(mx - 2.2, my);
+        ctx.closePath();
+        ctx.fillStyle = crossOursPeer || isRelHighlight ? th.gold : th.ink1;
+        ctx.globalAlpha = isRelHighlight ? 0.92 : 0.55;
+        ctx.fill();
+      }
+
+      ambientRelArcs.push({ eIdx: e.i, s0, sc1, sc2, s3 });
+    });
+    ctx.restore();
+
+    // 4. L1, L2, L3 모든 노드를 깊이(rz) 순으로 정렬해 그리기
     const drawables = [];
     lay.l1.forEach(nd => {
       const p = prj.proj(nd.x3, nd.y3, nd.z3);
       nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
-      nd.sr = nd.slot === 0 ? 11 : (lay.l1.length > 10 ? 7.5 : 9);
+      nd.sr = W < 580
+        ? (nd.slot === 0 ? 8.8 : (lay.l1.length > 10 ? 6.0 : 7.0))
+        : (nd.slot === 0 ? 11.6 : (lay.l1.length > 10 ? 7.6 : 9.8));
       drawables.push({ kind: 'l1', nd, rz: p.rz });
     });
     lay.l2.forEach(nd => {
-      let y3 = nd.y3, z3 = nd.z3, pH = nd.prismH;
+      let y3 = nd.y3, z3 = nd.z3, xBase = nd.xBase, xTip = nd.x3;
       if (morphU < 1 && tensor.prevPos && tensor.prevPos.has(nd.id)) {
         const pv = tensor.prevPos.get(nd.id);
         y3 = lerp(pv.y3, nd.y3, morphU);
         z3 = lerp(pv.z3, nd.z3, morphU);
-        pH = lerp(pv.prismH, nd.prismH, morphU);
+        xBase = lerp(pv.xBase ?? pv.xTip, nd.xBase, morphU);
+        xTip = lerp(pv.xTip, nd.x3, morphU);
       }
-      const p = prj.proj(0, y3, z3);
+      const p = prj.proj(xTip, y3, z3);
       nd.rz = p.rz;
-      nd._y3 = y3; nd._z3 = z3; nd._pH = pH * frontPrismScale;
+      nd._y3 = y3; nd._z3 = z3;
+      nd._xBase = lay.layoutMode === 'venn' ? xBase : lerp(xBase, xTip, morphU);
+      nd._xTip = lay.layoutMode === 'venn'
+        ? lerp(xBase + 2, xTip, 1 - prj.frontness * 0.72)
+        : lerp(0, xTip, 1 - prj.frontness * 0.85);
       drawables.push({ kind: 'l2', nd, rz: p.rz });
     });
     lay.l3.forEach(nd => {
       const p = prj.proj(nd.x3, nd.y3, nd.z3);
       nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
-      nd.sr = nd.kind === 'hub' ? 10 : nd.kind === 'rider' ? 7.5 : 6.5;
+      nd.sr = W < 580
+        ? (nd.kind === 'hub' || nd.kind === 'secHub' ? 7.2 : nd.kind === 'rider' ? 5.8 : 5.0)
+        : (nd.kind === 'hub' || nd.kind === 'secHub' ? 9.6 : nd.kind === 'rider' ? 7.2 : 6.2);
       drawables.push({ kind: 'l3', nd, rz: p.rz });
     });
     drawables.sort((a, b) => b.rz - a.rz);
@@ -2104,52 +3727,28 @@
         const isHov = tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si === nd.si;
         const isKeep = fc.mode === 'none' || fc.keepL2.has(nd.si);
         const isFltOn = !!(fc.flt && fc.flt.has(nd.si));
-        const alpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.20;
-        const cols = prismColorsOf(nd, th, isSel);
-        const res = drawPrism3D(
-          ctx, prj, 0, Math.max(4, nd._pH), nd._y3, nd._z3, nd.halfS,
-          cols, alpha, isSel || isHov, isFltOn || (lay.activeStd === nd.si), nd.wait, nd.cls === 'peer'
-        );
+        const alpha = isSel || isHov ? 1 : isKeep ? 0.96 : (narrowMob && state.mobGapOnly ? 0.08 : 0.18);
+        const res = drawStarJewel(ctx, prj, nd, th, alpha, isSel, isHov, isFltOn || (lay.activeStd === nd.si), showCorona);
         nd.sx = res.sx; nd.sy = res.sy; nd.tipX = res.tipX; nd.tipY = res.tipY; nd.sr = res.sr;
       } else if (item.kind === 'l1') {
         const isSel = state.selNode === nd.vi;
         const isHov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
         const isKeep = fc.mode === 'none' || fc.keepL1.has(nd.slot);
-        ctx.save();
-        ctx.globalAlpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.24;
-        const r = nd.sr;
-        if (nd.slot === 0) {
-          // 우체국 기준 종형: 금색 외곽 사각 프레임 + 적색 중심 코어
-          ctx.fillStyle = th.panelT;
-          ctx.fillRect(nd.sx - r - 3, nd.sy - r - 3, (r + 3) * 2, (r + 3) * 2);
-          ctx.lineWidth = isSel || isHov ? 2.4 : 2;
-          ctx.strokeStyle = isSel ? th.red : th.goldLine;
-          ctx.strokeRect(nd.sx - r - 3, nd.sy - r - 3, (r + 3) * 2, (r + 3) * 2);
-          ctx.fillStyle = isSel ? th.redHi : th.gold;
-          ctx.fillRect(nd.sx - r + 1, nd.sy - r + 1, (r - 1) * 2, (r - 1) * 2);
-          ctx.fillStyle = th.red;
-          ctx.fillRect(nd.sx - 3.5, nd.sy - 3.5, 7, 7);
-        } else {
-          ctx.fillStyle = isSel ? th.red : th.panelT;
-          ctx.fillRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
-          ctx.lineWidth = isSel || isHov ? 2.2 : 1.5;
-          ctx.strokeStyle = isSel || isHov ? th.red : (nd.sec === 'life' ? th.ink0 : th.slateSolid);
-          ctx.strokeRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
-          ctx.fillStyle = isSel ? '#FFFFFF' : (nd.sec === 'life' ? th.ink0 : th.slate);
-          ctx.fillRect(nd.sx - 3, nd.sy - 3, 6, 6);
-        }
-        ctx.restore();
+        const alpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.22;
+        drawL1Emblem(ctx, nd, th, alpha, isSel, isHov);
       } else {
-        // L3 노드: 대분류 다이아몬드 허브 또는 실제 특약/급부 노드
-        const isSel = (nd.ni != null && state.selNode === nd.ni) || (nd.kind === 'hub' && state.filter === 'dom:' + nd.dom);
+        const isSel = (nd.ni != null && state.selNode === nd.ni)
+          || (nd.kind === 'hub' && state.filter === 'dom:' + nd.dom)
+          || (nd.kind === 'secHub' && nd.expanded);
         const isHov = tensor.hover && ((nd.kind === 'hub' && tensor.hover.kind === 'l3Hub' && tensor.hover.dom === nd.dom)
+          || (nd.kind === 'secHub' && tensor.hover.kind === 'secHub' && tensor.hover.sec === nd.sec)
           || (nd.ni != null && tensor.hover.kind === 'l3Node' && tensor.hover.ni === nd.ni)
-          || (nd.kind === 'more' && tensor.hover.kind === 'l3More' && tensor.hover.id === nd.id));
+          || ((nd.kind === 'more' || nd.kind === 'secMore') && tensor.hover.kind === 'l3More' && tensor.hover.id === nd.id));
         const isKeep = fc.mode === 'none' || fc.keepL3.has(nd.id);
         ctx.save();
         ctx.globalAlpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.24;
         const r = nd.sr;
-        if (nd.kind === 'hub') {
+        if (nd.kind === 'hub' || nd.kind === 'secHub') {
           ctx.beginPath();
           ctx.moveTo(nd.sx, nd.sy - r);
           ctx.lineTo(nd.sx + r, nd.sy);
@@ -2158,15 +3757,29 @@
           ctx.closePath();
           ctx.fillStyle = isSel ? th.red : th.panelT;
           ctx.fill();
-          ctx.lineWidth = isSel || isHov ? 2.2 : 1.6;
-          ctx.strokeStyle = isSel || isHov ? th.red : th.ink0;
+          const strokeC = isSel || isHov
+            ? th.red
+            : (nd.kind === 'secHub' ? (nd.sec === 'life' ? th.lifeArc : th.nonlifeArc) : th.ink0);
+          ctx.lineWidth = isSel || isHov ? 2.1 : 1.65;
+          ctx.strokeStyle = strokeC;
           ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(nd.sx, nd.sy, 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? '#FFFFFF' : strokeC;
+          ctx.fill();
         } else if (nd.kind === 'rider') {
+          ctx.beginPath();
+          ctx.moveTo(nd.sx, nd.sy - r);
+          ctx.lineTo(nd.sx + r, nd.sy);
+          ctx.lineTo(nd.sx, nd.sy + r);
+          ctx.lineTo(nd.sx - r, nd.sy);
+          ctx.closePath();
           ctx.fillStyle = isSel ? th.red : th.panelT;
-          ctx.fillRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
-          ctx.lineWidth = isSel || isHov ? 2.2 : (nd.slot === 0 ? 2.0 : 1.3);
+          ctx.fill();
+          ctx.lineWidth = isSel || isHov ? 2.1 : (nd.slot === 0 ? 1.9 : 1.3);
           ctx.strokeStyle = isSel || isHov ? th.red : (nd.slot === 0 ? th.goldLine : th.ink0);
-          ctx.strokeRect(nd.sx - r, nd.sy - r, r * 2, r * 2);
+          ctx.stroke();
         } else if (nd.kind === 'ben') {
           ctx.beginPath();
           ctx.arc(nd.sx, nd.sy, r, 0, Math.PI * 2);
@@ -2187,34 +3800,35 @@
       }
     });
 
-    // 4. 점등 광섬유 다발(L1 => L2 => L3) 및 L2 담보 관계 점선 아치, 시냅스 광자 펄스
+    // 5. 점등 실크 스트랜드(활성 L1->L2->L3) 및 선택 담보 온톨로지 아치 + 혜성 광자 펄스
     ctx.save();
     activeL12.forEach(fb => {
       const isEdgeSel = state.selEdge === 'e:' + fb.eIdx;
       const isOurs = fb.slot === 0;
-      ctx.beginPath();
-      ctx.moveTo(fb.s0.sx, fb.s0.sy);
-      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
-      ctx.lineWidth = isEdgeSel ? 3.0 : isOurs ? 2.3 : 1.7;
-      ctx.strokeStyle = isEdgeSel ? th.redHi : isOurs ? th.goldLine : (fb.role === 'red' ? th.red : th.ink0);
-      ctx.globalAlpha = 0.90;
-      ctx.stroke();
+      const colA = isEdgeSel ? th.redHi : isOurs ? th.goldLine : (fb.sec === 'life' ? th.lifeArc : (fb.role === 'red' ? th.red : th.nonlifeArc));
+      const colB = isEdgeSel ? th.redHi : isOurs ? th.gold : (fb.role === 'red' ? th.redHi : th.slate);
+      drawSilkRibbon(ctx, fb.s0, fb.sc1, fb.sc2, fb.s3, isEdgeSel ? 3.2 : isOurs ? 2.3 : 1.65, colA, colB, 0.88, th, true);
     });
 
     activeL23.forEach(fb => {
       const isEdgeSel = fb.eIdx >= 0 && state.selEdge === 'e:' + fb.eIdx;
-      ctx.beginPath();
-      ctx.moveTo(fb.s0.sx, fb.s0.sy);
-      ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
-      ctx.setLineDash(fb.dashed ? [4, 3] : []);
-      ctx.lineWidth = isEdgeSel ? 3.0 : (fb.slot === 0 ? 2.3 : 1.65);
-      ctx.strokeStyle = isEdgeSel ? th.redHi : (fb.slot === 0 ? th.goldLine : (fb.role === 'red' ? th.red : th.ink0));
-      ctx.globalAlpha = 0.90;
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (fb.dashed) {
+        ctx.beginPath();
+        ctx.moveTo(fb.s0.sx, fb.s0.sy);
+        ctx.bezierCurveTo(fb.sc1.sx, fb.sc1.sy, fb.sc2.sx, fb.sc2.sy, fb.s3.sx, fb.s3.sy);
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = isEdgeSel ? 2.8 : 1.7;
+        ctx.strokeStyle = isEdgeSel ? th.redHi : (fb.slot === 0 ? th.goldLine : th.ink0);
+        ctx.globalAlpha = 0.88;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const colA = isEdgeSel ? th.redHi : (fb.slot === 0 ? th.goldLine : (fb.sec === 'life' ? th.lifeArc : (fb.sec === 'nonlife' ? th.nonlifeArc : th.ink0)));
+        const colB = isEdgeSel ? th.redHi : (fb.slot === 0 ? th.gold : (fb.role === 'red' ? th.redHi : th.slate));
+        drawSilkRibbon(ctx, fb.s0, fb.sc1, fb.sc2, fb.s3, isEdgeSel ? 3.0 : (fb.slot === 0 ? 2.2 : 1.75), colA, colB, 0.88, th, true);
+      }
     });
 
-    // L3 내부 특약 -> 급부 연결 곡선
     lay.l3Intra.forEach(ed => {
       const s0 = prj.proj(ed.p0[0], ed.p0[1], ed.p0[2]);
       const s3 = prj.proj(ed.p3[0], ed.p3[1], ed.p3[2]);
@@ -2225,101 +3839,118 @@
       ctx.moveTo(s0.sx, s0.sy);
       ctx.quadraticCurveTo(mid.sx, mid.sy, s3.sx, s3.sy);
       ctx.setLineDash(ed.rec ? [3, 2.5] : []);
-      ctx.lineWidth = isAct ? 1.6 : 1.0;
+      ctx.lineWidth = isAct ? 1.65 : 1.0;
       ctx.strokeStyle = ed.slot === 0 ? th.goldLine : th.ink1;
-      ctx.globalAlpha = isAct ? 0.88 : 0.22;
+      ctx.globalAlpha = isAct ? 0.90 : 0.22;
       ctx.stroke();
       ctx.setLineDash([]);
     });
 
-    // L2 담보 관계(포함/통합) 점선 아치 곡선
-    const relArcs = [];
-    if (fc.focusStd != null) {
-      const seenRel = new Set();
-      netRelEdges(g, lay.sc, fc.focusStd).forEach(({ e }) => { seenRel.add(e.i); relArcs.push(e); });
-      evidenceEdges(g, lay.sc, lay.jd, fc.focusStd).forEach(e => { if (!seenRel.has(e.i)) { seenRel.add(e.i); relArcs.push(e); } });
-    }
-    tensor.lastRelArcs = [];
-    relArcs.forEach(e => {
+    activeRelEdges.forEach(e => {
       const a = lay.l2BySi.get(e.s), b = lay.l2BySi.get(e.t);
       if (!a || !b) return;
-      const archX = (Math.max(a._pH, b._pH) + 34) * (1 - prj.frontness * 0.55);
-      const s0 = prj.proj(a._pH, a._y3, a._z3);
-      const s3 = prj.proj(b._pH, b._y3, b._z3);
+      const dist = Math.hypot(a._y3 - b._y3, a._z3 - b._z3);
+      const archX = (Math.max(a._xTip, b._xTip) + 30 + dist * 0.14) * (1 - prj.frontness * 0.45);
+      const s0 = prj.proj(a._xTip, a._y3, a._z3);
+      const s3 = prj.proj(b._xTip, b._y3, b._z3);
       const sc1 = prj.proj(archX, lerp(a._y3, b._y3, 0.33), lerp(a._z3, b._z3, 0.33));
       const sc2 = prj.proj(archX, lerp(a._y3, b._y3, 0.67), lerp(a._z3, b._z3, 0.67));
       const isUni = e.p['관계'] === '통합';
       ctx.beginPath();
       ctx.moveTo(s0.sx, s0.sy);
       ctx.bezierCurveTo(sc1.sx, sc1.sy, sc2.sx, sc2.sy, s3.sx, s3.sy);
+      ctx.strokeStyle = th.silkUnder;
+      ctx.lineWidth = 4.2;
+      ctx.globalAlpha = 0.78;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(s0.sx, s0.sy);
+      ctx.bezierCurveTo(sc1.sx, sc1.sy, sc2.sx, sc2.sy, s3.sx, s3.sy);
       ctx.setLineDash(isUni ? [2, 3.5] : [6, 3.5]);
-      ctx.lineWidth = state.selEdge === 'e:' + e.i ? 2.8 : 1.9;
-      ctx.strokeStyle = state.selEdge === 'e:' + e.i ? th.red : th.ink0;
-      ctx.globalAlpha = 0.95;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = state.selEdge === 'e:' + e.i ? 2.9 : 2.1;
+      ctx.strokeStyle = state.selEdge === 'e:' + e.i ? th.red : th.redHi;
+      ctx.globalAlpha = 0.96;
       ctx.stroke();
       ctx.setLineDash([]);
+
+      const [mx, my] = cubicAt2D(s0, sc1, sc2, s3, 0.5);
+      ctx.beginPath();
+      ctx.moveTo(mx, my - 3.4); ctx.lineTo(mx + 3.4, my); ctx.lineTo(mx, my + 3.4); ctx.lineTo(mx - 3.4, my);
+      ctx.closePath();
+      ctx.fillStyle = th.gold;
+      ctx.fill();
+      ctx.strokeStyle = th.ink0;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
       tensor.lastRelArcs.push({ eIdx: e.i, s0, sc1, sc2, s3 });
     });
+    tensor.ambientRelArcs = ambientRelArcs;
 
-    // 시냅스 광자 펄스(애니메이션 켬 상태 + 활성 광섬유 존재 시)
     const motionMode = document.documentElement.dataset.motion || 'on';
-    if (motionMode === 'on' && (activeL12.length || activeL23.length) && (lay.activeStd != null || state.selNode != null || tensor.hover)) {
+    if (motionMode === 'on' && (activeL12.length || activeL23.length) && (lay.activeStd != null || state.selNode != null || state.selGroup || tensor.hover)) {
       const tNow = now || performance.now();
-      activeL12.slice(0, 24).forEach((fb, idx) => {
-        const u = ((tNow * 0.00052) + idx * 0.13) % 1;
-        const [px, py] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u);
+      const drawComet = (fb, u, isGold) => {
+        const u0 = Math.max(0, u - 0.065);
+        const [x0, y0] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u0);
+        const [x1, y1] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u);
+        const cg = ctx.createLinearGradient(x0, y0, x1, y1);
+        cg.addColorStop(0, 'rgba(255,255,255,0)');
+        cg.addColorStop(1, isGold ? th.gold : th.redHi);
         ctx.beginPath();
-        ctx.arc(px, py, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = fb.slot === 0 ? th.gold : th.redHi;
-        ctx.globalAlpha = 0.95;
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.strokeStyle = cg;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.92;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x1, y1, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
         ctx.fill();
+      };
+      activeL12.slice(0, 22).forEach((fb, idx) => {
+        drawComet(fb, ((tNow * 0.00048) + idx * 0.13) % 1, fb.slot === 0);
       });
-      activeL23.slice(0, 24).forEach((fb, idx) => {
-        const u = ((tNow * 0.00052) + 0.45 + idx * 0.11) % 1;
-        const [px, py] = cubicAt2D(fb.s0, fb.sc1, fb.sc2, fb.s3, u);
-        ctx.beginPath();
-        ctx.arc(px, py, 2.4, 0, Math.PI * 2);
-        ctx.fillStyle = fb.slot === 0 ? th.gold : th.redHi;
-        ctx.globalAlpha = 0.95;
-        ctx.fill();
+      activeL23.slice(0, 22).forEach((fb, idx) => {
+        drawComet(fb, ((tNow * 0.00048) + 0.45 + idx * 0.11) % 1, fb.slot === 0);
       });
     }
     ctx.restore();
 
-    // 키보드 커서 표시
     if (tensor.kbCursor) {
       const kn = findNodeByCursor(lay, tensor.kbCursor);
       if (kn) {
         ctx.save();
         ctx.strokeStyle = th.ink0;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.setLineDash([3, 2]);
-        ctx.strokeRect(kn.sx - kn.sr - 5, kn.sy - kn.sr - 5, (kn.sr + 5) * 2, (kn.sr + 5) * 2);
+        ctx.beginPath();
+        ctx.arc(kn.sx, kn.sy, kn.sr + 5, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 5. 수평 정방향 한글 라벨 + 프로스티드 직각 백플레이트 + boxOv 충돌 회피 우선순위
+    // 6. 절제형 고가독성 타이포그래피 예산 및 무겹침 우선순위 배치
     const placed = [];
     const drawnLabels = [];
     const drawnHeaders = [];
     const nodeObs = [];
-    lay.l1.forEach(n => nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 1, n.sy - n.sr - 1, n.sx + n.sr + 1, n.sy + n.sr + 1] }));
+    lay.l1.forEach(n => nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 2, n.sy - n.sr - 2, n.sx + n.sr + 2, n.sy + n.sr + 2] }));
     lay.l2.forEach(n => {
-      if (fc.mode === 'none' || fc.keepL2.has(n.si)) {
-        const tx0 = Math.min(n.sx, n.tipX ?? n.sx) - n.sr;
-        const ty0 = Math.min(n.sy, n.tipY ?? n.sy) - n.sr;
-        const tx1 = Math.max(n.sx, n.tipX ?? n.sx) + n.sr;
-        const ty1 = Math.max(n.sy, n.tipY ?? n.sy) + n.sr;
-        nodeObs.push({ key: 'l2:' + n.id, box: [tx0, ty0, tx1, ty1] });
-      }
+      if (lay.l3Mode === 'chain' && fc.mode !== 'none' && !fc.keepL2.has(n.si)) return;
+      nodeObs.push({ key: 'l2:' + n.id, box: [n.sx - n.sr - 1.5, n.sy - n.sr - 1.5, n.sx + n.sr + 1.5, n.sy + n.sr + 1.5] });
     });
-    lay.l3.forEach(n => nodeObs.push({ key: 'l3:' + n.id, box: [n.sx - n.sr - 1, n.sy - n.sr - 1, n.sx + n.sr + 1, n.sy + n.sr + 1] }));
+    lay.l3.forEach(n => nodeObs.push({ key: 'l3:' + n.id, box: [n.sx - n.sr - 2, n.sy - n.sr - 2, n.sx + n.sr + 2, n.sy + n.sr + 2] }));
 
-    const pushLabel = (type, forId, lines, cands, ownKey, styleOpts = {}, headerMeta = null) => {
-      const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey);
+    const pushLabel = (type, forId, lines, cands, ownKey, styleOpts = {}, headerMeta = null, marginX = 6, marginY = 4) => {
+      const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey, marginX, marginY);
       if (!b) return null;
-      drawBackplateLabel(ctx, b, lines, th, styleOpts);
+      drawAnimusLabel(ctx, b, lines, th, styleOpts);
       const rec = { type, for: forId, text: lines.join(' | '), box: b.map(f1), fs: NET_FS };
       if (headerMeta) Object.assign(rec, headerMeta);
       drawnLabels.push(rec);
@@ -2327,149 +3958,693 @@
       return b;
     };
 
-    // 우선순위 1: 선택된 노드 및 호버된 노드 라벨
+    // 6.1 선택 항목 글래스 리드아웃 칩 최우선 배치(타 노드 원과도 절대 겹치지 않는 다단계 후보 탐색)
     if (lay.activeStd != null) {
       const nd = lay.l2BySi.get(lay.activeStd);
       if (nd) {
         const lines = [nd.name, `${nd.dom} / ${nd.btype}`];
-        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 14, h = 36;
-        pushLabel('std', nd.id, lines, candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { sel: state.selNode == null, accent: true });
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 15, h = 35;
+        const cands = candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top')
+          .concat(candsAroundPoint(nd.tipX, nd.tipY, nd.sr + 18, w, h, 'top'))
+          .concat(candsAroundPoint(nd.tipX, nd.tipY, nd.sr + 34, w, h, 'top'));
+        pushLabel('std', nd.id, lines, cands, 'l2:' + nd.id, { sel: state.selNode == null, chip: true }, null, 6, 4);
       }
     }
     if (state.selNode != null) {
       const l1Hit = lay.l1.find(n => n.vi === state.selNode);
       if (l1Hit) {
         const lines = [l1Hit.org, `${l1Hit.shortVar} (${fmt(l1Hit.heldCount)})`];
-        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 16, h = 36;
-        pushLabel('l1', l1Hit.id, lines, candsAroundPoint(l1Hit.sx, l1Hit.sy, l1Hit.sr, w, h, 'left'), 'l1:' + l1Hit.id, { sel: true, leftBar: l1Hit.slot === 0 ? th.gold : th.red });
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 16, h = 35;
+        pushLabel('l1', l1Hit.id, lines, candsAroundPoint(l1Hit.sx, l1Hit.sy, l1Hit.sr, w, h, l1Hit.slot === 0 ? 'left' : 'right'), 'l1:' + l1Hit.id, { sel: true, chip: true }, null, 6, 4);
       }
       const l3Hit = lay.l3.find(n => n.ni === state.selNode);
       if (l3Hit) {
         const lines = [l3Hit.name, l3Hit.org];
-        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 14, h = 36;
-        pushLabel('l3', l3Hit.id, lines, candsAroundPoint(l3Hit.sx, l3Hit.sy, l3Hit.sr, w, h, 'right'), 'l3:' + l3Hit.id, { sel: true });
-      }
-    }
-    if (tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si !== lay.activeStd) {
-      const nd = lay.l2BySi.get(tensor.hover.si);
-      if (nd) {
-        const lines = [nd.name];
-        const w = textW(lines[0], 600) + 12, h = 20;
-        pushLabel('std', nd.id, lines, candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { accent: true }, { hoverOnly: true });
+        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 15, h = 35;
+        pushLabel('l3', l3Hit.id, lines, candsAroundPoint(l3Hit.sx, l3Hit.sy, l3Hit.sr, w, h, 'right'), 'l3:' + l3Hit.id, { sel: true, chip: true }, null, 6, 4);
       }
     }
 
-    // 우선순위 2: L1 회사/종형 노드 라벨(누가 보유했는지 항상 최우선 노출)
-    const denseL1 = lay.l1.length > 9;
-    lay.l1.forEach(nd => {
-      if (state.selNode === nd.vi) return;
-      const lines = nd.slot === 0
-        ? [`${nd.org}(기준)`, `${nd.shortVar}, ${fmt(nd.heldCount)}`]
-        : denseL1
-          ? [`${nd.org} (${fmt(nd.heldCount)})`]
-          : [nd.org, `${nd.shortVar}, ${fmt(nd.heldCount)}`];
-      const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + 15;
-      const h = lines.length === 1 ? 20 : 36;
-      pushLabel('l1', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'left'), 'l1:' + nd.id, {
-        leftBar: nd.slot === 0 ? th.gold : (nd.sec === 'life' ? th.ink0 : th.slate),
-        gold: nd.slot === 0,
+    // 6.2 3계층 최상단 섹션 타이틀(좁은 모바일 1배율 개요에서는 상단 라벨 과밀 방지를 위해 생략)
+    const l2TitleKey = lay.layoutMode === 'constellation' ? 'grLayerL2Const' : lay.layoutMode === 'spectrum' ? 'grLayerL2Spec' : 'grLayerL2';
+    if (!narrowOverview) {
+      [
+        ['L1', layerHeads.L1, t('grLayerL1')],
+        ['L2', layerHeads.L2, t(l2TitleKey)],
+        ['L3', layerHeads.L3, lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grLayerL3Hub')],
+      ].forEach(([sid, pt, tx]) => {
+        if (!pt) return;
+        const w = textW(tx, 600) + 10, h = 19;
+        const ax = Math.max(6, Math.min(W - 6 - w, pt.sx - w / 2));
+        const ay = Math.max(4, Math.min(H - 24, pt.sy - h - 4));
+        pushLabel('layer', sid, [tx], [
+          [ax, ay, ax + w, ay + h],
+          [ax, Math.max(4, ay - 16), ax + w, Math.max(4, ay - 16) + h],
+        ], 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer' }, 6, 4);
       });
-    });
-
-    // 우선순위 3: 슬래브 상단 레이어 배지 + L2 5대 보장 대분류 행 헤더 & 5대 급부유형 열 헤더
-    ['L1', 'L2', 'L3'].forEach(sid => {
-      const sm = slabMeta[sid];
-      if (!sm || !sm.headAnchor) return;
-      const tx = sm.titleTx;
-      const w = textW(tx, 600) + 12, h = 20;
-      const ax = Math.max(6, Math.min(W - 6 - w, sm.headAnchor.sx - w / 2));
-      const lift = sid === 'L2' ? 24 : 8;
-      const ay = Math.max(4, sm.headAnchor.sy - h - lift);
-      pushLabel('layer', sid, [tx], [[ax, ay, ax + w, ay + h], [ax, Math.max(4, ay - 16), ax + w, Math.max(4, ay - 16) + h]], 'slab:' + sid, { align: 'center', accent: sid === 'L2' }, { headerKind: 'layer' });
-    });
-
-    const showColHeaders = Math.abs(Math.cos(cam.yaw)) > 0.42;
-    if (showColHeaders) {
-      for (let col = 0; col < 5; col++) {
-        const cz = lay.colBounds[col][2];
-        const p = prj.proj(0, -L2_HALF_Y - 12, cz);
-        const tx = lay.colNames[col];
-        const w = textW(tx, 600) + 10, h = 20;
-        pushLabel('colHead', 'COL:' + col, [tx], [
-          [p.sx - w / 2, p.sy - h - 2, p.sx + w / 2, p.sy - 2],
-          [p.sx - w / 2, p.sy - h - 14, p.sx + w / 2, p.sy - 14],
-        ], 'col:' + col, { align: 'center' }, { headerKind: 'col', col });
-      }
     }
 
-    for (let r = 0; r < 5; r++) {
-      const ry = lay.rowBounds[r][2];
-      const p = prj.proj(0, ry, -L2_HALF_Z - 10);
-      const d = lay.doms[r];
-      const w = textW(d, 600) + 12, h = 20;
-      const isDomOn = state.filter === 'dom:' + d;
-      pushLabel('rowHead', 'DOM:' + d, [d], [
-        [p.sx - w - 4, p.sy - h / 2, p.sx - 4, p.sy + h / 2],
-        [p.sx - w / 2, p.sy - h - 4, p.sx + w / 2, p.sy - 4],
-      ], 'row:' + r, { align: 'center', sel: isDomOn, accent: true }, { headerKind: 'row', dom: d });
+    // 6.2b 스펙트럼 모드 상단 3대 편향 축 헤더 최우선 보장 배치
+    if (Math.abs(cam.yaw) < 1.08 && lay.layoutMode === 'spectrum' && lay.l3Mode === 'hubs') {
+      lay.specAxisHeaders.forEach(ah => {
+        const p = prj.proj(ah.x3, ah.y3, ah.z3);
+        const w = textW(ah.text, 600) + 10, h = 19;
+        pushLabel('axis', ah.id, [ah.text], [
+          [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
+          [p.sx - w / 2, p.sy + 4, p.sx + w / 2, p.sy + h + 4],
+          [p.sx - w / 2, p.sy - h - 5, p.sx + w / 2, p.sy - 5],
+          [p.sx - w / 2, p.sy + 12, p.sx + w / 2, p.sy + h + 12],
+          [p.sx - w * 0.75, p.sy + 4, p.sx + w * 0.25, p.sy + h + 4],
+          [p.sx - w * 0.25, p.sy + 4, p.sx + w * 0.75, p.sy + h + 4],
+        ], 'axis:' + ah.id, { align: 'center', underbar: true, gold: ah.id === 'SPEC:mid' }, { headerKind: 'specAxis' }, 6, 3);
+      });
     }
 
-    // 우선순위 4: L3 허브/특약 계보 라벨
+    // 우하단 플로팅 3D 내비게이션 HUD 보호 영역을 모든 해상도에서 선등록해 하단 라벨 겹침 차단
+    const hudGuard = W >= 620
+      ? [Math.max(0, W - 392), Math.max(0, H - 38), W, H]
+      : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
+    placed.push(hudGuard);
 
+    // 6.3 L3 허브 및 계보 노드 라벨(구조 축 우선 배치, 좁은 모바일 1배율에서는 1줄 대분류명 요약)
     lay.l3.forEach(nd => {
       if (nd.ni != null && state.selNode === nd.ni) return;
-      if (nd.kind === 'hub') {
-        const isDomOn = state.filter === 'dom:' + nd.dom;
-        const lines = [nd.name, nd.sub];
-        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 12, h = 36;
-        pushLabel('l3Hub', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'right'), 'l3:' + nd.id, { sel: isDomOn, accent: true });
+      if (nd.kind === 'hub' || nd.kind === 'secHub') {
+        const isOn = nd.kind === 'hub' ? state.filter === 'dom:' + nd.dom : !!nd.expanded;
+        const lines = (narrowOverview && !isOn) ? [nd.dom || nd.name] : [nd.name, nd.sub];
+        const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + (isOn ? 15 : 10);
+        const h = lines.length === 1 ? 20 : 34;
+        const prefDir = W < 580 ? 'left' : 'right';
+        pushLabel(nd.kind === 'secHub' ? 'secHub' : 'l3Hub', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, prefDir), 'l3:' + nd.id, { sel: isOn }, null, 4, 3);
       } else if (nd.kind === 'rider') {
         const tx = nd.firstInOrg ? `${nd.org}: ${nd.name}` : nd.name;
-        const w = textW(tx, 600) + 12, h = 20;
-        pushLabel('l3Rider', nd.id, [tx], candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'left'), 'l3:' + nd.id, { gold: nd.slot === 0 });
+        const w = textW(tx, 600) + 10, h = 19;
+        const cands = [
+          [nd.sx - nd.sr - 6 - w, nd.sy - h / 2, nd.sx - nd.sr - 6, nd.sy + h / 2],
+          [nd.sx - nd.sr - 18 - w, nd.sy - h / 2, nd.sx - nd.sr - 18, nd.sy + h / 2],
+          [nd.sx - nd.sr - 6 - w, nd.sy - h * 0.72, nd.sx - nd.sr - 6, nd.sy + h * 0.28],
+          [nd.sx - nd.sr - 6 - w, nd.sy - h * 0.28, nd.sx - nd.sr - 6, nd.sy + h * 0.72],
+        ].concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 10, w, h, 'left'));
+        pushLabel('l3Rider', nd.id, [tx], cands, 'l3:' + nd.id, { gold: nd.slot === 0 }, null, 3, 2);
       } else if (nd.kind === 'ben') {
-        const w = textW(nd.name, 400) + 12, h = 20;
-        pushLabel('l3Ben', nd.id, [nd.name], candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, 'right'), 'l3:' + nd.id, { bold: false, dashed: nd.rec });
+        const w = textW(nd.name, 400) + 10, h = 19;
+        const cands = [
+          [nd.sx + nd.sr + 5, nd.sy - h / 2, nd.sx + nd.sr + 5 + w, nd.sy + h / 2],
+          [nd.sx + nd.sr + 5, nd.sy - h * 0.68, nd.sx + nd.sr + 5 + w, nd.sy + h * 0.32],
+          [nd.sx + nd.sr + 5, nd.sy - h * 0.32, nd.sx + nd.sr + 5 + w, nd.sy + h * 0.68],
+        ].concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 6, w, h, 'right'));
+        pushLabel('l3Ben', nd.id, [nd.name], cands, 'l3:' + nd.id, { bold: false }, null, 3, 2);
       } else {
-        const w = textW(nd.name, 600) + 12, h = 20;
-        pushLabel('l3More', nd.id, [nd.name], candsAroundPoint(nd.sx, nd.sy, 16, w, h, 'right'), 'l3:' + nd.id, { dashed: true });
+        const w = textW(nd.name, 600) + 10, h = 19;
+        pushLabel('l3More', nd.id, [nd.name], candsAroundPoint(nd.sx, nd.sy, 16, w, h, 'right'), 'l3:' + nd.id, { underbar: true, dashed: true }, null, 3, 2);
       }
     });
 
-    // 우선순위 4: 필터 일치 담보 -> 우체국 단독/타사만 보유 기회 담보 -> 일반 담보
+    // 6.4 L2 구역 헤더(교집합 모드 = 클러스터 배지 / 별자리 및 스펙트럼 미선택 시 = 외곽 5대 대분류 림 타이틀)
+    if (Math.abs(cam.yaw) < 1.08) {
+      if (lay.layoutMode === 'venn') {
+        const grpRank = cl => {
+          if (cl.cls === 'shared' && (!cl.slots || cl.slots.length === lay.sc.types.length)) return 0;
+          if (cl.cls === 'only') return 1;
+          return 2;
+        };
+        clusterHalos.slice().sort((a, b) => grpRank(a) - grpRank(b) || b.members.length - a.members.length).forEach(cl => {
+          const isGrpSel = state.selGroup === cl.key;
+          const isGrpHov = tensor.hover && tensor.hover.kind === 'grp' && tensor.hover.key === cl.key;
+          const tx = `${cl.title} (${fmt(cl.members.length)})`;
+          const w = textW(tx, 600) + 14;
+          const h = 20;
+          const cands = [
+            [cl.topX - w / 2, cl.topY - h - 5, cl.topX + w / 2, cl.topY - 5],
+            [cl.topX - w * 0.25, cl.topY - h - 6, cl.topX + w * 0.75, cl.topY - 6],
+            [cl.sx - cl.sr - 4 - w * 0.68, cl.sy + cl.sr * 0.34, cl.sx - cl.sr - 4 + w * 0.32, cl.sy + cl.sr * 0.34 + h],
+            [cl.sx - cl.sr - 4 - w * 0.68, cl.topY - h + 2, cl.sx - cl.sr - 4 + w * 0.32, cl.topY + 2],
+            [cl.sx + cl.sr + 6, cl.sy - h / 2, cl.sx + cl.sr + 6 + w, cl.sy + h / 2],
+            [cl.sx - w / 2, cl.sy + cl.sr + 4, cl.sx + w / 2, cl.sy + cl.sr + 4 + h],
+            [cl.topX - w / 2, cl.topY - h - 18, cl.topX + w / 2, cl.topY - 18],
+          ];
+          pushLabel('grp', cl.key, [tx], cands, 'grp:' + cl.key, {
+            align: 'center',
+            sel: isGrpSel,
+            grpPill: !isGrpSel && !isGrpHov,
+            chip: isGrpHov && !isGrpSel,
+            gold: cl.cls === 'only',
+            red: cl.cls === 'peer',
+            dashed: cl.cls === 'peer',
+          }, { headerKind: 'cluster', groupKey: cl.key }, 6, 4);
+        });
+      } else if (lay.l3Mode === 'hubs') {
+        lay.domRimHeaders.forEach(rh => {
+          const p = prj.proj(rh.x3, rh.y3, rh.z3);
+          const isDomOn = state.filter === 'dom:' + rh.dom;
+          const isDomHov = tensor.hover && tensor.hover.kind === 'domHead' && tensor.hover.dom === rh.dom;
+          const w = textW(rh.text, 600) + 14;
+          const h = 20;
+          const cands = [
+            [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
+            [p.sx - w / 2, p.sy - h - 6, p.sx + w / 2, p.sy - 6],
+            [p.sx - w / 2, p.sy + 6, p.sx + w / 2, p.sy + h + 6],
+            [p.sx - w - 6, p.sy - h / 2, p.sx - 6, p.sy + h / 2],
+            [p.sx + 6, p.sy - h / 2, p.sx + w + 6, p.sy + h / 2],
+            [p.sx - w * 0.85, p.sy - h - 14, p.sx + w * 0.15, p.sy - 14],
+            [p.sx - w * 0.15, p.sy - h - 14, p.sx + w * 0.85, p.sy - 14],
+            [p.sx - w * 0.85, p.sy + 14, p.sx + w * 0.15, p.sy + h + 14],
+            [p.sx - w * 0.15, p.sy + 14, p.sx + w * 0.85, p.sy + h + 14],
+          ];
+          pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], cands, 'domHead:' + rh.dom, {
+            align: 'center',
+            sel: isDomOn,
+            grpPill: !isDomOn && !isDomHov,
+            chip: isDomHov && !isDomOn,
+          }, { headerKind: 'domRim', dom: rh.dom }, 8, 5);
+        });
+      }
+    }
+
+    // 6.5 L1 기관 스테이션 배지 라벨(클릭 가능한 프레임 칩으로 시인성 강화, 다기관 및 좁은 모바일 1배율 시 1줄 사명 유지)
+    const multiL1 = lay.l1.length > 5 || narrowOverview;
+    lay.l1.forEach(nd => {
+      if (state.selNode === nd.vi) return;
+      const isL1Hov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
+      const lines = nd.slot === 0
+        ? (narrowOverview ? [`${nd.org}(기준)`] : [`${nd.org}(기준)`, `${nd.shortVar} (${fmt(nd.heldCount)})`])
+        : multiL1
+          ? [nd.org]
+          : [nd.org, `${nd.shortVar} (${fmt(nd.heldCount)})`];
+      const padExtra = (!multiL1 || nd.slot === 0 || isL1Hov) ? 14 : 11;
+      const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
+      const h = lines.length === 1 ? 20 : 35;
+      const pref = nd.slot === 0
+        ? (W < 580 ? 'right' : 'left')
+        : multiL1
+          ? (nd.y3 < 0 ? (nd.trackIdx === 1 ? 'top' : 'bot') : (nd.trackIdx === 1 ? 'bot' : 'top'))
+          : (nd.y3 < -60 ? 'top' : nd.y3 > 60 ? 'bot' : 'right');
+      pushLabel('l1', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref), 'l1:' + nd.id, {
+        grpPill: !isL1Hov && (!multiL1 || nd.slot === 0),
+        chip: isL1Hov,
+        underbar: multiL1 && nd.slot !== 0 && !isL1Hov,
+        gold: nd.slot === 0,
+      }, null, multiL1 ? 8 : 6, 4);
+    });
+
+    // 6.7 L2 표준담보 자동 라벨(호버 시 중복 캔버스 이름표를 배제하고 단일 HUD 툴팁과 조화, 줌 비례 점진 노출)
     const stdLabelPool = lay.l2.filter(nd => nd.si !== lay.activeStd && !(tensor.hover && tensor.hover.kind === 'std' && tensor.hover.si === nd.si));
+    const labeledStdCenters = [];
+    const canPlaceStdAt = (nd, minDistPx) => labeledStdCenters.every(p => Math.hypot(nd.tipX - p[0], nd.tipY - p[1]) >= minDistPx);
+
     if (fc.mode === 'flt' && fc.flt) {
-      // 필터 활성 시 일치하는 담보만 우선 노출
-      stdLabelPool.filter(nd => fc.flt.has(nd.si)).sort((a, b) => b.prismH - a.prismH || a.si - b.si).forEach(nd => {
-        const w = textW(nd.name, 600) + 12, h = 20;
-        pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { accent: true, gold: nd.role === 'gold', dashed: nd.cls === 'peer' });
+      let cnt = 0;
+      const cap = narrowMob ? (cam.zoom > 1.55 ? 14 : 6) : (cam.zoom > 1.4 ? 18 : 10);
+      stdLabelPool.filter(nd => fc.flt.has(nd.si)).sort((a, b) => b.peerRatio - a.peerRatio || b.bens - a.bens || a.si - b.si).forEach(nd => {
+        if (cnt >= cap || !canPlaceStdAt(nd, narrowMob ? 84 : 76)) return;
+        const w = textW(nd.name, 600) + 10, h = 19;
+        const hit = pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { gold: nd.role === 'gold', red: nd.cls === 'peer' }, null, 10, 5);
+        if (hit) { labeledStdCenters.push([nd.tipX, nd.tipY]); cnt++; }
       });
-    } else if (fc.mode === 'std' || fc.mode === 'l1' || fc.mode === 'dom') {
-      stdLabelPool.filter(nd => fc.keepL2.has(nd.si)).sort((a, b) => b.prismH - a.prismH || a.si - b.si).forEach(nd => {
-        const w = textW(nd.name, 600) + 12, h = 20;
-        pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { gold: nd.role === 'gold', dashed: nd.cls === 'peer' });
+    } else if (fc.mode === 'std' || fc.mode === 'grp' || fc.mode === 'l1' || fc.mode === 'dom') {
+      let cnt = 0;
+      const cap = fc.mode === 'std' ? (narrowMob ? 7 : 12) : (cam.zoom > 1.4 ? 16 : (narrowMob ? 5 : 9));
+      const minD = fc.mode === 'std' ? 68 : 86;
+      stdLabelPool.filter(nd => fc.keepL2.has(nd.si)).sort((a, b) => b.peerRatio - a.peerRatio || b.bens - a.bens || a.si - b.si).forEach(nd => {
+        if (cnt >= cap || !canPlaceStdAt(nd, minD)) return;
+        const w = textW(nd.name, 600) + 10, h = 19;
+        const hit = pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, { gold: nd.role === 'gold', red: nd.cls === 'peer' }, null, 10, 5);
+        if (hit) { labeledStdCenters.push([nd.tipX, nd.tipY]); cnt++; }
       });
     } else {
-      const rankStd = nd => (nd.cls === 'only' ? 0 : nd.cls === 'peer' ? 1 : nd.role === 'gold' ? 2 : nd.role === 'worse' ? 3 : 4);
-      const maxAutoLabels = prj.frontness > 0.6 || cam.zoom > 1.25 ? 42 : (W >= 900 ? 14 : 8);
+      const rankStd = nd => {
+        if (nd.cls === 'only') return 0;
+        if (nd.cls === 'peer' && nd.peerRatio >= 0.65) return 1;
+        if (nd.cls === 'peer') return 2;
+        if (nd.role === 'gold') return 3;
+        return 4;
+      };
+      const maxAutoLabels = narrowMob
+        ? (cam.zoom > 2.1 ? 22 : cam.zoom > 1.65 ? 12 : cam.zoom > 1.32 ? 6 : 2)
+        : (cam.zoom > 1.75 ? 26 : cam.zoom > 1.42 ? 15 : cam.zoom > 1.18 ? 9 : (W >= 1320 ? 5 : 4));
+      const minAutoDist = narrowMob
+        ? (cam.zoom > 2.1 ? 52 : cam.zoom > 1.65 ? 72 : cam.zoom > 1.32 ? 96 : 142)
+        : (cam.zoom > 1.75 ? 56 : cam.zoom > 1.42 ? 78 : cam.zoom > 1.18 ? 102 : 134);
+      const domQuota = new Map();
+      const perDomCap = cam.zoom > 1.3 ? 6 : 2;
       let autoCnt = 0;
-      stdLabelPool.slice().sort((a, b) => rankStd(a) - rankStd(b) || b.prismH - a.prismH || a.si - b.si).forEach(nd => {
+      stdLabelPool.slice().sort((a, b) => rankStd(a) - rankStd(b) || b.peerRatio - a.peerRatio || b.bens - a.bens || a.si - b.si).forEach(nd => {
         if (autoCnt >= maxAutoLabels) return;
-        const w = textW(nd.name, nd.cls !== 'shared' ? 600 : 400) + 12, h = 20;
+        const dUsed = domQuota.get(nd.row) || 0;
+        if (dUsed >= perDomCap && nd.cls !== 'only') return;
+        if (!canPlaceStdAt(nd, minAutoDist)) return;
+        const w = textW(nd.name, nd.cls !== 'shared' ? 600 : 400) + 10, h = 19;
         const hit = pushLabel('std', nd.id, [nd.name], candsAroundPoint(nd.tipX, nd.tipY, nd.sr, w, h, 'top'), 'l2:' + nd.id, {
           bold: nd.cls !== 'shared',
           gold: nd.role === 'gold',
-          dashed: nd.cls === 'peer',
-        });
-        if (hit) autoCnt++;
+          red: nd.cls === 'peer',
+        }, null, 12, 6);
+        if (hit) {
+          labeledStdCenters.push([nd.tipX, nd.tipY]);
+          domQuota.set(nd.row, dUsed + 1);
+          autoCnt++;
+        }
       });
     }
 
     tensor.lastDrawnLabels = drawnLabels;
     tensor.lastDrawnHeaders = drawnHeaders;
+    tensor.lastWaypoints = drawOffscreenWaypoints(ctx, lay, fc, th, W, H, drawnLabels);
+    syncNavHud();
   }
 
-  // 트윈 및 펄스 루프 스케줄러
+  // 확대 및 이동 시 화면 밖 주요 궤도/선택 노드를 테두리에 절제된 애니머스 전술 비콘으로 표시(클릭 시 해당 지점으로 시점 이동)
+  function drawOffscreenWaypoints(ctx, lay, fc, th, W, H, drawnLabels) {
+    if (cam.zoom <= 1.06 && Math.hypot(cam.panX, cam.panY) <= 18) return [];
+    const inView = (sx, sy) => sx >= -6 && sx <= W + 6 && sy >= -6 && sy <= H + 6;
+    const raw = [];
+
+    if (lay.activeStd != null) {
+      const sn = lay.l2BySi.get(lay.activeStd);
+      if (sn && !inView(sn.tipX, sn.tipY)) {
+        raw.push({ id: 'WP:STD:' + sn.id, label: sn.name, sx: sn.tipX, sy: sn.tipY, x3: sn._xTip ?? sn.x3, y3: sn._y3 ?? sn.y3, z3: sn._z3 ?? sn.z3, tone: 'red', prio: 0, showTag: true });
+      }
+    }
+
+    if (lay.l1.length) {
+      const n0 = lay.l1[0];
+      if (!inView(n0.sx, n0.sy)) {
+        raw.push({ id: 'WP:OURS', label: `${n0.org}(기준)`, sx: n0.sx, sy: n0.sy, x3: n0.x3, y3: n0.y3, z3: n0.z3, tone: 'gold', prio: 1, showTag: true });
+      }
+      const peers = lay.l1.slice(1);
+      if (peers.length <= 4) {
+        peers.forEach(p => {
+          if (!inView(p.sx, p.sy)) {
+            raw.push({
+              id: 'WP:L1:' + p.id,
+              label: p.org,
+              sx: p.sx,
+              sy: p.sy,
+              x3: p.x3,
+              y3: p.y3,
+              z3: p.z3,
+              tone: p.sec === 'life' ? 'life' : 'nonlife',
+              prio: fc.keepL1.has(p.slot) ? 1 : 2,
+              showTag: true,
+            });
+          }
+        });
+      } else {
+        [['life', t('grWpLifeOrbit')], ['nonlife', t('grWpNonlifeOrbit')]].forEach(([secKey, lbl]) => {
+          const secArr = peers.filter(p => p.sec === secKey);
+          const offArr = secArr.filter(p => !inView(p.sx, p.sy));
+          if (offArr.length >= Math.max(2, Math.ceil(secArr.length * 0.65))) {
+            const pickArr = offArr.filter(p => fc.keepL1.has(p.slot));
+            const src = pickArr.length ? pickArr : offArr;
+            const mx = src.reduce((s, n) => s + n.sx, 0) / src.length;
+            const my = src.reduce((s, n) => s + n.sy, 0) / src.length;
+            const x3 = src.reduce((s, n) => s + n.x3, 0) / src.length;
+            const y3 = src.reduce((s, n) => s + n.y3, 0) / src.length;
+            const z3 = src.reduce((s, n) => s + n.z3, 0) / src.length;
+            raw.push({ id: 'WP:SEC:' + secKey, label: lbl, sx: mx, sy: my, x3, y3, z3, tone: secKey, prio: pickArr.length ? 1 : 2, showTag: true });
+          }
+        });
+      }
+    }
+
+    const offL3 = lay.l3.filter(n => !inView(n.sx, n.sy));
+    if (offL3.length) {
+      if (lay.l3Mode === 'chain' || offL3.length >= 3) {
+        const mx = offL3.reduce((s, n) => s + n.sx, 0) / offL3.length;
+        const my = offL3.reduce((s, n) => s + n.sy, 0) / offL3.length;
+        const x3 = offL3.reduce((s, n) => s + n.x3, 0) / offL3.length;
+        const y3 = offL3.reduce((s, n) => s + n.y3, 0) / offL3.length;
+        const z3 = offL3.reduce((s, n) => s + n.z3, 0) / offL3.length;
+        raw.push({
+          id: 'WP:L3GRP',
+          label: lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grWpL3Arc'),
+          sx: mx,
+          sy: my,
+          x3,
+          y3,
+          z3,
+          tone: lay.l3Mode === 'chain' ? 'red' : 'slate',
+          prio: lay.l3Mode === 'chain' ? 1 : 3,
+          showTag: true,
+        });
+      } else {
+        offL3.slice(0, 2).forEach(n => {
+          raw.push({ id: 'WP:L3:' + n.id, label: n.dom || n.name, sx: n.sx, sy: n.sy, x3: n.x3, y3: n.y3, z3: n.z3, tone: 'slate', prio: 3, showTag: false });
+        });
+      }
+    }
+
+    const keyOffStds = lay.l2
+      .filter(n => n.si !== lay.activeStd && !inView(n.tipX, n.tipY) && (n.cls === 'only' || (fc.flt && fc.flt.has(n.si))))
+      .sort((a, b) => (a.cls === 'only' ? -1 : 1) - (b.cls === 'only' ? -1 : 1) || b.peerRatio - a.peerRatio)
+      .slice(0, 2);
+    keyOffStds.forEach((sn, idx) => {
+      raw.push({
+        id: 'WP:KEY:' + sn.id,
+        label: sn.name,
+        sx: sn.tipX,
+        sy: sn.tipY,
+        x3: sn._xTip ?? sn.x3,
+        y3: sn._y3 ?? sn.y3,
+        z3: sn._z3 ?? sn.z3,
+        tone: sn.role === 'gold' ? 'gold' : 'red',
+        prio: 2 + idx,
+        showTag: idx === 0,
+      });
+    });
+
+    if (!raw.length) return [];
+
+    const cx = W * 0.5, cy = H * 0.5;
+    const minBx = 16, maxBx = W - 16, minBy = 16, maxBy = H - 16;
+    const hudLeft = W - 360, hudTop = H - 46;
+    const placedWps = [];
+    let tagCount = 0;
+
+    raw.sort((a, b) => a.prio - b.prio).forEach(cand => {
+      if (placedWps.length >= 6) return;
+      const dx = cand.sx - cx, dy = cand.sy - cy;
+      if (Math.hypot(dx, dy) < 8) return;
+      let tx = Infinity, ty = Infinity;
+      if (dx > 0.001) tx = (maxBx - cx) / dx;
+      else if (dx < -0.001) tx = (minBx - cx) / dx;
+      if (dy > 0.001) ty = (maxBy - cy) / dy;
+      else if (dy < -0.001) ty = (minBy - cy) / dy;
+      const tHit = Math.min(tx, ty);
+      if (!Number.isFinite(tHit) || tHit <= 0) return;
+      let ex = cx + dx * tHit;
+      let ey = cy + dy * tHit;
+      if (ex > hudLeft && ey > hudTop) ey = hudTop - 6;
+      ex = Math.max(minBx, Math.min(maxBx, ex));
+      ey = Math.max(minBy, Math.min(maxBy, ey));
+      if (placedWps.some(p => Math.hypot(p.ex - ex, p.ey - ey) < 54)) return;
+      const ang = Math.atan2(dy, dx);
+      const withTag = cand.showTag && tagCount < 4;
+      if (withTag) tagCount++;
+      placedWps.push(Object.assign({}, cand, { ex, ey, ang, withTag }));
+    });
+
+    ctx.save();
+    placedWps.forEach(wp => {
+      const isHov = tensor.hover && tensor.hover.kind === 'waypoint' && tensor.hover.id === wp.id;
+      const col = wp.tone === 'gold'
+        ? th.goldLine
+        : wp.tone === 'red'
+          ? th.red
+          : wp.tone === 'life'
+            ? th.lifeArc
+            : wp.tone === 'nonlife'
+              ? th.nonlifeArc
+              : th.ink1;
+
+      ctx.save();
+      ctx.translate(wp.ex, wp.ey);
+      ctx.rotate(wp.ang);
+      ctx.globalAlpha = isHov ? 1 : 0.88;
+
+      // 외향 전술 셰브론 화살촉 + 미니 다이아몬드 비콘
+      ctx.beginPath();
+      ctx.moveTo(-4, -5.5);
+      ctx.lineTo(4.5, 0);
+      ctx.lineTo(-4, 5.5);
+      ctx.strokeStyle = isHov ? th.red : col;
+      ctx.lineWidth = isHov ? 2.3 : 1.85;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-5.5, 0);
+      ctx.lineTo(-8.5, -3);
+      ctx.lineTo(-11.5, 0);
+      ctx.lineTo(-8.5, 3);
+      ctx.closePath();
+      ctx.fillStyle = isHov ? th.red : (wp.tone === 'gold' ? th.gold : col);
+      ctx.fill();
+      ctx.restore();
+
+      let hitBox = [wp.ex - 12, wp.ey - 12, wp.ex + 12, wp.ey + 12];
+      if (wp.withTag) {
+        const shortLb = wp.label.length > 10 ? wp.label.slice(0, 9) + '…' : wp.label;
+        ctx.font = `600 11.5px ${th.fontKo}`;
+        const tw = ctx.measureText(shortLb).width + 12;
+        const thBox = 19;
+        const inX = wp.ex - Math.cos(wp.ang) * (tw * 0.5 + 14);
+        const inY = wp.ey - Math.sin(wp.ang) * (thBox * 0.5 + 12);
+        const bx0 = Math.max(6, Math.min(W - tw - 6, inX - tw * 0.5));
+        const by0 = Math.max(6, Math.min((bx0 + tw > hudLeft ? hudTop - thBox - 4 : H - thBox - 6), inY - thBox * 0.5));
+        const tagBox = [bx0 - 4, by0 - 3, bx0 + tw + 4, by0 + thBox + 3];
+        const hitsLabel = (drawnLabels || []).some(lb => boxOv(tagBox, lb.box));
+
+        if (!hitsLabel) {
+          ctx.save();
+          ctx.globalAlpha = isHov ? 0.98 : 0.86;
+          ctx.fillStyle = th.glassReadout;
+          ctx.fillRect(bx0, by0, tw, thBox);
+          ctx.fillStyle = isHov ? th.red : col;
+          ctx.fillRect(bx0, by0, 2.4, thBox);
+          ctx.strokeStyle = isHov ? th.red : th.line2;
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(bx0, by0, tw, thBox);
+          ctx.fillStyle = th.ink0;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillText(shortLb, bx0 + 6.5, by0 + thBox * 0.5 + 0.5);
+          ctx.restore();
+
+          hitBox = [
+            Math.min(hitBox[0], bx0),
+            Math.min(hitBox[1], by0),
+            Math.max(hitBox[2], bx0 + tw),
+            Math.max(hitBox[3], by0 + thBox),
+          ];
+        }
+      }
+      wp.box = hitBox;
+    });
+    ctx.restore();
+    return placedWps;
+  }
+
+  function clampPanBounds(px, py, zVal) {
+    const z = Math.max(0.58, zVal || 1);
+    const maxPX = Math.max(260, (tensor.W || 860) * Math.max(0.32, (z - 0.42) * 0.78));
+    const maxPY = Math.max(210, (tensor.H || 620) * Math.max(0.32, (z - 0.42) * 0.78));
+    return [
+      Math.max(-maxPX, Math.min(maxPX, px)),
+      Math.max(-maxPY, Math.min(maxPY, py)),
+    ];
+  }
+
+  function zoomAroundPoint(nextZoomRaw, mx, my, immediate) {
+    const z0 = immediate ? (cam.zoom || cam.targetZoom || 1) : (cam.targetZoom || cam.zoom || 1);
+    const z1 = Math.max(0.58, Math.min(3.5, nextZoomRaw));
+    if (Math.abs(z1 - z0) < 0.0005 && !immediate) return;
+    const meta = tensor.lastProjMeta;
+    const cx0 = meta ? meta.cx0 : (tensor.W || 800) * 0.5;
+    const cy0 = meta ? meta.cy0 : (tensor.H || 600) * 0.5;
+    const basePX = immediate ? cam.panX : cam.targetPanX;
+    const basePY = immediate ? cam.panY : cam.targetPanY;
+    const r = z1 / z0;
+    const rawPX = (mx - cx0) - (mx - cx0 - basePX) * r;
+    const rawPY = (my - cy0) - (my - cy0 - basePY) * r;
+    const [clampedPX, clampedPY] = z1 < 1.02
+      ? clampPanBounds(rawPX * Math.max(0, (z1 - 0.58) / 0.44), rawPY * Math.max(0, (z1 - 0.58) / 0.44), z1)
+      : clampPanBounds(rawPX, rawPY, z1);
+    tensor.focusZone = null;
+    cam.targetZoom = z1;
+    cam.targetPanX = clampedPX;
+    cam.targetPanY = clampedPY;
+    if (immediate || (document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.zoom = z1;
+      cam.panX = clampedPX;
+      cam.panY = clampedPY;
+      drawTensorFrame(performance.now());
+      if (tensor.hover) updateCanvasHudProxy(tensor.hover);
+    } else {
+      scheduleTensorTick(false);
+    }
+  }
+
+  function pinchZoomAndPan(scaleRatio, mx, my, dPanX, dPanY) {
+    const z0 = cam.zoom || cam.targetZoom || 1;
+    const z1 = Math.max(0.58, Math.min(3.5, z0 * scaleRatio));
+    const meta = tensor.lastProjMeta;
+    const cx0 = meta ? meta.cx0 : (tensor.W || 800) * 0.5;
+    const cy0 = meta ? meta.cy0 : (tensor.H || 600) * 0.5;
+    const r = z1 / z0;
+    const rawPX = (mx - cx0) - (mx - cx0 - cam.panX) * r + dPanX;
+    const rawPY = (my - cy0) - (my - cy0 - cam.panY) * r + dPanY;
+    const [clampedPX, clampedPY] = clampPanBounds(rawPX, rawPY, z1);
+    tensor.focusZone = null;
+    cam.zoom = cam.targetZoom = z1;
+    cam.panX = cam.targetPanX = clampedPX;
+    cam.panY = cam.targetPanY = clampedPY;
+    drawTensorFrame(performance.now());
+  }
+
+  function flyToWorldPoint(x3, y3, z3, targetZOverride) {
+    if (!tensor.lay) return;
+    tensor.autoSpin = false;
+    tensor.focusZone = null;
+    const z1 = targetZOverride != null ? targetZOverride : Math.max(1.22, cam.targetZoom);
+    const cy = Math.cos(cam.targetYaw), sy = Math.sin(cam.targetYaw);
+    const cp = Math.cos(cam.targetPitch), sp = Math.sin(cam.targetPitch);
+    const frontness = Math.pow(Math.max(0, 1 - Math.hypot(cam.targetYaw / 0.28, cam.targetPitch / 0.24)), 2);
+    const persp = 1 - frontness;
+    const rx = z3 * cy - x3 * sy;
+    const d0 = -z3 * sy - x3 * cy;
+    const ry = y3 * cp + d0 * sp;
+    const rz = -y3 * sp + d0 * cp;
+    const k = FOV_DIST / Math.max(380, FOV_DIST + rz * persp);
+    const ux = rx * k, uy = ry * k;
+    const meta = tensor.lastProjMeta;
+    const fitS = meta ? meta.fitScale : 1;
+    const midX = meta ? meta.midUnitX : 0;
+    const midY = meta ? meta.midUnitY : 0;
+    const s1 = fitS * z1;
+    const rawPX = -(ux - midX) * s1;
+    const rawPY = -(uy - midY) * s1;
+    const [px, py] = clampPanBounds(rawPX, rawPY, z1);
+    cam.targetZoom = z1;
+    cam.targetPanX = px;
+    cam.targetPanY = py;
+    if ((document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.zoom = z1; cam.panX = px; cam.panY = py;
+      syncCamBar();
+      drawTensorFrame(performance.now());
+    } else {
+      syncCamBar();
+      scheduleTensorTick(true);
+    }
+  }
+
+  function stepOrbit(dYaw, dPitch) {
+    tensor.autoSpin = false;
+    tensor.focusZone = null;
+    cam.mode = 'free';
+    cam.targetYaw = Math.max(-1.46, Math.min(1.46, cam.targetYaw + dYaw));
+    cam.targetPitch = Math.max(-0.62, Math.min(0.76, cam.targetPitch + dPitch));
+    if ((document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.yaw = cam.targetYaw;
+      cam.pitch = cam.targetPitch;
+      syncCamBar();
+      drawTensorFrame(performance.now());
+    } else {
+      syncCamBar();
+      scheduleTensorTick(true);
+    }
+  }
+
+  function setFocusZone(zone) {
+    tensor.autoSpin = false;
+    if (tensor.focusZone === zone) {
+      tensor.focusZone = null;
+      setCamPreset('reset');
+      return;
+    }
+    tensor.focusZone = zone;
+    cam.mode = 'free';
+    const W = tensor.W || 900;
+    if (zone === 'l1') {
+      cam.targetYaw = -0.22;
+      cam.targetPitch = 0.22;
+      cam.targetZoom = 1.28;
+      cam.targetPanX = Math.round(W * 0.16);
+      cam.targetPanY = 0;
+    } else if (zone === 'l2') {
+      cam.targetYaw = -0.34;
+      cam.targetPitch = 0.25;
+      cam.targetZoom = 1.38;
+      cam.targetPanX = Math.round(W * 0.02);
+      cam.targetPanY = 0;
+    } else if (zone === 'l3') {
+      cam.targetYaw = -0.46;
+      cam.targetPitch = 0.16;
+      cam.targetZoom = 1.30;
+      cam.targetPanX = -Math.round(W * 0.17);
+      cam.targetPanY = 0;
+    }
+    if ((document.documentElement.dataset.motion || 'on') === 'off') {
+      cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
+      cam.zoom = cam.targetZoom; cam.panX = cam.targetPanX; cam.panY = cam.targetPanY;
+      syncCamBar();
+      drawTensorFrame(performance.now());
+    } else {
+      syncCamBar();
+      scheduleTensorTick(true);
+    }
+  }
+
+  function toggleAutoSpin() {
+    tensor.autoSpin = !tensor.autoSpin;
+    tensor.lastSpinAt = performance.now();
+    if (tensor.autoSpin) {
+      cam.mode = 'free';
+      if ((document.documentElement.dataset.motion || 'on') === 'off') {
+        // 애니메이션 끔 상태에서는 1회 부드러운 각도 스텝으로 대체
+        tensor.autoSpin = false;
+        stepOrbit(0.24, 0);
+        return;
+      }
+      syncCamBar();
+      scheduleTensorTick(true);
+    } else {
+      syncCamBar();
+      syncNavHud();
+    }
+  }
+
+  function setDragMode(dm) {
+    tensor.dragMode = dm === 'pan' ? 'pan' : 'orbit';
+    syncCamBar();
+  }
+
+  function navHudHTML() {
+    const zp = Math.round((cam.zoom || 1) * 100) + '%';
+    const fz = tensor.focusZone;
+    const ic = d => `<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    return `<div class="gr-nav-hud" id="gr-nav-hud" role="toolbar" aria-label="${esc(t('grNavHudAria'))}">
+      <div class="gr-nh-zones" role="group">
+        <button type="button" class="gr-nh-z${fz === 'l1' ? ' is-on' : ''}" data-gr-focus-zone="l1" aria-pressed="${fz === 'l1'}">${esc(t('grNavFocusL1'))}</button>
+        <button type="button" class="gr-nh-z${fz === 'l2' ? ' is-on' : ''}" data-gr-focus-zone="l2" aria-pressed="${fz === 'l2'}">${esc(t('grNavFocusL2'))}</button>
+        <button type="button" class="gr-nh-z${fz === 'l3' ? ' is-on' : ''}" data-gr-focus-zone="l3" aria-pressed="${fz === 'l3'}">${esc(t('grNavFocusL3'))}</button>
+      </div>
+      <span class="gr-nh-sep" aria-hidden="true"></span>
+      <div class="gr-nh-pad" role="group">
+        <button type="button" class="gr-nh-b" data-gr-orbit="left" aria-label="${esc(t('grNavYawL'))}" title="${esc(t('grNavYawL'))}">${ic('M7.8 2.5L4.2 6l3.6 3.5')}</button>
+        <button type="button" class="gr-nh-b" data-gr-orbit="up" aria-label="${esc(t('grNavPitchU'))}" title="${esc(t('grNavPitchU'))}">${ic('M2.5 7.8L6 4.2l3.5 3.6')}</button>
+        <button type="button" class="gr-nh-b" data-gr-cam="reset" aria-label="${esc(t('grNavCenter'))}" title="${esc(t('grNavCenter'))}">${ic('M6 2.2v1.6M6 8.2v1.6M2.2 6h1.6M8.2 6h1.6M6 4.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z')}</button>
+        <button type="button" class="gr-nh-b" data-gr-orbit="down" aria-label="${esc(t('grNavPitchD'))}" title="${esc(t('grNavPitchD'))}">${ic('M2.5 4.2L6 7.8l3.5-3.6')}</button>
+        <button type="button" class="gr-nh-b" data-gr-orbit="right" aria-label="${esc(t('grNavYawR'))}" title="${esc(t('grNavYawR'))}">${ic('M4.2 2.5L7.8 6l-3.6 3.5')}</button>
+        <button type="button" class="gr-nh-b gr-nh-spin${tensor.autoSpin ? ' is-on' : ''}" data-gr-orbit="spin" aria-pressed="${tensor.autoSpin}" title="${esc(t('grNavSpin'))}">${esc(t('grNavSpin'))}</button>
+      </div>
+      <span class="gr-nh-sep" aria-hidden="true"></span>
+      <div class="gr-nh-zoom" role="group">
+        <button type="button" class="gr-nh-b" data-gr-zoom-step="-1" aria-label="${esc(t('grNavZoomOut'))}" title="${esc(t('grNavZoomOut'))}">${ic('M2.8 6h6.4')}</button>
+        <button type="button" class="gr-nh-pct" data-gr-cam="reset" id="gr-nh-pct" title="${esc(t('grNavCenter'))}">${zp}</button>
+        <button type="button" class="gr-nh-b" data-gr-zoom-step="1" aria-label="${esc(t('grNavZoomIn'))}" title="${esc(t('grNavZoomIn'))}">${ic('M6 2.8v6.4M2.8 6h6.4')}</button>
+      </div>
+    </div>`;
+  }
+
+  function syncNavHud() {
+    const hud = lastCenterEl && lastCenterEl.querySelector('#gr-nav-hud');
+    if (!hud) return;
+    const pctEl = hud.querySelector('#gr-nh-pct');
+    if (pctEl) pctEl.textContent = Math.round((cam.zoom || 1) * 100) + '%';
+    const spinBtn = hud.querySelector('[data-gr-orbit="spin"]');
+    if (spinBtn) {
+      spinBtn.classList.toggle('is-on', !!tensor.autoSpin);
+      spinBtn.setAttribute('aria-pressed', String(!!tensor.autoSpin));
+    }
+    hud.querySelectorAll('[data-gr-focus-zone]').forEach(b => {
+      const on = b.dataset.grFocusZone === tensor.focusZone;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
   function scheduleTensorTick(kickPulse) {
     if (kickPulse) tensor.pulseUntil = performance.now() + 8000;
     if (tensor.raf) return;
@@ -2480,28 +4655,61 @@
       const k = motion === 'off' ? 1 : (motion === 'calm' ? 0.34 : 0.22);
 
       let moving = false;
+      if (tensor.autoSpin && motion !== 'off') {
+        const dt = Math.min(48, Math.max(8, now - (tensor.lastSpinAt || now)));
+        tensor.lastSpinAt = now;
+        let nextY = cam.targetYaw + tensor.autoSpinDir * dt * 0.00028;
+        if (nextY > 0.24) { nextY = 0.24; tensor.autoSpinDir = -1; }
+        else if (nextY < -0.92) { nextY = -0.92; tensor.autoSpinDir = 1; }
+        cam.targetYaw = nextY;
+        moving = true;
+      }
       const stepParam = (cur, tgt, eps) => {
         if (Math.abs(tgt - cur) <= eps) return tgt;
         moving = true;
         return cur + (tgt - cur) * k;
       };
-      cam.yaw = stepParam(cam.yaw, cam.targetYaw, 0.0008);
-      cam.pitch = stepParam(cam.pitch, cam.targetPitch, 0.0008);
-      cam.zoom = stepParam(cam.zoom, cam.targetZoom, 0.001);
-      cam.panX = stepParam(cam.panX, cam.targetPanX, 0.2);
-      cam.panY = stepParam(cam.panY, cam.targetPanY, 0.2);
+      cam.yaw = stepParam(cam.yaw, cam.targetYaw, 0.0006);
+      cam.pitch = stepParam(cam.pitch, cam.targetPitch, 0.0006);
+      cam.zoom = stepParam(cam.zoom, cam.targetZoom, 0.0006);
+      cam.panX = stepParam(cam.panX, cam.targetPanX, 0.08);
+      cam.panY = stepParam(cam.panY, cam.targetPanY, 0.08);
       cam.beta = stepParam(cam.beta, cam.targetBeta, 0.004);
 
       if (tensor.prevPos && tensor.morphDur > 0 && now - tensor.morphStart < tensor.morphDur) moving = true;
-      const pulsing = motion === 'on' && now < tensor.pulseUntil && (state.selStd != null || state.selNode != null || tensor.hover != null);
+      const pulsing = motion === 'on' && now < tensor.pulseUntil && (state.selStd != null || state.selNode != null || state.selGroup != null || tensor.hover != null);
 
       drawTensorFrame(now);
-      if (moving || pulsing) tensor.raf = requestAnimationFrame(step);
+      if (moving && tensor.hover) updateCanvasHudProxy(tensor.hover);
+      if (moving || pulsing || tensor.autoSpin) tensor.raf = requestAnimationFrame(step);
     };
     tensor.raf = requestAnimationFrame(step);
   }
 
+  function setLayoutPref(pref) {
+    const sc = sceneOf(ensureGraph(), App.ctx());
+    const valid = pref === 'venn' || pref === 'constellation' || pref === 'spectrum' ? pref : 'auto';
+    const prevResolved = resolveLayoutMode(sc);
+    cam.layoutPref = valid;
+    const nextResolved = resolveLayoutMode(sc);
+    if (nextResolved !== 'venn' && state.selGroup) {
+      state.selGroup = null;
+      if (App.state.sel.graph && String(App.state.sel.graph).startsWith('grp:')) {
+        App.unselect({ restoreFocus: false });
+      }
+    }
+    syncCamBar();
+    syncLegend();
+    if (prevResolved !== nextResolved) {
+      rebuildTensor(true);
+    } else {
+      drawTensorFrame(performance.now());
+    }
+  }
+
   function setCamPreset(modeName) {
+    tensor.autoSpin = false;
+    tensor.focusZone = null;
     if (modeName === 'reset') {
       cam.mode = 'iso';
       cam.targetYaw = CAM_PRESETS.iso.yaw;
@@ -2519,16 +4727,18 @@
       cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
       cam.zoom = cam.targetZoom; cam.panX = cam.targetPanX; cam.panY = cam.targetPanY;
       syncCamBar();
+      syncNavHud();
       drawTensorFrame(performance.now());
       return;
     }
     syncCamBar();
+    syncNavHud();
     scheduleTensorTick(true);
   }
 
   function setBundleMode(bm) {
     cam.bundleMode = bm === 'curve' ? 'curve' : 'bundle';
-    cam.targetBeta = cam.bundleMode === 'bundle' ? 0.80 : 0.0;
+    cam.targetBeta = cam.bundleMode === 'bundle' ? 0.82 : 0.0;
     if ((document.documentElement.dataset.motion || 'on') === 'off') {
       cam.beta = cam.targetBeta;
       syncCamBar();
@@ -2541,41 +4751,48 @@
     scheduleTensorTick(true);
   }
 
-  // 3D 캔버스 히트 테스트(그려진 라벨 상자 -> 전방 노드 -> 활성 곡선)
   function tensorHitAt(x, y) {
     const lay = tensor.lay;
     if (!lay) return null;
 
-    // 1. 노드 및 프리즘 정밀 직격 히트 우선(라벨 상자가 옆 프리즘 위를 스쳐도 직격 클릭 보장)
+    if (tensor.lastWaypoints && tensor.lastWaypoints.length) {
+      for (let i = 0; i < tensor.lastWaypoints.length; i++) {
+        const wp = tensor.lastWaypoints[i];
+        if (wp.box && x >= wp.box[0] && x <= wp.box[2] && y >= wp.box[1] && y <= wp.box[3]) {
+          return { kind: 'waypoint', id: wp.id, wp };
+        }
+      }
+    }
+
     let direct = null, directScore = Infinity;
     lay.l2.forEach(nd => {
-      const dTip = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
-      const dMid = Math.hypot(x - nd.sx, y - nd.sy);
-      const d = Math.min(dTip, dMid);
-      if (d <= Math.max(nd.sr + 1.5, 7.5)) {
+      const d = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
+      if (d <= Math.max(nd.sr + 1.5, 8.2)) {
         const sc2 = d + (nd.rz || 0) * 0.002;
         if (sc2 < directScore) { directScore = sc2; direct = { kind: 'std', si: nd.si, id: nd.id }; }
       }
     });
     lay.l1.forEach(nd => {
       const d = Math.hypot(x - nd.sx, y - nd.sy);
-      if (d <= nd.sr + 2 && d < directScore) {
+      if (d <= nd.sr + 3 && d < directScore) {
         directScore = d;
         direct = { kind: 'l1', slot: nd.slot, vi: nd.vi, id: nd.id };
       }
     });
     lay.l3.forEach(nd => {
       const d = Math.hypot(x - nd.sx, y - nd.sy);
-      if (d <= (nd.kind === 'more' ? 14 : nd.sr + 2) && d < directScore) {
+      const hitR = (nd.kind === 'more' || nd.kind === 'secMore') ? 14 : nd.sr + 2.5;
+      if (d <= hitR && d < directScore) {
         directScore = d;
         if (nd.kind === 'hub') direct = { kind: 'l3Hub', dom: nd.dom, id: nd.id };
+        else if (nd.kind === 'secHub') direct = { kind: 'secHub', sec: nd.sec, id: nd.id };
+        else if (nd.kind === 'secMore') direct = { kind: 'secHub', sec: nd.sec, id: nd.id };
         else if (nd.kind === 'more') direct = { kind: 'l3More', id: nd.id, vi: nd.vi };
         else direct = { kind: 'l3Node', ni: nd.ni, id: nd.id };
       }
     });
     if (direct) return direct;
 
-    // 2. 클릭 가능한 라벨 상자 확인(일시 호버 라벨은 인접 프리즘 조준을 가리지 않도록 제외)
     for (let i = tensor.lastDrawnLabels.length - 1; i >= 0; i--) {
       const lb = tensor.lastDrawnLabels[i];
       if (lb.hoverOnly) continue;
@@ -2584,11 +4801,16 @@
       if (lb.type === 'std') {
         const si = ensureGraph().byId.get(lb.for);
         if (si != null) return { kind: 'std', si, id: lb.for };
+      } else if (lb.type === 'grp') {
+        return { kind: 'grp', key: lb.for, id: lb.for };
       } else if (lb.type === 'l1') {
         const hit = lay.l1.find(n => n.id === lb.for);
         if (hit) return { kind: 'l1', slot: hit.slot, vi: hit.vi, id: hit.id };
       } else if (lb.type === 'l3Hub') {
         return { kind: 'l3Hub', dom: lb.for.slice(4), id: lb.for };
+      } else if (lb.type === 'secHub') {
+        const hit = lay.l3.find(n => n.id === lb.for && n.kind === 'secHub');
+        if (hit) return { kind: 'secHub', sec: hit.sec, id: hit.id };
       } else if (lb.type === 'rowHead' && lb.dom) {
         return { kind: 'domHead', dom: lb.dom, id: lb.for };
       } else if (lb.type === 'l3Rider' || lb.type === 'l3Ben' || lb.type === 'l3') {
@@ -2596,17 +4818,15 @@
         if (hit) return { kind: 'l3Node', ni: hit.ni, id: hit.id };
       } else if (lb.type === 'l3More') {
         const hit = lay.l3.find(n => n.id === lb.for);
+        if (hit && hit.kind === 'secMore') return { kind: 'secHub', sec: hit.sec, id: hit.id };
         if (hit) return { kind: 'l3More', id: hit.id, vi: hit.vi };
       }
     }
 
-    // 3. 투영된 노드 주변 여유 반경 히트
     let best = null, bestScore = Infinity;
     lay.l2.forEach(nd => {
-      const dTip = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
-      const dMid = Math.hypot(x - nd.sx, y - nd.sy);
-      const d = Math.min(dTip, dMid);
-      const lim = Math.max(nd.sr + 4, 11);
+      const d = Math.hypot(x - (nd.tipX ?? nd.sx), y - (nd.tipY ?? nd.sy));
+      const lim = Math.max(nd.sr + 4.5, 11.5);
       if (d <= lim) {
         const sc2 = d + (nd.rz || 0) * 0.002;
         if (sc2 < bestScore) { bestScore = sc2; best = { kind: 'std', si: nd.si, id: nd.id }; }
@@ -2620,19 +4840,20 @@
       }
     });
     lay.l3.forEach(nd => {
-      const lim = nd.kind === 'more' ? 18 : Math.max(nd.sr + 5, 12);
+      const lim = (nd.kind === 'more' || nd.kind === 'secMore') ? 18 : Math.max(nd.sr + 5, 12);
       const d = Math.hypot(x - nd.sx, y - nd.sy);
       if (d <= lim && d < bestScore) {
         bestScore = d;
         if (nd.kind === 'hub') best = { kind: 'l3Hub', dom: nd.dom, id: nd.id };
+        else if (nd.kind === 'secHub' || nd.kind === 'secMore') best = { kind: 'secHub', sec: nd.sec, id: nd.id };
         else if (nd.kind === 'more') best = { kind: 'l3More', id: nd.id, vi: nd.vi };
         else best = { kind: 'l3Node', ni: nd.ni, id: nd.id };
       }
     });
     if (best) return best;
 
-    // 3. 담보 관계 아치 엣지 히트
-    for (const arc of (tensor.lastRelArcs || [])) {
+    const arcs = (tensor.lastRelArcs || []).concat(tensor.ambientRelArcs || []);
+    for (const arc of arcs) {
       if (arc.eIdx < 0) continue;
       for (let k = 1; k <= 12; k++) {
         const [px, py] = cubicAt2D(arc.s0, arc.sc1, arc.sc2, arc.s3, k / 12);
@@ -2648,7 +4869,6 @@
     return a.kind === b.kind && a.id === b.id && a.key === b.key;
   }
 
-  // 네이티브 HUD 툴팁 및 조준선 프록시 연동
   function updateCanvasHudProxy(h) {
     const proxy = tensor.proxy;
     const lay = tensor.lay;
@@ -2659,26 +4879,39 @@
     }
     const g = ensureGraph();
     const c = App.ctx();
-    let sx = 0, sy = 0, sr = 10, shape = 'rect', title = '', sub = '', chips = null;
+    let sx = 0, sy = 0, sr = 10, shape = 'circle', title = '', sub = '', chips = null;
     if (h.kind === 'std') {
       const nd = lay.l2BySi.get(h.si);
       if (!nd) return;
       sx = nd.tipX ?? nd.sx; sy = nd.tipY ?? nd.sy; sr = nd.sr;
       title = nd.name;
       const grpName = groupLines(lay.sc, lay.sc.groupMap.get(nd.group))[0];
-      const ringTx = nd.nPeer > 3 ? t('grRingTpl', { n: fmt(nd.nPeer), k: fmt(nd.kp) }) : '';
-      sub = [nd.dom, nd.btype, grpName, ringTx].concat(markLines(g, c, lay.sc, lay.jd.per, nd.si)).filter(Boolean).join(' / ');
+      const coronaTx = (nd.nPeer > 3 || lay.layoutMode !== 'venn') && (nd.nLifePeers > 0 || nd.nNonlifePeers > 0)
+        ? t('grCoronaRingTpl', { lk: fmt(nd.kpLife), ln: fmt(nd.nLifePeers), nk: fmt(nd.kpNonlife), nn: fmt(nd.nNonlifePeers) })
+        : '';
+      sub = [nd.dom, nd.btype, grpName, coronaTx].concat(markLines(g, c, lay.sc, lay.jd.per, nd.si)).filter(Boolean).join(' / ');
       const vc = verdictChips(lay.jd.per, nd.si);
       if (vc.length) chips = vc.slice(0, 3);
+    } else if (h.kind === 'grp') {
+      const cl = lay.clusterByKey.get(h.key);
+      if (!cl) return;
+      sx = cl.sx; sy = cl.sy; sr = Math.min(28, cl.sr * 0.45);
+      title = cl.title;
+      sub = [cl.sub, domCountText(g, cl.members)].filter(Boolean).join(' / ');
     } else if (h.kind === 'l1') {
       const nd = lay.l1BySlot.get(h.slot);
       if (!nd) return;
-      sx = nd.sx; sy = nd.sy; sr = nd.sr + 2;
-      title = nd.varName;
-      sub = [nd.org, t('grAnchorHeldTpl', { n: fmt(nd.heldCount) })].filter(Boolean).join(' / ');
+      sx = nd.sx; sy = nd.sy; sr = nd.sr + 3;
+      title = `${nd.org} / ${nd.varName}`;
+      sub = [t('grAnchorHeldTpl', { n: fmt(nd.heldCount) }), t('grL1ClickTip')].filter(Boolean).join(' / ');
+    } else if (h.kind === 'waypoint' && h.wp) {
+      sx = h.wp.ex; sy = h.wp.ey; sr = 10; shape = 'rect';
+      title = h.wp.label;
+      sub = t('grWpFlyTip');
     } else if (h.kind === 'l3Hub' || h.kind === 'domHead') {
       const hub = lay.l3.find(n => n.kind === 'hub' && n.dom === h.dom);
       const lb = tensor.lastDrawnHeaders.find(x => x.dom === h.dom);
+      shape = 'rect';
       if (h.kind === 'domHead' && lb) {
         sx = (lb.box[0] + lb.box[2]) * 0.5; sy = (lb.box[1] + lb.box[3]) * 0.5; sr = 12;
       } else if (hub) {
@@ -2686,6 +4919,12 @@
       } else return;
       title = h.dom;
       sub = [hub ? hub.sub : '', t('grHubTip')].filter(Boolean).join(' / ');
+    } else if (h.kind === 'secHub') {
+      const sh = lay.l3.find(n => n.kind === 'secHub' && n.sec === h.sec);
+      if (!sh) return;
+      sx = sh.sx; sy = sh.sy; sr = sh.sr + 2; shape = 'rect';
+      title = sh.name;
+      sub = [sh.sub, t('grSecHubOpenTip')].filter(Boolean).join(' / ');
     } else if (h.kind === 'l3Node') {
       const nd = lay.l3.find(n => n.ni === h.ni);
       if (!nd) return;
@@ -2696,13 +4935,13 @@
     } else if (h.kind === 'l3More') {
       const nd = lay.l3.find(n => n.id === h.id);
       if (!nd) return;
-      sx = nd.sx; sy = nd.sy; sr = 14;
+      sx = nd.sx; sy = nd.sy; sr = 14; shape = 'rect';
       title = nd.name;
       sub = t('grExpSumTip');
     } else if (h.kind === 'edge' && h.key && h.key.startsWith('e:')) {
       const e = g.E[+h.key.slice(2)];
       if (!e) return;
-      const arc = (tensor.lastRelArcs || []).find(a => a.eIdx === e.i);
+      const arc = (tensor.lastRelArcs || []).concat(tensor.ambientRelArcs || []).find(a => a.eIdx === e.i);
       if (!arc) return;
       const [mx, my] = cubicAt2D(arc.s0, arc.sc1, arc.sc2, arc.s3, 0.5);
       sx = mx; sy = my; sr = 6;
@@ -2727,9 +4966,13 @@
   function activateTensorHit(h) {
     const g = ensureGraph();
     if (!h) {
-      if (App.state.sel.graph != null || state.selStd != null || state.selNode != null || state.selEdge != null) {
+      if (App.state.sel.graph != null || state.selStd != null || state.selNode != null || state.selEdge != null || state.selGroup != null) {
         App.unselect({ restoreFocus: false });
       }
+      return;
+    }
+    if (h.kind === 'waypoint' && h.wp) {
+      flyToWorldPoint(h.wp.x3, h.wp.y3, h.wp.z3);
       return;
     }
     if (h.kind === 'std') {
@@ -2738,6 +4981,20 @@
         return;
       }
       netSelectStd(h.si);
+      return;
+    }
+    if (h.kind === 'grp') {
+      if (state.selGroup === h.key && App.state.sel.graph === 'grp:' + h.key) {
+        App.unselect({ restoreFocus: false });
+        return;
+      }
+      pushUndo();
+      clearSel();
+      state.selGroup = h.key;
+      syncCoverTrail();
+      rebuildTensor(false);
+      refreshTrail();
+      App.select('grp:' + h.key, { animate: true, focus: false });
       return;
     }
     if (h.kind === 'l1') {
@@ -2755,6 +5012,16 @@
       App.select('n:' + g.N[h.vi].id, { animate: true, focus: false });
       return;
     }
+    if (h.kind === 'secHub') {
+      pushUndo();
+      state.expSec = state.expSec === h.sec ? null : h.sec;
+      tensor.kbCursor = { kind: 'secHub', id: 'SEC:' + h.sec };
+      rebuildTensor(false);
+      if (state.selStd != null && g.N[state.selStd]) {
+        App.select('n:' + g.N[state.selStd].id, { animate: false, push: false, focus: false });
+      }
+      return;
+    }
     if (h.kind === 'l3Hub' || h.kind === 'domHead') {
       const fKey = 'dom:' + h.dom;
       pushUndo();
@@ -2766,10 +5033,15 @@
     }
     if (h.kind === 'l3Node') {
       const keepStd = state.selStd;
+      const keepExpSec = state.expSec;
       if (state.selNode === h.ni && App.state.sel.graph === 'n:' + g.N[h.ni].id) {
-        // 재클릭 시 상위 표준담보로 복귀하거나 선택 해제
-        if (keepStd != null) netSelectStd(keepStd);
-        else App.unselect({ restoreFocus: false });
+        if (keepStd != null) {
+          netSelectStd(keepStd);
+          state.expSec = keepExpSec;
+          rebuildTensor(false);
+        } else {
+          App.unselect({ restoreFocus: false });
+        }
         return;
       }
       pushUndo();
@@ -2803,8 +5075,50 @@
     if (!canvas || canvas.dataset.grBound) return;
     canvas.dataset.grBound = '1';
 
+    const activePts = new Map();
+    let pinchState = null;
+    let lastTouchTap = null;
+
+    canvas.addEventListener('contextmenu', e => {
+      e.preventDefault();
+    });
+
+    canvas.addEventListener('touchstart', e => {
+      if (e.touches && e.touches.length >= 2) e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      if (e.touches && e.touches.length >= 2) e.preventDefault();
+    }, { passive: false });
+
+    const measurePinch = () => {
+      const it = activePts.values();
+      const a = it.next().value, b = it.next().value;
+      if (!a || !b) return null;
+      const r = canvas.getBoundingClientRect();
+      const dist = Math.max(12, Math.hypot(b.x - a.x, b.y - a.y));
+      const mx = (a.x + b.x) * 0.5 - r.left;
+      const my = (a.y + b.y) * 0.5 - r.top;
+      return { dist, mx, my };
+    };
+
     canvas.addEventListener('pointerdown', e => {
-      if (e.button !== 0 && e.button !== 1) return;
+      if (e.pointerType !== 'touch' && e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+      tensor.autoSpin = false;
+      syncNavHud();
+      activePts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+
+      if (activePts.size >= 2) {
+        tensor.drag = null;
+        tensor.hover = null;
+        App.aim.hide();
+        App.aim.hideTip();
+        pinchState = measurePinch();
+        tensor.suppressClick = true;
+        return;
+      }
+
       tensor.drag = {
         id: e.pointerId,
         startX: e.clientX,
@@ -2813,13 +5127,29 @@
         pitch0: cam.targetPitch,
         panX0: cam.targetPanX,
         panY0: cam.targetPanY,
-        panMode: e.shiftKey || e.button === 1,
+        panMode: tensor.dragMode === 'pan' || e.shiftKey || e.button === 1 || e.button === 2,
         moved: false,
       };
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* */ }
     });
 
     canvas.addEventListener('pointermove', e => {
+      if (activePts.has(e.pointerId)) {
+        activePts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      }
+      if (activePts.size >= 2) {
+        const cur = measurePinch();
+        if (cur && pinchState) {
+          const scale = cur.dist / pinchState.dist;
+          const dmx = cur.mx - pinchState.mx;
+          const dmy = cur.my - pinchState.my;
+          pinchZoomAndPan(scale, cur.mx, cur.my, dmx, dmy);
+          pinchState = cur;
+        } else {
+          pinchState = cur;
+        }
+        return;
+      }
+
       const r = canvas.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
       if (tensor.drag && tensor.drag.id === e.pointerId) {
@@ -2833,9 +5163,11 @@
         }
         if (tensor.drag.moved) {
           canvas.style.cursor = 'grabbing';
+          tensor.focusZone = null;
           if (tensor.drag.panMode) {
-            cam.targetPanX = Math.max(-280, Math.min(280, tensor.drag.panX0 + dx));
-            cam.targetPanY = Math.max(-220, Math.min(220, tensor.drag.panY0 + dy));
+            const [px, py] = clampPanBounds(tensor.drag.panX0 + dx, tensor.drag.panY0 + dy, cam.targetZoom);
+            cam.targetPanX = px;
+            cam.targetPanY = py;
           } else {
             cam.mode = 'free';
             cam.targetYaw = Math.max(-1.46, Math.min(1.46, tensor.drag.yaw0 + dx * 0.0058));
@@ -2858,13 +5190,61 @@
     });
 
     const endDrag = e => {
+      const wasPinching = !!pinchState || activePts.size >= 2;
+      activePts.delete(e.pointerId);
+      if (activePts.size >= 2) {
+        pinchState = measurePinch();
+        return;
+      }
+      pinchState = null;
+      if (wasPinching) {
+        if (activePts.size === 1) {
+          const [remId, remPt] = activePts.entries().next().value;
+          tensor.drag = {
+            id: remId,
+            startX: remPt.x,
+            startY: remPt.y,
+            yaw0: cam.targetYaw,
+            pitch0: cam.targetPitch,
+            panX0: cam.targetPanX,
+            panY0: cam.targetPanY,
+            panMode: tensor.dragMode === 'pan',
+            moved: true,
+          };
+        } else {
+          tensor.drag = null;
+        }
+        tensor.suppressClick = true;
+        setTimeout(() => { if (activePts.size === 0) tensor.suppressClick = false; }, 140);
+        return;
+      }
+
       if (!tensor.drag || tensor.drag.id !== e.pointerId) return;
       const wasMoved = tensor.drag.moved;
       tensor.drag = null;
       canvas.style.cursor = tensor.hover ? 'pointer' : 'grab';
       if (wasMoved) {
         tensor.suppressClick = true;
-        setTimeout(() => { tensor.suppressClick = false; }, 60);
+        setTimeout(() => { tensor.suppressClick = false; }, 80);
+      } else if (e.pointerType === 'touch' && e.type === 'pointerup') {
+        const nowT = performance.now();
+        if (lastTouchTap && (nowT - lastTouchTap.t) < 290 && Math.hypot(e.clientX - lastTouchTap.x, e.clientY - lastTouchTap.y) < 26) {
+          lastTouchTap = null;
+          tensor.suppressClick = true;
+          setTimeout(() => { tensor.suppressClick = false; }, 120);
+          const r = canvas.getBoundingClientRect();
+          const mx = e.clientX - r.left, my = e.clientY - r.top;
+          const h = tensorHitAt(mx, my);
+          if (h && h.kind === 'l1' && h.vi != null) {
+            netOpenVariant(h.vi);
+          } else if (cam.zoom > 1.25 || Math.hypot(cam.panX, cam.panY) > 24) {
+            setCamPreset('reset');
+          } else {
+            zoomAroundPoint(1.85, mx, my);
+          }
+        } else {
+          lastTouchTap = { t: nowT, x: e.clientX, y: e.clientY };
+        }
       }
     };
     canvas.addEventListener('pointerup', endDrag);
@@ -2895,19 +5275,26 @@
     canvas.addEventListener('dblclick', e => {
       e.stopPropagation();
       e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const h = tensorHitAt(e.clientX - r.left, e.clientY - r.top);
+      if (h && h.kind === 'l1' && h.vi != null) {
+        tensor.hover = null;
+        App.aim.hide();
+        App.aim.hideTip();
+        netOpenVariant(h.vi);
+        return;
+      }
       setCamPreset(cam.mode === 'front' ? 'iso' : 'front');
     });
 
     canvas.addEventListener('wheel', e => {
       e.preventDefault();
-      const factor = Math.exp(-e.deltaY * 0.0011);
-      cam.targetZoom = Math.max(0.58, Math.min(2.45, cam.targetZoom * factor));
-      if ((document.documentElement.dataset.motion || 'on') === 'off') {
-        cam.zoom = cam.targetZoom;
-        drawTensorFrame(performance.now());
-      } else {
-        scheduleTensorTick(false);
-      }
+      tensor.autoSpin = false;
+      const r = canvas.getBoundingClientRect();
+      const mx = e.clientX - r.left;
+      const my = e.clientY - r.top;
+      const factor = Math.exp(-e.deltaY * 0.00115);
+      zoomAroundPoint((cam.targetZoom || cam.zoom || 1) * factor, mx, my);
     }, { passive: false });
 
     canvas.addEventListener('keydown', e => {
@@ -2918,14 +5305,12 @@
       if (e.key === '0') { e.preventDefault(); setCamPreset('reset'); return; }
       if (e.key === '+' || e.key === '=') {
         e.preventDefault();
-        cam.targetZoom = Math.min(2.45, cam.targetZoom * 1.15);
-        scheduleTensorTick(false);
+        zoomAroundPoint((cam.targetZoom || 1) * 1.15, (tensor.W || 800) * 0.5, (tensor.H || 600) * 0.5);
         return;
       }
       if (e.key === '-' || e.key === '_') {
         e.preventDefault();
-        cam.targetZoom = Math.max(0.58, cam.targetZoom / 1.15);
-        scheduleTensorTick(false);
+        zoomAroundPoint((cam.targetZoom || 1) / 1.15, (tensor.W || 800) * 0.5, (tensor.H || 600) * 0.5);
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
@@ -2948,6 +5333,7 @@
     lay.l2.forEach(n => out.push({ kind: 'std', id: n.id, sx: n.tipX ?? n.sx, sy: n.tipY ?? n.sy, sr: n.sr, hit: { kind: 'std', si: n.si, id: n.id } }));
     lay.l3.forEach(n => {
       if (n.kind === 'hub') out.push({ kind: 'l3Hub', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'l3Hub', dom: n.dom, id: n.id } });
+      else if (n.kind === 'secHub') out.push({ kind: 'secHub', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'secHub', sec: n.sec, id: n.id } });
       else if (n.ni != null) out.push({ kind: 'l3Node', id: n.id, sx: n.sx, sy: n.sy, sr: n.sr, hit: { kind: 'l3Node', ni: n.ni, id: n.id } });
     });
     return out;
@@ -3001,17 +5387,56 @@
   function netArea(host) {
     const zc = document.getElementById('z-center');
     if (!zc || !host) return [0, 0];
-    const cs = getComputedStyle(zc);
     const W = Math.floor(host.clientWidth);
-    const H = Math.floor(zc.getBoundingClientRect().bottom - parseFloat(cs.paddingBottom) - host.getBoundingClientRect().top);
+    if (isPortraitGraph()) {
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 800;
+      if (state.mobExpand) {
+        return [W, Math.round(Math.max(520, Math.min(780, vh * 0.76)))];
+      }
+      const H = state.preset === 'cover'
+        ? Math.round(Math.max(380, Math.min(540, vh * 0.48)))
+        : Math.round(Math.max(410, Math.min(600, vh * 0.52)));
+      return [W, H];
+    }
+    const cs = getComputedStyle(zc);
+    let H = Math.floor(zc.getBoundingClientRect().bottom - parseFloat(cs.paddingBottom) - host.getBoundingClientRect().top);
+    if (H < 360 && zc.clientHeight < 380) {
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 720;
+      H = Math.max(420, Math.min(640, Math.floor(vh - 210)));
+    }
     return [W, H];
+  }
+
+  function syncPortraitUnderList() {
+    if (!lastCenterEl) return;
+    const under = lastCenterEl.querySelector('#gr-nl-under');
+    if (!isPortraitGraph()) {
+      if (under) under.remove();
+      return;
+    }
+    const g = ensureGraph();
+    const c = App.ctx();
+    const headKey = state.preset === 'variant' ? 'grMobVtListHead' : state.preset === 'news' ? 'grMobMkListHead' : 'grMobListHead';
+    const bodyHTML = state.preset === 'variant' ? vtNarrowHTML(g) : state.preset === 'news' ? mkNarrowHTML(g, c) : netNarrowHTML(g, c);
+    const html = `<div class="gr-nl-uhead">${esc(t(headKey))}</div>${bodyHTML}`;
+    if (under) {
+      under.innerHTML = html;
+    } else {
+      const stage = lastCenterEl.querySelector('#gr-stage-root');
+      if (stage) stage.insertAdjacentHTML('beforeend', `<div class="gr-nl gr-nl-under" id="gr-nl-under">${html}</div>`);
+    }
   }
 
   function rebuildTensor(withMorph) {
     if (!tensor.canvas || !tensor.ctx2d) return;
     const prevMap = new Map();
     if (withMorph && tensor.lay && moveDur() > 0) {
-      tensor.lay.l2.forEach(nd => prevMap.set(nd.id, { y3: nd._y3 ?? nd.y3, z3: nd._z3 ?? nd.z3, prismH: nd.prismH }));
+      tensor.lay.l2.forEach(nd => prevMap.set(nd.id, {
+        y3: nd._y3 ?? nd.y3,
+        z3: nd._z3 ?? nd.z3,
+        xBase: nd._xBase ?? nd.xBase,
+        xTip: nd._xTip ?? nd.x3,
+      }));
     }
     tensor.lay = buildTensorLayout(ensureGraph(), App.ctx());
     if (prevMap.size) {
@@ -3022,36 +5447,36 @@
       tensor.prevPos = null;
       tensor.morphDur = 0;
     }
+    syncCamBar();
+    syncMobDensityBar();
     drawTensorFrame(performance.now());
-    if (tensor.morphDur > 0 || state.selStd != null || state.selNode != null) {
-      scheduleTensorTick(state.selStd != null || state.selNode != null);
+    if (tensor.morphDur > 0 || state.selStd != null || state.selNode != null || state.selGroup != null) {
+      scheduleTensorTick(state.selStd != null || state.selNode != null || state.selGroup != null);
     }
     syncLegend();
     syncFilterDefaultPanel();
+    syncPortraitUnderList();
   }
 
   function rerenderNet(g, c) {
-    const isNarrow = innerWidth < 1000;
-    if (isNarrow) {
-      cancelTensorRaf();
-      tensor.lay = null;
-      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-nl">${netNarrowHTML(g, c)}</div></div>`;
-      syncLeftActive();
-      return;
-    }
     let stage = lastCenterEl.querySelector('#gr-stage-root');
     let host = lastCenterEl.querySelector('#gr-net');
     let canvas = lastCenterEl.querySelector('#gr-tensor-canvas');
     if (!stage || !host || !canvas || !lastCenterEl.querySelector('#gr-cam-bar')) {
-      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}${camBarHTML()}<div class="gr-net live" id="gr-net"><canvas class="gr-tensor-canvas" id="gr-tensor-canvas" tabindex="0" aria-label="${esc(t('grNetAria'))}"></canvas><div class="gr-canvas-proxy" id="gr-canvas-proxy" aria-hidden="true"></div></div></div>`;
+      const underHTML = isPortraitGraph() ? `<div class="gr-nl gr-nl-under" id="gr-nl-under"><div class="gr-nl-uhead">${esc(t('grMobListHead'))}</div>${netNarrowHTML(g, c)}</div>` : '';
+      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}${camBarHTML()}${mobDensityBarHTML('cover')}<div class="gr-net live" id="gr-net"><canvas class="gr-tensor-canvas" id="gr-tensor-canvas" tabindex="0" aria-label="${esc(t('grNetAria'))}"></canvas><div class="gr-canvas-proxy" id="gr-canvas-proxy" aria-hidden="true"></div>${navHudHTML()}</div>${underHTML}</div>`;
       host = lastCenterEl.querySelector('#gr-net');
       canvas = lastCenterEl.querySelector('#gr-tensor-canvas');
     } else {
       const nav = stage.querySelector(':scope > .gr-trail');
       if (nav) nav.outerHTML = trailNavHTML();
+      if (!host.querySelector('#gr-nav-hud')) host.insertAdjacentHTML('beforeend', navHudHTML());
       host.classList.add('live');
       host.classList.remove('is-scroll');
       syncCamBar();
+      syncMobDensityBar();
+      syncNavHud();
+      syncPortraitUnderList();
     }
     alt.lay = null;
     const [W, H] = netArea(host);
@@ -3081,6 +5506,7 @@
     tensor.dpr = dpr;
     tensor.themeCache = null;
 
+    ensureThemeObserver();
     bindTensorCanvasEvents(canvas);
     syncLeftActive();
     const hadPrevScene = !!(tensor.lay && tensor.lay.sc.sig !== sceneOf(g, c).sig);
@@ -3098,11 +5524,9 @@
   // 측정 및 검증 훅(graph_check.py 동기화)
   App.graphDebugState = () => {
     const g = ensureGraph();
-    const c = App.ctx();
     if (state.preset !== 'cover' || !tensor.lay || !tensor.canvas) {
       return { preset: state.preset, ready: false };
     }
-    // 즉시 동기 투영 보장
     drawTensorFrame(performance.now());
     const lay = tensor.lay;
     const fc = computeTensorFocus(g, lay);
@@ -3116,6 +5540,7 @@
     return {
       preset: state.preset,
       ready: true,
+      layoutMode: lay.layoutMode,
       W: tensor.W,
       H: tensor.H,
       dpr: tensor.dpr,
@@ -3127,9 +5552,14 @@
         panX: +cam.panX.toFixed(2),
         panY: +cam.panY.toFixed(2),
         mode: cam.mode,
+        layoutPref: cam.layoutPref,
         bundleMode: cam.bundleMode,
         beta: +cam.beta.toFixed(3),
       },
+      clusters: lay.clusters.map(cl => ({
+        key: cl.key, cls: cl.cls, title: cl.title, count: cl.members.length,
+        sx: f1(cl.sx || 0), sy: f1(cl.sy || 0), sr: f1(cl.sr || 24),
+      })),
       l1: lay.l1.map(n => ({
         id: n.id, vi: n.vi, slot: n.slot, code: n.code, sec: n.sec, org: n.org, name: n.varName,
         heldCount: n.heldCount, x3: f1(n.x3), y3: f1(n.y3), z3: f1(n.z3),
@@ -3139,24 +5569,29 @@
       l2: lay.l2.map(n => ({
         id: n.id, si: n.si, name: n.name, dom: n.dom, btype: n.btype, row: n.row, col: n.col,
         cls: n.cls, group: n.group, mark: n.mark, role: n.role, wait: n.wait,
-        prismH: f1(n.prismH), kp: n.kp, nPeer: n.nPeer, hits: n.hits,
-        x3: 0, y3: f1(n.y3), z3: f1(n.z3),
+        prismH: f1(n.prismH), kp: n.kp, nPeer: n.nPeer,
+        kpLife: n.kpLife, nLifePeers: n.nLifePeers, kpNonlife: n.kpNonlife, nNonlifePeers: n.nNonlifePeers,
+        hits: n.hits,
+        x3: f1(n.x3), y3: f1(n.y3), z3: f1(n.z3),
         sx: f1(n.sx), sy: f1(n.sy), tipX: f1(n.tipX), tipY: f1(n.tipY), sr: f1(n.sr),
         on: !!(fc.flt && fc.flt.has(n.si)),
         keep: fc.mode === 'none' || fc.keepL2.has(n.si),
       })),
       l3Mode: lay.l3Mode,
       l3: lay.l3.map(n => ({
-        id: n.id, kind: n.kind, ni: n.ni ?? null, vi: n.vi ?? null, slot: n.slot ?? null,
+        id: n.id, kind: n.kind, ni: n.ni ?? null, vi: n.vi ?? null, slot: n.slot ?? null, slots: n.slots || null,
+        sec: n.sec || '', expanded: !!n.expanded,
         org: n.org || '', dom: n.dom || '', name: n.name, fullName: n.fullName || n.name,
         rCount: n.rCount ?? null, bCount: n.bCount ?? null, moreCount: n.moreCount ?? null,
         x3: f1(n.x3), y3: f1(n.y3), z3: f1(n.z3), sx: f1(n.sx), sy: f1(n.sy), sr: f1(n.sr),
       })),
       fibers: {
+        trunks: lay.trunksL12.length,
         l12: lay.fibersL12.length,
         l23: lay.fibersL23.length,
         l3Intra: lay.l3Intra.length,
         relArcs: (tensor.lastRelArcs || []).length,
+        ambientRelArcs: (tensor.ambientRelArcs || []).length,
       },
       relArcPairs: (tensor.lastRelArcs || []).map(a => [g.N[g.E[a.eIdx].s].id, g.N[g.E[a.eIdx].t].id]),
       morphing: !!(tensor.morphDur > 0 && (performance.now() - tensor.morphStart) < tensor.morphDur),
@@ -3166,8 +5601,10 @@
       flt: fltBtns,
       sel: {
         selStd: state.selStd,
+        selGroup: state.selGroup,
         selNode: state.selNode,
         selEdge: state.selEdge,
+        expSec: state.expSec,
         filter: state.filter,
       },
     };
@@ -3181,6 +5618,7 @@
     state.selEdge = null;
     state.selCat = null;
     state.expSlot = null;
+    state.expSec = null;
   }
 
   function netSelectStd(si, opts = {}) {
@@ -3326,10 +5764,31 @@
     const grpName = groupLines(sc, sc.groupMap.get(it.key))[0];
     const btype = btypeNames()[it.col];
     const marks = markLines(g, c, sc, jdAll.per, si);
-    const verdRows = jd.cov ? jd.cov.pv.map(x => {
-      const code = (txt.vinfo(x.peer) || {})['기관코드'];
-      return `<li><b>${esc(orgOf(code))}</b> ${relChip(x.v)}${x.v && x.v.why ? `<p class="note">${esc(x.v.why)}</p>` : ''}</li>`;
-    }).join('') : '';
+    const renderVerdItem = x => {
+      const org = orgOf((txt.vinfo(x.peer) || {})['기관코드']);
+      if (!x.v) return '';
+      const head = (x.v.kind === 'none' || x.v.kind === 'only') ? org : t('grEvPeerVsTpl', { org });
+      const chipEl = x.v.kind === 'none'
+        ? ui.verdict('none', t('grEvHeldOurMissTpl', { miss: App.label('우체국에 없음') }), x.v.why)
+        : x.v.kind === 'only'
+          ? ui.verdict('only', t('grEvMissOurOnly'), x.v.why)
+          : relChip(x.v);
+      return `<li><b>${esc(head)}</b> ${chipEl}${x.v.why ? `<p class="note">${esc(x.v.why)}</p>` : ''}</li>`;
+    };
+    let verdBlock = '';
+    if (jd.cov && jd.cov.pv.length) {
+      if (jd.cov.pv.length <= 5) {
+        verdBlock = `<ul class="evl gr-verd">${jd.cov.pv.map(renderVerdItem).join('')}</ul>`;
+      } else {
+        const lifePv = jd.cov.pv.filter(x => App.orgSector((txt.vinfo(x.peer) || {})['기관코드']) !== 'nonlife');
+        const nonPv = jd.cov.pv.filter(x => App.orgSector((txt.vinfo(x.peer) || {})['기관코드']) === 'nonlife');
+        const foldVerd = (secKey, secName, arr, openDef) => (arr.length
+          ? `<details class="gr-sec-fold"${openDef ? ' open' : ''}><summary>${esc(t('grEvSecSummaryTpl', { sec: secName, n: fmt(arr.length) }))}</summary><ul class="evl gr-verd">${arr.map(renderVerdItem).join('')}</ul></details>`
+          : '');
+        verdBlock = foldVerd('life', t('peerLifeGroup'), lifePv, state.expSec === 'life' || (!state.expSec && lifePv.length > 0))
+          + foldVerd('nonlife', t('peerNonLifeGroup'), nonPv, state.expSec === 'nonlife');
+      }
+    }
     const heldRows = it.per.map(x => {
       const p = x.e.p;
       const items = [t('grHeldLineTpl', { r: fmt(+(p['특약수'] || 0)), b: fmt(+(p['급부수'] || 0)) })];
@@ -3338,7 +5797,7 @@
       if (p['추출검수대기급부수']) items.push(t('grWaitExtTpl', { n: fmt(p['추출검수대기급부수']) }));
       return `<dt>${esc(orgOf(x.code))}</dt><dd>${esc(items.join(', '))}</dd>`;
     }).join('');
-    const chainRows = it.per.map(x => {
+    const renderChainOrg = x => {
       const ch = chainOf(g, x.vi, si);
       if (!ch.length) return '';
       const items = ch.map(rc => {
@@ -3353,13 +5812,29 @@
         return `<li><button type="button" class="cv-lk" data-gr-l3-pick="${rc.ri}"><b>${esc(g.N[rc.ri].l)}</b></button><ul class="evl gr-bl">${bens}</ul></li>`;
       }).join('');
       return `<h4 class="gr-ch-h">${esc(orgOf(x.code))}</h4><ul class="evl gr-ch">${items}</ul>`;
-    }).join('');
+    };
+    let chainRows = '';
+    if (it.per.length <= 5) {
+      chainRows = it.per.map(renderChainOrg).join('');
+    } else {
+      const oursPer = it.per.filter(x => x.slot === 0);
+      const lifePer = it.per.filter(x => x.slot !== 0 && App.orgSector(x.code) !== 'nonlife');
+      const nonPer = it.per.filter(x => x.slot !== 0 && App.orgSector(x.code) === 'nonlife');
+      const foldChain = (secName, arr, openDef) => {
+        const html = arr.map(renderChainOrg).filter(Boolean);
+        if (!html.length) return '';
+        return `<details class="gr-sec-fold"${openDef ? ' open' : ''}><summary>${esc(t('grEvSecSummaryTpl', { sec: secName, n: fmt(html.length) }))}</summary>${html.join('')}</details>`;
+      };
+      chainRows = oursPer.map(renderChainOrg).join('')
+        + foldChain(t('peerLifeGroup'), lifePer, state.expSec === 'life')
+        + foldChain(t('peerNonLifeGroup'), nonPer, state.expSec === 'nonlife');
+    }
     const relRows = netRelEdges(g, sc, si).map(({ e, other }) => {
       const otherIsWide = REL_TARGET_IS_WIDE ? e.t === other : e.s === other;
       return `<li><button type="button" class="cv-lk" data-gr-pick-std="${other}">${esc(g.N[other].l)}</button> ${ui.tag(otherIsWide ? t('grRelWide') : t('grRelPart'))}</li>`;
     }).join('');
     const body = `${marks.length ? `<div class="ev-sec"><h3>${esc(t('grMarkHead'))}</h3><ul class="evl">${marks.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
-      ${verdRows ? `<div class="ev-sec"><h3>${esc(t('grVerdictHead'))}</h3><ul class="evl gr-verd">${verdRows}</ul></div>` : ''}
+      ${verdBlock ? `<div class="ev-sec"><h3>${esc(t('grVerdictHead'))}</h3>${verdBlock}</div>` : ''}
       <div class="ev-sec"><h3>${esc(t('grHeldHead'))}</h3><dl class="kv gr-held">${heldRows}</dl>${crossTabButtonsHTML(g, n)}</div>
       ${relRows ? `<div class="ev-sec"><h3>${esc(t('grRelStdHead'))}</h3><ul class="evl gr-glist">${relRows}</ul></div>` : ''}
       ${chainRows ? `<div class="ev-sec"><h3>${esc(t('grExpListHead'))}</h3>${chainRows}</div>` : ''}
@@ -3386,7 +5861,10 @@
       const pv = jd.cov ? jd.cov.pv.filter(x => x.v) : [];
       const same = pv.length && pv.length === jd.cov.pv.length && pv.every(x => x.v.kind === pv[0].v.kind && relChipText(x.v) === relChipText(pv[0].v));
       const chips = same ? (jd.marks.some(m => t(MARK_KEY[m]) === relChipText(pv[0].v)) ? '' : relChip(pv[0].v))
-        : pv.map(x => ui.verdict(x.v.kind, `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])}: ${relChipText(x.v)}`, x.v.why)).join('');
+        : pv.map(x => {
+          const org = orgOf((txt.vinfo(x.peer) || {})['기관코드']);
+          return ui.verdict(x.v.kind, peerVerdictPhrase(org, x.v, relChipText(x.v)), x.v.why);
+        }).join('');
       return `<li><span class="gr-num">${idx + 1}</span><button type="button" class="cv-lk" data-gr-pick-std="${si}">${esc(g.N[si].l)}</button> ${mk}${chips}</li>`;
     }).join('');
     return {
@@ -3464,7 +5942,7 @@
       const nm = groupLines(sc, grp)[0];
       grp.members.forEach(si => {
         const p = jd.per.get(si);
-        const verd = p.cov ? p.cov.pv.filter(x => x.v).map(x => `${orgOf((txt.vinfo(x.peer) || {})['기관코드'])} ${App.cover.chipText(x.v)}`).join(', ') : '';
+        const verd = p.cov ? p.cov.pv.filter(x => x.v).map(x => peerVerdictPhrase(orgOf((txt.vinfo(x.peer) || {})['기관코드']), x.v)).join(', ') : '';
         rows.push([nm, g.N[si].l, domOf(g, si), p.marks.map(m => t(MARK_KEY[m])).join(', '), verd]);
       });
     });
@@ -3888,7 +6366,12 @@
   const MK_RO = 14, MK_RN = 7, MK_RC = 11, MK_MX = 96, MK_MY = 24, MK_CAT_RHO = 0.36, MK_CAT_GAP = 96, MK_U = 0.5;
   const MK_TITLE_N = 12, MK_TITLE_LEN = [16, 10];
   const MK_NONE = { week: 'grNewsNoneWeek', allweek: 'grNewsNoneAllWeek', all: 'grNewsNoneAll' };
-  const alt = { lay: null };
+  const alt = {
+    lay: null,
+    bloomT: 0,
+    suppressClick: false,
+    cam: { zoom: 1, vx: 0, vy: 0, baseW: 0, baseH: 0, dispW: 0, dispH: 0, key: '' },
+  };
   const vtCache = new Map();
 
   function ringOf(W, H) {
@@ -4469,8 +6952,9 @@
     const rv = state.vf.rev ? revOf(g, vi) : null;
     const parts = [];
     const lbBoxes = Array.from(lay.labels.values()).map(x => x.box).concat(lay.secLabels.map(x => x.box), [lay.outLabel, lay.revLine].filter(Boolean).map(x => x.box));
+    const waveR = f1(Math.min(lay.ring.rx, lay.ring.ry) * 0.90);
     parts.push(`<defs><marker id="gr-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="gr-arrow-h" d="M0,0 L8,4 L0,8 z"/></marker>${lbMask('gr-vt-lbm', W, H, lbBoxes)}</defs>`);
-    parts.push(`<g class="gr-l-sec" mask="url(#gr-vt-lbm)">${lay.secLines.map(([p, q]) => `<line class="gr-vsec-l" x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}"/>`).join('')}</g>`);
+    parts.push(`<g class="gr-l-sec" mask="url(#gr-vt-lbm)"><circle class="gr-vt-wave" cx="${f1(lay.ring.cx)}" cy="${f1(lay.ring.cy)}" r="${waveR}" style="transform-origin:${f1(lay.ring.cx)}px ${f1(lay.ring.cy)}px"/>${lay.secLines.map(([p, q]) => `<line class="gr-vsec-l" x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}"/>`).join('')}</g>`);
     parts.push('<g class="gr-l-edges" mask="url(#gr-vt-lbm)">');
     lay.edges.forEach(e => {
       const ek = e.e >= 0 ? g.E[e.e] : null;
@@ -4480,9 +6964,11 @@
       else if (e.k === '매핑') { const st2 = ek && ek.p ? ek.p['검토상태'] : ''; cls += ' gr-ve-map' + (st2 === '승인' || st2 === '수정' ? ' is-human' : ''); }
       else if (e.k === '담보 관계') cls += ' gr-e-rel gr-ve-rel ' + (e.rel === '통합' ? 'gr-e-rel-uni' : 'gr-e-rel-inc');
       else if (e.k === '결합제약') cls += ' gr-ve-cons';
+      const tier = e.k === '포함' ? (e.s === vi ? 1 : 2) : e.k === '매핑' ? 3 : 4;
+      const pLen = tier <= 3 ? ' pathLength="1"' : '';
       const nm = g.ekindLabels[EK[e.k]] || e.k;
       const marker = e.k === '결합제약' ? ' marker-end="url(#gr-arrow)"' : '';
-      const attrs = `class="gr-e ${cls}" data-gr-ekind="${esc(e.k)}" data-gr-s="${esc(sId)}" data-gr-t="${esc(tId)}"${e.e >= 0 ? ` data-gr-e="${e.e}"` : ''} data-tip-title="${esc(nm)}" data-tip-sub="${esc(`${g.N[e.s].l} -> ${g.N[e.t].l}`)}"${marker}`;
+      const attrs = `class="gr-e ${cls}" data-gr-tier="${tier}"${pLen} data-gr-ekind="${esc(e.k)}" data-gr-s="${esc(sId)}" data-gr-t="${esc(tId)}"${e.e >= 0 ? ` data-gr-e="${e.e}"` : ''} data-tip-title="${esc(nm)}" data-tip-sub="${esc(`${g.N[e.s].l} -> ${g.N[e.t].l}`)}"${marker}`;
       const p0 = e.pts[0], pEnd = e.pts[e.pts.length - 1];
       if (e.c1 && e.c2) {
         parts.push(`<path ${attrs} d="M${f1(p0[0])},${f1(p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(pEnd[0])},${f1(pEnd[1])}"/>`);
@@ -4519,7 +7005,9 @@
         const bd = lay.badges.find(b => b.s === nd.ni);
         if (bd) sub.push(t('grMoreBenTpl', { n: fmt(bd.n) }));
       }
-      parts.push(`<g class="${cls}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(n.l)}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-mid="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="${KIND_NM[nd.kind]}" data-gr-r="${f1(nd.r)}"${nd.kind === 'r' && n.p['갱신여부'] ? ` data-gr-renew="${esc(n.p['갱신여부'])}"` : ''} data-aim="circle" data-tip-title="${esc(n.l)}" data-tip-sub="${esc(sub.join(' / '))}"><circle class="gr-v-c" r="${f1(nd.r)}"${fill}/>${glyph}</g>`);
+      const pull = nd.kind === 'r' ? 0.72 : nd.kind === 'b' ? 0.48 : 0.34;
+      const bx = f1((lay.ring.cx - nd.x) * pull), by = f1((lay.ring.cy - nd.y) * pull);
+      parts.push(`<g class="${cls}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(n.l)}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-mid="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="${KIND_NM[nd.kind]}" data-gr-r="${f1(nd.r)}"${nd.kind === 'r' && n.p['갱신여부'] ? ` data-gr-renew="${esc(n.p['갱신여부'])}"` : ''} data-aim="circle" data-tip-title="${esc(n.l)}" data-tip-sub="${esc(sub.join(' / '))}"><g class="gr-v-in" style="--gr-bx:${bx}px;--gr-by:${by}px"><circle class="gr-v-c" r="${f1(nd.r)}"${fill}/>${glyph}</g></g>`);
     });
     parts.push('</g>');
 
@@ -4533,13 +7021,13 @@
     const orgMax = maxW - (umTx ? textW(umTx) + 8 : 0);
     if (textW(org) > orgMax) { while (org.length > 1 && textW(org + '…') > orgMax) org = org.slice(0, -1); org += '…'; }
     const asc = textAsc();
-    parts.push(`<g class="gr-l-box"><g class="gr-vbox" transform="translate(${f1(lay.ring.cx)} ${f1(lay.ring.cy)})" tabindex="0" role="button" aria-label="${esc(fullVarName(g, vi))}" data-gr-fk="v:${esc(vn.id)}" data-gr-id="${esc(vn.id)}" data-gr-mid="${esc(vn.id)}" data-gr-idx="${vi}" data-gr-kind="종형"${um != null ? ` data-gr-unmapped="${um}"` : ''} data-aim="rect" data-tip-title="${esc(fullVarName(g, vi))}" data-tip-sub="${esc([orgLabel(vn.o), umTx].filter(Boolean).join(' / '))}">`
+    parts.push(`<g class="gr-l-box"><g class="gr-vbox" transform="translate(${f1(lay.ring.cx)} ${f1(lay.ring.cy)})" tabindex="0" role="button" aria-label="${esc(fullVarName(g, vi))}" data-gr-fk="v:${esc(vn.id)}" data-gr-id="${esc(vn.id)}" data-gr-mid="${esc(vn.id)}" data-gr-idx="${vi}" data-gr-kind="종형"${um != null ? ` data-gr-unmapped="${um}"` : ''} data-aim="rect" data-tip-title="${esc(fullVarName(g, vi))}" data-tip-sub="${esc([orgLabel(vn.o), umTx].filter(Boolean).join(' / '))}"><g class="gr-vbox-in">`
       + `<rect class="gr-vbox-r" x="${f1(-bw / 2)}" y="${f1(-bh / 2)}" width="${f1(bw)}" height="${f1(bh)}"/>`
       + `<text class="gr-tx" x="${f1(-bw / 2 + 7)}" y="${f1(-bh / 2 + 4 + asc)}">${esc(org)}</text>`
       + (umTx ? `<text class="gr-tx gr-vbox-um" x="${f1(bw / 2 - 7 - VT_GO)}" y="${f1(-bh / 2 + 4 + asc)}" text-anchor="end">${esc(umTx)}</text>` : '')
       + `<text class="gr-tx gr-vbox-nm" x="${f1(-bw / 2 + 7)}" y="${f1(-bh / 2 + 4 + asc + NET_FS + 5)}">${lay.nameLines.map((ln, k) => `<tspan x="${f1(-bw / 2 + 7)}"${k ? ` dy="${VT_NAME_LH}"` : ''}>${esc(ln)}</tspan>`).join('')}</text>`
       + `<line class="gr-vbox-div" x1="${f1(bw / 2 - VT_GO)}" y1="${f1(-bh / 2 + 6)}" x2="${f1(bw / 2 - VT_GO)}" y2="${f1(bh / 2 - 6)}"/>`
-      + `<path class="gr-vbox-go" d="M${f1(bw / 2 - VT_GO / 2 - 3)},-7 L${f1(bw / 2 - VT_GO / 2 + 4)},0 L${f1(bw / 2 - VT_GO / 2 - 3)},7"/></g></g>`);
+      + `<path class="gr-vbox-go" d="M${f1(bw / 2 - VT_GO / 2 - 3)},-7 L${f1(bw / 2 - VT_GO / 2 + 4)},0 L${f1(bw / 2 - VT_GO / 2 - 3)},7"/></g></g></g>`);
 
     parts.push('<g class="gr-l-lead" aria-hidden="true">');
     lay.labels.forEach(lb => { if (lb.lead) parts.push(`<line class="gr-vlead" x1="${f1(lb.lead[0])}" y1="${f1(lb.lead[1])}" x2="${f1(lb.lead[2])}" y2="${f1(lb.lead[3])}"/>`); });
@@ -4818,15 +7306,210 @@
   }
 
   // ---------- 종형 구성 & 시장 동향 렌더링 및 상호작용 ----------
-  function renderAltView(g, c, _animate) {
-    if (innerWidth < 1000) {
-      lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-nl">${state.preset === 'variant' ? vtNarrowHTML(g) : mkNarrowHTML(g, c)}</div></div>`;
-      tensor.lay = null;
-      alt.lay = null;
-      syncLeftActive();
-      return;
-    }
-    lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}<div class="gr-net" id="gr-net"></div></div>`;
+  function altHudHTML() {
+    const zp = Math.round((alt.cam.zoom || 1) * 100) + '%';
+    const ic = d => `<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    return `<div class="gr-nav-hud gr-alt-hud" id="gr-alt-hud" role="toolbar" aria-label="${esc(t('grNavHudAria'))}">
+      <div class="gr-nh-zoom" role="group">
+        <button type="button" class="gr-nh-b" data-gr-alt-zoom="-1" aria-label="${esc(t('grNavZoomOut'))}" title="${esc(t('grNavZoomOut'))}">${ic('M2.8 6h6.4')}</button>
+        <button type="button" class="gr-nh-pct" data-gr-alt-zoom="reset" id="gr-alt-pct" title="${esc(t('grNavCenter'))}">${zp}</button>
+        <button type="button" class="gr-nh-b" data-gr-alt-zoom="1" aria-label="${esc(t('grNavZoomIn'))}" title="${esc(t('grNavZoomIn'))}">${ic('M6 2.8v6.4M2.8 6h6.4')}</button>
+      </div>
+    </div>`;
+  }
+
+  function clampAltCam() {
+    const c = alt.cam;
+    const z = Math.max(1, Math.min(3.6, c.zoom || 1));
+    c.zoom = z;
+    const vw = c.baseW / z;
+    const vh = c.baseH / z;
+    c.vx = z <= 1.001 ? 0 : Math.max(0, Math.min(c.baseW - vw, c.vx));
+    c.vy = z <= 1.001 ? 0 : Math.max(0, Math.min(c.baseH - vh, c.vy));
+  }
+
+  function syncAltCam(svg) {
+    const targetSvg = svg || altSvg();
+    if (!targetSvg || !alt.cam.baseW || !alt.cam.baseH) return;
+    clampAltCam();
+    const z = alt.cam.zoom;
+    const vw = alt.cam.baseW / z;
+    const vh = alt.cam.baseH / z;
+    targetSvg.setAttribute('viewBox', `${f1(alt.cam.vx)} ${f1(alt.cam.vy)} ${f1(vw)} ${f1(vh)}`);
+    targetSvg.classList.toggle('is-mob-lod', alt.cam.dispW > 0 && alt.cam.dispW < 680 && z < 1.35);
+    targetSvg.style.touchAction = z > 1.01 ? 'none' : 'pan-y';
+    const pctEl = lastCenterEl && lastCenterEl.querySelector('#gr-alt-pct');
+    if (pctEl) pctEl.textContent = Math.round(z * 100) + '%';
+  }
+
+  function zoomAltAround(nextZoomRaw, mxFrac, myFrac, dSvgX = 0, dSvgY = 0) {
+    const c = alt.cam;
+    if (!c.baseW || !c.baseH) return;
+    const z0 = c.zoom || 1;
+    const z1 = Math.max(1, Math.min(3.6, nextZoomRaw));
+    const vw0 = c.baseW / z0, vh0 = c.baseH / z0;
+    const vw1 = c.baseW / z1, vh1 = c.baseH / z1;
+    const anchorX = c.vx + mxFrac * vw0;
+    const anchorY = c.vy + myFrac * vh0;
+    c.zoom = z1;
+    c.vx = anchorX - mxFrac * vw1 - dSvgX;
+    c.vy = anchorY - myFrac * vh1 - dSvgY;
+    syncAltCam();
+  }
+
+  function bindAltSvgEvents(svg) {
+    if (!svg || svg.dataset.grAltBound) return;
+    svg.dataset.grAltBound = '1';
+
+    const pts = new Map();
+    let pinch = null;
+    let drag = null;
+    let lastTap = null;
+
+    svg.addEventListener('touchstart', e => {
+      if (e.touches && e.touches.length >= 2) e.preventDefault();
+    }, { passive: false });
+
+    svg.addEventListener('touchmove', e => {
+      if (e.touches && (e.touches.length >= 2 || alt.cam.zoom > 1.01)) e.preventDefault();
+    }, { passive: false });
+
+    const measure = () => {
+      const it = pts.values();
+      const a = it.next().value, b = it.next().value;
+      if (!a || !b) return null;
+      const r = svg.getBoundingClientRect();
+      const w = Math.max(1, r.width), h = Math.max(1, r.height);
+      return {
+        dist: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)),
+        fx: ((a.x + b.x) * 0.5 - r.left) / w,
+        fy: ((a.y + b.y) * 0.5 - r.top) / h,
+        w,
+        h,
+      };
+    };
+
+    svg.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch' && e.button !== 0 && e.button !== 1) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      if (pts.size >= 2) {
+        drag = null;
+        pinch = measure();
+        alt.suppressClick = true;
+        try { svg.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+        return;
+      }
+      if (alt.cam.zoom > 1.01 || e.button === 1) {
+        drag = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          vx0: alt.cam.vx,
+          vy0: alt.cam.vy,
+          moved: false,
+        };
+        try { svg.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+      } else {
+        drag = null;
+      }
+    });
+
+    svg.addEventListener('pointermove', e => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      if (pts.size >= 2) {
+        const cur = measure();
+        if (cur && pinch) {
+          const scale = cur.dist / pinch.dist;
+          const vw = alt.cam.baseW / (alt.cam.zoom || 1);
+          const vh = alt.cam.baseH / (alt.cam.zoom || 1);
+          const dSvgX = (cur.fx - pinch.fx) * vw;
+          const dSvgY = (cur.fy - pinch.fy) * vh;
+          zoomAltAround((alt.cam.zoom || 1) * scale, cur.fx, cur.fy, dSvgX, dSvgY);
+          pinch = cur;
+        } else {
+          pinch = cur;
+        }
+        return;
+      }
+      if (drag && drag.id === e.pointerId) {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (!drag.moved && Math.hypot(dx, dy) >= 5) drag.moved = true;
+        if (drag.moved) {
+          const r = svg.getBoundingClientRect();
+          const vw = alt.cam.baseW / (alt.cam.zoom || 1);
+          const vh = alt.cam.baseH / (alt.cam.zoom || 1);
+          alt.cam.vx = drag.vx0 - (dx / Math.max(1, r.width)) * vw;
+          alt.cam.vy = drag.vy0 - (dy / Math.max(1, r.height)) * vh;
+          syncAltCam(svg);
+        }
+      }
+    });
+
+    const endPt = e => {
+      const wasPinch = !!pinch || pts.size >= 2;
+      pts.delete(e.pointerId);
+      if (pts.size >= 2) {
+        pinch = measure();
+        return;
+      }
+      pinch = null;
+      if (wasPinch) {
+        if (pts.size === 1 && alt.cam.zoom > 1.01) {
+          const [remId, remPt] = pts.entries().next().value;
+          drag = { id: remId, startX: remPt.x, startY: remPt.y, vx0: alt.cam.vx, vy0: alt.cam.vy, moved: true };
+        } else {
+          drag = null;
+        }
+        alt.suppressClick = true;
+        setTimeout(() => { if (pts.size === 0) alt.suppressClick = false; }, 140);
+        return;
+      }
+      if (drag && drag.id === e.pointerId) {
+        const moved = drag.moved;
+        drag = null;
+        if (moved) {
+          alt.suppressClick = true;
+          setTimeout(() => { alt.suppressClick = false; }, 90);
+          return;
+        }
+      }
+      if (e.pointerType === 'touch' && e.type === 'pointerup') {
+        const nowT = performance.now();
+        if (lastTap && (nowT - lastTap.t) < 290 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 26) {
+          lastTap = null;
+          alt.suppressClick = true;
+          setTimeout(() => { alt.suppressClick = false; }, 120);
+          const r = svg.getBoundingClientRect();
+          const fx = (e.clientX - r.left) / Math.max(1, r.width);
+          const fy = (e.clientY - r.top) / Math.max(1, r.height);
+          if (alt.cam.zoom > 1.25) zoomAltAround(1, 0.5, 0.5);
+          else zoomAltAround(1.9, fx, fy);
+        } else {
+          lastTap = { t: nowT, x: e.clientX, y: e.clientY };
+        }
+      }
+    };
+    svg.addEventListener('pointerup', endPt);
+    svg.addEventListener('pointercancel', endPt);
+
+    svg.addEventListener('wheel', e => {
+      if (isPortraitGraph() && !e.ctrlKey && alt.cam.zoom <= 1.01) return;
+      e.preventDefault();
+      const r = svg.getBoundingClientRect();
+      const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+      const fy = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+      const factor = Math.exp(-e.deltaY * 0.00115);
+      zoomAltAround((alt.cam.zoom || 1) * factor, fx, fy);
+    }, { passive: false });
+  }
+
+  function renderAltView(g, c, animate) {
+    const portrait = isPortraitGraph();
+    const headKey = state.preset === 'variant' ? 'grMobVtListHead' : 'grMobMkListHead';
+    const underBody = state.preset === 'variant' ? vtNarrowHTML(g) : mkNarrowHTML(g, c);
+    const underHTML = portrait ? `<div class="gr-nl gr-nl-under" id="gr-nl-under"><div class="gr-nl-uhead">${esc(t(headKey))}</div>${underBody}</div>` : '';
+    lastCenterEl.innerHTML = `<div class="gr-wrap" id="gr-stage-root">${trailNavHTML()}${mobDensityBarHTML(state.preset)}<div class="gr-net" id="gr-net"></div>${underHTML}</div>`;
     const host = lastCenterEl.querySelector('#gr-net');
     const [W, H] = netArea(host);
     if (W < 200 || H < 200) {
@@ -4837,13 +7520,38 @@
     tensor.lay = null;
     tensor.canvas = null;
     tensor.hover = null;
-    const lay = state.preset === 'variant' ? vtLayout(g, state.varIdx, W, H) : mkLayout(g, c, W, H);
+    const layW = W < 680 ? 780 : W;
+    const layH = W < 680 ? 680 : H;
+    const lay = state.preset === 'variant' ? vtLayout(g, state.varIdx, layW, layH) : mkLayout(g, c, layW, layH);
     alt.lay = lay;
-    host.classList.toggle('is-scroll', !!lay.scroll);
+    host.classList.toggle('is-scroll', !!lay.scroll && W >= 680);
     host.style.height = H + 'px';
-    host.innerHTML = state.preset === 'variant' ? vtSVG(g, c, lay) : mkSVG(g, c, lay);
+    const camKey = `${state.preset}|${state.varIdx ?? ''}`;
+    if (alt.cam.key !== camKey || animate) {
+      alt.cam = { zoom: 1, vx: 0, vy: 0, baseW: lay.W, baseH: lay.Hs || lay.H, dispW: W, dispH: H, key: camKey };
+    } else {
+      alt.cam.baseW = lay.W;
+      alt.cam.baseH = lay.Hs || lay.H;
+      alt.cam.dispW = W;
+      alt.cam.dispH = H;
+    }
+    host.innerHTML = (state.preset === 'variant' ? vtSVG(g, c, lay) : mkSVG(g, c, lay)) + altHudHTML();
     syncLeftActive();
     const svg = host.querySelector('svg');
+    if (W < 680) {
+      svg.setAttribute('width', String(W));
+      svg.setAttribute('height', String(H));
+    }
+    syncAltCam(svg);
+    bindAltSvgEvents(svg);
+    const motionMode = document.documentElement.dataset.motion || 'on';
+    if (animate && state.preset === 'variant' && motionMode !== 'off') {
+      svg.classList.add('is-bloom');
+      clearTimeout(alt.bloomT);
+      alt.bloomT = setTimeout(() => {
+        if (svg.isConnected) svg.classList.remove('is-bloom');
+      }, 680);
+    }
     applyAltState();
     const first = (state.selNode != null && svg.querySelector(`[data-gr-idx="${state.selNode}"]`)) || (state.selCat && svg.querySelector(`[data-gr-id="${CSS.escape(state.selCat)}"]`)) || svg.querySelector('.gr-vbox') || svg.querySelector('[data-gr-fk]');
     if (first) setRoving(svg, first);
@@ -4998,6 +7706,10 @@
   }
 
   function altClick(e) {
+    if (alt.suppressClick) {
+      alt.suppressClick = false;
+      return;
+    }
     let el = e.target.closest && e.target.closest('[data-gr-idx], [data-gr-mkc], [data-gr-more], .gr-e[data-gr-e]');
     if (el && el.tagName && el.tagName.toLowerCase() === 'text' && el.dataset.grMkc != null) {
       const svg = altSvg();
@@ -5022,7 +7734,7 @@
     state.selEdge = null;
     state.selCat = null;
     if (lastLeftEl) renderLeftZone(lastLeftEl);
-    rerenderGraph(fromNet);
+    rerenderGraph(preset === 'variant' || fromNet);
     if (App.state.sel.graph != null) App.unselect({ push: false, restoreFocus: false, animate: false });
     if (target != null) App.select('n:' + g.N[target].id, { animate: true, focus: false });
     else App.unselect({ push: false, restoreFocus: false });
@@ -5031,7 +7743,89 @@
     if (el) { setRoving(svg, el); try { el.focus({ preventScroll: true }); } catch (e) { /* */ } }
   }
 
-  function vtLeftHTML(g) {
+  function vtVariantGroups(g) {
+    const byOrg = new Map();
+    g.N.forEach(n => {
+      if (n.k !== NK['종형'] || !n.o) return;
+      if (n.p && n.p['비교역할'] === '직전개정시연' && n.i !== state.varIdx) return;
+      if (!byOrg.has(n.o)) byOrg.set(n.o, []);
+      byOrg.get(n.o).push(n.i);
+    });
+    const prefOrgs = ['EPOST'].concat(App.activeOrgs ? App.activeOrgs() : [], App.ORG_ORDER || []);
+    const seen = new Set();
+    const orgList = [];
+    const pushOrg = code => {
+      if (!code || seen.has(code) || !byOrg.has(code)) return;
+      seen.add(code);
+      const sec = code === 'EPOST' ? 'ours' : (App.orgSector && App.orgSector(code) === 'nonlife' ? 'nonlife' : 'life');
+      orgList.push({ code, org: orgOf(code), sec, vars: byOrg.get(code) });
+    };
+    prefOrgs.forEach(pushOrg);
+    Array.from(byOrg.keys()).forEach(pushOrg);
+    return orgList;
+  }
+
+  function switchVariantTarget(nextVi) {
+    const g = ensureGraph();
+    if (nextVi == null || !g.N[nextVi] || nextVi === state.varIdx) return;
+    pushUndo();
+    initPresetState('variant', App.ctx(), true, nextVi);
+    if (lastLeftEl) renderLeftZone(lastLeftEl);
+    rerenderGraph(true);
+    if (App.state.sel.graph) {
+      App.select('n:' + g.N[nextVi].id, { animate: true, push: false, focus: false });
+    }
+  }
+
+  function vtPickerHTML(g) {
+    const orgList = vtVariantGroups(g);
+    if (!orgList.length) return '';
+    const curVi = state.varIdx != null && g.N[state.varIdx] ? state.varIdx : orgList[0].vars[0];
+    const curOrgCode = g.N[curVi] ? g.N[curVi].o : orgList[0].code;
+    const curGrp = orgList.find(x => x.code === curOrgCode) || orgList[0];
+    const curVars = curGrp.vars;
+    const vPos = Math.max(0, curVars.indexOf(curVi));
+    const prevVi = curVars.length > 1 ? curVars[(vPos - 1 + curVars.length) % curVars.length] : null;
+    const nextVi = curVars.length > 1 ? curVars[(vPos + 1) % curVars.length] : null;
+
+    let orgCtrl = '';
+    if (orgList.length <= 6) {
+      orgCtrl = `<div class="gr-vt-orgs" role="group" aria-label="${esc(t('grVtOrgAria'))}">
+        ${orgList.map(og => {
+          const on = og.code === curGrp.code;
+          return `<button type="button" class="gr-vt-org-btn${on ? ' is-on' : ''}${og.sec === 'ours' ? ' is-ours' : ''}" data-gr-vt-org="${esc(og.code)}" aria-pressed="${on}">
+            <span class="nm">${esc(og.org)}</span><span class="cnt">${fmt(og.vars.length)}</span>
+          </button>`;
+        }).join('')}
+      </div>`;
+    } else {
+      const renderOpts = arr => arr.map(og => `<option value="${esc(og.code)}"${og.code === curGrp.code ? ' selected' : ''}>${esc(t('grVtOrgVarCntTpl', { org: og.org, n: fmt(og.vars.length) }))}</option>`).join('');
+      const ours = orgList.filter(x => x.sec === 'ours');
+      const life = orgList.filter(x => x.sec === 'life');
+      const nonlife = orgList.filter(x => x.sec === 'nonlife');
+      orgCtrl = `<select class="gr-vt-sel" data-gr-vt-sel="org" aria-label="${esc(t('grVtOrgAria'))}">
+        ${ours.length ? renderOpts(ours) : ''}
+        ${life.length ? `<optgroup label="${esc(t('peerLifeGroup'))}">${renderOpts(life)}</optgroup>` : ''}
+        ${nonlife.length ? `<optgroup label="${esc(t('peerNonLifeGroup'))}">${renderOpts(nonlife)}</optgroup>` : ''}
+      </select>`;
+    }
+
+    const varCtrl = `<div class="gr-vt-vrow">
+      <button type="button" class="gr-vt-step" data-gr-vt-step="${prevVi != null ? prevVi : ''}"${prevVi == null ? ' disabled' : ''} aria-label="${esc(t('grVtPrevVar'))}" title="${esc(t('grVtPrevVar'))}">&#9664;</button>
+      <select class="gr-vt-sel" data-gr-vt-sel="var" aria-label="${esc(t('grVtVarAria'))}">
+        ${curVars.map(vIdx => `<option value="${vIdx}"${vIdx === curVi ? ' selected' : ''}>${esc(fullVarName(g, vIdx))}</option>`).join('')}
+      </select>
+      <button type="button" class="gr-vt-step" data-gr-vt-step="${nextVi != null ? nextVi : ''}"${nextVi == null ? ' disabled' : ''} aria-label="${esc(t('grVtNextVar'))}" title="${esc(t('grVtNextVar'))}">&#9654;</button>
+    </div>`;
+
+    return `<div class="gr-vt-picker">
+      <span class="gr-sec-k">${esc(t('grVtOrgHead'))}</span>
+      ${orgCtrl}
+      ${varCtrl}
+    </div>`;
+  }
+
+  function vtLeftFiltersHTML(g) {
     const vf = state.vf;
     const b = (k, nm, on) => `<button type="button" class="gr-flt${on ? ' is-on' : ''}" data-gr-vf="${esc(k)}" aria-pressed="${on}"><span>${esc(nm)}</span></button>`;
     const rv = revOf(g, state.varIdx);
@@ -5041,6 +7835,10 @@
       </div></div>
       <div><span class="gr-sec-k">${esc(t('grPropDomain'))}</span><div class="gr-flts gr-flts-2">${domOrder(g).map(d => b('dom:' + d, d, vf.dom === d)).join('')}</div></div>
       ${legendBlockHTML(legendBodyHTML(g, App.ctx()))}`;
+  }
+
+  function vtLeftHTML(g) {
+    return `${vtPickerHTML(g)}${vtLeftFiltersHTML(g)}`;
   }
 
   function mkLeftHTML(g, c) {
@@ -5136,7 +7934,13 @@
     if (App.state.tab !== 'graph') return;
     const c = App.ctx();
 
-    // 3D 시점 및 광섬유 번들 토글 바
+    // 3D 성좌 배치, 시점 및 광섬유 번들 토글 바
+    const layBtn = e.target.closest && e.target.closest('[data-gr-lay]');
+    if (layBtn) {
+      e.stopPropagation();
+      setLayoutPref(layBtn.dataset.grLay);
+      return;
+    }
     const camBtn = e.target.closest && e.target.closest('[data-gr-cam]');
     if (camBtn) {
       e.stopPropagation();
@@ -5147,6 +7951,88 @@
     if (bmBtn) {
       e.stopPropagation();
       setBundleMode(bmBtn.dataset.grBundleMode);
+      return;
+    }
+    const dmBtn = e.target.closest && e.target.closest('[data-gr-drag-mode]');
+    if (dmBtn) {
+      e.stopPropagation();
+      setDragMode(dmBtn.dataset.grDragMode);
+      return;
+    }
+    const fzBtn = e.target.closest && e.target.closest('[data-gr-focus-zone]');
+    if (fzBtn) {
+      e.stopPropagation();
+      setFocusZone(fzBtn.dataset.grFocusZone);
+      return;
+    }
+    const orbBtn = e.target.closest && e.target.closest('[data-gr-orbit]');
+    if (orbBtn) {
+      e.stopPropagation();
+      const act = orbBtn.dataset.grOrbit;
+      if (act === 'left') stepOrbit(-0.24, 0);
+      else if (act === 'right') stepOrbit(0.24, 0);
+      else if (act === 'up') stepOrbit(0, -0.14);
+      else if (act === 'down') stepOrbit(0, 0.14);
+      else if (act === 'spin') toggleAutoSpin();
+      return;
+    }
+    const zmBtn = e.target.closest && e.target.closest('[data-gr-zoom-step]');
+    if (zmBtn) {
+      e.stopPropagation();
+      const dir = +zmBtn.dataset.grZoomStep;
+      const factor = dir > 0 ? 1.22 : (1 / 1.22);
+      zoomAroundPoint((cam.targetZoom || 1) * factor, (tensor.W || 800) * 0.5, (tensor.H || 600) * 0.5);
+      return;
+    }
+    const altZmBtn = e.target.closest && e.target.closest('[data-gr-alt-zoom]');
+    if (altZmBtn) {
+      e.stopPropagation();
+      const actZ = altZmBtn.dataset.grAltZoom;
+      if (actZ === 'reset') {
+        alt.cam.zoom = 1;
+        alt.cam.vx = 0;
+        alt.cam.vy = 0;
+        syncAltCam();
+      } else {
+        const dir = +actZ;
+        const factor = dir > 0 ? 1.25 : (1 / 1.25);
+        zoomAltAround((alt.cam.zoom || 1) * factor, 0.5, 0.5);
+      }
+      return;
+    }
+    const mobGapBtn = e.target.closest && e.target.closest('[data-gr-mob-gap]');
+    if (mobGapBtn) {
+      e.stopPropagation();
+      state.mobGapOnly = mobGapBtn.dataset.grMobGap === '1';
+      syncMobDensityBar();
+      if (state.preset === 'cover' && tensor.lay) {
+        drawTensorFrame(performance.now());
+      }
+      return;
+    }
+    const mobExpBtn = e.target.closest && e.target.closest('[data-gr-mob-exp]');
+    if (mobExpBtn) {
+      e.stopPropagation();
+      state.mobExpand = !state.mobExpand;
+      rerenderGraph(false);
+      return;
+    }
+    const vtOrgBtn = e.target.closest && e.target.closest('[data-gr-vt-org]');
+    if (vtOrgBtn) {
+      e.stopPropagation();
+      const g = ensureGraph();
+      const code = vtOrgBtn.dataset.grVtOrg;
+      const grp = vtVariantGroups(g).find(x => x.code === code);
+      if (grp && grp.vars.length) {
+        const nextVi = code === 'EPOST' ? (g.byId.get(c.baseId) ?? grp.vars[0]) : grp.vars[0];
+        switchVariantTarget(nextVi);
+      }
+      return;
+    }
+    const vtStepBtn = e.target.closest && e.target.closest('[data-gr-vt-step]');
+    if (vtStepBtn) {
+      e.stopPropagation();
+      if (vtStepBtn.dataset.grVtStep !== '') switchVariantTarget(+vtStepBtn.dataset.grVtStep);
       return;
     }
 
@@ -5297,10 +8183,10 @@
           cam.targetPanX = 0;
           cam.targetPanY = 0;
           cam.bundleMode = 'bundle';
-          cam.targetBeta = 0.80;
+          cam.targetBeta = 0.82;
           if ((document.documentElement.dataset.motion || 'on') === 'off') {
             cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
-            cam.zoom = 1; cam.panX = 0; cam.panY = 0; cam.beta = 0.80;
+            cam.zoom = 1; cam.panX = 0; cam.panY = 0; cam.beta = 0.82;
           }
         }
         initPresetState(state.preset, c, false);
@@ -5366,6 +8252,24 @@
       App.select('n:' + ensureGraph().N[ni].id, { animate: true, focus: false });
       rerenderGraph(false);
       restoreGraphNodeFocus(ni);
+    }
+  });
+
+  document.addEventListener('change', e => {
+    if (App.state.tab !== 'graph') return;
+    const sel = e.target.closest && e.target.closest('[data-gr-vt-sel]');
+    if (!sel) return;
+    const g = ensureGraph();
+    const c = App.ctx();
+    if (sel.dataset.grVtSel === 'org') {
+      const code = sel.value;
+      const grp = vtVariantGroups(g).find(x => x.code === code);
+      if (grp && grp.vars.length) {
+        const nextVi = code === 'EPOST' ? (g.byId.get(c.baseId) ?? grp.vars[0]) : grp.vars[0];
+        switchVariantTarget(nextVi);
+      }
+    } else if (sel.dataset.grVtSel === 'var') {
+      switchVariantTarget(+sel.value);
     }
   });
 
@@ -5503,8 +8407,14 @@
     }
   });
 
+  let lastPortraitFlag = null;
   App.on('resize', () => {
     if (App.state.tab !== 'graph' || !lastCenterEl) return;
+    const pFlag = isPortraitGraph();
+    if (lastPortraitFlag !== pFlag) {
+      lastPortraitFlag = pFlag;
+      if (lastLeftEl) renderLeftZone(lastLeftEl);
+    }
     if (state.preset !== 'cover') { rerenderGraph(false); return; }
     clearTimeout(tensor.resizeT);
     tensor.resizeT = setTimeout(() => { if (App.state.tab === 'graph') rerenderGraph(false); }, 120);

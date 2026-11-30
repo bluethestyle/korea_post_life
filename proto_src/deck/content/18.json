@@ -16,23 +16,23 @@
    ],
    "build": 1,
    "img": "tab_graph",
-   "alt": "실제 분석 화면의 관계 그래프 탭에서 탐색 필터와 타사만 보유한 보장을 발굴하는 모습",
+   "alt": "실제 분석 화면의 3D 곡면 궤도·교집합 성좌 관계 그래프 탭에서 탐색 필터와 타사만 보유한 보장을 발굴하는 모습",
    "caption": "관계 그래프 ({{fact:graph_counts.nodes}}개 점·{{fact:graph_counts.edges}}개 선)",
    "zones": [
     {
      "n": "A",
-     "x": 0.02,
-     "y": 0.2,
-     "w": 0.18,
-     "h": 0.35,
+     "x": 0.020,
+     "y": 0.196,
+     "w": 0.180,
+     "h": 0.372,
      "label": "탐색·필터"
     },
     {
      "n": "B",
-     "x": 0.48,
-     "y": 0.5,
-     "w": 0.18,
-     "h": 0.18,
+     "x": 0.448,
+     "y": 0.454,
+     "w": 0.146,
+     "h": 0.302,
      "label": "타사만 보유 발굴",
      "chip": "above"
     }
@@ -63,5 +63,5 @@
   "표준담보 연결"
  ],
  "source": "",
- "notes": "앞에서 본 온톨로지 원리가 실제 분석 화면의 [관계 그래프] 탭에 구현된 모습입니다. 화면에는 {{fact:graph_counts.nodes}}개 항목과 {{fact:graph_counts.edges}}개 연결선이 올라가 있어, 왼쪽 탐색·필터(A)로 보장 분야나 회사별 연결을 좁혀 보고, 타사만 보유한 담보(B)도 시각적으로 발굴할 수 있습니다. 이를 통해 세 가지 실무 효과를 얻습니다. 첫째, 3개사의 {{fact:benefit_count_site}}건 보장을 {{fact:standard_coverage_in_use}}개 표준담보로 통합해 공통 담보 {{fact:common_coverage_pairs}}건을 한 줄로 비교합니다. 둘째, 통합·포함 특약으로 보장되는 {{fact:relation_covered_pairs.pairs}}건과 영업 인사이트 {{fact:sales_insight_by_category_display.관련 담보}}건을 놓치지 않습니다. 셋째, 새 보험사가 추가되어도 기존 회사들과 1:1로 다시 대조할 필요 없이 표준담보 사전에 한 번만 연결하면 바로 다자 비교에 합류합니다. 현재 통합 시트에는 {{len:mapping_status_by_org}}개사 연결이 완료되어 있습니다."
+ "notes": "앞에서 본 온톨로지 원리가 실제 분석 화면의 [관계 그래프] 탭에 구현된 모습입니다. 화면에는 {{fact:graph_counts.nodes}}개 항목과 {{fact:graph_counts.edges}}개 연결선이 회사·종형 궤도, 보유 교집합 담보 성좌, 특약·급부 계보 아크의 3층 곡면 입체 구조와 광섬유 번들로 올라가 있어, 왼쪽 탐색·필터(A)와 시점 전환으로 보장 분야나 회사별 연결을 좁혀 보고, 타사만 보유한 교집합 담보 성좌(B)도 시각적으로 즉시 발굴할 수 있습니다. 이를 통해 세 가지 실무 효과를 얻습니다. 첫째, 3개사의 {{fact:benefit_count_site}}건 보장을 {{fact:standard_coverage_in_use}}개 표준담보로 통합해 공통 담보 {{fact:common_coverage_pairs}}건을 한 줄로 비교합니다. 둘째, 통합·포함 특약으로 보장되는 {{fact:relation_covered_pairs.pairs}}건과 영업 인사이트 {{fact:sales_insight_by_category_display.관련 담보}}건을 놓치지 않습니다. 셋째, 새 보험사가 추가되어도 기존 회사들과 1:1로 다시 대조할 필요 없이 표준담보 사전에 한 번만 연결하면 바로 다자 비교에 합류합니다. 현재 통합 시트에는 {{len:mapping_status_by_org}}개사 연결이 완료되어 있습니다."
 }

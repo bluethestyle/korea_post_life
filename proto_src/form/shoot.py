@@ -205,6 +205,7 @@ def cut_gate(page: Page) -> Image.Image:
 def cut_cover(page: Page) -> Image.Image:
     """암 수술비를 선택했을 때의 회사별 조건 표(상세 패널)."""
     box_of(page, ".ev-sec", what="회사별 조건 영역")
+    page.evaluate("() => document.querySelectorAll('.cv-ct-w').forEach(el => { el.style.overflow = 'visible'; })")
     t = box_of(page, "table.cv-ct", scroll=False, what="회사별 조건 표")
     return grab(page, {"x": t["x"] - 4, "y": t["y"] - 2, "width": t["width"] + 6, "height": t["height"] + 3})
 

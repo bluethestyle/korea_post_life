@@ -18,5 +18,5 @@
  "points": [],
  "terms": [],
  "source": "",
- "notes": "세 번째 애니메이션은 의사결정 모델의 질문 설계가 실제로 어떻게 결과를 바꿨는지 보여 줍니다. 처음에는 면책 조건 유무를 예·아니오로 물었으나 정상 값도 {{fact:true_false_probability_range.low|f2}}~{{fact:true_false_probability_range.high|f2}} 구간에 머물러 오류 값과 겹쳤습니다. 질문을 '{{fact:symmetric_choice_item.choices.0}}'과 '{{fact:symmetric_choice_item.choices.1}}'의 대칭 양자택일로 바꾸자, 정상 값은 {{fact:symmetric_choice_probability.correct_min|f2}} 이상, 모의 오류 값은 {{fact:symmetric_choice_probability.flipped_max|f2}} 이하로 선명하게 갈렸습니다. 다만 모든 문항을 행 단위로 합쳐 보면 겹치는 구간이 남아, 자동 확정과 재추출 사이 구간은 반드시 담당자 검수를 거치도록 설계했습니다. (참고: 기존에 제작된 시연 애니메이션 원본을 그대로 수록하여 영상 내부 자막에는 이전 명칭이 보이나, 본 발표 자료의 '의사결정 모델'과 동일한 기술입니다.)"
+ "notes": "세 번째 애니메이션은 의사결정 모델의 질문 설계가 실제로 어떻게 결과를 바꿨는지 보여 줍니다. 처음에는 면책 조건 유무를 예·아니오로 물었으나 정상 값도 {{fact:true_false_probability_range.low|f2}}~{{fact:true_false_probability_range.high|f2}} 구간에 머물러 오류 값과 겹쳤습니다. 질문을 '{{fact:symmetric_choice_item.choices.0}}'과 '{{fact:symmetric_choice_item.choices.1}}'의 대칭 양자택일로 바꾸자, 정상 값은 {{fact:symmetric_choice_probability.correct_min|f2}} 이상, 모의 오류 값은 {{fact:symmetric_choice_probability.flipped_max|f2}} 이하로 선명하게 갈렸습니다. 다만 모든 문항을 행 단위로 합쳐 보면 겹치는 구간이 남아, 자동 확정과 재추출 사이 구간은 반드시 담당자 검수를 거치도록 설계했습니다."
 }

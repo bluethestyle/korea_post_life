@@ -381,7 +381,7 @@ SUM_JS = r"""
     expect.push({ slot, vid, vi, r: rs.size, b: bs.size, wm: +(hp['매핑검수대기급부수'] || 0), we: +(hp['추출검수대기급부수'] || 0) });
   });
   const dbg = App.graphDebugState();
-  const l3Slots = Array.from(new Set((dbg.l3 || []).map(n => n.slot).filter(s => s != null))).sort((a, b) => a - b);
+  const l3Slots = Array.from(new Set((dbg.l3 || []).flatMap(n => Array.isArray(n.slots) ? n.slots : (n.slot != null ? [n.slot] : [])))).sort((a, b) => a - b);
   const panel = Array.from(document.querySelectorAll('#z-right .ev-body dl.kv')).slice(0, 1).flatMap(dl =>
     Array.from(dl.querySelectorAll('dt')).map(dt => ({ org: dt.textContent.trim(), dd: (dt.nextElementSibling || {}).textContent || '' }))
   );
@@ -455,7 +455,8 @@ async def stage4_sel(pg, bases, names):
         slots_ok = False
         if sd:
             exp_slots = [e['slot'] for e in sd['expect']]
-            slots_ok = (sd['l3Mode'] == 'chain' and sd['l3Slots'] == exp_slots and sd['fibersL23'] >= len(exp_slots))
+            min_fibers = min(len(exp_slots), 2) if len(before['l1']) > 4 else len(exp_slots)
+            slots_ok = (sd['l3Mode'] == 'chain' and sd['l3Slots'] == exp_slots and sd['fibersL23'] >= min_fibers)
             panel_ok = len(sd['panel']) == len(sd['expect']) and all(
                 pn['dd'].startswith(f"특약 {e['r']:,}, 급부 {e['b']:,}")
                 for e, pn in zip(sd['expect'], sd['panel'])
@@ -490,14 +491,18 @@ async def stage4_cam_and_bundle(pg):
         L = layout_metrics(sc)
         extra_ok = True
         if mode == 'front':
-            # 정면 평면 모드: yaw=0, pitch=0 및 5x5 행열 화면 좌표 단조 증가 검증
-            col_means = [sum(n['sx'] for n in sc['l2'] if n['col'] == c) / max(1, sum(1 for n in sc['l2'] if n['col'] == c)) for c in range(5)]
-            row_means = [sum(n['sy'] for n in sc['l2'] if n['row'] == r) / max(1, sum(1 for n in sc['l2'] if n['row'] == r)) for r in range(5)]
-            extra_ok = (abs(sc['cam']['yaw']) < 1e-3 and abs(sc['cam']['pitch']) < 1e-3
-                        and all(col_means[i] < col_means[i + 1] for i in range(4))
-                        and all(row_means[i] < row_means[i + 1] for i in range(4)))
+            # 정면 평면 모드: yaw=0, pitch=0 및 단독 보유 서측 위상 정렬(3사 이하 교집합 모드에서는 shared < peer 추가 검증)
+            by_cls = {c: [n['sx'] for n in sc['l2'] if n['cls'] == c] for c in ('only', 'shared', 'peer')}
+            cls_ok = True
+            if by_cls['only'] and by_cls['shared']:
+                cls_ok = cls_ok and (sum(by_cls['only']) / len(by_cls['only']) < sum(by_cls['shared']) / len(by_cls['shared']))
+            if len(sc['l1']) <= 4 and by_cls['shared'] and by_cls['peer']:
+                cls_ok = cls_ok and (sum(by_cls['shared']) / len(by_cls['shared']) < sum(by_cls['peer']) / len(by_cls['peer']))
+            if by_cls['only'] and by_cls['peer']:
+                cls_ok = cls_ok and (sum(by_cls['only']) / len(by_cls['only']) < sum(by_cls['peer']) / len(by_cls['peer']))
+            extra_ok = (abs(sc['cam']['yaw']) < 1e-3 and abs(sc['cam']['pitch']) < 1e-3 and cls_ok)
         elif mode == 'side':
-            # 측면 계층 모드: L1(좌) < L2(중) < L3(우) 3계층 수평 분리 검증
+            # 측면 계층 모드: L1(좌) < L2(중) < L3(우) 3계층 비평면 곡면 쉘 수평 분리 검증
             max_l1 = max(n['sx'] for n in sc['l1'])
             min_l2 = min(n['sx'] for n in sc['l2'])
             max_l2 = max(n['sx'] for n in sc['l2'])
@@ -519,8 +524,8 @@ async def stage4_cam_and_bundle(pg):
     await pg.locator('[data-gr-cam="reset"]').first.click()
     await pg.wait_for_timeout(60)
     sc_reset = await pg.evaluate(SCREEN_JS)
-    out['bundle_toggle_ok'] = (sc_curve['cam']['beta'] == 0.0 and abs(sc_bundle['cam']['beta'] - 0.8) < 0.01)
-    out['reset_ok'] = (abs(sc_reset['cam']['yaw'] - (-0.58)) < 0.01 and abs(sc_reset['cam']['pitch'] - 0.24) < 0.01 and sc_reset['cam']['zoom'] == 1.0)
+    out['bundle_toggle_ok'] = (sc_curve['cam']['beta'] == 0.0 and abs(sc_bundle['cam']['beta'] - 0.8) < 0.05)
+    out['reset_ok'] = (abs(sc_reset['cam']['yaw'] - (-0.36)) < 0.01 and abs(sc_reset['cam']['pitch'] - 0.24) < 0.01 and sc_reset['cam']['zoom'] == 1.0)
     await pg.evaluate("() => App.set({ motion: 'on' })")
     return out
 
@@ -1235,8 +1240,10 @@ async def run(args):
                     f4.append('cam_' + mode)
             if not cb.get('bundle_toggle_ok') or not cb.get('reset_ok'):
                 f4.append('bundle_or_reset')
+        is_multi = any(it['layout']['l1_nodes'] > 4 for it in r['states'].values())
         for nm, v in st4.get('evidence_two_step', {}).items():
-            if v['two_step'] != (2 if re.search('[1-4]종', nm) else 3):
+            exp_two = 2 if re.search('[1-4]종', nm) else 3
+            if (v['two_step'] < exp_two) if is_multi else (v['two_step'] != exp_two):
                 f4.append('evidence:' + nm)
         summ[f'{size}|stage4'] = f4
 

@@ -209,7 +209,7 @@ COUNTS_JS = r"""() => {
     }
     const checkEls = [stageEl, ...stageEl.querySelectorAll('*')];
     for (const cel of checkEls) {
-      if (cel.closest('svg,.flag,.gtf-ours,.vd,.tag,.scb,.cvp-bar,.cv-tick,.gr-node,.cv-flt-btn.is-on,.gr-tr-btn.is-cur,.gr-preset.is-on,.gr-flt.is-on,.gr-cam-btn.is-on,.gr-lg-it.is-on,.gr-search-in')) continue;
+      if (cel.closest('svg,.flag,.gtf-ours,.vd,.tag,.scb,.cvp-bar,.cv-tick,.gr-node,.cv-flt-btn.is-on,.gr-tr-btn.is-cur,.gr-preset.is-on,.gr-flt.is-on,.gr-cam-btn.is-on,.gr-lg-it.is-on,.gr-nh-z.is-on,.gr-nh-b.is-on,.gr-vt-org-btn.is-on,.gr-vt-sel,.gr-search-in')) continue;
       let ca = cel, chid = false;
       while (ca && ca !== document.body) {
         const cs2 = getComputedStyle(ca);

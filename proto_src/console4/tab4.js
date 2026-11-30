@@ -307,6 +307,29 @@ function stackedShapeHTML(rm, w, maxH, minH) {
   };
 }
 
+function horizShapeHTML(rm) {
+  if (rm.stackN <= 0 && rm.oursHas) {
+    return `<span class="cvh-track is-only"><span class="cvs-dia-w"><i class="cvs-dia" style="width:10px;height:10px"></i></span></span>`;
+  }
+  if (rm.stackN <= 0 && !rm.oursHas) {
+    return `<span class="cvh-track"><span class="cvs-box is-empty" style="width:18%"></span></span>`;
+  }
+  const pctTot = Math.max(18, Math.min(100, Math.round((rm.stackN / Math.max(1, rm.totPeerOrgs)) * 100)));
+  if (rm.miss === rm.stackN) {
+    return `<span class="cvh-track"><span class="cvs-box is-miss" style="width:${pctTot}%"></span></span>`;
+  }
+  const layers = [
+    { v: rm.better, cls: 's-gold' },
+    { v: rm.same + rm.diff, cls: 's-neutral' },
+    { v: rm.worse, cls: 's-worse' },
+    { v: rm.wait, cls: 's-hatch' },
+    { v: rm.miss, cls: 's-miss' },
+  ].filter(l => l.v > 0);
+  const totV = layers.reduce((a, l) => a + l.v, 0) || 1;
+  const segs = layers.map(l => `<i class="cvs-seg ${l.cls}" style="width:${Math.max(8, Math.round((l.v / totV) * 100))}%;height:100%"></i>`).join('');
+  return `<span class="cvh-track"><span class="cvs-box is-stack is-horiz${rm.oursHas ? '' : ' no-ours'}" style="width:${pctTot}%">${segs}</span></span>`;
+}
+
 function defaultStepFor(m, B, c) {
   let bestStep = STEPS[0], bestPairSum = -1, bestCovCnt = -1;
   STEPS.forEach(stNm => {
@@ -502,6 +525,56 @@ function syncCoverAimHot(aimEl) {
 function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, hostEl) {
   const stRows = m.rows.filter(r => r.type === curStep);
   const domOrder = domainOrderOf(c);
+  const isPortraitPhone = innerWidth < 720 && innerHeight > innerWidth;
+
+  if (isPortraitPhone) {
+    const rawGroups = buildDomainGroups(stRows, domOrder);
+    let slotSeq = 0;
+    const groupsHTML = rawGroups.map(grp => {
+      const slotsHTML = grp.items.map(r => {
+        const idxInPage = slotSeq++;
+        const rm = rowStackMetrics(r, m, B, c, totPeerOrgs);
+        const passFilter = matchesCoverFilter(rm);
+        const hasFlag = r.pts.some(p => p['원문대조'] && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o))));
+        const pk = `s:${r.sid}`;
+        const fullNm = stdN(r.sid);
+        const ownDesc = pillarSubText(rm, rawPeerOrgs);
+        const tipChips = slotTipChips(r, rm, B, c, rawPeerOrgs);
+        const tipChipsAttr = tipChips.length ? ` data-tip-chips="${esc(JSON.stringify(tipChips))}"` : '';
+        const aria = `${fullNm} (${grp.dom}, ${curStep}, ${ownDesc})`;
+        const isNoData = !rm.oursHas && rm.stackN <= 0;
+        const layerVec = `${rm.better},${rm.same + rm.diff},${rm.worse},${rm.wait},${rm.miss}`;
+        return `<button type="button" class="cvp-slot is-mob-row${rm.oursHas ? '' : ' is-miss'}${passFilter ? '' : ' is-filtered-out'}" style="--pd:${Math.min(260, idxInPage * 9)}ms" data-layers="${layerVec}" data-pick="${esc(pk)}" data-sid="${esc(r.sid)}" data-toggle="1" data-aim="rect"${isNoData ? ' data-nodata="1" aria-disabled="true"' : ''} data-tip-title="${esc(fullNm)}" data-tip-sub="${esc(`${grp.dom} / ${ownDesc}`)}"${tipChipsAttr} aria-pressed="false" aria-label="${esc(aria)}">
+          <span class="cvh-nm-wrap">${hasFlag ? '<i class="cvh-flg" aria-hidden="true"></i>' : ''}<span class="cvp-lbl">${esc(fullNm)}</span></span>
+          <span class="cvh-bar-col"><span class="cvp-bar" data-link-pt="1" data-aim-box="1">${horizShapeHTML(rm)}</span><span class="cvh-sub">${esc(ownDesc)}</span></span>
+        </button>`;
+      }).join('');
+      return `<div class="cv-dom-grp is-mob-grp">
+        <div class="cv-dom-brk is-mob-hd"><span class="db-nm">${esc(grp.dom)}</span><span class="db-cnt num">${fmt(grp.items.length)}</span></div>
+        <div class="cv-dom-slots is-mob-list">${slotsHTML}</div>
+      </div>`;
+    }).join('');
+
+    const stageOursCnt = stRows.filter(r => has(r.cells[0])).length;
+    const stageFilteredCnt = activeFilters.size
+      ? stRows.filter(r => matchesCoverFilter(rowStackMetrics(r, m, B, c, totPeerOrgs))).length
+      : stRows.length;
+    const subInfo = activeFilters.size
+      ? t('cvFltPassTpl', { n: fmt(stageFilteredCnt), tot: fmt(stRows.length) })
+      : t('cvOursHoldTpl', { n: fmt(stageOursCnt), tot: fmt(stRows.length) });
+
+    return `<div class="cv-zoom-head">
+        <div class="cv-zh-l">
+          <span class="cv-zh-step">${esc(t('cvStepDetailTpl', { step: curStep }))}</span>
+          <span class="cv-zh-sub num">${esc(subInfo)}</span>
+        </div>
+      </div>
+      <div class="cv-plot-wrap is-mob-wrap" id="cv-plot-area">
+        <div class="ax-hairline" id="cv-hairline" hidden aria-hidden="true"></div>
+        <div class="cv-dom-row is-mob-doms" id="cv-zoom-axis">${groupsHTML}</div>
+      </div>`;
+  }
+
   const lay = measureZoomLayout(hostEl, stRows, domOrder);
   const pCount = lay.pages.length;
   const safePage = Math.max(0, Math.min(pCount - 1, pageIdx || 0));
@@ -662,7 +735,7 @@ function animateZoomBarsFromTicks(stageEl, baseDelayMs = 0, prePlotRect = null, 
 }
 
 function scrollSelectedBarIntoCenter() {
-  if (App.state.tab !== 'cover' || innerWidth < 1000) return;
+  if (App.state.tab !== 'cover' || (App.isSheetMode ? App.isSheetMode() : innerWidth < 1000)) return;
   const zc = document.getElementById('z-center');
   if (!zc) return;
   if (!zc._cvUserScrollBound) {

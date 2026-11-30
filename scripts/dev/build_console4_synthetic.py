@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "proto_src" / "console4"
 NOTICE = "가상 자료(화면 배치 시험용, 실제 회사 자료 아님)"
-DATA_FILES = ["sales.json", "combo.json", "gate.json", "cover.json", "d.json", "tab3.js", "tab4.js"]
+DATA_FILES = ["sales.json", "combo.json", "gate.json", "cover.json", "d.json", "graph.json", "tab3.js", "tab4.js"]
 WORK_MARK = ".console4_synthetic_work"   # 이 명령이 만든 작업 폴더의 표식. 표식이 없는 폴더는 지우지 않는다
 
 
@@ -105,6 +105,8 @@ def main() -> int:
         (work / WORK_MARK).write_text("scripts/dev/build_console4_synthetic.py 가 만든 작업 폴더\n", encoding="utf-8")
         run("화면 자료", [py, str(ROOT / "scripts/export_app_data.py"), "--snapshot", str(args.synthetic), "--out", str(work),
                         "--orgs", "all"])   # 가상 사본은 모든 회사를 싣는다(config.SITE_ORGS 로 거르지 않는다)
+        run("관계망 자료", [py, str(ROOT / "proto_src/graph/build_data.py"), str(work / "graph.json"), "--snapshot", str(args.synthetic),
+                          "--orgs", "all"])
         args.out.parent.mkdir(parents=True, exist_ok=True)
         run("합치기", [py, str(SRC / "build.py"), str(args.out), "--src", str(work), "--banner", NOTICE])
         sizes = {n: (work / n).stat().st_size for n in DATA_FILES}

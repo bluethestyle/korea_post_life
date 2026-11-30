@@ -239,92 +239,81 @@
     return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false">${els.join('')}</svg>`;
   }
 
-  // 5. 3계층 프리즘 허브와 곡선 번들로 구성한 축소 시냅스 다이어그램
+  // 5. 궤도 아스트롤라베와 교집합 성좌, 실크 광섬유 번들로 구성한 축소 시냅스 다이어그램
   function graphNodesSVG(maxW) {
     const H = 124;
     const W = Math.max(132, Math.min(216, maxW || 196));
     const sx = W / 200;
     const fx = v => (v * sx).toFixed(1);
 
-    const x1 = 22 * sx, x2 = 100 * sx, x3 = 178 * sx;
-    const l1 = [
-      { x: x1, y: 40, dot: 'var(--gold-line)' },
-      { x: x1, y: 86, dot: 'var(--red)' },
-    ];
-    const l2 = [
-      { x: x2, y: 24, rx: 8.2 * sx, ry: 4.0, hh: 6.4, top: 'var(--gold)', left: 'var(--gold)', right: 'var(--gold-map)', edge: 'var(--gold-line)', hi: 'var(--gold-edge)' },
-      { x: x2, y: 60, rx: 9.2 * sx, ry: 4.5, hh: 7.4, top: 'var(--fog-1)', left: 'var(--worse)', right: 'var(--neutral-pil)', edge: 'var(--ink-0)', hi: 'var(--top-line)' },
-      { x: x2, y: 96, rx: 8.2 * sx, ry: 4.0, hh: 6.4, top: 'var(--red-hi)', left: 'var(--red)', right: 'var(--red-deep)', edge: 'var(--red)', hi: 'var(--top-line)' },
-    ];
-    const l3 = [
-      { x: x3, y: 42, dot: 'var(--gold-line)' },
-      { x: x3, y: 86, dot: 'var(--red)' },
-    ];
+    const cx = 98 * sx, cy = 62;
+    const rx1 = 44 * sx, ry1 = 36;
+    const rx2 = 25 * sx, ry2 = 20;
 
-    const stems = [x1, x2, x3].map((x, idx) => {
-      const topY = idx === 1 ? 12 : 30;
-      return `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${H}" stroke="var(--line-2)" stroke-width="1" stroke-dasharray="2 2"/>`
-        + `<line x1="${x.toFixed(1)}" y1="${H}" x2="${x.toFixed(1)}" y2="${H + 8}" stroke="var(--axis)" stroke-width="1"/>`;
-    }).join('');
+    // 3중 곡면 궤도 아크(L1 좌측 자오선, 중앙 교집합 아스트롤라베 타원, L3 우측 계보 아크)
+    const orbits = `<ellipse cx="${cx.toFixed(1)}" cy="${cy}" rx="${rx1.toFixed(1)}" ry="${ry1}" fill="none" stroke="var(--line-2)" stroke-width="0.9" stroke-dasharray="2.5 2.5"/>`
+      + `<ellipse cx="${cx.toFixed(1)}" cy="${cy}" rx="${rx2.toFixed(1)}" ry="${ry2}" fill="var(--gold-soft)" fill-opacity="0.32" stroke="var(--line-2)" stroke-width="1"/>`
+      + `<path d="M${fx(26)} 22 Q${fx(10)} 62 ${fx(26)} 102" fill="none" stroke="var(--line-2)" stroke-width="1"/>`
+      + `<path d="M${fx(172)} 22 Q${fx(188)} 62 ${fx(172)} 102" fill="none" stroke="var(--line-2)" stroke-width="1"/>`
+      + `<line x1="${fx(18)}" y1="${H}" x2="${fx(18)}" y2="${H + 8}" stroke="var(--axis)" stroke-width="1"/>`
+      + `<line x1="${cx.toFixed(1)}" y1="${H}" x2="${cx.toFixed(1)}" y2="${H + 8}" stroke="var(--axis)" stroke-width="1"/>`
+      + `<line x1="${fx(180)}" y1="${H}" x2="${fx(180)}" y2="${H + 8}" stroke="var(--axis)" stroke-width="1"/>`;
 
-    const curve = (a, b, stroke, sw, op) => {
-      const dx = (b.x - a.x) * 0.48;
-      const c1x = (a.x + dx).toFixed(1), c2x = (b.x - dx).toFixed(1);
-      return `<path class="hm-syn-fiber" d="M${a.x.toFixed(1)} ${a.y} C${c1x} ${a.y} ${c2x} ${b.y} ${b.x.toFixed(1)} ${b.y}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${op ? ` opacity="${op}"` : ''}/>`;
+    const pOurs = { x: 18 * sx, y: 62 };
+    const pPeerA = { x: 132 * sx, y: 26 };
+    const pPeerB = { x: 132 * sx, y: 98 };
+
+    const cOnly = { x: 58 * sx, y: 62 };
+    const cShared = { x: 98 * sx, y: 58 };
+    const cMiss = { x: 134 * sx, y: 62 };
+
+    const hTop = { x: 180 * sx, y: 38 };
+    const hBot = { x: 180 * sx, y: 86 };
+
+    const silk = (a, b, bendY, stroke, sw, op) => {
+      const mx = ((a.x + b.x) * 0.5).toFixed(1);
+      const my = ((a.y + b.y) * 0.5 + bendY).toFixed(1);
+      return `<path class="hm-syn-fiber" d="M${a.x.toFixed(1)} ${a.y.toFixed(1)} Q${mx} ${my} ${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${op ? ` opacity="${op}"` : ''}/>`;
     };
 
     const fibers = [
-      // 배경 교차 번들
-      curve(l1[0], l2[2], 'var(--line-2)', 0.9, 0.7),
-      curve(l1[1], l2[0], 'var(--line-2)', 0.9, 0.7),
-      curve(l2[0], l3[1], 'var(--line-2)', 0.9, 0.7),
-      curve(l2[2], l3[0], 'var(--line-2)', 0.9, 0.7),
-      // 주 경로 번들(L1 -> L2)
-      curve(l1[0], l2[0], 'var(--gold-line)', 1.5, 0.92),
-      curve(l1[0], l2[1], 'var(--ink-1)', 1.2, 0.74),
-      curve(l1[1], l2[1], 'var(--ink-1)', 1.25, 0.8),
-      curve(l1[1], l2[2], 'var(--red)', 1.45, 0.9),
-      // 주 경로 번들(L2 -> L3)
-      curve(l2[0], l3[0], 'var(--gold-line)', 1.5, 0.92),
-      curve(l2[1], l3[0], 'var(--ink-1)', 1.2, 0.74),
-      curve(l2[1], l3[1], 'var(--ink-1)', 1.25, 0.8),
-      curve(l2[2], l3[1], 'var(--red)', 1.45, 0.9),
+      silk(pOurs, cOnly, -8, 'var(--gold-line)', 1.7, 0.94),
+      silk(pOurs, cShared, -12, 'var(--gold-line)', 1.4, 0.82),
+      silk(pPeerA, cShared, -6, 'var(--ink-1)', 1.25, 0.76),
+      silk(pPeerB, cShared, 8, 'var(--ink-1)', 1.25, 0.76),
+      silk(pPeerA, cMiss, 6, 'var(--red)', 1.4, 0.88),
+      silk(pPeerB, cMiss, -6, 'var(--red)', 1.4, 0.88),
+      silk(cShared, hTop, -10, 'var(--ink-2)', 1.0, 0.66),
+      silk(cMiss, hBot, 10, 'var(--red)', 1.15, 0.78),
+      // 온톨로지 담보 관계 아치
+      `<path class="hm-syn-fiber" d="M${cOnly.x.toFixed(1)} ${cOnly.y} Q${cx.toFixed(1)} 22 ${cMiss.x.toFixed(1)} ${cMiss.y}" fill="none" stroke="var(--ink-0)" stroke-width="1.1" stroke-dasharray="3 2.5" opacity="0.72"/>`,
     ].join('');
 
-    const prism = p => {
-      const cx = p.x, cy = p.y, rx = p.rx, ry = p.ry, hh = p.hh;
-      const topPts = `${cx.toFixed(1)},${(cy - hh - ry).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy - hh).toFixed(1)} ${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${(cx - rx).toFixed(1)},${(cy - hh).toFixed(1)}`;
-      const leftPts = `${(cx - rx).toFixed(1)},${(cy - hh).toFixed(1)} ${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${cx.toFixed(1)},${(cy + hh + ry).toFixed(1)} ${(cx - rx).toFixed(1)},${(cy + hh).toFixed(1)}`;
-      const rightPts = `${cx.toFixed(1)},${(cy - hh + ry).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy - hh).toFixed(1)} ${(cx + rx).toFixed(1)},${(cy + hh).toFixed(1)} ${cx.toFixed(1)},${(cy + hh + ry).toFixed(1)}`;
-      const ridge = `M${(cx - rx).toFixed(1)} ${(cy - hh).toFixed(1)} L${cx.toFixed(1)} ${(cy - hh + ry).toFixed(1)} L${(cx + rx).toFixed(1)} ${(cy - hh).toFixed(1)} M${cx.toFixed(1)} ${(cy - hh + ry).toFixed(1)} L${cx.toFixed(1)} ${(cy + hh + ry).toFixed(1)}`;
-      return `<g class="hm-syn-prism">`
-        + `<polygon points="${leftPts}" fill="${p.left}" stroke="${p.edge}" stroke-width="1" stroke-linejoin="round"/>`
-        + `<polygon points="${rightPts}" fill="${p.right}" stroke="${p.edge}" stroke-width="1" stroke-linejoin="round"/>`
-        + `<polygon points="${topPts}" fill="${p.top}" stroke="${p.edge}" stroke-width="1.1" stroke-linejoin="round"/>`
-        + `<path d="${ridge}" fill="none" stroke="${p.hi}" stroke-width="0.8" stroke-opacity="0.55"/>`
-        + `</g>`;
-    };
+    const diamond = (x, y, r, fill, stroke, sw) =>
+      `<polygon points="${x.toFixed(1)},${(y - r).toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y + r).toFixed(1)} ${(x - r).toFixed(1)},${y.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw || 1.2}"/>`;
 
-    const endNode = (n, isDiamond) => {
-      const r = Math.max(5.2, 6.2 * sx);
-      if (isDiamond) {
-        const pts = `${n.x.toFixed(1)},${(n.y - r).toFixed(1)} ${(n.x + r).toFixed(1)},${n.y} ${n.x.toFixed(1)},${(n.y + r).toFixed(1)} ${(n.x - r).toFixed(1)},${n.y}`;
-        return `<polygon points="${pts}" fill="var(--fog-1)" stroke="var(--ink-0)" stroke-width="1.2"/>`
-          + `<circle cx="${n.x.toFixed(1)}" cy="${n.y}" r="2.2" fill="${n.dot}"/>`;
-      }
-      const s = r * 1.75;
-      return `<rect x="${(n.x - s / 2).toFixed(1)}" y="${(n.y - s / 2).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" fill="var(--fog-1)" stroke="var(--ink-0)" stroke-width="1.2"/>`
-        + `<rect x="${(n.x - 2).toFixed(1)}" y="${(n.y - 2).toFixed(1)}" width="4" height="4" fill="${n.dot}"/>`;
-    };
+    const jewels = [
+      // 당사 종형 엠블럼
+      `<circle cx="${pOurs.x.toFixed(1)}" cy="${pOurs.y}" r="6.4" fill="var(--panel-t)" stroke="var(--gold-line)" stroke-width="1.6"/>`,
+      diamond(pOurs.x, pOurs.y, 3.2, 'var(--red)', 'none', 0),
+      // 타사 종형 엠블럼
+      `<circle cx="${pPeerA.x.toFixed(1)}" cy="${pPeerA.y}" r="4.8" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.3"/>`,
+      `<circle cx="${pPeerA.x.toFixed(1)}" cy="${pPeerA.y}" r="1.8" fill="var(--ink-0)"/>`,
+      `<circle cx="${pPeerB.x.toFixed(1)}" cy="${pPeerB.y}" r="4.8" fill="var(--panel-t)" stroke="var(--slate-solid)" stroke-width="1.3"/>`,
+      `<circle cx="${pPeerB.x.toFixed(1)}" cy="${pPeerB.y}" r="1.8" fill="var(--slate-solid)"/>`,
+      // L2 교집합 성좌 주얼리 노드 3종(단독 골드 / 3사 공통 크라운 / 타사 공백 레드)
+      `<circle cx="${cOnly.x.toFixed(1)}" cy="${cOnly.y}" r="6.5" fill="var(--gold-soft)" stroke="var(--gold-line)" stroke-width="1.2"/>`,
+      diamond(cOnly.x, cOnly.y, 3.8, 'var(--gold)', 'var(--gold-line)', 1.0),
+      `<circle cx="${cShared.x.toFixed(1)}" cy="${cShared.y}" r="7.4" fill="var(--panel-t)" stroke="var(--ink-0)" stroke-width="1.4"/>`,
+      `<circle cx="${cShared.x.toFixed(1)}" cy="${cShared.y}" r="2.8" fill="var(--ink-0)"/>`,
+      `<circle cx="${cMiss.x.toFixed(1)}" cy="${cMiss.y}" r="7.0" fill="var(--panel-t)" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="2.5 2"/>`,
+      diamond(cMiss.x, cMiss.y, 3.8, 'var(--red)', 'var(--top-line)', 0.8),
+      // L3 계보 아크 허브
+      diamond(hTop.x, hTop.y, 4.8, 'var(--panel-t)', 'var(--ink-0)', 1.2),
+      diamond(hBot.x, hBot.y, 4.8, 'var(--panel-t)', 'var(--red)', 1.2),
+    ].join('');
 
-    const slabFloor = `<line x1="${fx(10)}" y1="${H - 4}" x2="${fx(34)}" y2="${H - 4}" stroke="var(--line-2)" stroke-width="1.5"/>`
-      + `<line x1="${fx(84)}" y1="${H - 4}" x2="${fx(116)}" y2="${H - 4}" stroke="var(--ink-2)" stroke-width="1.5"/>`
-      + `<line x1="${fx(166)}" y1="${H - 4}" x2="${fx(190)}" y2="${H - 4}" stroke="var(--line-2)" stroke-width="1.5"/>`;
-
-    const hubs = l2.map(prism).join('');
-    const leftNodes = l1.map(n => endNode(n, false)).join('');
-    const rightNodes = l3.map(n => endNode(n, true)).join('');
-    return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false"><g class="hm-bar-g" style="--pd:240ms">${stems}${slabFloor}${fibers}${hubs}${leftNodes}${rightNodes}</g></svg>`;
+    return `<svg class="hm-svg" width="${W}" height="${H + 8}" viewBox="0 0 ${W} ${H + 8}" aria-hidden="true" focusable="false"><g class="hm-bar-g" style="--pd:240ms">${orbits}${fibers}${jewels}</g></svg>`;
   }
 
   function groupDescHTML(id, base, c) {
@@ -354,7 +343,13 @@
 
   function colBudgets() {
     const vw = window.innerWidth || 1920;
-    if (vw < 1000) {
+    const vh = window.innerHeight || 1080;
+    if (vw < 1000 || vh > vw) {
+      if (vw >= 680 && vh > vw) {
+        const half = Math.max(240, Math.floor((vw - 72) / 2));
+        const full = Math.max(300, vw - 52);
+        return { market: half, gate: half, cover: half, insight: half, graph: full };
+      }
       const w = Math.max(260, vw - 36);
       return { market: w, gate: w, cover: w, insight: w, graph: w };
     }
@@ -364,10 +359,10 @@
     const edgePad = vw >= 1600 ? 22 : 16;
     return {
       market: Math.floor(wrapW * (1.38 / 5.40)) - edgePad,
-      gate: Math.floor(wrapW * (1.00 / 5.40)) - hPad,
-      cover: Math.floor(wrapW * (1.16 / 5.40)) - hPad,
-      insight: Math.floor(wrapW * (0.98 / 5.40)) - hPad,
-      graph: Math.floor(wrapW * (0.88 / 5.40)) - edgePad,
+      gate: Math.floor(wrapW * (0.90 / 5.40)) - hPad,
+      cover: Math.floor(wrapW * (1.50 / 5.40)) - hPad,
+      insight: Math.floor(wrapW * (0.86 / 5.40)) - hPad,
+      graph: Math.floor(wrapW * (0.76 / 5.40)) - edgePad,
     };
   }
 

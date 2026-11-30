@@ -351,7 +351,7 @@
     grKindStd: '표준담보',
     grKindPt: '영업 포인트',
     grKindNews: '동향',
-    grCenterDesc: '담보별 연결 입체 계층과 종형 구성, 시장 동향의 곡선 번들 구조로 상품과 담보, 시장 흐름을 탐색합니다.',
+    grCenterDesc: '담보별 교집합 성좌와 궤도 광섬유 번들, 종형 구성과 시장 동향 구조로 상품과 담보, 시장 흐름을 탐색합니다.',
     grEvTitle: TERM.graph,
     grEvBodyTpl: '노드를 클릭해 상세 속성과 연결 항목을 확인하거나, 엣지를 클릭해 검수 상태와 급부 역할 등 관계 속성을 확인합니다.',
     grLegendTitle: `${TERM.graph} 노드와 엣지 안내`,
@@ -850,7 +850,7 @@
 
     // 관계 그래프(tab6) 문구
     grPresetCover: '담보별 연결',
-    grPresetCoverSub: '회사 종형, 5x5 표준담보 텐서, 특약 계보의 3층 입체 비교',
+    grPresetCoverSub: '회사 종형 궤도, 교집합 담보 성좌, 특약 계보의 3층 입체 비교',
     grPresetVariant: '종형 구성',
     grPresetVariantSub: '종형 하나의 특약, 급부, 표준담보 방사형 곡선 번들',
     grPresetNews: '시장 동향',
@@ -930,8 +930,9 @@
     grGrpAll: '모두 보유',
     grGrpOneTpl: '{org}만 보유',
     grGrpManyTpl: '{orgs} 보유',
+    grGrpPeerManyTpl: '{orgs}만 보유',
     grGrpCntTpl: '담보 {n}개',
-    grGrpCntMissTpl: '담보 {n}개, {miss}',
+    grGrpCntMissTpl: '담보 {n}개 ({miss})',
     grBinOursTpl: '우체국과 타사 {rng}개사 보유',
     grBinPeerAllTpl: '타사 {n}개사 모두 보유',
     grBinPeerTpl: '타사 {rng}개사 보유',
@@ -963,7 +964,7 @@
     grLgRelInc: '담보 관계 포함',
     grLgRelUni: '담보 관계 통합',
     grLgCallNum: '대상 담보 번호(상세 패널 목록의 번호와 동일)',
-    grLgFltOn: '필터 대상 담보(강조 프리즘)',
+    grLgFltOn: '필터 대상 담보(강조 외곽선)',
     grTipMoreTpl: '외 {n}개사',
     grTipGroupHint: '클릭하면 담보 목록',
     grAnchorHeldTpl: '보유 담보 {n}개',
@@ -980,7 +981,7 @@
     grGroupListHeadTpl: '담보 목록 ({n}개)',
     grNotInScene: '현재 기준 종형과 비교 대상 종형이 보유하지 않은 담보입니다',
     grNetAria: `${TERM.graph} 담보별 연결`,
-    grNetEvBody: '표준담보나 회사 종형, 대분류 허브를 클릭하면 3층 광섬유 계보와 타사별 비교 결과를 확인할 수 있습니다.',
+    grNetEvBody: '표준담보나 교집합 성좌, 회사 종형, 대분류 허브를 클릭하면 궤도 광섬유 계보와 타사별 비교 결과를 확인할 수 있습니다.',
     grCopyNetCols: '그룹,담보,보장 대분류,표시,타사별 비교 결과',
     grCopyNetTitle: `${TERM.graph} 담보별 연결`,
     grExpColTpl: '{org} 특약 {r}, 급부 {b}',
@@ -1054,20 +1055,84 @@
     grCamReset: '초기 시점',
     grBundleOn: '광섬유 번들',
     grBundleOff: '개별 곡선',
-    grCamHint: '드래그 회전 / 휠 확대 / 더블클릭 정면 전환',
-    grLayerL1: 'L1 회사 및 종형',
-    grLayerL2: 'L2 5x5 표준담보 텐서',
-    grLayerL3Hub: 'L3 대분류 계보 허브',
+    grLayVenn: '교집합 성좌',
+    grLayConst: '별자리 돔',
+    grLaySpec: '업권 스펙트럼',
+    grSpecAxisLife: '생명보험 편향',
+    grSpecAxisMid: '업권 균형',
+    grSpecAxisNonlife: '손해보험 편향',
+    grCamHint: '커서 위치 휠 확대 / 드래그 조작 / 기관 더블클릭 시 종형 구성',
+    grBarCatLay: '성좌 배치',
+    grBarCatCam: '기준 시점',
+    grBarCatLine: '선 방식',
+    grBarCatDrag: '드래그',
+    grDragOrbit: '회전',
+    grDragPan: '이동',
+    grNavHudAria: '3차원 시점 회전 및 빠른 탐색 제어',
+    grNavSpin: '자동 회전',
+    grNavYawL: '좌측으로 시점 회전',
+    grNavYawR: '우측으로 시점 회전',
+    grNavPitchU: '위쪽 각도로 기울이기',
+    grNavPitchD: '아래쪽 각도로 기울이기',
+    grNavCenter: '시점과 배율 초기화',
+    grNavZoomIn: '확대',
+    grNavZoomOut: '축소',
+    grNavFocusL1: 'L1 기관',
+    grNavFocusL2: 'L2 성좌',
+    grNavFocusL3: 'L3 계보',
+    grWpFlyTip: '화면 밖 항목 / 클릭하면 해당 위치로 시점을 이동합니다',
+    grWpLifeOrbit: '생명보험 궤도',
+    grWpNonlifeOrbit: '손해보험 궤도',
+    grWpL3Arc: 'L3 계보 아크',
+    grL1ClickTip: '클릭: 보유 담보 강조 / 더블클릭: 종형 구성 열기',
+    grVtOrgHead: '기관 및 종형 선택',
+    grVtOrgAria: '조회할 보험사 선택',
+    grVtVarAria: '조회할 상품 종형 선택',
+    grVtPrevVar: '이전 종형',
+    grVtNextVar: '다음 종형',
+    grVtOrgVarCntTpl: '{org} ({n})',
+    grLgFilterBadge: '클릭 필터',
+    grLgRefHead: '기호 및 선 안내',
+    grMobToolsSum: '검색 및 조건 필터',
+    grMobListHead: '보유 그룹별 담보 목록',
+    grMobVtListHead: '종형 보유 담보 목록',
+    grMobMkListHead: '기관별 시장 동향 목록',
+    grMobFocusAll: '전체 담보',
+    grMobFocusGap: '격차 핵심만',
+    grMobExpand: '크게 보기',
+    grMobShrink: '기본 크기',
+    grTouchHint: '한 손가락 회전 / 두 손가락 확대 및 이동',
+    grAltTouchHint: '두 손가락으로 확대 및 이동',
+    grPeerVdNoneTpl: '{org} 보유 ({miss})',
+    grPeerVdOnlyTpl: '{org} 미보유 (우체국 단독)',
+    grPeerVdVsTpl: '{org} 대비 {vd}',
+    grPeerVdSameTpl: '{orgJosa} 동일',
+    grEvHeldOurMissTpl: '보유 ({miss})',
+    grEvMissOurOnly: '미보유 (우체국 단독 보유)',
+    grEvPeerVsTpl: '{org} 대비',
+    grLayerL1: 'L1 회사 및 종형 궤도',
+    grLayerL2: 'L2 교집합 담보 성좌',
+    grLayerL2Const: 'L2 보급률 별자리 돔',
+    grLayerL2Spec: 'L2 업권 편향 스펙트럼',
+    grLayerL3Hub: 'L3 대분류 계보 아크',
     grLayerL3Chain: 'L3 특약 및 급부 계보',
     grHubTitleTpl: '{dom} 계보',
     grHubSubTpl: '특약 {r}, 급부 {b}',
     grHubTip: '클릭하면 이 보장 대분류 필터를 전환합니다',
-    grPrismHead: '3D 프리즘과 계층',
-    grLgPrismGold: '금색 프리즘(단독 보유 / 우위 포함)',
-    grLgPrismRed: '적색 프리즘(타사만 보유 기회)',
-    grLgPrismSlate: '슬레이트 프리즘(공통 보유)',
+    grDomStarCntTpl: '{dom} ({n})',
+    grCoronaRingTpl: '생명보험 {lk}/{ln}, 손해보험 {nk}/{nn} 보유',
+    grSecLifeHubTpl: '생명보험 {n}개사 보유',
+    grSecNonlifeHubTpl: '손해보험 {n}개사 보유',
+    grSecMoreTpl: '{sec} 외 +{n}개사',
+    grSecHubOpenTip: '클릭하면 이 업권의 회사별 특약 계보를 펼치거나 접습니다',
+    grLgCorona: '생명보험(상)과 손해보험(하) 보유율 호',
+    grEvSecSummaryTpl: '{sec} ({n}개사)',
+    grPrismHead: '궤도 계층과 기호',
+    grLgPrismGold: '금색 성좌(단독 보유 / 우위 포함)',
+    grLgPrismRed: '적색 성좌(타사만 보유 기회)',
+    grLgPrismSlate: '슬레이트 성좌(공통 보유)',
     grLgFiber: '광섬유 번들 곡선',
-    grLgL1Node: 'L1 회사 종형 노드',
+    grLgL1Node: 'L1 회사 종형 엠블럼',
     grLgL3Node: 'L3 계보 허브 / 특약과 급부',
     grColDiag: '진단',
     grColSurg: '수술',
@@ -1606,7 +1671,14 @@
   }
   function on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); }
   function emit(ev, ...args) { for (const fn of (listeners[ev] || [])) { try { fn(...args); } catch (e) { console.error(e); } } }
-  const mode = () => (innerWidth >= 1600 ? 'wide' : innerWidth >= 1000 ? 'push' : 'sheet');
+  const isPortrait = () => innerHeight > innerWidth;
+  const isSheetMode = () => innerWidth < 1000 || isPortrait();
+  const isCompactAct = () => innerWidth <= 1139 || isPortrait();
+  const mode = () => (isSheetMode() ? 'sheet' : (innerWidth >= 1600 ? 'wide' : 'push'));
+  function syncOrientAttr() {
+    document.documentElement.dataset.orient = isPortrait() ? 'portrait' : 'landscape';
+  }
+  syncOrientAttr();
   const motionOn = () => st.motion !== 'off';
   const motionRich = () => st.motion === 'on';
   const motionScale = () => (st.motion === 'on' ? 1 : st.motion === 'calm' ? 0.55 : 0);
@@ -3239,7 +3311,7 @@
     const y = overlaySavedY;
     overlaySavedY = null;
     overlayPinY = null;
-    if (y !== null && innerWidth < 1280) {
+    if (y !== null && (innerWidth < 1280 || isSheetMode())) {
       pinWindowScrollTo(y);
     }
   }
@@ -4196,7 +4268,7 @@
     const prev = modalTrigger;
     modalTrigger = null;
     if (restoreFocus && prev && document.contains(prev)) {
-      const focusEl = (innerWidth <= 1139 && prev.closest && prev.closest('#th-act-btns')) ? ($('#act-menu-btn') || prev) : prev;
+      const focusEl = (isCompactAct() && prev.closest && prev.closest('#th-act-btns')) ? ($('#act-menu-btn') || prev) : prev;
       try { focusEl.focus({ preventScroll: true }); } catch (e) { /* */ }
     }
     const { dur, easing } = panelTiming(false);
@@ -4270,7 +4342,7 @@
   function syncActMenu() {
     const wrap = $('#th-act-wrap'), btnEl = $('#act-menu-btn'), box = $('#th-act-btns');
     if (!wrap || !btnEl) return;
-    if (innerWidth > 1139 && wrap.classList.contains('is-open')) {
+    if (!isCompactAct() && wrap.classList.contains('is-open')) {
       actMenuTok++;
       wrap._closingMenu = false;
       if (box && box._actAnim) { box._actAnim.cancel(); box._actAnim = null; }
@@ -4337,13 +4409,13 @@
     overlaySavedY = null;
     overlayPinY = null;
     if (opts.scroll !== false && !opts.preserveScroll && booted) {
-      if (innerWidth >= 1000) {
+      if (!isSheetMode()) {
         ['#z-center', '#z-left', '#ev-body', '#home-panel'].forEach(sel => {
           const el = $(sel);
           if (el) { el.scrollTop = 0; el.scrollLeft = 0; }
         });
       }
-      if (innerWidth < 1280) scrollTo({ top: 0, behavior: 'auto' });
+      if (innerWidth < 1280 || isSheetMode() || innerHeight < 800) scrollTo({ top: 0, behavior: 'auto' });
     }
     emit('tab', id);
   }
@@ -4632,7 +4704,7 @@
     if (prev) {
       prev.setAttribute('aria-expanded', 'false');
       if (restoreFocus) {
-        const focusEl = (innerWidth <= 1139 && prev.closest && prev.closest('#th-act-btns')) ? ($('#act-menu-btn') || prev) : prev;
+        const focusEl = (isCompactAct() && prev.closest && prev.closest('#th-act-btns')) ? ($('#act-menu-btn') || prev) : prev;
         try { focusEl.focus({ preventScroll: true }); } catch (e) { /* */ }
       }
     }
@@ -4701,7 +4773,7 @@
     pop.classList.remove('is-peer');
     pop.classList.add('is-leg');
     pop.innerHTML = `<div class="help-h"><span>${esc(cp(spec.titleKey))}</span><button type="button" class="help-x" data-help-close="1" aria-label="${esc(cp('legendCloseAria'))}"><svg width="11" height="11" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>${spec.htmlFn(ctx())}`;
-    const posEl = (innerWidth <= 1139 && btnEl.closest && btnEl.closest('#th-act-btns')) ? ($('#act-menu-btn') || btnEl) : btnEl;
+    const posEl = (isCompactAct() && btnEl.closest && btnEl.closest('#th-act-btns')) ? ($('#act-menu-btn') || btnEl) : btnEl;
     openHelpPop(pop, posEl);
   }
   function renderPeerPopBody() {
@@ -4772,10 +4844,11 @@
     return boxEl.getBoundingClientRect();
   }
 
-  function showHudTip(el, preRect) {
+  function showHudTip(el, preRect, force) {
     const tip = $('#hud-tip');
     if (!tip || !el || !el.isConnected) return;
-    if (el === tipAnchor && !tip.hidden) return;
+    const isProxy = el.id === 'gr-canvas-proxy';
+    if (!force && !isProxy && el === tipAnchor && !tip.hidden) return;
     const html = buildTipHTML(el);
     if (!html) { hideHudTip(); return; }
     const r = preRect || measureBoxRect(el);
@@ -4834,8 +4907,11 @@
     }
   }
 
-  function setAimTarget(el, preRect) {
-    if (el === curAimEl) return;
+  function setAimTarget(el, preRect, force) {
+    if (el === curAimEl) {
+      if (el && (force || el.id === 'gr-canvas-proxy')) refreshAimReticle(preRect);
+      return;
+    }
     const r = el ? (preRect || measureBoxRect(el)) : null;
     const prev = curAimEl;
     if (prev) prev.classList.remove('is-aim');
@@ -5062,7 +5138,7 @@
     if (gs) return gs;
     const actBtns = el.closest('#th-act-wrap.is-open .th-act-btns');
     if (actBtns) return actBtns;
-    if (innerWidth >= 1000) {
+    if (!isSheetMode()) {
       const cpEl = el.closest('.ev-unselected.is-custom-panel');
       if (cpEl && !cpEl.hidden && cpEl.scrollHeight > cpEl.clientHeight + 1) return cpEl;
     }
@@ -5253,7 +5329,7 @@
     const am = e.target.closest('#act-menu-btn');
     if (am) {
       e.stopPropagation();
-      if (innerWidth > 1139) return;
+      if (!isCompactAct()) return;
       const wrap = $('#th-act-wrap'), box = $('#th-act-btns');
       if (wrap) {
         const opening = !wrap.classList.contains('is-open') || wrap._closingMenu;
@@ -5604,11 +5680,13 @@
     }
 
     let rz = 0, lastMode = mode();
-    addEventListener('resize', () => {
+    const handleViewportResize = () => {
+      syncOrientAttr();
       syncActMenu();
       syncRtabsCue(false);
       clearTimeout(rz);
       rz = setTimeout(() => {
+        syncOrientAttr();
         const m = mode();
         if (m !== lastMode) {
           if (m !== 'sheet') hideEv();
@@ -5620,7 +5698,9 @@
         closeHelp(false); hideAimReticle(); hideHudTip();
         syncRtabsCue(true); sheetPad(); placeGuides(); updateSelLink(false); syncRightScrollCue(); syncZcScrollCue(); emit('resize', m);
       }, 80);
-    });
+    };
+    addEventListener('resize', handleViewportResize);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', handleViewportResize);
 
     booted = true;
     try { history.replaceState({ c4: 1 }, '', encodeHash()); } catch (e) { /* */ }
@@ -5635,7 +5715,7 @@
     label, rowLabel, addLabels, short: v => (COPY.shortLabel && (COPY.shortLabel[v] || COPY.shortLabel[label(v)])) || label(v), TERM, isGateOnlyRole,
     get state() { return { ...st, peerPick: st.peerPick.slice(), grp: { ...st.grp }, sel: { ...st.sel }, sub: { ...st.sub } }; },
     set, setGroup, on, ctx: () => ctx(), registerTab, go, select, unselect, stepUp, returnToHome, reveal, scrollInZone, panelTiming,
-    openModal, closeModal, updateSelLink, syncZcScrollCue, flipElement, countUp,
+    openModal, closeModal, updateSelLink, syncZcScrollCue, flipElement, countUp, mode, isPortrait, isSheetMode,
     syncPath: () => syncHeaderAndPath(ctx()),
     aim: { set: setAimTarget, hide: hideAimReticle, showTip: showHudTip, hideTip: hideHudTip },
     ev: { show: showEv, open: openEv, close: () => unselect(), def: () => showUnselectedEv(), legend: legendHTML },
