@@ -103,7 +103,7 @@
 @keyframes mkArcDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 /* 해상도별 치수: 1600px, 1280px, 380px 모두 안쪽 가로 스크롤 0 */
-@media (orientation:landscape) and (max-width:1599px) and (min-width:1281px){
+@media (min-aspect-ratio:1/1) and (max-width:1599px) and (min-width:1281px){
   .mk-thead,.mk-trow{grid-template-columns:128px minmax(0,1fr);column-gap:12px}
   .mk-tch{width:54px}
   .mk-trows{gap:44px}
@@ -111,7 +111,7 @@
   .mk-ring{width:54px;height:54px}
   .mk-rn{font-size:17px}
 }
-@media (orientation:landscape) and (max-width:1280px) and (min-width:1000px){
+@media (min-aspect-ratio:1/1) and (max-width:1280px) and (min-width:1000px){
   .mk-thead,.mk-trow{grid-template-columns:126px minmax(0,638px);column-gap:14px}
   .mk-tch{width:48px}
   .mk-trows{gap:32px}
@@ -120,7 +120,7 @@
   .mk-ring{width:48px;height:48px}
   .mk-rn{font-size:15px}
 }
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .mkc-stage{padding-right:0}
   .mk-top-ctrl{justify-content:space-between}
   .mk-ren-box .chev-sel{height:32px}
@@ -135,7 +135,7 @@
   .mk-ring{width:46px;height:46px}
   .mk-rn{font-size:14.5px}
 }
-@media (min-width:720px) and (orientation:portrait){
+@media (min-width:720px) and (max-aspect-ratio:9999/10000){
   .mk-ring{width:54px;height:54px}
   .mk-tch{width:54px}
   .mk-rn{font-size:16px}

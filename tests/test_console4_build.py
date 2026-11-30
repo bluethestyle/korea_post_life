@@ -156,3 +156,100 @@ def test_data_lines_present(built):
     assert built.count("<script>const D = {") == 1
     assert built.count("const CV = {") == 1
     assert built.count("/*__T3DATA_BEGIN__*/") == 1
+
+
+# ---------- 화면 높이: 고정 레이아웃과 페이지 스크롤 전환 ----------
+# 폭 1280px 이상은 화면 높이에 맞춘 고정 레이아웃(페이지 스크롤 없음)이다. 높이가 낮거나 터치 기기이면 아래가 잘리고
+# 스크롤도 없었다(2026-11-30 사용자 확인: PC 에서는 정상, 태블릿 크롬에서는 아래가 잘림). 그래서 그런 조건에서는
+# 전체 높이의 하한만 확보하고 페이지를 스크롤한다. 규칙은 style.css 의 미디어 쿼리라 창 크기가 바뀌면 바로 다시 적용된다.
+
+def test_fixed_layout_follows_visible_height_and_has_a_scroll_fallback(built):
+    # 100dvh: 태블릿과 휴대폰 브라우저에서 주소창을 뺀 높이. 100vh 는 dvh 를 모르는 브라우저용으로 앞에 둔다
+    assert "html,body{height:100vh;height:100dvh;overflow:hidden}" in built
+    low = ("@media (min-width:1280px) and (max-height:719px),(min-width:1600px) and (max-height:759px),"
+           "(min-width:1280px) and (hover:none),(min-width:1280px) and (pointer:coarse){")
+    assert low in built, "낮은 화면과 터치 기기에서 페이지 스크롤로 바꾸는 규칙이 없다"
+    rule = built[built.index(low):built.index(low) + 400]
+    assert "html{height:auto;overflow-x:hidden;overflow-y:auto}" in rule
+    assert "body{height:max(100vh,720px);height:max(100dvh,720px);overflow:visible}" in rule
+
+
+_VIEW_JS = """() => {
+  const de = document.documentElement, bs = getComputedStyle(document.body), hs = getComputedStyle(de);
+  const clipped = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden' || el.closest('#print-root,.bg')) continue;
+    if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && el.clientHeight > 60
+        && el.getBoundingClientRect().width >= 40 && el.scrollHeight - el.clientHeight > 6)
+      clipped.push((el.id || String(el.className.baseVal ?? el.className).split(' ')[0]) + ' ' + el.clientHeight + '<' + el.scrollHeight);
+  }
+  const foot = document.querySelector('.foot').getBoundingClientRect();
+  return {vh: innerHeight, docH: Math.max(de.scrollHeight, document.body.scrollHeight),
+          pageScroll: hs.overflowY !== 'hidden' || bs.overflowY !== 'hidden', clipped, foot: Math.round(foot.bottom + scrollY)};
+}"""
+
+
+@pytest.mark.parametrize("width,height,touch,scrolls,doc_h", [
+    (1920, 1080, False, False, 1080),   # 사무용 모니터: 고정 레이아웃
+    (1280, 720, False, False, 720),     # 하한과 같은 높이: 고정 레이아웃
+    (1280, 600, False, True, 720),      # 배율을 높인 노트북: 하한 720px 과 페이지 스크롤
+    (1366, 650, False, True, 720),
+    (1600, 700, False, True, 760),      # 폭 1600px 이상은 하한 760px(720px 에서는 관계 그래프 탭이 11px 잘렸다)
+    (1280, 680, True, True, 720),       # 가로로 든 태블릿
+    (1366, 950, True, True, 950),       # 큰 태블릿: 높이는 화면에 맞추되 스크롤은 막지 않는다
+])
+def test_no_view_is_cut_off_at_low_heights_or_on_touch_devices(width, height, touch, scrolls, doc_h):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    rows = []
+    with sync_api.sync_playwright() as p:
+        try:
+            chromium = p.chromium.launch()
+        except Exception as error:          # 브라우저 파일이 없는 환경
+            pytest.skip(f"chromium을 띄우지 못함: {error}")
+        try:
+            ctx = chromium.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch)
+            page = ctx.new_page()
+            page.goto(PAGE.as_uri())
+            page.wait_for_timeout(600)
+            for tab in [None, "tab-market", "tab-gate", "tab-cover", "tab-insight", "tab-graph"]:
+                if tab:
+                    page.locator(f"#{tab}").first.click()
+                    page.wait_for_timeout(500)
+                rows.append((tab or "home", page.evaluate(_VIEW_JS)))
+        finally:
+            chromium.close()
+    for tab, r in rows:
+        assert r["clipped"] == [], f"{width}x{height} {tab}: 잘린 패널 {r['clipped']}"
+        assert r["pageScroll"] is scrolls, f"{width}x{height} {tab}: 페이지 스크롤 {r['pageScroll']}"
+        assert r["docH"] == doc_h, f"{width}x{height} {tab}: 문서 높이 {r['docH']}"
+        assert r["foot"] <= r["docH"] + 1, f"{width}x{height} {tab}: 바닥 줄이 문서 밖에 있다"
+
+
+def test_layout_follows_window_resize_without_reload():
+    # 창 크기와 화면 방향을 바꾸면 다시 열지 않아도 그 크기에 맞는 레이아웃이 된다
+    sync_api = pytest.importorskip("playwright.sync_api")
+    steps = [(1280, 600, True, 720), (1024, 1366, True, None), (1366, 1024, False, 1024), (1600, 680, True, 760), (1920, 1080, False, 1080)]
+    got = []
+    with sync_api.sync_playwright() as p:
+        try:
+            chromium = p.chromium.launch()
+        except Exception as error:
+            pytest.skip(f"chromium을 띄우지 못함: {error}")
+        try:
+            page = chromium.new_page(viewport={"width": 1920, "height": 1080})
+            page.goto(PAGE.as_uri())
+            page.wait_for_timeout(600)
+            page.locator("#tab-cover").first.click()
+            page.wait_for_timeout(500)
+            for w, h, _, _ in steps:
+                page.set_viewport_size({"width": w, "height": h})
+                page.wait_for_timeout(400)
+                got.append(page.evaluate(_VIEW_JS))
+        finally:
+            chromium.close()
+    for (w, h, scrolls, doc_h), r in zip(steps, got):
+        assert r["clipped"] == [], f"{w}x{h}: 잘린 패널 {r['clipped']}"
+        assert r["pageScroll"] is scrolls, f"{w}x{h}: 페이지 스크롤 {r['pageScroll']}"
+        if doc_h is not None:
+            assert r["docH"] == doc_h, f"{w}x{h}: 문서 높이 {r['docH']}"

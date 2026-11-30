@@ -158,7 +158,7 @@
 }
 
 /* 좁은 화면 */
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .ins-mob-card-btn,.ins-mob-top-btn{display:inline-flex!important}
   #view-insight .ins-top-bar{position:sticky;top:92px;z-index:8;background:var(--scrim);flex-wrap:wrap;height:auto;max-height:none;padding:5px 0 6px;gap:6px}
   #view-insight .ins-top-acts{flex-wrap:wrap;gap:6px;max-width:100%}

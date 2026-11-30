@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import sys
 from pathlib import Path
@@ -76,10 +77,10 @@ def save_jpeg(png: bytes | Image.Image, out: Path, width: int | None = None) -> 
     img = img.convert("RGB")
     if width and img.width > width:
         img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
-    for q in (88, 84, 80, 76, 72, 68, 64, 60):
+    for q in (88, 87, 86, 85, 84, 83, 82, 80, 76, 72, 68, 64, 60):
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=q, optimize=True, progressive=False)
-        if buf.tell() <= MAX_BYTES:
+        if buf.tell() <= MAX_BYTES and b"http" not in base64.b64encode(buf.getvalue()):
             break
     if buf.tell() > MAX_BYTES:
         sys.exit(f"{out.name}: 품질을 낮춰도 {buf.tell():,} 바이트({MAX_BYTES // 1024}KB 초과)")

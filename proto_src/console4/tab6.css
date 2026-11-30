@@ -110,7 +110,7 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-legend.is-pop{min-width:260px}
 .gr-verd li{margin-bottom:6px}
 .gr-glist li{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px}
-@media (max-width:999px), (orientation:portrait){.gr-legend{display:none}}
+@media (max-width:999px), (max-aspect-ratio:9999/10000){.gr-legend{display:none}}
 
 /* 4단계(요청 38의 4절): 위치 트랜지션 변수, 선택 펼치기, 엣지 선택, 키보드 포커스, 왼쪽 영역 높이 정리 */
 :root{--dur-graph-move:480ms;--ease-graph-move:cubic-bezier(0.65, 0, 0.35, 1)}
@@ -259,7 +259,7 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 /* 채움이 없는 빈 원도 가운데를 클릭하면 선택되게 */
 .gr-alt-svg .gr-mk-n .gr-v-c{pointer-events:all}
 .gr-me{stroke:var(--ink-1);stroke-width:1}
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .gr-left-wrap{gap:8px;padding-right:0}
   .gr-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
   .gr-preset{min-height:36px;padding:6px 6px;align-items:center;justify-content:center;text-align:center}
@@ -311,7 +311,7 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-alt-svg.is-selm .gr-mc:not(.is-keep){opacity:.3}
 .gr-mk-svg.is-selm .gr-mc.is-keep,.gr-mk-svg .gr-mc.is-esel{stroke:var(--red);stroke-opacity:.92;stroke-width:1.7px;opacity:1}
 .gr-mk-svg.is-selm .gr-me.is-keep{stroke:var(--ink-0);stroke-opacity:.88;stroke-width:1.5px;opacity:1}
-@media (max-width:999px), (orientation:portrait){.gr-left-more,.gr-mk-note{display:none!important}}
+@media (max-width:999px), (max-aspect-ratio:9999/10000){.gr-left-more,.gr-mk-note{display:none!important}}
 /* 2차 개선: 담보 선택 펼침과 선택 표시 */
 /* 담보 선택: 보유 회사마다 요약 노드 하나, 앵커와 요약 노드와 담보를 잇는 굵은 선은 선택 강조(빨강) */
 .gr-l-xe .gr-e-sum{stroke:var(--red);stroke-width:3;stroke-linecap:round;opacity:1}
@@ -381,7 +381,7 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-flt-blk .gr-sec-k{display:block}
 .kv.gr-held{grid-template-columns:minmax(4.5em,max-content) minmax(0,1fr);gap:4px 12px}
 .kv.gr-held dd{text-align:left;font-weight:400;color:var(--ink-0)}
-@media (min-width:1000px) and (orientation:landscape){.board[data-tab="graph"] #ev-body{padding-bottom:26px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent)}}
+@media (min-width:1000px) and (min-aspect-ratio:1/1){.board[data-tab="graph"] #ev-body{padding-bottom:26px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent)}}
 /* 3차 개선 3번: 그룹 선택과 필터의 대상 담보 번호와 지시선(요청 43 2번에서 이름표 방식은 지우고 번호 방식 하나로 정리). 이때는 미리 배치한 담보 이름 라벨을 감춘다 */
 .gr-net-svg.is-call .gr-l-labels .gr-lb-s{opacity:0!important}
 .gr-cl-lead{stroke:var(--ink-1);stroke-width:1;fill:none}
@@ -536,7 +536,7 @@ button.gr-lg-it.is-filter.is-on{background:var(--slate);color:var(--on-slate);bo
 
 /* 세로 모바일 밀도 완화 빠른 필터 및 크게 보기 컨트롤 바 */
 .gr-mob-dbar{display:none}
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .gr-mob-dbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 0 6px}
   .gr-mob-dseg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line-2);background:transparent}
   .gr-mob-dbtn{height:26px;padding:0 8px;border:1px solid transparent;background:transparent;color:var(--ink-0);font:600 12px/1 var(--f-ko);white-space:nowrap}

@@ -62,7 +62,7 @@
 @keyframes gtConnDraw{from{transform:scaleX(0);opacity:.2}to{transform:scaleX(1);opacity:1}}
 @keyframes gtFillRise{from{transform:scaleY(0.06);opacity:.25}to{transform:none;opacity:1}}
 
-@media (orientation:landscape) and (max-width:1599px) and (min-width:1280px){
+@media (min-aspect-ratio:1/1) and (max-width:1599px) and (min-width:1280px){
   .gtf-axis-head,.gtf-row{grid-template-columns:150px minmax(0,1fr);column-gap:10px}
   .gtf-acol{width:76px}
   .gtf-atk{left:21px}
@@ -70,7 +70,7 @@
   .gtf-cell{width:76px}
   .gtf-cnt{min-width:26px;font-size:13px}
 }
-@media (orientation:landscape) and (max-width:1279px) and (min-width:1000px){
+@media (min-aspect-ratio:1/1) and (max-width:1279px) and (min-width:1000px){
   .gtf-axis-head,.gtf-row{grid-template-columns:132px minmax(0,1fr);column-gap:8px}
   .gtf-acol{width:64px}
   .gtf-anm{font-size:13px;white-space:normal;word-break:keep-all}
@@ -80,7 +80,7 @@
   .gtf-cell{width:64px;gap:4px;padding:2px}
   .gtf-cnt{min-width:24px;font-size:13px}
 }
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .gtf-stage{padding-right:0}
   .gtf-axis-head{position:sticky;top:92px;z-index:6;background:var(--scrim);display:block;padding:4px 0 6px}
   .gtf-corner{display:none}
@@ -95,7 +95,7 @@
   .gtf-pil{width:34px;height:34px}
   .gtf-cnt{min-width:0;text-align:center;font-size:13px}
 }
-@media (min-width:720px) and (orientation:portrait){
+@media (min-width:720px) and (max-aspect-ratio:9999/10000){
   .gtf-pil{width:40px;height:40px}
 }
 

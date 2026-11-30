@@ -266,7 +266,7 @@
   #data-modal :is(.cv-tw,.cv-hd).has-more-l .cv-t.is-compact-orgs :is(th.cv-n,td.cv-n){box-shadow:6px 0 12px -4px rgba(21,29,36,.28);border-right:1px solid var(--line-2)}
   #data-modal .cv-t.is-compact-orgs tr.pick:hover td.cv-n{background:var(--cv-sticky-hover)}
 }
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   #data-modal .cv-tw-bar{top:-12px;padding:6px 10px}
   #data-modal .cv-hd{top:calc(-12px + var(--cv-bar-h,0px))}
 }
@@ -310,13 +310,13 @@
 /* ---------- 읽기 띠 및 상세 영역 안(탭 4, 탭 5 가 함께 쓴다) ---------- */
 .cv-mob-nav{display:none!important}
 :is(#z-right,.ev) .cv-mob-vd{margin-top:4px}
-@media (max-width:999px), (orientation:portrait){
+@media (max-width:999px), (max-aspect-ratio:9999/10000){
   .cv-mob-nav{display:flex!important;align-items:center;justify-content:space-between;gap:8px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--panel-lo)}
   .cv-mob-nav-btn{height:32px!important;min-height:32px!important;padding:0 10px!important;font-size:13px!important}
   .cv-mob-nav-btn:disabled{color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line);cursor:default;pointer-events:none}
   .cv-mob-nav-pos{font:600 13px/1.2 var(--f-ko);color:var(--ink-1);white-space:nowrap}
 }
-@media (max-width:719px) and (orientation:portrait){
+@media (max-width:719px) and (max-aspect-ratio:9999/10000){
   .cv-ov-strip{width:100%;padding-bottom:3px}
   .cv-ov-segs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;width:100%}
   .cv-ov-seg{padding:5px 4px;align-items:center;text-align:center}

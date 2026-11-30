@@ -62,6 +62,14 @@
 | 판정(화면의 우위, 열위) | 비교 결과 |
 | 판정(자료를 확정과 검수 대기로 나누는 일) | 검증 |
 | 인수 판정 | 인수 심사 결과 |
+| 응대 화법 | 비교 요약지(2026-11-27 사용자 확정, `docs/proposals/용어_대조표.md`에 기록) |
+
+Antigravity 최종 작업 기준 (2026-11-30 사용자 지시)
+
+사용자가 PC의 Antigravity로 `main`에 직접 푸시한 화면, 덱, 문구는 의도된 것이다. 이전 기준으로 되돌리지 않고, 나머지(영상, 문서, 캡처)를 그 버전에 맞춘다. 검수에서 표현이 어색해 보여도 고치지 않고 사용자에게 알리기만 한다. 화면이 잘리거나 동작하지 않는 결함은 사용자에게 알리고 지시를 받아 고친다.
+
+- 덱과 영상은 "의사결정 모델", "지식그래프", "기준 데이터(구글 시트)", "고의 오류"를 쓴다(2026-11-27 Antigravity 개편).
+- 화면, 작품설명서, 공개 문서는 "확률 산정 모델", "관계 그래프", "모의 테스트"를 그대로 쓴다.
 
 문장 표현 (2026-11-25 사용자 지시)
 
@@ -162,6 +170,7 @@ gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifa
 - 시트 쓰기는 RAW, 머리글이 스키마와 글자 그대로 같아야 한다. 열을 더할 때는 `scripts/add_column.py`.
 - 회사별 문서 꼴이 다르다. 우체국·한화는 모델 추출(`extract/benefits.py`, `pipeline.py`), 삼성화재는 PDF 표를 읽어(`extract/tables.py`) 문구 규칙으로 뽑는다(`extract/table_rules.py`). 회사별 주의점은 `docs/handoff.md`.
 - 화면은 오프라인 단독 HTML이고 GitHub Pages(`https://bluethestyle.github.io/korea_post_life/`)에 배포한다. 시연하는 분석 화면은 `site/proto/console4.html`(원본 `proto_src/console4/`, 화면 구현은 Antigravity), 발표 덱은 `site/deck/index.html`(원본 `proto_src/deck/`, 영상은 `site/deck/media/`), 관계 그래프 화면은 `site/proto/graph2.html`(원본 `proto_src/graph/`)이다. 루트 `site/index.html`은 이 화면들로 가는 안내 화면(손으로 쓴 파일)이고, 처음 만든 판단 화면은 초기 버전으로 `site/v1/index.html`에 있다. 외부 요청이 없어야 하고, 잘리거나 겹치는 글자가 없어야 한다. 고친 뒤에는 브라우저 점검을 돌린다.
+- 분석 화면은 폭 1280px 이상에서 화면 높이(`100dvh`)에 맞춘 고정 레이아웃이라 페이지 스크롤이 없고 패널 안에서 스크롤한다. 높이가 낮거나(폭 1280~1599px는 720px 미만, 1600px 이상은 760px 미만) 터치 기기이면 전체 높이의 하한만 확보하고 페이지를 스크롤한다(2026-11-30, 태블릿에서 아래가 잘리고 스크롤이 없던 결함 수정). 화면을 고친 뒤에는 표준 해상도뿐 아니라 낮은 높이(1280x600, 1366x650)와 터치 기기 조건에서도 잘린 패널이 없는지 본다(`tests/test_console4_build.py`의 화면 높이 테스트).
 
 ## 커밋
 
