@@ -36,9 +36,9 @@
   --on-dark-line: rgba(255, 255, 255, 0.28);
   --font-display: "PLKo", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   --font-body: "PLKo", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-  --motion-base: 220ms;
-  --motion-slow: 360ms;
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --motion-base: 280ms;
+  --motion-slow: 400ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 /*__IMAGES__*/
 
@@ -97,18 +97,20 @@ u.g { border-bottom: 3px solid var(--border-default); }
   background: var(--bg-base);
   opacity: 0;
   visibility: hidden;
-  transform: translateX(24px);
-  transition: opacity var(--motion-base) ease-out, transform var(--motion-base) ease-out, visibility 0s linear var(--motion-base);
+  transform: translateX(32px);
+  transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out), visibility 0s linear var(--motion-base);
 }
-.slide.is-before { transform: translateX(-24px); }
+.slide.is-before { transform: translateX(-32px); }
 .slide.active {
   opacity: 1;
   visibility: visible;
   transform: none;
-  transition: opacity var(--motion-base) ease-out, transform var(--motion-base) ease-out, visibility 0s;
+  transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out), visibility 0s;
 }
-@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.slide.active .dg, .slide.active .pts { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: 80ms; }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.blk { --bdelay: 70ms; }
+.slide.active .dg, .slide.active .pts { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: 50ms; }
+.slide.active .blk:not([data-build]) { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: 80ms; }
 
 /* 장의 공통 프레임: 머리(챕터 바), 헤드라인, 도해 영역, 요점, 용어 풀이, 꼬리말 */
 .hd {
@@ -668,9 +670,9 @@ u.g { border-bottom: 3px solid var(--border-default); }
 .svgb .ic-use { color: var(--kp-ink); fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .svgb use { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--kp-ink); }
 
-/* 블록 등장 순서(build): 장이 열리면 data-build 1~8 의 순서로 나타난다(디자인 시스템 덱 빌드 시퀀스, 총 4초 이하).
-   움직임 줄임, 인쇄, 전체 보기에서는 처음부터 다 보인다 */
-.slide.active .blk[data-build] { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: calc(240ms + var(--bd, 1) * 320ms); }
+/* 블록 등장 순서(build): 장이 열리면 data-build 1~8 의 순서로 자연스럽게 캐스케이드 등장하고, 내부 마이크로 모션도 해당 블록 등장 시점(--bdelay)에 맞춰 이어진다 */
+.blk[data-build] { --bdelay: calc(80ms + (var(--bd, 1) - 1) * 185ms); }
+.slide.active .blk[data-build] { animation: rise var(--motion-slow) var(--ease-out) both; animation-delay: var(--bdelay); }
 
 /* 영상 장(C13) */
 /* 앞뒤 장과 같은 밝은 바탕에, 영상 자리만 어두운 1280x720 상자. 영상 파일이 없거나 인쇄할 때는 정지 화면 한 컷을
@@ -735,11 +737,8 @@ u.g { border-bottom: 3px solid var(--border-default); }
 .thumb-n { position: absolute; left: 0; top: 0; background: var(--kp-ink); color: #ffffff; font-size: 14px; font-weight: 700; padding: 2px 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-@media (prefers-reduced-motion: reduce) {
-  .slide, .slide.active, .slide.is-before { transition: none; transform: none; }
-  .slide.active .dg, .slide.active .pts, .slide.active .blk[data-build] { animation: none; }
-  #progress, #help { transition: none; }
-}
+html[data-motion="off"] .slide, html[data-motion="off"] .slide.active, html[data-motion="off"] .slide.is-before { transition: none; transform: none; }
+html[data-motion="off"] #progress, html[data-motion="off"] #help { transition: none; }
 
 @media print {
   @page { size: 1920px 1080px; margin: 0; }
@@ -814,101 +813,118 @@ u.g { border-bottom: 3px solid var(--border-default); }
   to { opacity: 1; transform: translateX(-50%) scale(1); }
 }
 
-/* 1) 표지 챕터 보드 및 우측 3단 흐름 순차 등장 */
-.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(1) { animation: mFadeUp 380ms var(--ease-out) 120ms both; }
-.slide.cover.active .c3-row.c3-v > .c3-a:nth-of-type(2) .chev { animation: mChevV 900ms ease-in-out 380ms 2; }
-.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(3) { animation: mFadeUp 380ms var(--ease-out) 300ms both; }
-.slide.cover.active .c3-row.c3-v > .c3-a:nth-of-type(4) .chev { animation: mChevV 900ms ease-in-out 560ms 2; }
-.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(5) { animation: mFadeUp 420ms var(--ease-out) 480ms both, mHeroSettle 1.1s ease-out 780ms 1; }
-.slide.cover.active .c1b-i:nth-child(1) { animation: mFadeUp 320ms var(--ease-out) 220ms both; }
-.slide.cover.active .c1b-i:nth-child(2) { animation: mFadeUp 320ms var(--ease-out) 300ms both; }
-.slide.cover.active .c1b-i:nth-child(3) { animation: mFadeUp 320ms var(--ease-out) 380ms both; }
-.slide.cover.active .c1b-i:nth-child(4) { animation: mFadeUp 320ms var(--ease-out) 460ms both; }
-.slide.cover.active .c1b-i:nth-child(5) { animation: mFadeUp 320ms var(--ease-out) 540ms both; }
-.slide.cover.active .c1b-i:nth-child(6) { animation: mFadeUp 320ms var(--ease-out) 620ms both; }
+/* 1) 표지 좌측 타이틀·로고 및 우측 3단 흐름·하단 챕터 보드 순차 등장 */
+.slide.cover.active .badge { animation: mFadeUp 340ms var(--ease-out) 30ms both; }
+.slide.cover.active .cover-h1 { animation: mFadeUp 400ms var(--ease-out) 90ms both; }
+.slide.cover.active .dk-cv-on { animation: mBadgePop 380ms var(--ease-out) 240ms both; }
+.slide.cover.active .cover-sub { animation: mFadeUp 360ms var(--ease-out) 160ms both; }
+.slide.cover.active .cover-lead { animation: mFadeUp 380ms var(--ease-out) 230ms both; }
+.slide.cover.active .cover-meta { animation: mFadeUp 380ms var(--ease-out) 300ms both; }
+.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(1) { animation: mFadeUp 380ms var(--ease-out) 130ms both; }
+.slide.cover.active .c3-row.c3-v > .c3-a:nth-of-type(2) .chev { animation: mChevV 900ms ease-in-out 360ms 2; }
+.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(3) { animation: mFadeUp 380ms var(--ease-out) 280ms both; }
+.slide.cover.active .c3-row.c3-v > .c3-a:nth-of-type(4) .chev { animation: mChevV 900ms ease-in-out 520ms 2; }
+.slide.cover.active .c3-row.c3-v > .c3-n:nth-of-type(5) { animation: mFadeUp 420ms var(--ease-out) 430ms both, mHeroSettle 1.1s ease-out 720ms 1; }
+.slide.cover.active .c1b-i:nth-child(1) { animation: mFadeUp 320ms var(--ease-out) 180ms both; }
+.slide.cover.active .c1b-i:nth-child(2) { animation: mFadeUp 320ms var(--ease-out) 250ms both; }
+.slide.cover.active .c1b-i:nth-child(3) { animation: mFadeUp 320ms var(--ease-out) 320ms both; }
+.slide.cover.active .c1b-i:nth-child(4) { animation: mFadeUp 320ms var(--ease-out) 390ms both; }
+.slide.cover.active .c1b-i:nth-child(5) { animation: mFadeUp 320ms var(--ease-out) 460ms both; }
+.slide.cover.active .c1b-i:nth-child(6) { animation: mFadeUp 320ms var(--ease-out) 530ms both; }
 
-/* 2) 가로 흐름도(C3) 도미노 시퀀스 및 화살표 웨이브 */
-.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(1) { animation: mFadeUp 300ms var(--ease-out) 80ms both; }
-.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(3) { animation: mFadeUp 300ms var(--ease-out) 170ms both; }
-.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(5) { animation: mFadeUp 300ms var(--ease-out) 260ms both; }
-.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(7) { animation: mFadeUp 300ms var(--ease-out) 350ms both; }
-.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(9) { animation: mFadeUp 300ms var(--ease-out) 440ms both; }
-.slide.active .c3-row:not(.c3-v) > .c3-a .chev { animation: mChevH 750ms ease-in-out 360ms 2; }
-.slide.active .c5-a .chev { animation: mChevH 750ms ease-in-out 400ms 2; }
+/* 본문 헤드라인·요점·용어 풀이·영상 장 진입 모션 */
+.slide.active .hl { animation: mFadeUp 340ms var(--ease-out) 25ms both; }
+.slide.video.active .vhead { animation: mFadeUp 340ms var(--ease-out) 35ms both; }
+.slide.video.active .vframe { animation: rise 400ms var(--ease-out) 110ms both; }
+.slide.active .pts p:nth-child(1) { animation: mFadeRight 320ms var(--ease-out) 260ms both; }
+.slide.active .pts p:nth-child(2) { animation: mFadeRight 320ms var(--ease-out) 340ms both; }
+.slide.active .gl .gl-c:nth-child(1) { animation: mFadeUp 300ms var(--ease-out) 280ms both; }
+.slide.active .gl .gl-c:nth-child(2) { animation: mFadeUp 300ms var(--ease-out) 340ms both; }
+.slide.active .gl .gl-c:nth-child(3) { animation: mFadeUp 300ms var(--ease-out) 400ms both; }
+
+/* 2) 가로 흐름도(C3) 도미노 시퀀스 및 화살표 웨이브 (블록 등장 시점 --bdelay 연동) */
+.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(1) { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 40ms) both; }
+.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(3) { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 120ms) both; }
+.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(5) { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 200ms) both; }
+.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(7) { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 280ms) both; }
+.slide.active .c3-row:not(.c3-v) > .c3-n:nth-child(9) { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 360ms) both; }
+.slide.active .c3-row:not(.c3-v) > .c3-a .chev { animation: mChevH 750ms ease-in-out calc(var(--bdelay, 70ms) + 280ms) 2; }
+.slide.active .c5-a .chev { animation: mChevH 750ms ease-in-out calc(var(--bdelay, 70ms) + 300ms) 2; }
 
 /* 3) 비교표(C4, C1 answers) 및 주간 캘린더(C16) 순차 등장 */
-.slide.active .c4-r:nth-of-type(2), .slide.active .c4r-r:nth-of-type(1) { animation: mFadeUp 280ms var(--ease-out) 140ms both; }
-.slide.active .c4-r:nth-of-type(3), .slide.active .c4r-r:nth-of-type(2) { animation: mFadeUp 280ms var(--ease-out) 240ms both; }
-.slide.active .c4-r:nth-of-type(4), .slide.active .c4r-r:nth-of-type(3) { animation: mFadeUp 280ms var(--ease-out) 340ms both; }
+.slide.active .c4-r:nth-of-type(2), .slide.active .c4r-r:nth-of-type(1) { animation: mFadeUp 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 90ms) both; }
+.slide.active .c4-r:nth-of-type(3), .slide.active .c4r-r:nth-of-type(2) { animation: mFadeUp 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 175ms) both; }
+.slide.active .c4-r:nth-of-type(4), .slide.active .c4r-r:nth-of-type(3) { animation: mFadeUp 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 260ms) both; }
 .slide.active .c1a-r:nth-child(1) { animation: mFadeRight 280ms var(--ease-out) 80ms both; }
 .slide.active .c1a-r:nth-child(2) { animation: mFadeRight 280ms var(--ease-out) 150ms both; }
 .slide.active .c1a-r:nth-child(3) { animation: mFadeRight 280ms var(--ease-out) 220ms both; }
 .slide.active .c1a-r:nth-child(4) { animation: mFadeRight 300ms var(--ease-out) 290ms both, mHeroSettle 1s ease-out 620ms 1; }
 .slide.active .c1a-r:nth-child(5) { animation: mFadeRight 280ms var(--ease-out) 360ms both; }
 .slide.active .c1a-r:nth-child(6) { animation: mFadeRight 280ms var(--ease-out) 430ms both; }
-.slide.active .c16-d:nth-of-type(1) .c16-mk { animation: mPopIn 280ms var(--ease-out) 240ms both; }
-.slide.active .c16-d:nth-of-type(2) .c16-mk { animation: mPopIn 280ms var(--ease-out) 300ms both; }
-.slide.active .c16-d:nth-of-type(3) .c16-mk { animation: mPopIn 280ms var(--ease-out) 360ms both; }
-.slide.active .c16-d:nth-of-type(4) .c16-mk { animation: mPopIn 280ms var(--ease-out) 420ms both; }
-.slide.active .c16-d:nth-of-type(5) .c16-mk { animation: mPopIn 280ms var(--ease-out) 480ms both; }
-.slide.active .c16-d:nth-of-type(6) .c16-mk { animation: mPopIn 280ms var(--ease-out) 540ms both; }
-.slide.active .c16-d:nth-of-type(7) .c16-mk { animation: mPopIn 320ms var(--ease-out) 600ms both; }
+.slide.active .c16-d:nth-of-type(1) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 120ms) both; }
+.slide.active .c16-d:nth-of-type(2) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 175ms) both; }
+.slide.active .c16-d:nth-of-type(3) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 230ms) both; }
+.slide.active .c16-d:nth-of-type(4) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 285ms) both; }
+.slide.active .c16-d:nth-of-type(5) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 340ms) both; }
+.slide.active .c16-d:nth-of-type(6) .c16-mk { animation: mPopIn 280ms var(--ease-out) calc(var(--bdelay, 70ms) + 395ms) both; }
+.slide.active .c16-d:nth-of-type(7) .c16-mk { animation: mPopIn 320ms var(--ease-out) calc(var(--bdelay, 70ms) + 450ms) both; }
 
-/* 4) SVG 연결 화살표·리더 선 자동 드로잉 */
+/* 4) SVG 연결 화살표·리더 선 자동 드로잉 & 강조 상자 포커스 */
 .slide.active path[data-draw="1"] {
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: mDrawPath 480ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+  animation: mDrawPath 480ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--bdelay, 70ms) + 150ms) both;
 }
 .slide.active path.m-strike[data-draw="1"] {
-  animation: mDrawPath 400ms cubic-bezier(0.22, 1, 0.36, 1) 360ms both;
+  animation: mDrawPath 400ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--bdelay, 70ms) + 280ms) both;
+}
+.slide.active .svgb rect.sv-redbg {
+  animation: mZoneGlow 1.1s ease-in-out calc(var(--bdelay, 70ms) + 260ms) 1;
 }
 
 /* 5) 화면 캡처(C12) 스포트라이트 구역 & 배지 포커스 */
 .slide.active .c12-zn {
-  animation: mZoneGlow 1s ease-in-out 340ms 2;
+  animation: mZoneGlow 1s ease-in-out calc(var(--bdelay, 70ms) + 220ms) 2;
 }
 .slide.active .c12-zk {
-  animation: mBadgePop 340ms var(--ease-out) 260ms both;
+  animation: mBadgePop 340ms var(--ease-out) calc(var(--bdelay, 70ms) + 160ms) both;
 }
 .slide.active .c12-lb {
-  animation: mFadeRight 300ms var(--ease-out) 320ms both;
+  animation: mFadeRight 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 210ms) both;
 }
 
 /* 6) 다이어그램 내부 시맨틱 모션 (점 팝업, 확률 막대 성장, 단계별 웨이브, 지식그래프 중심 파동) */
 .m-pop-1, .m-pop-2, .m-pop-3 { transform-box: fill-box; transform-origin: center; }
-.slide.active .m-pop-1 { animation: mPopIn 320ms var(--ease-out) 220ms both; }
-.slide.active .m-pop-2 { animation: mPopIn 320ms var(--ease-out) 340ms both; }
-.slide.active .m-pop-3 { animation: mPopIn 320ms var(--ease-out) 460ms both; }
+.slide.active .m-pop-1 { animation: mPopIn 320ms var(--ease-out) calc(var(--bdelay, 70ms) + 140ms) both; }
+.slide.active .m-pop-2 { animation: mPopIn 320ms var(--ease-out) calc(var(--bdelay, 70ms) + 250ms) both; }
+.slide.active .m-pop-3 { animation: mPopIn 320ms var(--ease-out) calc(var(--bdelay, 70ms) + 360ms) both; }
 
 .m-bar { transform-box: fill-box; transform-origin: left center; }
-.slide.active .m-bar { animation: mGrowX 580ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both; }
+.slide.active .m-bar { animation: mGrowX 560ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--bdelay, 70ms) + 180ms) both; }
 
-.slide.active .c7-mk { transform-box: fill-box; transform-origin: center; animation: mPopIn 380ms var(--ease-out) 280ms both; }
-.slide.active .c7-ml { animation: mGlideIn 380ms var(--ease-out) 280ms both; }
+.slide.active .c7-mk { transform-box: fill-box; transform-origin: center; animation: mPopIn 380ms var(--ease-out) calc(var(--bdelay, 70ms) + 180ms) both; }
+.slide.active .c7-ml { animation: mGlideIn 380ms var(--ease-out) calc(var(--bdelay, 70ms) + 180ms) both; }
 
-.slide.active .m-stage-1 { animation: mFadeUp 300ms var(--ease-out) 120ms both; }
-.slide.active .m-stage-2 { animation: mFadeUp 300ms var(--ease-out) 240ms both; }
-.slide.active .m-stage-3 { animation: mFadeUp 300ms var(--ease-out) 360ms both; }
-.slide.active .m-stage-4 { animation: mFadeUp 300ms var(--ease-out) 480ms both; }
-.slide.active .m-stage-5 { animation: mFadeUp 300ms var(--ease-out) 600ms both; }
+.slide.active .m-stage-1 { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 80ms) both; }
+.slide.active .m-stage-2 { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 180ms) both; }
+.slide.active .m-stage-3 { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 280ms) both; }
+.slide.active .m-stage-4 { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 380ms) both; }
+.slide.active .m-stage-5 { animation: mFadeUp 300ms var(--ease-out) calc(var(--bdelay, 70ms) + 480ms) both; }
 
-.slide.active .c9-gn.hero i { animation: mNodeHalo 1.2s ease-out 480ms 2; }
+.slide.active .c9-gn.hero i { animation: mNodeHalo 1.2s ease-out calc(var(--bdelay, 70ms) + 320ms) 2; }
 .slide.active .c10.tile.hero, .slide.active .c3-n.hero, .slide.active .c5-c.hero {
-  animation: mHeroSettle 1s ease-out 420ms 1;
+  animation: mHeroSettle 1s ease-out calc(var(--bdelay, 70ms) + 280ms) 1;
 }
 .slide.active u {
   display: inline-block;
   transform-origin: left bottom;
-  animation: mGrowX 420ms var(--ease-out) 360ms both;
+  animation: mGrowX 420ms var(--ease-out) calc(var(--bdelay, 70ms) + 220ms) both;
 }
 
-/* 전체보기 썸네일, 점검 모드(.no-motion), 모션 줄임, 인쇄 시에는 모든 추가 애니메이션 비활성화 */
+/* 전체보기 썸네일, 점검 모드(.no-motion), 수동 모션 끔(data-motion="off"), 인쇄 시에는 모든 추가 애니메이션 비활성화 */
 html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide *::after,
+html[data-motion="off"] .slide *, html[data-motion="off"] .slide *::before, html[data-motion="off"] .slide *::after,
 .thumb-inner *, .thumb-inner *::before, .thumb-inner *::after { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .slide.active *, .slide.cover.active * { animation: none !important; }
-}
 @media print {
   .slide *, .slide *::before, .slide *::after { animation: none !important; }
 }
@@ -929,6 +945,7 @@ html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide 
   <span class="dn-idx" id="dn-idx">1 / 24</span>
   <button type="button" id="dn-next" aria-label="다음 장 (→)" title="다음 장 (→)">›</button>
   <button type="button" id="dn-ov" aria-label="전체 장 보기 (O)" title="전체 장 보기 (O)">전체</button>
+  <button type="button" id="dn-mo" aria-label="슬라이드 모션 전환 (M)" title="슬라이드 모션 전환 (M)">모션 켬</button>
 </nav>
 <section id="notes-panel" class="ui" aria-label="발표자 노트"><p class="nh"></p><div class="nb"></div></section>
 <section id="overview" class="ui" aria-label="전체 장 보기"><p class="oh">전체 장 보기. 장을 클릭하면 이동합니다(O 키나 Esc로 닫기).</p><div class="grid"></div></section>
@@ -1027,6 +1044,10 @@ html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide 
     }
     slides.forEach(function (s, k) {
       var on = k === i;
+      if (on && s.classList.contains("active") && force) {
+        s.classList.remove("active");
+        void s.offsetWidth;
+      }
       s.classList.toggle("active", on);
       s.classList.toggle("is-before", k < i);
       s.setAttribute("aria-hidden", on ? "false" : "true");
@@ -1237,7 +1258,36 @@ html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide 
 <script>
 (function () {
   "use strict";
-  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var root = document.documentElement;
+  var dnMo = document.getElementById("dn-mo");
+  var moSaved = null;
+  try { moSaved = localStorage.getItem("postlife-deck-motion"); } catch (e) {}
+  root.dataset.motion = (moSaved === "off") ? "off" : "on";
+  function syncMoBtn() {
+    if (!dnMo) { return; }
+    var isOff = root.dataset.motion === "off";
+    dnMo.textContent = isOff ? "모션 끔" : "모션 켬";
+    dnMo.setAttribute("aria-pressed", isOff ? "false" : "true");
+  }
+  function toggleDeckMotion() {
+    root.dataset.motion = (root.dataset.motion === "off") ? "on" : "off";
+    try { localStorage.setItem("postlife-deck-motion", root.dataset.motion); } catch (e) {}
+    syncMoBtn();
+    if (root.dataset.motion === "on") {
+      var curS = document.querySelector(".slide.active");
+      if (curS) {
+        curS.classList.remove("active");
+        void curS.offsetWidth;
+        curS.classList.add("active");
+      }
+    }
+  }
+  syncMoBtn();
+  if (dnMo) { dnMo.addEventListener("click", function () { toggleDeckMotion(); }); }
+  window.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) { return; }
+    if (e.key === "m" || e.key === "M") { toggleDeckMotion(); }
+  });
 
   // 1) 화살표·리더 선(실선)에 pathLength=1 부여해 슬라이드 진입 시 드로잉 모션 활성화
   Array.prototype.forEach.call(
@@ -1252,17 +1302,18 @@ html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide 
 
   // 점검 도구(shot.py 의 NO_ANIM)가 .dg 의 애니메이션을 끈 경우 하위 마이크로 모션도 함께 비활성화해 최종 프레임을 찍게 함
   function syncNoMotion() {
-    var probeDg = document.querySelector(".slide:not(.cover).active .dg");
+    if (root.dataset.motion === "off") { return false; }
+    var probeDg = document.querySelector(".slide.active .dg") || document.querySelector(".slide .dg");
     if (probeDg && window.getComputedStyle(probeDg).animationName === "none") {
-      document.documentElement.classList.add("no-motion");
+      root.classList.add("no-motion");
       return true;
     }
     return false;
   }
 
-  // 2) 핵심 수치(.c10-v) 슬라이드 진입 시 부드러운 카운트업 롤업
+  // 2) 핵심 수치(.c10-v) 슬라이드 진입 시 블록 등장 지연(--bd)에 맞춘 부드러운 카운트업 롤업
   function animateNumbers(slide) {
-    if (!slide || reduced || syncNoMotion()) { return; }
+    if (!slide || root.dataset.motion === "off" || syncNoMotion()) { return; }
     var els = slide.querySelectorAll(".c10-v");
     Array.prototype.forEach.call(els, function (el) {
       var orig = el.getAttribute("data-orig");
@@ -1270,34 +1321,40 @@ html.no-motion .slide *, html.no-motion .slide *::before, html.no-motion .slide 
         orig = el.textContent;
         el.setAttribute("data-orig", orig);
       }
-      if (el._raf) { cancelAnimationFrame(el._raf); }
-      // "101/101" 형태 또는 일반 정수·실수("567", "95.9", "0") 처리
+      if (el._raf) { cancelAnimationFrame(el._raf); el._raf = null; }
+      if (el._tmr) { clearTimeout(el._tmr); el._tmr = null; }
       var ratioMatch = /^(\d+)\/(\d+)$/.exec(orig.trim());
       var numMatch = /^([\d,]+(?:\.\d+)?)$/.exec(orig.trim());
       if (!ratioMatch && !numMatch) { el.textContent = orig; return; }
       if (orig.trim() === "0") { el.textContent = "0"; return; }
-      var dur = 580;
-      var t0 = performance.now();
-      function tick(now) {
-        var p = Math.min(1, (now - t0) / dur);
-        var ease = 1 - Math.pow(1 - p, 4);
-        if (p >= 1) {
-          el.textContent = orig;
-          el._raf = null;
-          return;
-        }
-        if (ratioMatch) {
-          var a = Math.round(parseInt(ratioMatch[1], 10) * ease);
-          el.textContent = a + "/" + ratioMatch[2];
-        } else {
-          var raw = parseFloat(orig.replace(/,/g, ""));
-          var dec = orig.indexOf(".") >= 0 ? orig.split(".")[1].length : 0;
-          var cur = raw * ease;
-          el.textContent = dec > 0 ? cur.toFixed(dec) : Math.round(cur).toLocaleString("en-US");
+      var blk = el.closest ? el.closest(".blk[data-build]") : null;
+      var bd = blk ? (parseInt(blk.getAttribute("data-build"), 10) || 1) : 1;
+      var delay = 80 + (bd - 1) * 185;
+      el._tmr = setTimeout(function () {
+        el._tmr = null;
+        var dur = 560;
+        var t0 = performance.now();
+        function tick(now) {
+          var p = Math.min(1, (now - t0) / dur);
+          var ease = 1 - Math.pow(1 - p, 4);
+          if (p >= 1) {
+            el.textContent = orig;
+            el._raf = null;
+            return;
+          }
+          if (ratioMatch) {
+            var a = Math.round(parseInt(ratioMatch[1], 10) * ease);
+            el.textContent = a + "/" + ratioMatch[2];
+          } else {
+            var raw = parseFloat(orig.replace(/,/g, ""));
+            var dec = orig.indexOf(".") >= 0 ? orig.split(".")[1].length : 0;
+            var cur = raw * ease;
+            el.textContent = dec > 0 ? cur.toFixed(dec) : Math.round(cur).toLocaleString("en-US");
+          }
+          el._raf = requestAnimationFrame(tick);
         }
         el._raf = requestAnimationFrame(tick);
-      }
-      el._raf = requestAnimationFrame(tick);
+      }, delay);
     });
   }
 

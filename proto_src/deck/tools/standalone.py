@@ -30,22 +30,44 @@ APP_NAME = "postlife_app.html"
 
 LOADER = """<script>
 (function () {
-  function attach(v) {
-    var el = document.getElementById(v.getAttribute("data-inline"));
-    if (!el) { return; }
+  function attachFallback(v, el, mime) {
     var bin = atob(el.textContent.replace(/\\s+/g, ""));
     var buf = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) { buf[i] = bin.charCodeAt(i); }
-    v.src = URL.createObjectURL(new Blob([buf], { type: el.getAttribute("data-mime") || "video/mp4" }));
+    v.src = URL.createObjectURL(new Blob([buf], { type: mime }));
     el.textContent = "";
   }
+  function attach(v, done) {
+    var el = document.getElementById(v.getAttribute("data-inline"));
+    if (!el) { done(); return; }
+    var mime = el.getAttribute("data-mime") || "video/mp4";
+    var b64 = el.textContent.replace(/\\s+/g, "");
+    if (window.fetch) {
+      fetch("data:" + mime + ";base64," + b64)
+        .then(function (r) { return r.blob(); })
+        .then(function (blob) {
+          v.src = URL.createObjectURL(blob);
+          el.textContent = "";
+          done();
+        })
+        .catch(function () {
+          try { attachFallback(v, el, mime); } catch (e) {}
+          done();
+        });
+      return;
+    }
+    try { attachFallback(v, el, mime); } catch (e) {}
+    done();
+  }
   var list = Array.prototype.slice.call(document.querySelectorAll("video[data-inline]"));
-  (function next() {
+  var curSlide = document.querySelector(".slide.active");
+  var startDelay = (curSlide && curSlide.classList.contains("video")) ? 0 : 650;
+  function next() {
     var v = list.shift();
     if (!v) { return; }
-    try { attach(v); } catch (e) {}
-    setTimeout(next, 0);
-  })();
+    attach(v, function () { setTimeout(next, 20); });
+  }
+  setTimeout(next, startDelay);
 })();
 </script>"""
 
