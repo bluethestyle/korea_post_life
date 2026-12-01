@@ -129,6 +129,11 @@
     evBackList: '목록으로',
     evBackTalk: `${TERM.talk}로`,
     evMoreBtn: '아래 내용 더 보기',
+    evShHint: '드래그 조절',
+    evShPeek: '요약',
+    evShSplit: '분할',
+    evShFull: '전체',
+    evShAria: '상세 패널 높이',
     zlSecTitle: '섹션 이동',
     footNoticeHead: '유의사항.',
     footDisclaimer: '상품요약서와 사업방법서 등 공시 문서를 기준으로 산출했으며, 판매 시책, 수수료, 손해율, 실제 인수 심사 결과는 다루지 않습니다.',
@@ -3333,8 +3338,8 @@
     }
   }
 
-  // ---------- 읽기 영역(.z-right), 고른 표지 미끄러짐(#sel-glide), 1px 연결선(#sel-link) ----------
-  const EV = { open: false };
+  // ---------- 상세 패널(.z-right) 상태 및 모바일 분할 시트 ----------
+  const EV = { open: false, snap: 'split', visH: 0, maxH: 0, userSnap: null };
   let overlaySavedY = null;
   let overlayPinY = null;
   let inOverlayRestore = false;
@@ -3342,7 +3347,176 @@
 
   function isOverlayScrollLocked() {
     const dm = $('#data-modal');
-    return !!((dm && !dm.hidden) || (EV.open && mode() === 'sheet'));
+    return !!((dm && !dm.hidden) || (EV.open && mode() === 'sheet' && EV.snap === 'full'));
+  }
+
+  function getMobileStickyBottom() {
+    const hd = $('#head');
+    const rw = $('.rtabs-wrap');
+    const hBottom = hd ? Math.max(0, hd.getBoundingClientRect().bottom) : 24;
+    if (rw && !rw.hidden && getComputedStyle(rw).position === 'sticky') {
+      return Math.max(hBottom, 24 + (rw.offsetHeight || 0));
+    }
+    return hBottom;
+  }
+
+  function computeSheetHeights() {
+    const vh = (window.visualViewport && window.visualViewport.height) || innerHeight || 780;
+    const hd = $('#head');
+    const headH = hd ? Math.max(22, Math.min(36, hd.offsetHeight || 24)) : 24;
+    const maxH = Math.max(260, Math.round(vh - headH));
+    const peekH = Math.min(maxH - 88, Math.round(Math.max(162, Math.min(204, vh * 0.235))));
+    let splitH;
+    if (st.tab === 'graph') {
+      const stickyB = getMobileStickyBottom();
+      const grNet = $('#gr-net');
+      const grH = grNet ? grNet.offsetHeight : 0;
+      if (grH > 0 && grH <= vh * 0.56) {
+        splitH = Math.round(Math.max(242, Math.min(430, vh - stickyB - grH - 10)));
+      } else {
+        splitH = Math.round(Math.max(248, Math.min(360, vh * 0.36)));
+      }
+    } else if (st.tab === 'insight') {
+      splitH = Math.round(Math.max(330, Math.min(490, vh * 0.57)));
+    } else {
+      splitH = Math.round(Math.max(300, Math.min(450, vh * 0.50)));
+    }
+    splitH = Math.max(peekH + 44, Math.min(maxH - 44, splitH));
+    return { vh, maxH, peek: peekH, split: splitH, full: maxH };
+  }
+
+  function syncSnapButtons(snap) {
+    const zr = $('#z-right');
+    if (zr) zr.dataset.snap = snap;
+    if (EV.open && mode() === 'sheet') document.body.dataset.evSnap = snap;
+    else delete document.body.dataset.evSnap;
+    $$('#ev-sheet-snaps [data-ev-snap]').forEach(btn => {
+      const on = btn.dataset.evSnap === snap;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  function applySheetSnap(snap, o = {}) {
+    const valid = (snap === 'peek' || snap === 'full') ? snap : 'split';
+    const zr = $('#z-right');
+    if (mode() !== 'sheet') {
+      EV.snap = valid;
+      if (zr) {
+        if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+        zr.style.transform = '';
+        zr.style.removeProperty('--sh-h');
+      }
+      delete document.body.dataset.evSnap;
+      sheetPad();
+      return;
+    }
+    const h = computeSheetHeights();
+    const prevVisH = EV.visH || (zr ? zr.offsetHeight : 0) || h[valid];
+    const nextVisH = h[valid];
+    EV.snap = valid;
+    EV.visH = nextVisH;
+    EV.maxH = h.maxH;
+    if (o.byUser) EV.userSnap = valid;
+
+    if (EV.open && valid === 'full') {
+      if (overlaySavedY === null) overlaySavedY = window.scrollY;
+      overlayPinY = window.scrollY;
+    } else if ($('#data-modal')?.hidden !== false) {
+      overlaySavedY = null;
+      overlayPinY = null;
+    }
+
+    syncSnapButtons(valid);
+    sheetPad();
+    if (!zr) return;
+    if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+    zr.style.transform = '';
+
+    const canAnim = EV.open && o.animate === true && motionOn() && prevVisH > 0 && Math.abs(nextVisH - prevVisH) >= 4 && typeof zr.animate === 'function';
+    if (!canAnim) {
+      zr.style.setProperty('--sh-h', nextVisH + 'px');
+      syncRightScrollCue();
+      return;
+    }
+
+    const dist = Math.abs(nextVisH - prevVisH);
+    const { dur: rawDur, easing } = panelTiming(nextVisH > prevVisH, dist);
+    const dur = Math.max(170, Math.min(280, rawDur || 220));
+    if (nextVisH > prevVisH) {
+      zr.style.setProperty('--sh-h', nextVisH + 'px');
+      const anim = (zr._snapAnim = zr.animate([
+        { transform: `translate3d(0,${nextVisH - prevVisH}px,0)` },
+        { transform: 'translate3d(0,0,0)' },
+      ], { duration: dur, easing }));
+      anim.onfinish = () => {
+        if (zr._snapAnim !== anim) return;
+        zr._snapAnim = null;
+        syncRightScrollCue();
+      };
+    } else {
+      zr.style.setProperty('--sh-h', prevVisH + 'px');
+      const anim = (zr._snapAnim = zr.animate([
+        { transform: 'translate3d(0,0,0)' },
+        { transform: `translate3d(0,${prevVisH - nextVisH}px,0)` },
+      ], { duration: dur, easing }));
+      anim.onfinish = () => {
+        if (zr._snapAnim !== anim) return;
+        zr._snapAnim = null;
+        zr.style.setProperty('--sh-h', nextVisH + 'px');
+        syncRightScrollCue();
+      };
+    }
+  }
+
+  function frameMobileGraphAboveSheet(o = {}) {
+    if (st.tab !== 'graph' || mode() !== 'sheet' || !EV.open || EV.snap === 'full' || o.fromUnderList) return;
+    const grNet = $('#gr-net');
+    if (!grNet) return;
+    const vh = (window.visualViewport && window.visualViewport.height) || innerHeight || 780;
+    const stickyB = getMobileStickyBottom();
+    const sheetTop = vh - (EV.visH || computeSheetHeights()[EV.snap]);
+    const availH = Math.max(120, sheetTop - stickyB);
+    const grRect = grNet.getBoundingClientRect();
+    if (grRect.height < 40) return;
+
+    let delta = 0;
+    if (grRect.height <= availH + 6) {
+      if (grRect.top < stickyB - 2 || grRect.bottom > sheetTop - 2) {
+        const dbar = $('#gr-mob-dbar');
+        const dbarRect = (dbar && dbar.offsetHeight > 0) ? dbar.getBoundingClientRect() : null;
+        if (dbarRect && (grRect.bottom - dbarRect.top) <= availH - 6) {
+          delta = dbarRect.top - (stickyB + 4);
+        } else {
+          const idealTop = stickyB + Math.max(2, Math.floor((availH - grRect.height) / 2));
+          delta = grRect.top - idealTop;
+        }
+      }
+    } else {
+      if (grRect.top > stickyB + 8 && grRect.bottom > sheetTop - 6) {
+        delta = Math.min(grRect.top - (stickyB + 6), grRect.bottom - (sheetTop - 6));
+      } else if (grRect.bottom < sheetTop - 24 && grRect.top < stickyB) {
+        delta = Math.max(grRect.top - (stickyB + 6), grRect.bottom - (sheetTop - 8));
+      }
+      const tapY = typeof o.tapClientY === 'number' ? o.tapClientY : null;
+      if (tapY !== null) {
+        const projY = tapY - delta;
+        if (projY > sheetTop - 28) {
+          const extra = projY - (sheetTop - 48);
+          const maxExtra = Math.max(0, (grRect.bottom - delta) - (sheetTop - 8));
+          delta += Math.min(extra, maxExtra);
+        } else if (projY < stickyB + 24) {
+          const back = (stickyB + 44) - projY;
+          const maxBack = Math.max(0, (stickyB + 8) - (grRect.top - delta));
+          delta -= Math.min(back, maxBack);
+        }
+      }
+    }
+
+    if (Math.abs(delta) >= 2) {
+      const targetY = Math.max(0, Math.round(window.scrollY + delta));
+      window.scrollTo({ top: targetY, behavior: (motionOn() && o.animate !== false) ? 'smooth' : 'auto' });
+    }
   }
 
   function pinWindowScrollTo(y) {
@@ -3943,26 +4117,32 @@
   function showEv(spec, o = {}) {
     const preSheetY = (mode() === 'sheet' && !EV.open && overlaySavedY === null) ? window.scrollY : null;
     setEvPicked(spec, o.animate !== false);
-    if (o.open !== false && mode() === 'sheet') openEv(preSheetY);
+    if (o.open !== false && mode() === 'sheet') openEv(preSheetY, o);
   }
-  function openEv(savedY) {
+  function openEv(savedY, o = {}) {
     if (mode() !== 'sheet') return;
-    if (overlaySavedY === null) {
-      overlaySavedY = savedY != null ? savedY : window.scrollY;
-    }
+    const targetSnap = o.snap || EV.userSnap || 'split';
     if (!EV.open) { EV.open = true; document.body.classList.add('ev-open'); }
+    applySheetSnap(targetSnap, { animate: false });
     const eb = $('#ev-body');
     if (eb) eb.scrollTop = 0;
     syncRightScrollCue();
-    inOverlayRestore = true;
-    window.scrollTo(0, overlaySavedY);
-    overlayPinY = window.scrollY;
-    requestAnimationFrame(() => { inOverlayRestore = false; });
-    sheetPad();
+    if (EV.snap === 'full') {
+      if (overlaySavedY === null) overlaySavedY = savedY != null ? savedY : window.scrollY;
+      inOverlayRestore = true;
+      window.scrollTo(0, overlaySavedY);
+      overlayPinY = window.scrollY;
+      requestAnimationFrame(() => { inOverlayRestore = false; });
+    }
+    if (st.tab === 'graph' && EV.snap !== 'full') {
+      frameMobileGraphAboveSheet(o);
+    }
   }
   function hideEv() {
     if (!EV.open) return;
     const zr = $('#z-right');
+    if (zr && zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+    if (zr) { zr.style.transform = ''; zr.classList.remove('is-dragging'); }
     const { dur, easing } = panelTiming(false);
     if (mode() === 'sheet' && dur > 0 && zr && zr.classList.contains('is-picked') && typeof zr.animate === 'function') {
       const token = ++evAnimToken;
@@ -3975,18 +4155,24 @@
         if (token !== evAnimToken) return;
         zr._evAnim = null;
         EV.open = false;
+        EV.userSnap = null;
         document.body.classList.remove('ev-open');
+        delete document.body.dataset.evSnap;
         sheetPad();
         restoreOverlayScroll();
       };
       return;
     }
-    EV.open = false; document.body.classList.remove('ev-open');
+    EV.open = false;
+    EV.userSnap = null;
+    document.body.classList.remove('ev-open');
+    delete document.body.dataset.evSnap;
     sheetPad();
     restoreOverlayScroll();
   }
   function sheetPad() {
-    document.documentElement.style.setProperty('--sheet-h', '0px');
+    const padPx = (EV.open && mode() === 'sheet' && EV.snap !== 'full') ? (Math.max(0, EV.visH) + 14) : 0;
+    document.documentElement.style.setProperty('--sheet-h', padPx + 'px');
   }
 
   function legendHTML() {
@@ -4062,6 +4248,10 @@
       try { spec = t.pick(String(key), curC); } catch (e) { console.error(e); }
       if (spec) {
         setEvPicked(spec, animate);
+        if (mode() === 'sheet') {
+          if (!EV.open) openEv(null, { animate: false });
+          else applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false });
+        }
       } else {
         delete st.sel[id];
         remark(id);
@@ -4092,7 +4282,7 @@
     applySelectionState(o.animate !== false, curC);
     const nextBox = (!same && o.animate !== false && prevBox) ? measureSelBox(st.tab) : null;
     if (prevBox && nextBox) playSelGlide(prevBox, nextBox);
-    if (st.sel[st.tab] != null && mode() === 'sheet' && o.open !== false) openEv(preSheetY);
+    if (st.sel[st.tab] != null && mode() === 'sheet' && o.open !== false) openEv(preSheetY, o);
     const root = viewOf(st.tab) || $('#z-center');
     const el = root && $(`[data-pick="${CSS.escape(String(key))}"]`, root);
     if (el && o.focus) {
@@ -4100,7 +4290,10 @@
       try { hit.focus({ preventScroll: true }); } catch (e) { /* */ }
     }
     if (curAimEl && el) refreshAimReticle();
-    if (el && o.reveal === true && mode() === 'sheet') setTimeout(() => reveal(el), 240);
+    if (el && mode() === 'sheet' && EV.open && EV.snap !== 'full' && o.reveal !== false) {
+      if (motionOn() && o.animate !== false) setTimeout(() => reveal(el), 60);
+      else reveal(el);
+    }
     placeGuides();
     requestAnimationFrame(() => updateSelLink(o.animate !== false && !same));
     emit('select', st.tab, String(key));
@@ -4497,7 +4690,7 @@
     if (!el) return;
     const sm = motionOn() ? 'smooth' : 'auto';
     const sc = el.closest && el.closest('#dm-body, #ev-body, #z-center, #z-left, #home-panel');
-    if (sc && (innerWidth >= 1280 || sc.scrollHeight > sc.clientHeight + 2)) {
+    if (sc && isAxisScrollContainer(sc, 'y') && (innerWidth >= 1280 || sc.scrollHeight > sc.clientHeight + 2)) {
       const scRect = sc.getBoundingClientRect();
       const r = el.getBoundingClientRect();
       const pad = 12;
@@ -4509,10 +4702,10 @@
       return;
     }
     const r = el.getBoundingClientRect();
-    const top = 36;
+    const top = mode() === 'sheet' ? (getMobileStickyBottom() + 8) : 36;
     const zr = $('#z-right');
-    const shH = (EV.open && mode() === 'sheet' && zr && zr.offsetHeight < innerHeight - 40) ? zr.offsetHeight : 0;
-    const bottom = innerHeight - shH - 12;
+    const visSheetH = (EV.open && mode() === 'sheet' && EV.snap !== 'full') ? (EV.visH || (zr ? zr.offsetHeight : 0)) : 0;
+    const bottom = innerHeight - visSheetH - 12;
     let delta = 0;
     if (r.top < top) delta = r.top - top;
     else if (r.bottom > bottom) delta = Math.min(r.bottom - bottom, r.top - top);
@@ -5347,6 +5540,19 @@
     if (mc) { e.stopPropagation(); closeModal(true); return; }
     const hc = e.target.closest('[data-help-close]');
     if (hc) { e.stopPropagation(); closeHelp(true); return; }
+    const sb = e.target.closest('[data-ev-snap]');
+    if (sb) {
+      e.stopPropagation();
+      const nextSnap = sb.dataset.evSnap;
+      const prevSnap = EV.snap;
+      if (nextSnap && mode() === 'sheet' && EV.open) {
+        const zr = $('#z-right');
+        if (zr && zr.offsetHeight > 0) EV.visH = zr.offsetHeight;
+        applySheetSnap(nextSnap, { animate: prevSnap !== nextSnap, byUser: true });
+        if (st.tab === 'graph' && nextSnap !== 'full') frameMobileGraphAboveSheet({ animate: true });
+      }
+      return;
+    }
     const pb = e.target.closest('[data-peer-pop]');
     if (pb) { e.stopPropagation(); togglePeerPop(pb); return; }
     const pm = e.target.closest('[data-peer-mode]');
@@ -5660,6 +5866,133 @@
     if (booted && def.id === st.tab) renderActiveScreen(ctx(), 'register');
   }
 
+  function bindMobileSheetDrag() {
+    const zr = $('#z-right');
+    if (!zr || zr._sheetDragBound) return;
+    zr._sheetDragBound = true;
+    let drag = null;
+
+    zr.addEventListener('pointerdown', e => {
+      if (mode() !== 'sheet' || !EV.open) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const t = elFromTarget(e.target);
+      if (!t || !t.closest('#ev-sheet-bar, .ev-top')) return;
+      if (t.closest('button, a[href], summary, [data-help], [role="button"]')) return;
+      const heights = computeSheetHeights();
+      const startVisH = zr.offsetHeight || EV.visH || heights[EV.snap] || heights.split;
+      drag = {
+        id: e.pointerId,
+        startY: e.clientY,
+        lastY: e.clientY,
+        startT: performance.now(),
+        lastT: performance.now(),
+        vy: 0,
+        startVisH,
+        heights,
+        active: false,
+      };
+    });
+
+    zr.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const now = performance.now();
+      const dy = e.clientY - drag.startY;
+      const dt = Math.max(4, now - drag.lastT);
+      const instVy = (e.clientY - drag.lastY) / dt;
+      drag.vy = drag.active ? (drag.vy * 0.45 + instVy * 0.55) : instVy;
+      drag.lastY = e.clientY;
+      drag.lastT = now;
+
+      if (!drag.active) {
+        if (Math.abs(dy) < 6) return;
+        drag.active = true;
+        if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+        if (zr._evAnim) { zr._evAnim.cancel(); zr._evAnim = null; }
+        zr.classList.add('is-dragging');
+        zr.style.setProperty('--sh-h', drag.heights.maxH + 'px');
+        try { zr.setPointerCapture(drag.id); } catch (err) { /* */ }
+      }
+      if (e.cancelable) e.preventDefault();
+      const rawH = drag.startVisH - dy;
+      const clampedH = rawH > drag.heights.maxH
+        ? drag.heights.maxH
+        : Math.max(36, rawH);
+      const offsetY = drag.heights.maxH - clampedH;
+      zr.style.transform = `translate3d(0,${offsetY.toFixed(1)}px,0)`;
+    });
+
+    const finishDrag = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const stDrag = drag;
+      drag = null;
+      if (!stDrag.active) return;
+      try { if (zr.hasPointerCapture(stDrag.id)) zr.releasePointerCapture(stDrag.id); } catch (err) { /* */ }
+      zr.classList.remove('is-dragging');
+      suppressClickUntil = performance.now() + 90;
+
+      const dy = e.clientY - stDrag.startY;
+      const endH = Math.max(36, Math.min(stDrag.heights.maxH, stDrag.startVisH - dy));
+      const { peek, split, full, maxH } = stDrag.heights;
+      const vy = stDrag.vy;
+
+      if (e.type !== 'pointercancel' && (endH < peek - 54 || (endH < peek - 20 && vy > 0.55) || (stDrag.startVisH <= peek + 24 && vy > 0.85 && dy > 26))) {
+        zr.style.setProperty('--sh-h', Math.round(endH) + 'px');
+        zr.style.transform = '';
+        unselect({ restoreFocus: false });
+        return;
+      }
+
+      const projH = endH - vy * 135;
+      const cands = [['peek', peek], ['split', split], ['full', full]];
+      let bestSnap = EV.snap || 'split';
+      let bestDist = Infinity;
+      for (const [nm, ch] of cands) {
+        const d = Math.abs(ch - projH);
+        if (d < bestDist) { bestDist = d; bestSnap = nm; }
+      }
+      const targetH = stDrag.heights[bestSnap];
+      EV.snap = bestSnap;
+      EV.visH = targetH;
+      EV.maxH = maxH;
+      EV.userSnap = bestSnap;
+      if (bestSnap === 'full') {
+        if (overlaySavedY === null) overlaySavedY = window.scrollY;
+        overlayPinY = window.scrollY;
+      } else if ($('#data-modal')?.hidden !== false) {
+        overlaySavedY = null;
+        overlayPinY = null;
+      }
+      syncSnapButtons(bestSnap);
+      sheetPad();
+
+      const fromOff = maxH - endH;
+      const toOff = maxH - targetH;
+      if (motionOn() && Math.abs(toOff - fromOff) >= 3 && typeof zr.animate === 'function') {
+        const { easing } = panelTiming(targetH > endH, Math.abs(targetH - endH));
+        const anim = (zr._snapAnim = zr.animate([
+          { transform: `translate3d(0,${fromOff.toFixed(1)}px,0)` },
+          { transform: `translate3d(0,${toOff.toFixed(1)}px,0)` },
+        ], { duration: 195, easing }));
+        zr.style.transform = '';
+        anim.onfinish = () => {
+          if (zr._snapAnim !== anim) return;
+          zr._snapAnim = null;
+          zr.style.setProperty('--sh-h', targetH + 'px');
+          syncRightScrollCue();
+          if (st.tab === 'graph' && bestSnap !== 'full') frameMobileGraphAboveSheet({ animate: true });
+        };
+      } else {
+        zr.style.transform = '';
+        zr.style.setProperty('--sh-h', targetH + 'px');
+        syncRightScrollCue();
+        if (st.tab === 'graph' && bestSnap !== 'full') frameMobileGraphAboveSheet({ animate: false });
+      }
+    };
+
+    zr.addEventListener('pointerup', finishDrag);
+    zr.addEventListener('pointercancel', finishDrag);
+  }
+
   // ---------- 시작 ----------
   function boot() {
     const saved = { skin: store.get(LS_SKIN), motion: store.get(LS_MOTION) };
@@ -5684,6 +6017,11 @@
     if ($('#z-right')) $('#z-right').setAttribute('aria-label', cp('evAria'));
     if ($('#ev-pnm-t')) $('#ev-pnm-t').textContent = cp('evPanelName');
     if ($('#ev-x')) $('#ev-x').setAttribute('aria-label', cp('evCloseAria'));
+    if ($('#ev-sheet-hint')) $('#ev-sheet-hint').textContent = cp('evShHint');
+    if ($('#ev-sheet-snaps')) $('#ev-sheet-snaps').setAttribute('aria-label', cp('evShAria'));
+    if ($('#ev-snap-peek')) $('#ev-snap-peek').textContent = cp('evShPeek');
+    if ($('#ev-snap-split')) $('#ev-snap-split').textContent = cp('evShSplit');
+    if ($('#ev-snap-full')) $('#ev-snap-full').textContent = cp('evShFull');
     if ($('#dm-x')) $('#dm-x').setAttribute('aria-label', cp('legendCloseAria'));
     if ($('#dm-x-t')) $('#dm-x-t').textContent = cp('modalCloseBtn');
     if ($('#zr-more')) $('#zr-more').innerHTML = `<span>${esc(cp('evMoreBtn'))}</span> ${IC.chevD}`;
@@ -5707,6 +6045,7 @@
       set({ motion: next });
     });
     $('#ev-x').addEventListener('click', () => unselect({ restoreFocus: true }));
+    bindMobileSheetDrag();
     const evBackBtn = $('#ev-back-btn');
     if (evBackBtn) evBackBtn.addEventListener('click', () => evBackStep());
     const rtabsEl = $('#rtabs'), rtCueL = $('#rt-cue-l'), rtCueR = $('#rt-cue-r');
@@ -5736,9 +6075,14 @@
         syncOrientAttr();
         const m = mode();
         if (m !== lastMode) {
-          if (m !== 'sheet') hideEv();
+          if (m !== 'sheet') {
+            hideEv();
+            applySheetSnap(EV.snap || 'split', { animate: false });
+          }
           lastMode = m;
           if (st.tab !== 'brief' && st.sel[st.tab] != null) applySelectionState(false);
+        } else if (m === 'sheet' && EV.open) {
+          applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false });
         }
         syncActMenu();
         syncEvBackBtn();
@@ -5765,7 +6109,15 @@
     openModal, closeModal, updateSelLink, syncZcScrollCue, flipElement, countUp, mode, isPortrait, isSheetMode,
     syncPath: () => syncHeaderAndPath(ctx()),
     aim: { set: setAimTarget, hide: hideAimReticle, showTip: showHudTip, hideTip: hideHudTip },
-    ev: { show: showEv, open: openEv, close: () => unselect(), def: () => showUnselectedEv(), legend: legendHTML },
+    ev: {
+      show: showEv,
+      open: openEv,
+      close: () => unselect(),
+      def: () => showUnselectedEv(),
+      legend: legendHTML,
+      snap: (next, byUser = true) => next ? applySheetSnap(next, { animate: true, byUser }) : ({ open: EV.open, snap: EV.snap, visH: EV.visH, maxH: EV.maxH }),
+      sync: () => { if (EV.open && mode() === 'sheet') applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false }); },
+    },
     ui: UI, txt: TXT, mode, motionOn, motionRich, motionScale,
     cellOf, cellCounts, gateFlowRows, coverStageStacks, scopedPairs, firstSentence,
     segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, orgSector, inScope, filterScopeCodes, ringTabMetrics,

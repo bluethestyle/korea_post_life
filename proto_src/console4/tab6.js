@@ -4963,8 +4963,9 @@
     App.aim.showTip(proxy);
   }
 
-  function activateTensorHit(h) {
+  function activateTensorHit(h, tapClientY) {
     const g = ensureGraph();
+    const selOpts = { animate: true, focus: false, tapClientY };
     if (!h) {
       if (App.state.sel.graph != null || state.selStd != null || state.selNode != null || state.selEdge != null || state.selGroup != null) {
         App.unselect({ restoreFocus: false });
@@ -4980,7 +4981,7 @@
         App.unselect({ restoreFocus: false });
         return;
       }
-      netSelectStd(h.si);
+      netSelectStd(h.si, { tapClientY });
       return;
     }
     if (h.kind === 'grp') {
@@ -4994,7 +4995,7 @@
       syncCoverTrail();
       rebuildTensor(false);
       refreshTrail();
-      App.select('grp:' + h.key, { animate: true, focus: false });
+      App.select('grp:' + h.key, selOpts);
       return;
     }
     if (h.kind === 'l1') {
@@ -5009,7 +5010,7 @@
       recordTrail(fullVarName(g, h.vi), true);
       rebuildTensor(false);
       refreshTrail();
-      App.select('n:' + g.N[h.vi].id, { animate: true, focus: false });
+      App.select('n:' + g.N[h.vi].id, selOpts);
       return;
     }
     if (h.kind === 'secHub') {
@@ -5018,7 +5019,7 @@
       tensor.kbCursor = { kind: 'secHub', id: 'SEC:' + h.sec };
       rebuildTensor(false);
       if (state.selStd != null && g.N[state.selStd]) {
-        App.select('n:' + g.N[state.selStd].id, { animate: false, push: false, focus: false });
+        App.select('n:' + g.N[state.selStd].id, { animate: false, push: false, focus: false, tapClientY });
       }
       return;
     }
@@ -5036,7 +5037,7 @@
       const keepExpSec = state.expSec;
       if (state.selNode === h.ni && App.state.sel.graph === 'n:' + g.N[h.ni].id) {
         if (keepStd != null) {
-          netSelectStd(keepStd);
+          netSelectStd(keepStd, { tapClientY });
           state.expSec = keepExpSec;
           rebuildTensor(false);
         } else {
@@ -5052,7 +5053,7 @@
       syncCoverTrail();
       refreshTrail();
       scheduleTensorTick(true);
-      App.select('n:' + g.N[h.ni].id, { animate: true, focus: false });
+      App.select('n:' + g.N[h.ni].id, selOpts);
       return;
     }
     if (h.kind === 'l3More') {
@@ -5067,7 +5068,7 @@
       pushUndo();
       state.selEdge = h.key;
       scheduleTensorTick(false);
-      App.select('edge:' + h.key, { animate: true, focus: false });
+      App.select('edge:' + h.key, selOpts);
     }
   }
 
@@ -5269,7 +5270,7 @@
       tensor.hover = null;
       App.aim.hide();
       App.aim.hideTip();
-      activateTensorHit(h);
+      activateTensorHit(h, e.clientY);
     });
 
     canvas.addEventListener('dblclick', e => {
@@ -5631,7 +5632,14 @@
     recordTrail(g.N[si].l, true);
     if (opts.rerender || !tensor.lay) rerenderGraph(false);
     else { rebuildTensor(false); refreshTrail(); }
-    if (!opts.noPanel) App.select('n:' + g.N[si].id, { animate: true, focus: false });
+    if (!opts.noPanel) {
+      App.select('n:' + g.N[si].id, {
+        animate: true,
+        focus: false,
+        tapClientY: opts.tapClientY,
+        fromUnderList: !!opts.fromUnderList,
+      });
+    }
   }
 
   function netOpenVariant(vi) {
@@ -7654,8 +7662,9 @@
     svg.classList.toggle('is-selm', dim);
   }
 
-  function altActivate(el) {
+  function altActivate(el, tapClientY) {
     const g = ensureGraph();
+    const selOpts = { animate: true, focus: false, tapClientY };
     if (!el) {
       if (App.state.sel.graph != null || state.selNode != null || state.selEdge != null || state.selCat) App.unselect({ restoreFocus: false });
       return;
@@ -7672,7 +7681,7 @@
       state.selCat = catId;
       state.selNode = null;
       state.selEdge = null;
-      App.select('mkc:' + cat, { animate: true, focus: false });
+      App.select('mkc:' + cat, selOpts);
       applyAltState();
       return;
     }
@@ -7687,7 +7696,7 @@
       state.selNode = ni;
       state.selCat = null;
       state.selEdge = null;
-      App.select(key, { animate: true, focus: false });
+      App.select(key, selOpts);
       applyAltState();
     } else if (el.dataset.grE != null) {
       const ek = 'e:' + el.dataset.grE;
@@ -7700,7 +7709,7 @@
       state.selEdge = ek;
       state.selNode = null;
       state.selCat = null;
-      App.select(key, { animate: true, focus: false });
+      App.select(key, selOpts);
       applyAltState();
     }
   }
@@ -7716,7 +7725,7 @@
       const node = svg && svg.querySelector(`.gr-mk-c[data-gr-mkc="${CSS.escape(el.dataset.grMkc)}"]`);
       if (node) el = node;
     }
-    altActivate(el || null);
+    altActivate(el || null, e.clientY);
   }
 
   function openAlt(preset, vi, selNi) {
@@ -8015,6 +8024,7 @@
       e.stopPropagation();
       state.mobExpand = !state.mobExpand;
       rerenderGraph(false);
+      if (App.ev && App.ev.sync) App.ev.sync();
       return;
     }
     const vtOrgBtn = e.target.closest && e.target.closest('[data-gr-vt-org]');
@@ -8226,7 +8236,9 @@
     const dt = e.target.closest && e.target.closest('[data-gr-detail]');
     if (dt) {
       e.stopPropagation();
-      App.select(dt.dataset.grDetail, { animate: true, focus: false });
+      const inUnder = !!dt.closest('#gr-nl-under');
+      App.select(dt.dataset.grDetail, { animate: true, focus: false, fromUnderList: inUnder });
+      if (inUnder) App.reveal(dt);
       return;
     }
 
@@ -8234,9 +8246,10 @@
     if (nd) {
       e.stopPropagation();
       const ni = +nd.dataset.grIdx;
+      const inUnder = !!nd.closest('#gr-nl-under');
       if (nd.classList.contains('gr-nl-chip')) {
         if (state.preset === 'cover') {
-          if (state.selStd === ni) { state.selStd = null; rerenderGraph(false); } else netSelectStd(ni, { rerender: true, noPanel: true });
+          if (state.selStd === ni) { state.selStd = null; rerenderGraph(false); } else netSelectStd(ni, { rerender: true, noPanel: true, fromUnderList: inUnder });
         } else {
           state.selNode = state.selNode === ni ? null : ni;
           state.selEdge = null;
@@ -8246,11 +8259,15 @@
         if (again) again.focus({ preventScroll: true });
         return;
       }
-      if (state.preset === 'cover') { netSelectStd(ni, { rerender: true }); return; }
+      if (state.preset === 'cover') { netSelectStd(ni, { rerender: true, fromUnderList: inUnder }); return; }
       state.selNode = ni;
       state.selEdge = null;
-      App.select('n:' + ensureGraph().N[ni].id, { animate: true, focus: false });
+      App.select('n:' + ensureGraph().N[ni].id, { animate: true, focus: false, fromUnderList: inUnder });
       rerenderGraph(false);
+      if (inUnder) {
+        const againIt = lastCenterEl && lastCenterEl.querySelector(`.gr-nl-it[data-gr-idx="${ni}"]`);
+        if (againIt) App.reveal(againIt);
+      }
       restoreGraphNodeFocus(ni);
     }
   });

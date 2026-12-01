@@ -170,7 +170,17 @@
     <aside class="z-right ev" id="z-right" aria-label="선택 항목 상세">
       <div class="ev-unselected" id="ev-unselected"></div>
       <div class="zr-in ev-in" id="zr-in" hidden>
-        <i class="ev-handle" aria-hidden="true"></i>
+        <div class="ev-sheet-bar" id="ev-sheet-bar">
+          <div class="ev-sheet-drag" id="ev-sheet-drag">
+            <i class="ev-handle" aria-hidden="true"></i>
+            <span class="ev-sheet-hint" id="ev-sheet-hint"></span>
+          </div>
+          <div class="ev-sheet-snaps" id="ev-sheet-snaps" role="group">
+            <button class="ev-snap-btn" id="ev-snap-peek" type="button" data-ev-snap="peek" aria-pressed="false"></button>
+            <button class="ev-snap-btn" id="ev-snap-split" type="button" data-ev-snap="split" aria-pressed="true"></button>
+            <button class="ev-snap-btn" id="ev-snap-full" type="button" data-ev-snap="full" aria-pressed="false"></button>
+          </div>
+        </div>
         <div class="ev-top">
           <div class="ev-krow"><span class="k" id="ev-k">요약</span><span class="ev-pnm"><button class="btn sm ghost ev-back-btn" id="ev-back-btn" type="button" hidden></button><span id="ev-pnm-t">상세와 근거</span><span id="ev-help"></span></span></div>
           <h2 id="ev-t">요약</h2>
