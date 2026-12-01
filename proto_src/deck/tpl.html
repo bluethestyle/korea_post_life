@@ -1300,20 +1300,21 @@ html[data-motion="off"] .slide *, html[data-motion="off"] .slide *::before, html
     }
   );
 
-  // 점검 도구(shot.py 의 NO_ANIM)가 .dg 의 애니메이션을 끈 경우 하위 마이크로 모션도 함께 비활성화해 최종 프레임을 찍게 함
-  function syncNoMotion() {
+  // 점검 도구(shot.py 의 NO_ANIM)가 활성 슬라이드의 .dg 애니메이션을 끈 경우에만 하위 마이크로 모션을 비활성화(영상 장에는 .dg 가 없으므로 비활성 슬라이드를 조회하면 안 됨)
+  function syncNoMotion(slide) {
     if (root.dataset.motion === "off") { return false; }
-    var probeDg = document.querySelector(".slide.active .dg") || document.querySelector(".slide .dg");
+    var activeSlide = (slide && slide.classList.contains("active")) ? slide : document.querySelector(".slide.active");
+    var probeDg = activeSlide ? activeSlide.querySelector(".dg") : null;
     if (probeDg && window.getComputedStyle(probeDg).animationName === "none") {
       root.classList.add("no-motion");
       return true;
     }
-    return false;
+    return root.classList.contains("no-motion");
   }
 
   // 2) 핵심 수치(.c10-v) 슬라이드 진입 시 블록 등장 지연(--bd)에 맞춘 부드러운 카운트업 롤업
   function animateNumbers(slide) {
-    if (!slide || root.dataset.motion === "off" || syncNoMotion()) { return; }
+    if (!slide || root.dataset.motion === "off" || syncNoMotion(slide)) { return; }
     var els = slide.querySelectorAll(".c10-v");
     Array.prototype.forEach.call(els, function (el) {
       var orig = el.getAttribute("data-orig");
