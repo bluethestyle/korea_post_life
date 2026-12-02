@@ -21,6 +21,7 @@ from typing import Any
 
 from . import combo, eligibility, lineup
 from . import same_benefit as SB
+from . import premium as PREM
 from . import insights as I
 from . import sales as SA
 from . import terms
@@ -596,6 +597,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
     # 앞의 열쇠 뒤에 붙여 기존 열쇠의 글 차례를 바꾸지 않는다
     out['같은보장금액칸'] = same.items
     out['같은보장금액글'] = SB.guide(same.cond)
+    # 같은 보장금액 기준 월 보험료(API.md "같은 보장금액 기준 월 보험료", premium.py). 칸은 같은보장금액칸과 같은 차례다
+    out['같은보장금액보험료'] = PREM.export(data, same, bases)
     return out
 
 

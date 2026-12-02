@@ -342,6 +342,12 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
 # ---------- 계산 ----------
 def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
     """한 종형(h.vid), 한 표준담보의 같은 보장금액 기준 계산 결과(화면 자료의 한 칸). 열쇠는 proto_src/console4/API.md."""
+    return compute_detail(data, h, sid, cond)[0]
+
+
+def compute_detail(data: Data, h: I.Holding, sid: str, cond: Cond) -> tuple[dict[str, Any], dict[str, Any]]:
+    """compute 의 결과와, 화면 자료에 담지 않는 계산 정보 {특약ID, 함께특약ID}(보험료 환산 premium.py 가 쓴다).
+    함께특약ID 는 결과의 함께와 같은 차례의 특약ID 목록이다. 계산하지 못했으면 특약ID 가 None 이다."""
     std = data.std.get(sid) or {}
     target = std.get("비교기준단위만원")
     view, reasons, notes = choose(data, h, sid)
@@ -351,8 +357,9 @@ def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
                            "기준가입": None, "기준지급": None, "필요": None, "가입": None, "가입단위": None, "최저": None,
                            "올림": [], "지급액": None, "배수": None, "한도": None, "종합": None, "함께": [], "따라옴": [],
                            "알림": notes}
+    detail: dict[str, Any] = {"특약ID": None, "함께특약ID": []}
     if reasons:
-        return out
+        return out, detail
     T = float(target)
     tid = view["tid"]
     vid = data.riders[tid]["종형ID"]
@@ -369,6 +376,7 @@ def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
     if blocked:
         lim = {**lim, "판정": LIMIT_EXCLUSIVE}
     together = []
+    detail = {"특약ID": tid, "함께특약ID": [x for x in reqs if x != tid]}
     for x, n in reqs.items():
         if x == tid:
             continue
@@ -408,7 +416,7 @@ def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
         "종합": overall([lim["판정"]] + [t["한도"]["판정"] for t in together]),
         "함께": together, "따라옴": follow, "알림": list(dict.fromkeys(notes)),
     })
-    return out
+    return out, detail
 
 
 # ---------- 글 ----------
@@ -487,13 +495,15 @@ class Pool:
         self.items: list[dict[str, Any]] = []
         self.index: dict[tuple[str, str], int] = {}
         self.results: dict[int, dict[str, Any]] = {}
+        self.details: list[dict[str, Any]] = []      # items 와 같은 차례. 화면 자료에 담지 않는 계산 정보(compute_detail)
 
     def get(self, h: I.Holding, sid: str) -> int:
         key = (h.vid, sid)
         if key not in self.index:
-            res = compute(self.data, h, sid, self.cond)
+            res, detail = compute_detail(self.data, h, sid, self.cond)
             self.index[key] = len(self.items)
             self.items.append(res)
+            self.details.append({"종형ID": h.vid, "표준담보ID": sid, **detail})
         return self.index[key]
 
 
