@@ -380,6 +380,25 @@ def test_hold_low_confidence_keeps_only_agreed_candidates_with_low_confidence_wa
     assert steps.count(("사람검토이관", "보류")) == 3
 
 
+def test_hold_note_on_an_opinion_line_keeps_an_agreed_candidate_waiting():
+    # 반영 전 표본 점검에서 보류하기로 한 줄: 의견 값은 그대로 두고 "보류사유" 열만 채운다. 옵션과 무관하게 대기가 된다
+    variants, riders, benefits = scope(*world())
+    lines = [dict(l) for l in CONFIDENCE_OPINIONS]
+    plain = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(lines), NOW)
+    assert "점검에서 보류" not in plain.stats
+    held = [dict(l, 보류사유="같은 급부가 두 담보로 나뉨") if l["급부"] in ("가나진단비", "카타통원비") else dict(l) for l in lines]
+    r = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(held), NOW)
+    assert check_rows("hum_담보매핑", r.rows) == {} and check_rows("sys_작업로그", r.logs) == {}
+    got = {n: (row["검토상태"], row["추천표준담보ID"], row["확정표준담보ID"]) for n, row in by_name(r.rows).items()}
+    before = {n: (row["검토상태"], row["추천표준담보ID"], row["확정표준담보ID"]) for n, row in by_name(plain.rows).items()}
+    assert got["가나진단비(1년감액)"] == ("대기", STD["일반암 진단비"], None)        # 추천은 일치한 담보로 남는다
+    assert got["카타통원비"] == ("대상외", None, None)                               # 해당없음 일치는 보류사유가 있어도 대상외
+    assert {n: v for n, v in got.items() if n != "가나진단비(1년감액)"} == \
+           {n: v for n, v in before.items() if n != "가나진단비(1년감액)"}
+    assert r.stats["점검에서 보류"] == 2 and r.stats["자동확정"] == plain.stats["자동확정"] - 2
+    assert any("반영 전 점검에서 보류해 담당자 검토 대기" in w and "(같은 급부가 두 담보로 나뉨)" in w for w in r.waiting)
+
+
 def test_hold_low_confidence_leaves_disagreement_new_and_unknown_as_before():
     variants, riders, benefits = scope(*world())
     lines = [with_confidence("M001", "가나진단비", "일반암 진단비", "유사암 진단비(통합)", "낮음", "낮음"),   # 불일치: 대기(지금과 같다)
