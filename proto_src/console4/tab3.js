@@ -136,6 +136,7 @@ App.registerTab((function () {
 
   let lastGateSelRowKey = null;
   let fold4Open = false;
+  let lastFoldBaseId = null;
   const isFourPartKey = k => String(k || '').split('\u00b7').length === 4;
 
   function currentSelRowKey() {
@@ -201,6 +202,10 @@ App.registerTab((function () {
       return !!(o && o.isBase);
     });
     const selRowKey = currentSelRowKey();
+    if (lastFoldBaseId !== c.baseId) {
+      fold4Open = false;
+      lastFoldBaseId = c.baseId;
+    }
     if (baseHas4 || (selRowKey && isFourPartKey(selRowKey))) fold4Open = true;
     const open4 = fold4Open || baseHas4;
     const fourPeerSet = new Set();

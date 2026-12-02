@@ -10939,6 +10939,7 @@ App.registerTab((function () {
 
   let lastGateSelRowKey = null;
   let fold4Open = false;
+  let lastFoldBaseId = null;
   const isFourPartKey = k => String(k || '').split('\u00b7').length === 4;
 
   function currentSelRowKey() {
@@ -11004,6 +11005,10 @@ App.registerTab((function () {
       return !!(o && o.isBase);
     });
     const selRowKey = currentSelRowKey();
+    if (lastFoldBaseId !== c.baseId) {
+      fold4Open = false;
+      lastFoldBaseId = c.baseId;
+    }
     if (baseHas4 || (selRowKey && isFourPartKey(selRowKey))) fold4Open = true;
     const open4 = fold4Open || baseHas4;
     const fourPeerSet = new Set();
@@ -16849,8 +16854,8 @@ App.registerTab((function () {
               a.z3 -= (dz / d) * push; a.y3 -= (dy / d) * push;
               b.z3 += (dz / d) * push; b.y3 += (dy / d) * push;
               if (nP <= 3) {
-                a.xBase = domeSurfX(a.y3, a.z3); a.x3 = a.xBase + a.pinH;
-                b.xBase = domeSurfX(b.y3, b.z3); b.x3 = b.xBase + b.pinH;
+                a.xBase = domeSurfX(a.y3, a.z3); a.x3 = a.xBase + a.pinH; a.prismH = a.x3;
+                b.xBase = domeSurfX(b.y3, b.z3); b.x3 = b.xBase + b.pinH; b.prismH = b.x3;
               } else {
                 a.xBase = domeSurfX(a.y3, a.z3); a.pinH = a.x3 - a.xBase; a.prismH = Math.max(12, a.x3 + 125);
                 b.xBase = domeSurfX(b.y3, b.z3); b.pinH = b.x3 - b.xBase; b.prismH = Math.max(12, b.x3 + 125);
@@ -17818,7 +17823,7 @@ App.registerTab((function () {
     const padL = W >= 920 ? 104 : (W >= 560 ? 74 : 16);
     const padR = W >= 860 ? 176 : (W >= 620 ? 148 : (W >= 560 ? 112 : 20));
     const padT = W < 560 ? 20 : 36;
-    const padB = W < 560 ? 34 : 28;
+    const padB = W < 560 ? 34 : (lay && lay.l1.length >= 4 ? (H < 460 ? 52 : 44) : 28);
     const availW = Math.max(160, W - padL - padR);
     const availH = Math.max(160, H - padT - padB);
     const spanX = Math.max(360, maxX - minX);
@@ -18811,7 +18816,7 @@ App.registerTab((function () {
     ctx.clearRect(0, 0, W, H);
 
     const fc = computeTensorFocus(g, lay);
-    const fzSpot = fc.mode === 'none' ? tensor.focusZone : null;
+    const fzSpot = (lay.l1.length >= 4 && fc.mode === 'none') ? tensor.focusZone : null;
     const zoneMul = (zk) => {
       if (!fzSpot || fzSpot === zk) return 1;
       if (fzSpot === 'l1') return zk === 'l2' ? 0.38 : 0.26;
@@ -19024,7 +19029,9 @@ App.registerTab((function () {
         : lerp(0, xTip, 1 - prj.frontness * 0.85);
       nd._xBase = lay.layoutMode === 'venn'
         ? xBase
-        : (morphU < 1 ? lerp(xBase, nd._xTip, morphU) : lerp(nd._xTip, 0, sideW * 0.52));
+        : (lay.l1.length <= 3
+          ? lerp(xBase, xTip, morphU)
+          : (morphU < 1 ? lerp(xBase, nd._xTip, morphU) : lerp(nd._xTip, 0, sideW * 0.52)));
       drawables.push({ kind: 'l2', nd, rz: p.rz });
     });
     lay.l3.forEach(nd => {
@@ -19320,15 +19327,35 @@ App.registerTab((function () {
         const h = lines.length === 1 ? 20 : 35;
         const pref = nd.slot === 0
           ? (W < 580 ? 'right' : 'left')
-          : multiL1
+          : lay.l1.length >= 4
             ? (nd.y3 < 0 ? 'top' : 'bot')
-            : (nd.y3 < -60 ? 'top' : nd.y3 > 60 ? 'bot' : 'right');
-        const cands = lay.l1.length >= 4
-          ? candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref)
+            : multiL1
+              ? (nd.y3 < 0 ? (nd.trackIdx === 1 ? 'top' : 'bot') : (nd.trackIdx === 1 ? 'bot' : 'top'))
+              : (nd.y3 < -60 ? 'top' : nd.y3 > 60 ? 'bot' : 'right');
+        let cands;
+        if (lay.l1.length >= 4) {
+          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref)
             .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 14, w, h, pref))
             .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 26, w, h, pref))
             .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 38, w, h, pref))
-          : candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref);
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 8, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 20, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 34, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 48, w, h, null));
+          const baseAng = nd.slot === 0 ? Math.PI : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+          [12, 24, 38, 54].forEach(dr => {
+            const rad = nd.sr + dr;
+            for (let ai = 0; ai < 16; ai++) {
+              const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 8));
+              const ang = baseAng + step;
+              const cx = nd.sx + Math.cos(ang) * (rad + w * 0.42);
+              const cy = nd.sy + Math.sin(ang) * (rad + h * 0.46);
+              cands.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]);
+            }
+          });
+        } else {
+          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref);
+        }
         pushLabel('l1', nd.id, lines, cands, 'l1:' + nd.id, {
           grpPill: !isL1Hov && (!multiL1 || nd.slot === 0),
           chip: isL1Hov,
@@ -19339,9 +19366,27 @@ App.registerTab((function () {
     };
 
     if (lay.l1.length >= 4) {
-      const hudGuard8 = W >= 620
-        ? [Math.max(0, W - 392), Math.max(0, H - 38), W, H]
-        : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
+      let hudGuard8 = null;
+      const hudEl = (lastCenterEl && lastCenterEl.querySelector('#gr-nav-hud')) || document.getElementById('gr-nav-hud');
+      if (hudEl) {
+        const cr = canvas.getBoundingClientRect();
+        const hr = hudEl.getBoundingClientRect();
+        if (cr.width > 0 && cr.height > 0 && hr.width > 0 && hr.height > 0) {
+          const sx = W / cr.width, sy = H / cr.height;
+          const pad = 3;
+          hudGuard8 = [
+            Math.max(0, (hr.left - cr.left) * sx - pad),
+            Math.max(0, (hr.top - cr.top) * sy - pad),
+            Math.min(W, (hr.right - cr.left) * sx + pad),
+            Math.min(H, (hr.bottom - cr.top) * sy + pad),
+          ];
+        }
+      }
+      if (!hudGuard8) {
+        hudGuard8 = W >= 620
+          ? [Math.max(0, W - 490), Math.max(0, H - 44), W, H]
+          : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
+      }
       placed.push(hudGuard8);
       placeL1Labels();
     }
@@ -19885,7 +19930,8 @@ App.registerTab((function () {
 
   function setFocusZone(zone) {
     tensor.autoSpin = false;
-    if (!zone || tensor.focusZone === zone) {
+    const isMulti = tensor.lay ? tensor.lay.l1.length >= 4 : sceneOf(ensureGraph(), App.ctx()).nPeer >= 3;
+    if (isMulti ? (!zone || tensor.focusZone === zone) : (tensor.focusZone === zone)) {
       tensor.focusZone = null;
       setCamPreset('reset');
       return;
@@ -19893,24 +19939,46 @@ App.registerTab((function () {
     tensor.focusZone = zone;
     cam.mode = 'free';
     const W = tensor.W || 900;
-    if (zone === 'l1') {
-      cam.targetYaw = -0.58;
-      cam.targetPitch = 0.18;
-      cam.targetZoom = 1.18;
-      cam.targetPanX = Math.round(W * 0.12);
-      cam.targetPanY = 0;
-    } else if (zone === 'l2') {
-      cam.targetYaw = -0.92;
-      cam.targetPitch = 0.16;
-      cam.targetZoom = 1.14;
-      cam.targetPanX = 0;
-      cam.targetPanY = 0;
-    } else if (zone === 'l3') {
-      cam.targetYaw = -0.56;
-      cam.targetPitch = 0.14;
-      cam.targetZoom = 1.18;
-      cam.targetPanX = -Math.round(W * 0.13);
-      cam.targetPanY = 0;
+    if (isMulti) {
+      if (zone === 'l1') {
+        cam.targetYaw = -0.58;
+        cam.targetPitch = 0.18;
+        cam.targetZoom = 1.18;
+        cam.targetPanX = Math.round(W * 0.12);
+        cam.targetPanY = 0;
+      } else if (zone === 'l2') {
+        cam.targetYaw = -0.92;
+        cam.targetPitch = 0.16;
+        cam.targetZoom = 1.14;
+        cam.targetPanX = 0;
+        cam.targetPanY = 0;
+      } else if (zone === 'l3') {
+        cam.targetYaw = -0.56;
+        cam.targetPitch = 0.14;
+        cam.targetZoom = 1.18;
+        cam.targetPanX = -Math.round(W * 0.13);
+        cam.targetPanY = 0;
+      }
+    } else {
+      if (zone === 'l1') {
+        cam.targetYaw = -0.22;
+        cam.targetPitch = 0.22;
+        cam.targetZoom = 1.28;
+        cam.targetPanX = Math.round(W * 0.16);
+        cam.targetPanY = 0;
+      } else if (zone === 'l2') {
+        cam.targetYaw = -0.34;
+        cam.targetPitch = 0.25;
+        cam.targetZoom = 1.38;
+        cam.targetPanX = Math.round(W * 0.02);
+        cam.targetPanY = 0;
+      } else if (zone === 'l3') {
+        cam.targetYaw = -0.46;
+        cam.targetPitch = 0.16;
+        cam.targetZoom = 1.30;
+        cam.targetPanX = -Math.round(W * 0.17);
+        cam.targetPanY = 0;
+      }
     }
     if ((document.documentElement.dataset.motion || 'on') === 'off') {
       cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
