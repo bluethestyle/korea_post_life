@@ -219,6 +219,12 @@ App.registerTab((function () {
         </div>`
       : '';
 
+    const baseNoticeList = (c.base && c.base['고지유형별']) || ((S['기준별'] && S['기준별'][c.baseId] && S['기준별'][c.baseId]['고지유형별']) || []);
+    const matchBaseKeySet = new Set();
+    baseNoticeList.forEach(bt => {
+      if (bt && bt['대응기준'] === true && bt['열쇠']) matchBaseKeySet.add(bt['열쇠']);
+    });
+
     let foldInserted = false;
     let visIdx = 0;
     const rowParts = [];
@@ -240,6 +246,7 @@ App.registerTab((function () {
         const chipTxt = `${txt.orgShort('EPOST')} ${App.label(ours.state)}`;
         oursChip = `<span class="gtf-ours ${chipCls}" title="${esc(ours.vids.map(vk).join(', '))}">${esc(chipTxt)}</span>`;
       }
+      const matchBaseChip = (is4 && matchBaseKeySet.has(row.key)) ? ui.tag(t('gtFlowMatchBaseTag')) : '';
 
       const nodesHTML = steps.map((stNm, k) => {
         const passN = row.pass[k] != null ? row.pass[k] : 0;
@@ -275,7 +282,7 @@ App.registerTab((function () {
       rowParts.push(`<div class="gtf-row${ours && ours.isBase ? ' is-base' : ''}" data-row="${rIdx}" data-type-key="${esc(row.key)}"${is4 ? ' data-four-part="1"' : ''}>
         <div class="gtf-rh">
           <span class="gtf-rkey num">${esc(rowHeadTxt)}</span>
-          ${oursChip}
+          ${oursChip}${matchBaseChip}
         </div>
         <div class="gtf-track" data-scrub-row="1">${nodesHTML}</div>
       </div>`);
@@ -758,6 +765,16 @@ App.registerTab((function () {
           : `<dt>${esc(t('gtFlowReviewDt'))}</dt><dd>${esc(typeKey)}</dd>`;
 
     const attr = (S['고지유형속성'] || {})[typeKey];
+    const interp = (partsKey.length === 4 && attr && attr['고지해석']) ? attr['고지해석'] : null;
+    const matchKey = interp ? interp['대응열쇠'] : null;
+    const interpBasis = interp && interp['근거'] ? interp['근거'] : '';
+    const interpDiff = interp && interp['차이글'] ? interp['차이글'] : '';
+    const matchLineHTML = interp
+      ? `<dt>${esc(t('gtFlowMatchDt'))}</dt><dd${matchKey ? ' class="num"' : ''}${interpBasis ? ` title="${esc(interpBasis)}"` : ''}>${esc(matchKey || t('gtFlowMatchNone'))}</dd>`
+      : '';
+    const matchDiffHTML = interpDiff
+      ? `<p class="note" style="margin-top:6px"${interpBasis ? ` title="${esc(interpBasis)}"` : ''}>${esc(interpDiff)}</p>`
+      : '';
     if (attr) {
       const fmtValCnts = (list, fmtVal) => list.map(x => {
         const cnt = c.inScope(x['상대코드']);
@@ -797,13 +814,14 @@ App.registerTab((function () {
 
       body += sec(t('gtFlowSecAttr'), `<p>${ui.flagText()}</p><dl class="kv" style="margin-top:6px">
         ${periodLine}
+        ${matchLineHTML}
         ${scopeLineHTML}
         <dt>${esc(t('gtFlowSurgInclDt'))}</dt><dd>${esc(surgStr)}</dd>
         <dt>${esc(t('gtFlowMajorCntDt'))}</dt><dd>${esc(majStr)}</dd>
         <dt>${esc(t('gtQColAgeTpl', { sex: txt.sexText(c.st.sex) }))}</dt><dd>${esc(ageStr)}</dd>
-      </dl>${majListHTML}`);
+      </dl>${matchDiffHTML}${majListHTML}`);
     } else if (typeKey === '미확인' || partsKey.length === 4) {
-      body += sec(t('gtFlowSecAttr'), `<dl class="kv" style="margin-top:6px">${periodLine}</dl>`);
+      body += sec(t('gtFlowSecAttr'), `<dl class="kv" style="margin-top:6px">${periodLine}${matchLineHTML}</dl>${matchDiffHTML}`);
     }
 
     // 3. 우체국과의 차이 문장(자료의 관문 포인트)
@@ -847,12 +865,22 @@ App.registerTab((function () {
     const structDiff = bi && vid !== c.baseId && (bi['갱신'] !== f['갱신'] || bi['환급'] !== f['환급']);
     const lim = (S['한도표'] || []).find(lt => lt['종형ID'] === vid);
     const segs = lim ? (lim['구간'][c.st.sex] || []) : [];
+    const vInterp = f['고지해석'] || null;
+    const vMatchKey = vInterp ? vInterp['대응열쇠'] : null;
+    const vBasis = vInterp && vInterp['근거'] ? vInterp['근거'] : '';
+    const vDiff = vInterp && vInterp['차이글'] ? vInterp['차이글'] : '';
+    const vMatchLine = vInterp
+      ? `<dt>${esc(t('gtFlowMatchDt'))}</dt><dd${vMatchKey ? ' class="num"' : ''}${vBasis ? ` title="${esc(vBasis)}"` : ''}>${esc(vMatchKey || t('gtFlowMatchNone'))}</dd>`
+      : '';
+    const vDiffHTML = vDiff
+      ? `<p class="note" style="margin-top:6px"${vBasis ? ` title="${esc(vBasis)}"` : ''}>${esc(vDiff)}</p>`
+      : '';
     let body = sec('', `<p>${t('gtNodeStateLeadTpl', { cond: esc(condText()), state: esc(stT), only: k === 'only' ? esc(t('gtNodeOnlyNote')) : '' })}</p>${why.length ? `<ul class="evl">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f['관문전용'] ? `<p class="note">${esc(t('gtNodeGateOnlyNote'))}</p>` : ''}`);
     body += sec(t('gtNodeSecQ'), simple ? `<p>${ui.flagText()}</p><dl class="kv">
         <dt>${esc(t('gtQColOpinion'))}</dt><dd class="num">${esc(q.months)}${esc(t('gtMonthUnit'))}${f['고지소견범위'] ? ` (${esc(f['고지소견범위'])})` : ''}</dd>
         <dt>${esc(t('gtNodeHospPeriodDt'))}</dt><dd class="num">${q.hospYears === 0 ? esc(t('gtNodeNotAsked')) : esc(t('gtYearWithinTpl', { y: q.hospYears }))}</dd>
         <dt>${esc(t('gtQColScope'))}</dt><dd>${esc(q.hospYears === 0 ? t('gtNodeNoHospQ') : q.surgery == null ? t('gtNoDataText') : (q.surgery ? t('gtRangeBoth') : t('gtNodeHospOnlyDesc')))}</dd>
-        <dt>${esc(t('gtNodeMajorQDt'))}</dt><dd class="num">${esc(t('gtMajorWithinTpl', { y: q.majorYears, c: q.majorCount }))}</dd></dl>${f['고지중대질병목록'] ? `<p class="note" style="margin-top:6px"><b>${esc(t('gtNodeMajorListLabel'))}</b> ${esc(f['고지중대질병목록'])}</p>` : ''}`
+        <dt>${esc(t('gtNodeMajorQDt'))}</dt><dd class="num">${esc(t('gtMajorWithinTpl', { y: q.majorYears, c: q.majorCount }))}</dd>${vMatchLine}</dl>${vDiffHTML}${f['고지중대질병목록'] ? `<p class="note" style="margin-top:6px"><b>${esc(t('gtNodeMajorListLabel'))}</b> ${esc(f['고지중대질병목록'])}</p>` : ''}`
       : `<p>${esc(t('gtNodeGeneralQNote'))}</p>`);
     const span = f['가입나이'][c.st.sex];
     body += sec(t('gtNodeSecAgeLim'), `<dl class="kv"><dt>${esc(t('gtQColAgeTpl', { sex: txt.sexText(c.st.sex) }))}</dt><dd class="num">${span ? `${span[0]}~${span[1]}${esc(t('condAgeUnit'))}` : esc(t('gtNoDataText'))}</dd>

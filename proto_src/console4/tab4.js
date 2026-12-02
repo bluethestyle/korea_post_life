@@ -11,6 +11,9 @@ const ROMAN = { 'Ⅰ': 'I', 'Ⅱ': 'II', 'Ⅲ': 'III', 'Ⅳ': 'IV', 'Ⅴ': 'V' }
 const fixG = s => String(s == null ? '' : s).replace(/[ⅠⅡⅢⅣⅤ]/g, m => ROMAN[m]);
 const nf = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
 const N = n => nf.format(n);
+const nf4 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
+const N4 = n => nf4.format(n);
+const pct4 = r => N4(Math.round(r * 10000) / 100);
 
 ui.registerLegend('cover', 'legendVerdictTitle', () => `<p class="note" style="margin:0 0 8px">${esc(t('cvLgIntro'))}</p><dl class="legend">
     <dt>${ui.verdict('better')}</dt><dd>${esc(t('cvLgBetter'))}</dd>
@@ -1329,6 +1332,223 @@ function condTable(m, row, c) {
   return `<div class="cv-ct-w"><table class="cv-ct">${head}${body}</table></div><p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
 }
 
+function amtDailyCellHTML(cell, fmtDesc) {
+  const f = cell['형식'];
+  if (f === '일당비례') {
+    return `<div><b class="num">${esc(t('cvAmtDailyScaledTpl', { pay: won(cell['지급액']) }))}</b></div><div class="note">${esc(t('cvAmtDailyBaseTpl', { base: won(cell['기준가입']), day: won(cell['1일당']) }))}</div>`;
+  }
+  if (cell['비율']) {
+    return `<div><span class="num">${esc(t('cvAmtDailyRateTpl', { rate: pct4(cell['지급률']) }))}</span> ${ui.tag(t('cvAmtUnitTag'), fmtDesc, 'cv-amt-nt')}</div>`;
+  }
+  return `<div><span class="num">${esc(t('cvAmtDailyBaseTpl', { base: won(cell['기준가입']), day: won(cell['1일당']) }))}</span> ${ui.tag(t('cvAmtUnitTag'), fmtDesc, 'cv-amt-nt')}</div>`;
+}
+
+function sameBenefitSubHTML(m, sid, c) {
+  const B = CV && CV.b[c.baseId];
+  const sameMap = B && B['같은보장금액'];
+  const sameRec = sameMap && sameMap[sid];
+  if (!sameRec) return '';
+  const sameMeta = (CV && CV['같은보장금액글']) || {};
+  const sameCells = (CV && CV['같은보장금액칸']) || [];
+  const pIdxs = peerIdxOf(m, c);
+  const validPeers = pIdxs.filter(i => sameRec['칸'][i + 1] != null);
+  const cols = [{ k: 0, pIdx: -1 }].concat(validPeers.map(i => ({ k: i + 1, pIdx: i })));
+  const cells = cols.map(col => sameCells[sameRec['칸'][col.k]] || null);
+  const limMap = sameMeta['한도판정'] || {};
+  const cond = sameMeta['기준조건'];
+  const condHTML = cond
+    ? `<p class="note cv-same-cond">${esc(t('cvSameCondTpl', { age: fmt(cond['나이']), sex: txt.sexText(cond['성별']) }))}</p>`
+    : '';
+  const descHTML = sameMeta['설명'] ? `<p class="note cv-amt-desc">${esc(sameMeta['설명'])}</p>` : '';
+
+  const thead = `<tr><th scope="col" class="cv-amt-rh">항목</th>${cols.map(col => {
+    const v = m.cols[col.k];
+    return `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`;
+  }).join('')}</tr>`;
+
+  const rRider = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColRider'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) {
+      return `<td rowspan="7" class="cv-amt-skip"><span class="note">${esc(t('cvSameSkipTpl', { why: ((sc && sc['사유']) || []).join(', ') }))}</span></td>`;
+    }
+    const rNm = fixG(sc['특약명'] || '');
+    const bNm = fixG(sc['급부명'] || '');
+    const ttl = bNm ? `${rNm} / ${bNm}` : rNm;
+    return `<td><span class="cv-amt-rn" title="${esc(ttl)}">${esc(rNm || '-')}</span></td>`;
+  }).join('')}</tr>`;
+
+  const rAmt = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColAmount'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const ups = sc['올림'] || [];
+    const upNote = ups.length ? `<div class="note">${esc(t('cvSameUpTpl', { need: won(sc['필요']), ups: ups.join(', ') }))}</div>` : '';
+    return `<td><b class="num">${esc(won(sc['가입']) || '-')}</b>${upNote}</td>`;
+  }).join('')}</tr>`;
+
+  const rPay = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColPay'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const timesNote = (sc['배수'] != null && sc['배수'] !== 1)
+      ? `<div class="note">${esc(t('cvSameTimesTpl', { x: N4(sc['배수']) }))}</div>`
+      : '';
+    return `<td><b class="num">${esc(won(sc['지급액']) || '-')}</b>${timesNote}</td>`;
+  }).join('')}</tr>`;
+
+  const rLim = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColLimit'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const lim = sc['한도'];
+    if (!lim) return '<td class="cv-na">-</td>';
+    const lDesc = limMap[lim['판정']] || '';
+    const cap = lim['상한'] != null ? ` <span class="num">${esc(won(lim['상한']))}</span>` : '';
+    const wait = lim['검수대기'] ? ' ' + ui.tag(t('gtLimWaitTag'), '', 'cv-amt-nt') : '';
+    return `<td><div class="cv-amt-tags">${ui.tag(lim['판정'], lDesc, 'cv-amt-nt')}${cap}${wait}</div></td>`;
+  }).join('')}</tr>`;
+
+  const rWith = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColWith'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const list = sc['함께'] || [];
+    if (!list.length) return '<td class="cv-na">-</td>';
+    const itemsHTML = list.map(w => {
+      const wNm = fixG(w['특약명'] || '');
+      const wAmt = w['가입'] != null ? won(w['가입']) : t('cvSameAmountUnknown');
+      const whys = (w['까닭'] || []).map(why => (why === '주계약' ? t('gtCbMinAmtDt') : why)).join(', ');
+      const basis = (w['근거'] || []).join('; ');
+      const wLim = w['한도'];
+      const wLimHTML = wLim
+        ? ` ${ui.tag(wLim['판정'], limMap[wLim['판정']] || '', 'cv-amt-nt')}${wLim['검수대기'] ? ' ' + ui.tag(t('gtLimWaitTag'), '', 'cv-amt-nt') : ''}`
+        : '';
+      return `<li${basis ? ` title="${esc(basis)}"` : ''}><span class="cv-amt-rn" title="${esc(wNm)}">${esc(wNm)}</span> <span class="num">${esc(wAmt)}</span>${whys ? `<span class="note">(${esc(whys)})</span>` : ''}${wLimHTML}</li>`;
+    }).join('');
+    return `<td><ul class="cv-amt-ul">${itemsHTML}</ul></td>`;
+  }).join('')}</tr>`;
+
+  const fmtFollowItem = f => {
+    const bNm = fixG(f[0] || '');
+    const fSid = f[1];
+    const fPay = f[2];
+    const fType = f[3];
+    const dispNm = (fSid && S['표준담보'] && S['표준담보'][fSid] && S['표준담보'][fSid]['이름']) ? S['표준담보'][fSid]['이름'] : bNm;
+    const valTxt = fPay != null ? won(fPay) : (fType || '');
+    return `<li title="${esc(bNm)}">${esc(dispNm)}${valTxt ? ` <span class="note num">${esc(valTxt)}</span>` : ''}</li>`;
+  };
+
+  const rFollow = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColFollow'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const fol = sc['따라옴'] || [];
+    if (!fol.length) return '<td class="cv-na">-</td>';
+    const head5 = fol.slice(0, 5).map(fmtFollowItem).join('');
+    const rest = fol.slice(5);
+    const moreHTML = rest.length
+      ? `<details class="cv-fol-more"><summary>${esc(t('cvSameFollowMoreTpl', { n: fmt(rest.length) }))}</summary><ul class="cv-amt-ul">${rest.map(fmtFollowItem).join('')}</ul></details>`
+      : '';
+    return `<td><ul class="cv-amt-ul">${head5}</ul>${moreHTML}</td>`;
+  }).join('')}</tr>`;
+
+  const rNote = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvSameColNote'))}</th>${cells.map(sc => {
+    if (!sc || !sc['계산']) return '';
+    const notes = sc['알림'] || [];
+    return `<td>${notes.length ? `<div class="cv-amt-tags">${notes.map(nx => ui.tag(nx, '', 'cv-amt-nt')).join(' ')}</div>` : '<span class="cv-na">-</span>'}</td>`;
+  }).join('')}</tr>`;
+
+  const sameSent = (c.peerScope === 'all' && sameRec['문장']) ? `<p class="cv-amt-sent">${esc(sameRec['문장'])}</p>` : '';
+
+  return `<div class="cv-same-box">
+    <h4 class="cv-same-h">${esc(t('cvSameHead'))}</h4>
+    <details class="zr-det cv-vg-det cv-same-det">
+      <summary><span>${esc(t('cvSameToggle'))}</span>${ui.IC.chevD}</summary>
+      <div class="zr-det-b">
+        ${descHTML}${condHTML}
+        <div class="cv-ct-w"><table class="cv-ct cv-amt-t cv-same-t">${thead}${rRider}${rAmt}${rPay}${rLim}${rWith}${rFollow}${rNote}</table></div>
+        ${sameSent}
+      </div>
+    </details>
+  </div>`;
+}
+
+function benefitAmountSecHTML(m, sid, c) {
+  const B = CV && CV.b[c.baseId];
+  const amtMap = B && B['가입금액기준보장'];
+  const amtRec = amtMap && amtMap[sid];
+  if (!amtRec) return '';
+  const amtMeta = (CV && CV['가입금액기준보장글']) || {};
+  const amtCells = (CV && CV['가입금액기준보장칸']) || [];
+  const fmtMap = amtMeta['형식'] || {};
+  const spanMap = amtMeta['범위'] || {};
+  const isDaily = !!amtRec['일당'];
+  const pIdxs = peerIdxOf(m, c);
+  const validPeers = pIdxs.filter(i => amtRec['칸'][i + 1] != null);
+  const cols = [{ k: 0, pIdx: -1 }].concat(validPeers.map(i => ({ k: i + 1, pIdx: i })));
+  const cells = cols.map(col => amtCells[amtRec['칸'][col.k]] || null);
+
+  const thead = `<tr><th scope="col" class="cv-amt-rh">항목</th>${cols.map(col => {
+    const v = m.cols[col.k];
+    return `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`;
+  }).join('')}</tr>`;
+
+  const rRider = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvAmtColRider'))}</th>${cells.map(cell => {
+    if (!cell || !cell['계산']) {
+      return `<td rowspan="5" class="cv-amt-skip"><span class="note">${esc(t('cvAmtSkipTpl', { why: ((cell && cell['사유']) || []).join(', ') }))}</span></td>`;
+    }
+    const rNm = fixG(cell['특약명'] || '');
+    const bNm = fixG(cell['급부명'] || '');
+    const ttl = bNm ? `${rNm} / ${bNm}` : rNm;
+    return `<td><span class="cv-amt-rn" title="${esc(ttl)}">${esc(rNm || '-')}</span></td>`;
+  }).join('')}</tr>`;
+
+  const rPay = `<tr><th scope="row" class="cv-amt-rh">${esc(t(isDaily ? 'cvAmtColDaily' : 'cvAmtColPay'))}</th>${cells.map(cell => {
+    if (!cell || !cell['계산']) return '';
+    const fmtDesc = (cell['형식'] && fmtMap[cell['형식']]) || '';
+    const ttlAttr = fmtDesc ? ` title="${esc(fmtDesc)}"` : '';
+    if (isDaily) {
+      return `<td${ttlAttr}>${amtDailyCellHTML(cell, fmtDesc)}</td>`;
+    }
+    const fullTag = cell['곧지급액'] ? ' ' + ui.tag(t('cvAmtFullTag'), fmtDesc, 'cv-amt-nt') : '';
+    const rateLine = cell['지급률'] != null ? `<div class="note">${esc(t('cvAmtRateTpl', { rate: pct4(cell['지급률']) }))}</div>` : '';
+    return `<td${ttlAttr}><div><b class="num">${esc(won(cell['지급액']) || '-')}</b>${fullTag}</div>${rateLine}</td>`;
+  }).join('')}</tr>`;
+
+  const rCmp = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvAmtColCompare'))}</th>${cols.map((col, idx) => {
+    const cell = cells[idx];
+    if (!cell || !cell['계산']) return '';
+    if (col.k === 0) return '<td class="cv-na">-</td>';
+    const cmp = amtRec['비교'] && amtRec['비교'][col.pIdx];
+    if (!cmp) return '<td class="cv-na">-</td>';
+    const dirHTML = cmp['방향'] != null
+      ? ui.tag(t('cvAmtDirTpl', { x: N4(cmp['배수']), dir: cmp['방향'] }), '', 'cv-amt-nt')
+      : `<span class="note">${esc(t('cvAmtNoDirTpl', { why: cmp['사유'] || '' }))}</span>`;
+    const cmpNotes = (cmp['구조다름'] || (cmp['알림'] && cmp['알림'].length))
+      ? (cmp['알림'] || []).map(tx => `<div class="note cv-amt-cn">${esc(tx)}</div>`).join('')
+      : '';
+    return `<td><div class="cv-amt-tags">${dirHTML}</div>${cmpNotes}</td>`;
+  }).join('')}</tr>`;
+
+  const rSpan = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvAmtColSpan'))}</th>${cells.map(cell => {
+    if (!cell || !cell['계산']) return '';
+    if (!cell['범위']) return '<td class="cv-na">-</td>';
+    const lo = cell['최저'] != null ? won(cell['최저']) : t('cvAmtNoData');
+    const hi = cell['최고'] != null ? won(cell['최고']) : t('cvAmtNoData');
+    const spanDesc = spanMap[cell['범위']] || '';
+    const canLine = cell['가능가입'] != null
+      ? `<div class="note">${esc(t('cvAmtCanTpl', { amt: won(cell['가능가입']), pay: cell['가능지급액'] != null ? won(cell['가능지급액']) : '-' }))}</div>`
+      : '';
+    return `<td><div class="cv-amt-tags"><span class="num">${esc(t('cvAmtSpanTpl', { lo, hi }))}</span> ${ui.tag(cell['범위'], spanDesc, 'cv-amt-nt')}</div>${canLine}</td>`;
+  }).join('')}</tr>`;
+
+  const rNote = `<tr><th scope="row" class="cv-amt-rh">${esc(t('cvAmtColNote'))}</th>${cells.map(cell => {
+    if (!cell || !cell['계산']) return '';
+    const notes = cell['알림'] || [];
+    return `<td>${notes.length ? `<div class="cv-amt-tags">${notes.map(nx => ui.tag(nx, '', 'cv-amt-nt')).join(' ')}</div>` : '<span class="cv-na">-</span>'}</td>`;
+  }).join('')}</tr>`;
+
+  const descHTML = amtMeta['설명'] ? `<p class="note cv-amt-desc">${esc(amtMeta['설명'])}</p>` : '';
+  const amtSent = (c.peerScope === 'all' && amtRec['문장']) ? `<p class="cv-amt-sent">${esc(amtRec['문장'])}</p>` : '';
+
+  return `<div class="ev-sec cv-amt-sec">
+    <h3>${esc(t('cvAmtHead'))}</h3>
+    ${descHTML}
+    <div class="cv-ct-w"><table class="cv-ct cv-amt-t">${thead}${rRider}${rPay}${rCmp}${rSpan}${rNote}</table></div>
+    ${amtSent}
+    ${sameBenefitSubHTML(m, sid, c)}
+  </div>`;
+}
+
 function evidenceList(m, row, extra, c) {
   const colIdxs = [0].concat(peerIdxOf(m, c).map(i => i + 1));
   const items = colIdxs.map(k => {
@@ -1397,7 +1617,9 @@ function rowEvidence(c, sid, mode) {
       </div>`
     : '';
   const graphJump = `<div style="margin-top:8px">${ui.btn(App.t('mkEvGraphBtn'), { sm: true, ghost: true, chev: true, attrs: `data-go="graph" data-focus="std:${esc(sid)}"` })}</div>`;
+  const amtSecHTML = benefitAmountSecHTML(m, sid, c);
   const body = `${mobNavHTML}<div class="ev-sec"><h3>회사별 조건(면책, 감액, 지급)</h3>${condTable(m, row, c)}${graphJump}</div>
+    ${amtSecHTML}
     <div class="ev-sec"><h3>비교 결과와 인사이트</h3>${judge || `<p class="note">${esc(App.t('peerEmptyHint'))}</p>`}${pts ? `<ul class="cv-pts" style="margin-top:8px">${pts}</ul>` : ''}</div>
     <details class="zr-det"><summary><span>관계도와 근거 문서 쪽 번호 보기</span>${ui.IC.chevD}</summary><div class="zr-det-b">
       <div class="cv-rel" data-sid="${esc(sid)}"></div>${relLegend()}
@@ -2056,12 +2278,87 @@ function refNote(c) {
   return parts.length ? `<p class="cv-ref">${esc(parts.join(' '))}</p>` : '';
 }
 
+function amtTableModalHTML(c) {
+  const m = model(c.baseId);
+  const B = CV && CV.b[c.baseId];
+  const amtMap = B && B['가입금액기준보장'];
+  if (!m || !amtMap) return '';
+  const rows = m.rows.filter(r => !!amtMap[r.sid]);
+  if (!rows.length) return '';
+  const amtMeta = (CV && CV['가입금액기준보장글']) || {};
+  const amtCells = (CV && CV['가입금액기준보장칸']) || [];
+  const fmtMap = amtMeta['형식'] || {};
+  const pIdxs = peerIdxOf(m, c);
+  const colIdxs = [{ k: 0, pIdx: -1 }].concat(pIdxs.map(i => ({ k: i + 1, pIdx: i })));
+  const selKey = App.state.sel.cover;
+
+  const theadHTML = `<thead><tr>
+    <th scope="col" class="cv-n">${esc(t('cvAmtColStd'))}</th>
+    ${colIdxs.map(col => {
+      const v = m.cols[col.k];
+      return `<th scope="col" class="cv-c k${col.k}" title="${esc(fullN(v))}">${esc(orgN(v))} <span class="sub">${esc(txt.shortName(kindN(v)).short)}</span>${col.k ? '' : ' ' + ui.tag('기준')}</th>`;
+    }).join('')}
+  </tr></thead>`;
+
+  const tbodyHTML = rows.map(r => {
+    const amtRec = amtMap[r.sid];
+    const isDaily = !!amtRec['일당'];
+    const pickVal = `s:${r.sid}`;
+    const isSel = selKey === pickVal;
+    const cellsHTML = colIdxs.map(col => {
+      const cIdx = amtRec['칸'][col.k];
+      if (cIdx == null) return '<td class="cv-c cv-na">-</td>';
+      const cell = amtCells[cIdx];
+      if (!cell || !cell['계산']) {
+        return `<td class="cv-c"><span class="note">${esc(t('cvAmtSkipTpl', { why: ((cell && cell['사유']) || []).join(', ') }))}</span></td>`;
+      }
+      const fmtDesc = (cell['형식'] && fmtMap[cell['형식']]) || '';
+      const ttlAttr = fmtDesc ? ` title="${esc(fmtDesc)}"` : '';
+      let mainPart = '';
+      if (isDaily) {
+        mainPart = amtDailyCellHTML(cell, fmtDesc);
+      } else {
+        const fullTag = cell['곧지급액'] ? ' ' + ui.tag(t('cvAmtFullTag'), fmtDesc, 'cv-amt-nt') : '';
+        mainPart = `<div><b class="num">${esc(won(cell['지급액']) || '-')}</b>${fullTag}</div>`;
+      }
+      let cmpPart = '';
+      if (col.k > 0) {
+        const cmp = amtRec['비교'] && amtRec['비교'][col.pIdx];
+        if (cmp) {
+          cmpPart = cmp['방향'] != null
+            ? `<div class="cv-amt-mcmp">${ui.tag(t('cvAmtDirTpl', { x: N4(cmp['배수']), dir: cmp['방향'] }), '', 'cv-amt-nt')}</div>`
+            : `<div class="note cv-amt-mcmp">${esc(t('cvAmtNoDirTpl', { why: cmp['사유'] || '' }))}</div>`;
+        }
+      }
+      return `<td class="cv-c"${ttlAttr}>${mainPart}${cmpPart}</td>`;
+    }).join('');
+    return `<tr class="pick${isSel ? ' is-sel' : ''}" data-pick="${esc(pickVal)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
+      <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}${isDaily ? ' ' + ui.tag(t('cvAmtDailyMark'), '', 'cv-amt-nt') : ''}</span><span class="sub">${esc(r.type)}</span></td>
+      ${cellsHTML}
+    </tr>`;
+  }).join('');
+
+  const eqLine = amtMeta['식'] ? `<div class="cv-sum cv-amt-eq">${esc(amtMeta['식'])}</div>` : '';
+  const descFoot = amtMeta['설명'] ? `<div class="panel-f">${esc(amtMeta['설명'])}</div>` : '';
+
+  return `<div class="dm-sec"><section class="panel tbl-wrap cv-tb cv-amt-tb" id="cover-amt-table" aria-labelledby="cover-amt-table-h">
+    <div class="panel-h">
+      <div><span class="k">${ui.scope('base')}</span><h2 id="cover-amt-table-h">${esc(t('cvAmtTableHead'))}</h2></div>
+      <div class="r"><span class="cv-cnt">${esc(t('cvRowCntAllTpl', { total: rows.length }))}</span></div>
+    </div>
+    ${eqLine}
+    <div class="dm-tbl-x"><table class="tbl cv-amt-mtbl" id="cover-amt-tbl">${theadHTML}<tbody>${tbodyHTML}</tbody></table></div>
+    ${descFoot}
+  </section></div>`;
+}
+
 function renderFullTablesModal(c) {
   const html = `<div id="view-cover-modal" class="cv-modal-root">
     ${concl(c)}${refNote(c)}
     <div class="dm-sec">${journeyHTML(c)}</div>
     <div class="dm-sec">${midBand(c)}<div class="cv-mid">${cautionHTML(c)}${pendingHTML(c)}</div></div>
     <div class="dm-sec">${tableHTML(c)}</div>
+    ${amtTableModalHTML(c)}
   </div>`;
   return {
     kicker: App.TAB_NAME.cover,
