@@ -570,6 +570,10 @@
     gtFlowDiseaseCntTpl: '{n}개 질병',
     gtFlowKeyDt: '고지기간 구분',
     gtFlowKeyDdTpl: '소견 {m}개월, 입원수술 {h}년, 중대질병 {mj}년',
+    gtFlowKey4DdTpl: '소견 {m}개월, 입원 {h}년, 수술 {s}년, 중대질병 {mj}년',
+    gtFlowKeyUnknownDd: '미확인(고지기간 자료 없음)',
+    gtFlowFoldHeadTpl: '네 자리 고지 유형 {n}개(입원과 수술의 고지기간이 다른 유형)',
+    gtFlowFoldPeersTpl: '타사 {n}개사',
     gtFlowReviewDt: '심사 구분',
     gtFlowOpinionScopeDt: '필요소견 범위',
     gtFlowMajorListPrefixTpl: '중대질병 목록({orgs}):',
@@ -700,6 +704,8 @@
     cvJourneyZero: '우체국만 0개(타사 보유)',
     cvCopyTableBtn: '표 복사',
     cvJourneyEtcTpl: '기타(5대 주요 단계 외 급부유형)는 {etc}입니다. 각 표준담보는 하나의 치료 단계에만 분류하며, 회사별 담보 수는 동일 담보가 중복되므로 합산하지 않습니다.',
+    cvJourneyEtcRestTpl: '나머지 {k}개사는 0개',
+    cvJourneyEtcAllZero: '모든 회사 0개',
     cvJourneyNote: '막대 길이는 각 셀의 담보 수 비율(합계 행은 합계끼리 비교)을 나타냅니다. 셀을 클릭하면 해당 단계의 담보 목록이 아래 상세 패널에 표시되며, 조건 우열은 아래 담보 비교표에서 확인합니다.',
     cvJourneyEmptyCell: '이 셀에는 비교 대상 회사 모두 담보가 없습니다.',
     cvJourneyColGrp: '담보와 비교 결과 그룹',
@@ -803,6 +809,8 @@
     insTalkKicker: `${TERM.talk}, 현재 조건과 기준 종형`,
     insTalkSecCmp: '비교 대상 및 기준',
     insTalkCmpBodyTpl: '우체국 {base} 기준으로 {peers} 비교했습니다(자료 기준: {asof}).',
+    insTalkPeerPickTpl: '요약지에 담은 타사: {names}(비교 타사 {n}개사 가운데 {m}곳. 같은 간편심사 유형의 타사를 먼저 담았고, 비교 타사 선택에서 바꿀 수 있습니다)',
+    insTalkPeerPickCustomTpl: '요약지에 담은 타사: {names}(비교 타사 선택에서 고른 {m}곳)',
     insTalkSecGate: TERM.gate,
     insTalkSecAdded: '추가한 항목',
     insTalkAddedEmpty: '추가한 항목이 없습니다. 왼쪽 목록에서 원하는 항목의 "추가"를 선택해 보세요.',
@@ -1375,6 +1383,27 @@
     return PEER_ORGS.slice();
   }
   function activeOrgs(s = st) { return ['EPOST'].concat(activePeerOrgs(s)); }
+  function summaryPeerOrgs(s = st) {
+    const base = S['기준별'][s.base];
+    const pref = (base && Array.isArray(base['요약지타사'])) ? base['요약지타사'] : [];
+    const sc = s.peerScope || 'all';
+    const act = activePeerOrgs(s);
+    if (sc === 'custom') return act.slice();
+    if (sc === 'all') {
+      const actSet = new Set(act);
+      const hit = pref.filter(o => actSet.has(o));
+      return hit.length ? hit : act.slice(0, 3);
+    }
+    const prefSet = new Set(pref);
+    const hit = act.filter(o => prefSet.has(o));
+    return hit.length ? hit : act.slice(0, 3);
+  }
+  function summaryPeerIds(s = st) {
+    const base = S['기준별'][s.base];
+    if (!base) return [];
+    const setP = new Set(summaryPeerOrgs(s));
+    return (base['맞붙는종형'] || []).filter(id => setP.has((vinfo(id) || {})['기관코드']));
+  }
   function inScope(codes, s = st) {
     if (!Array.isArray(codes) || !codes.length) return 0;
     if ((s.peerScope || 'all') === 'all') return codes.length;
@@ -1595,6 +1624,9 @@
     const pSet = new Set(pOrgs);
     const rawPeerIds = base ? base['맞붙는종형'] : [];
     const filteredPeerIds = st.peerScope === 'all' ? rawPeerIds : rawPeerIds.filter(id => pSet.has((vinfo(id) || {})['기관코드']));
+    const sumOrgs = summaryPeerOrgs(st);
+    const sumSet = new Set(sumOrgs);
+    const sumPeerIds = rawPeerIds.filter(id => sumSet.has((vinfo(id) || {})['기관코드']));
     return {
       S, D: DD,
       st: { ...st, peerPick: st.peerPick.slice(), grp: { ...st.grp }, sel: { ...st.sel }, sub: { ...st.sub } },
@@ -1602,6 +1634,7 @@
       baseId: st.base, base, baseInfo: vinfo(st.base),
       peerIds: filteredPeerIds, peers: filteredPeerIds.map(vinfo),
       allPeerIds: rawPeerIds,
+      summaryPeerOrgs: sumOrgs, summaryPeerIds: sumPeerIds,
       peerScope: st.peerScope, activePeerOrgs: pOrgs, activeOrgs: ['EPOST'].concat(pOrgs),
       inScope: codes => inScope(codes, st),
       filterScopeCodes: codes => filterScopeCodes(codes, st),
@@ -4778,10 +4811,17 @@
   }
 
   // ---------- 복사와 인쇄 ----------
-  function scopeLine() {
+  function scopeLine(o = {}) {
     const base = S['기준별'][st.base];
-    const pSet = new Set(activePeerOrgs());
-    const vids = base ? (st.peerScope === 'all' ? base['맞붙는종형'] : base['맞붙는종형'].filter(v => pSet.has((vinfo(v) || {})['기관코드']))) : [];
+    let vids = [];
+    if (base) {
+      if (o && o.card) {
+        vids = summaryPeerIds(st);
+      } else {
+        const pSet = new Set(activePeerOrgs());
+        vids = st.peerScope === 'all' ? base['맞붙는종형'] : base['맞붙는종형'].filter(v => pSet.has((vinfo(v) || {})['기관코드']));
+      }
+    }
     const peers = vids.length ? vids.map(vname).join(', ') : cp('condPeerNone');
     return cp('scopeLineTpl', { base: vname(st.base), peers, seg: condSegOnly(), asof: asofText(), notice: S['고지'] });
   }
@@ -4833,7 +4873,7 @@
     if (typeof el === 'string') el = document.getElementById(el);
     if (!el) return;
     const root = $('#print-root');
-    root.innerHTML = `<div class="ph">${esc(S['고지'])}${o.card ? `<span class="mk">${esc(cp('printMark'))}</span>` : ''}<span class="sc">${esc(o.title ? o.title + ' / ' : '')}${esc(scopeLine())}</span></div>`;
+    root.innerHTML = `<div class="ph">${esc(S['고지'])}${o.card ? `<span class="mk">${esc(cp('printMark'))}</span>` : ''}<span class="sc">${esc(o.title ? o.title + ' / ' : '')}${esc(scopeLine({ card: !!o.card }))}</span></div>`;
     root.appendChild(el.cloneNode(true));
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); root.innerHTML = ''; window.removeEventListener('afterprint', done); };
@@ -6270,7 +6310,7 @@
     },
     ui: UI, txt: TXT, mode, motionOn, motionRich, motionScale,
     cellOf, cellCounts, gateFlowRows, coverStageStacks, scopedPairs, firstSentence,
-    segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, orgSector, inScope, filterScopeCodes, ringTabMetrics,
+    segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, summaryPeerOrgs, summaryPeerIds, orgSector, inScope, filterScopeCodes, ringTabMetrics,
     limitOf, mapOf, condSummary, condSegOnly, scopeLine, asofText,
     copyText, copyRows, copyTable, print, toast, fitSel,
     boot,

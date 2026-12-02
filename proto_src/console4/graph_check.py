@@ -257,6 +257,13 @@ def layout_metrics(sc: dict) -> dict:
         1 for a, b in itertools.combinations(l1, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
     )
+    l1_l2_overlap = (
+        sum(
+            1 for a in l1 for b in l2
+            if b.get('keep', True) and math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
+        )
+        if len(l1) >= 4 else 0
+    )
     l3_overlap = sum(
         1 for a, b in itertools.combinations(l3, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
@@ -264,6 +271,11 @@ def layout_metrics(sc: dict) -> dict:
     prism_bad = sum(1 for n in l2 if not (n['prismH'] >= 8.0 and 0 <= n['row'] <= 4 and 0 <= n['col'] <= 4))
 
     labels = sc['labels']
+    l1_labeled_ids = {lb.get('for') for lb in labels if lb.get('type') == 'l1'}
+    l1_label_missing = (
+        sum(1 for n in l1 if n['id'] not in l1_labeled_ids)
+        if len(l1) >= 4 and W >= 680 and sc.get('l3Mode') == 'hubs' else 0
+    )
     lab_overlap = sum(1 for a, b in itertools.combinations(labels, 2) if rect_overlap(a['box'], b['box']))
     lab_out = sum(
         1 for lb in labels
@@ -289,9 +301,11 @@ def layout_metrics(sc: dict) -> dict:
         'l1_nodes': len(l1), 'l2_nodes': len(l2), 'l3_nodes': len(l3),
         'fibers_l12': sc['fibers']['l12'], 'fibers_l23': sc['fibers']['l23'],
         'non_finite': non_finite, 'node_outside': node_outside,
-        'world_overlap': world_overlap, 'l1_overlap': l1_overlap, 'l3_overlap': l3_overlap,
+        'world_overlap': world_overlap, 'l1_overlap': l1_overlap,
+        'l1_l2_overlap': l1_l2_overlap, 'l3_overlap': l3_overlap,
         'prism_bad': prism_bad,
-        'label_count': len(labels), 'label_overlap': lab_overlap, 'label_node_overlap': lab_node,
+        'label_count': len(labels), 'l1_label_missing': l1_label_missing,
+        'label_overlap': lab_overlap, 'label_node_overlap': lab_node,
         'label_outside': lab_out, 'label_font_min': fs_min,
         'headers_count': len(sc.get('headers', [])),
         'layout_ms': sc['ms'],
@@ -1201,11 +1215,11 @@ async def run(args):
                 fails.append('non_finite')
             if L['node_outside']:
                 fails.append('node_outside')
-            if L['world_overlap'] or L['l1_overlap'] or L['l3_overlap']:
+            if L['world_overlap'] or L['l1_overlap'] or L['l1_l2_overlap'] or L['l3_overlap']:
                 fails.append('node_overlap')
             if L['prism_bad']:
                 fails.append('prism_bad')
-            if L['label_overlap'] or L['label_node_overlap'] or L['label_outside']:
+            if L['label_overlap'] or L['label_node_overlap'] or L['label_outside'] or L['l1_label_missing']:
                 fails.append('labels')
             if L['label_font_min'] < 13:
                 fails.append('label_font')

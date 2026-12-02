@@ -149,6 +149,18 @@
 .icd-measure .ins-card .icd-w,#print-root .ins-card .icd-w{font-size:10px;line-height:1.35}
 .icd-measure .ins-card .icd-f,#print-root .ins-card .icd-f{margin:0}
 .icd-measure .ins-card .flag-t,#print-root .ins-card .flag-t{font-size:10px}
+.icd-measure .ins-card .tag,#print-root .ins-card .tag{height:auto;min-height:0;padding:0 3px;font-size:8.5px;line-height:1.15;vertical-align:baseline}
+.icd-measure:has(.ins-card[data-multi-org="1"]) .ph,#print-root:has(.ins-card[data-multi-org="1"]) .ph{padding-bottom:3px;margin-bottom:5px;line-height:1.3}
+.icd-measure .ins-card[data-multi-org="1"],#print-root .ins-card[data-multi-org="1"]{padding:4px 2px 1px}
+.icd-measure .ins-card[data-multi-org="1"] h3,#print-root .ins-card[data-multi-org="1"] h3{line-height:1.2}
+.icd-measure .ins-card[data-multi-org="1"] .sec,#print-root .ins-card[data-multi-org="1"] .sec{margin:3px 0 1px;padding-bottom:1px}
+.icd-measure .ins-card[data-multi-org="1"] p,#print-root .ins-card[data-multi-org="1"] p{margin-bottom:1px}
+.icd-measure .ins-card[data-multi-org="1"] .icd-sm,#print-root .ins-card[data-multi-org="1"] .icd-sm{line-height:1.28}
+.icd-measure .ins-card[data-multi-org="1"] .icd-hd,#print-root .ins-card[data-multi-org="1"] .icd-hd{margin-bottom:1px;line-height:1.2}
+.icd-measure .ins-card[data-multi-org="1"] .icd-qa,#print-root .ins-card[data-multi-org="1"] .icd-qa{padding:1px 0 1px}
+.icd-measure .ins-card[data-multi-org="1"] .icd-q,.icd-measure .ins-card[data-multi-org="1"] .icd-a,#print-root .ins-card[data-multi-org="1"] .icd-q,#print-root .ins-card[data-multi-org="1"] .icd-a{line-height:1.3}
+.icd-measure .ins-card[data-multi-org="1"] .icd-l,#print-root .ins-card[data-multi-org="1"] .icd-l{line-height:1.3}
+.icd-measure .ins-card[data-multi-org="1"] .icd-nb,#print-root .ins-card[data-multi-org="1"] .icd-nb{line-height:1.25}
 .icd-measure .ins-card .icd-nb,#print-root .ins-card .icd-nb{columns:2;column-gap:18px;font-size:10px;line-height:1.35}
 .icd-measure .ins-card .icd-nb li,#print-root .ins-card .icd-nb li{margin:0 0 1px;break-inside:avoid}
 @media print{

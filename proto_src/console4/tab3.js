@@ -135,18 +135,26 @@ App.registerTab((function () {
   }
 
   let lastGateSelRowKey = null;
+  let fold4Open = false;
+  const isFourPartKey = k => String(k || '').split('\u00b7').length === 4;
+
+  function currentSelRowKey() {
+    const sel = App.state.sel.gate || '';
+    if (sel.startsWith('gf:')) return sel.slice(3, sel.lastIndexOf('|'));
+    if (sel.startsWith('g:')) {
+      const f = info(sel.slice(2));
+      if (f) return f['고지유형열쇠'] || '';
+    }
+    return '';
+  }
+
   function syncGateHot(aimEl, redrawSel) {
     const root = document.getElementById('gt-flow-stage');
     if (!root) return;
     const hotR = aimEl && aimEl.closest && aimEl.closest('#gt-flow-stage') && aimEl.dataset.gridR != null ? +aimEl.dataset.gridR : -1;
     const hotC = aimEl && aimEl.closest && aimEl.closest('#gt-flow-stage') && aimEl.dataset.gridC != null ? +aimEl.dataset.gridC : -1;
     const sel = App.state.sel.gate || '';
-    let selRowKey = '';
-    if (sel.startsWith('gf:')) selRowKey = sel.slice(3, sel.lastIndexOf('|'));
-    else if (sel.startsWith('g:')) {
-      const f = info(sel.slice(2));
-      if (f) selRowKey = f['고지유형열쇠'] || '';
-    }
+    const selRowKey = currentSelRowKey();
     root.querySelectorAll('.gtf-acol[data-col]').forEach(el => {
       el.classList.toggle('is-hot', +el.dataset.col === hotC);
     });
@@ -187,7 +195,36 @@ App.registerTab((function () {
       </div>`;
     }).join('');
 
-    const rowsHTML = flowRows.map((row, rIdx) => {
+    const fourRows = flowRows.filter(r => isFourPartKey(r.key));
+    const baseHas4 = fourRows.some(r => {
+      const o = oursOnTypeKey(r.key, c, g);
+      return !!(o && o.isBase);
+    });
+    const selRowKey = currentSelRowKey();
+    if (baseHas4 || (selRowKey && isFourPartKey(selRowKey))) fold4Open = true;
+    const open4 = fold4Open || baseHas4;
+    const fourPeerSet = new Set();
+    fourRows.forEach(r => (r.codes || []).forEach(cd => fourPeerSet.add(cd)));
+    const foldRowHTML = fourRows.length
+      ? `<div class="gtf-row gtf-fold-row${open4 ? ' is-open' : ''}">
+          <button type="button" class="gtf-fold-btn" data-act="gt-fold4" aria-expanded="${open4}">
+            <span class="gtf-fold-t">${esc(t('gtFlowFoldHeadTpl', { n: fmt(fourRows.length) }))}</span>
+            <span class="gtf-fold-m"><span class="tag num">${esc(t('gtFlowFoldPeersTpl', { n: fmt(fourPeerSet.size) }))}</span><span class="gtf-fold-ic" aria-hidden="true">${ui.IC.chevD}</span></span>
+          </button>
+        </div>`
+      : '';
+
+    let foldInserted = false;
+    let visIdx = 0;
+    const rowParts = [];
+    flowRows.forEach((row) => {
+      const is4 = isFourPartKey(row.key);
+      if (!foldInserted && is4) {
+        rowParts.push(foldRowHTML);
+        foldInserted = true;
+      }
+      if (is4 && !open4) return;
+      const rIdx = visIdx++;
       const ours = oursOnTypeKey(row.key, c, g);
       let oursChip = '';
       if (ours) {
@@ -230,14 +267,16 @@ App.registerTab((function () {
       }).join('');
 
       const rowHeadTxt = `${row.key} (${fmt(row.total)})`;
-      return `<div class="gtf-row${ours && ours.isBase ? ' is-base' : ''}" data-row="${rIdx}" data-type-key="${esc(row.key)}">
+      rowParts.push(`<div class="gtf-row${ours && ours.isBase ? ' is-base' : ''}" data-row="${rIdx}" data-type-key="${esc(row.key)}"${is4 ? ' data-four-part="1"' : ''}>
         <div class="gtf-rh">
           <span class="gtf-rkey num">${esc(rowHeadTxt)}</span>
           ${oursChip}
         </div>
         <div class="gtf-track" data-scrub-row="1">${nodesHTML}</div>
-      </div>`;
-    }).join('');
+      </div>`);
+    });
+    if (!foldInserted && fourRows.length) rowParts.push(foldRowHTML);
+    const rowsHTML = rowParts.join('');
 
     center.innerHTML = `<div class="gtf-stage${flowRows.length > 8 ? ' is-dense' : ''}" id="gt-flow-stage">
       <div class="gtf-axis-head" data-main-axis="1">
@@ -704,6 +743,15 @@ App.registerTab((function () {
     let body = sec(t('gtFlowSecStop'), stopHTML);
 
     // 2. 고지 유형의 질문 및 가입나이 범위(S.고지유형속성 + T3.관문.I)
+    const partsKey = typeKey.split('\u00b7');
+    const periodLine = partsKey.length === 3
+      ? `<dt>${esc(t('gtFlowKeyDt'))}</dt><dd class="num">${esc(t('gtFlowKeyDdTpl', { m: partsKey[0], h: partsKey[1], mj: partsKey[2] }))}</dd>`
+      : partsKey.length === 4
+        ? `<dt>${esc(t('gtFlowKeyDt'))}</dt><dd class="num">${esc(t('gtFlowKey4DdTpl', { m: partsKey[0], h: partsKey[1], s: partsKey[2], mj: partsKey[3] }))}</dd>`
+        : typeKey === '미확인'
+          ? `<dt>${esc(t('gtFlowKeyDt'))}</dt><dd>${esc(t('gtFlowKeyUnknownDd'))}</dd>`
+          : `<dt>${esc(t('gtFlowReviewDt'))}</dt><dd>${esc(typeKey)}</dd>`;
+
     const attr = (S['고지유형속성'] || {})[typeKey];
     if (attr) {
       const fmtValCnts = (list, fmtVal) => list.map(x => {
@@ -716,11 +764,6 @@ App.registerTab((function () {
       const majStr = fmtValCnts(attr['중대질병수별'] || [], v => (v == null ? t('gtGenNotice') : t('gtFlowDiseaseCntTpl', { n: v })));
       const ageList = (attr['가입나이별'] && attr['가입나이별'][c.st.sex]) || [];
       const ageStr = fmtValCnts(ageList, v => (Array.isArray(v) ? `${v[0]}~${v[1]}${t('condAgeUnit')}` : t('gtNoDataText')));
-
-      const partsKey = typeKey.split('\u00b7');
-      const periodLine = partsKey.length === 3
-        ? `<dt>${esc(t('gtFlowKeyDt'))}</dt><dd class="num">${esc(t('gtFlowKeyDdTpl', { m: partsKey[0], h: partsKey[1], mj: partsKey[2] }))}</dd>`
-        : `<dt>${esc(t('gtFlowReviewDt'))}</dt><dd>${esc(typeKey)}</dd>`;
 
       const inTypeVars = (G['V'] || []).filter(vid => {
         const vf = info(vid);
@@ -754,6 +797,8 @@ App.registerTab((function () {
         <dt>${esc(t('gtFlowMajorCntDt'))}</dt><dd>${esc(majStr)}</dd>
         <dt>${esc(t('gtQColAgeTpl', { sex: txt.sexText(c.st.sex) }))}</dt><dd>${esc(ageStr)}</dd>
       </dl>${majListHTML}`);
+    } else if (typeKey === '미확인' || partsKey.length === 4) {
+      body += sec(t('gtFlowSecAttr'), `<dl class="kv" style="margin-top:6px">${periodLine}</dl>`);
     }
 
     // 3. 우체국과의 차이 문장(자료의 관문 포인트)
@@ -917,6 +962,24 @@ App.registerTab((function () {
   }
 
   document.addEventListener('click', e => {
+    const foldBtn = e.target.closest && e.target.closest('[data-act="gt-fold4"]');
+    if (foldBtn) {
+      e.stopPropagation();
+      fold4Open = !fold4Open;
+      if (!fold4Open) {
+        const rk = currentSelRowKey();
+        if (rk && isFourPartKey(rk)) App.unselect({ restoreFocus: false, animate: false });
+      }
+      const stageHost = foldBtn.closest('.vbody') || document.querySelector('#v-gate .vbody') || document.getElementById('z-center');
+      if (stageHost) {
+        renderStage(stageHost, App.ctx());
+        const nextBtn = stageHost.querySelector('[data-act="gt-fold4"]');
+        if (nextBtn) { try { nextBtn.focus({ preventScroll: true }); } catch (err) { /* */ } }
+        App.updateSelLink(false);
+        App.syncZcScrollCue();
+      }
+      return;
+    }
     const mb = e.target.closest && e.target.closest('[data-gt-modal]');
     if (mb) {
       e.stopPropagation();
