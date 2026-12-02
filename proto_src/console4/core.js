@@ -358,7 +358,7 @@
     grKindStd: '표준담보',
     grKindPt: '영업 포인트',
     grKindNews: '동향',
-    grCenterDesc: '담보별 교집합 성좌와 궤도 광섬유 번들, 종형 구성과 시장 동향 구조로 상품과 담보, 시장 흐름을 탐색합니다.',
+    grCenterDesc: '담보별 보유 그룹과 경로 번들, 종형 구성과 시장 동향 구조로 상품과 담보, 시장 흐름을 탐색합니다.',
     grEvTitle: TERM.graph,
     grEvBodyTpl: '노드를 클릭해 상세 속성과 연결 항목을 확인하거나, 엣지를 클릭해 검수 상태와 급부 역할 등 관계 속성을 확인합니다.',
     grLegendTitle: `${TERM.graph} 노드와 엣지 안내`,
@@ -570,6 +570,10 @@
     gtFlowDiseaseCntTpl: '{n}개 질병',
     gtFlowKeyDt: '고지기간 구분',
     gtFlowKeyDdTpl: '소견 {m}개월, 입원수술 {h}년, 중대질병 {mj}년',
+    gtFlowKey4DdTpl: '소견 {m}개월, 입원 {h}년, 수술 {s}년, 중대질병 {mj}년',
+    gtFlowKeyUnknownDd: '미확인(고지기간 자료 없음)',
+    gtFlowFoldHeadTpl: '네 자리 고지 유형 {n}개(입원과 수술의 고지기간이 다른 유형)',
+    gtFlowFoldPeersTpl: '타사 {n}개사',
     gtFlowReviewDt: '심사 구분',
     gtFlowOpinionScopeDt: '필요소견 범위',
     gtFlowMajorListPrefixTpl: '중대질병 목록({orgs}):',
@@ -700,6 +704,8 @@
     cvJourneyZero: '우체국만 0개(타사 보유)',
     cvCopyTableBtn: '표 복사',
     cvJourneyEtcTpl: '기타(5대 주요 단계 외 급부유형)는 {etc}입니다. 각 표준담보는 하나의 치료 단계에만 분류하며, 회사별 담보 수는 동일 담보가 중복되므로 합산하지 않습니다.',
+    cvJourneyEtcRestTpl: '나머지 {k}개사는 0개',
+    cvJourneyEtcAllZero: '모든 회사 0개',
     cvJourneyNote: '막대 길이는 각 셀의 담보 수 비율(합계 행은 합계끼리 비교)을 나타냅니다. 셀을 클릭하면 해당 단계의 담보 목록이 아래 상세 패널에 표시되며, 조건 우열은 아래 담보 비교표에서 확인합니다.',
     cvJourneyEmptyCell: '이 셀에는 비교 대상 회사 모두 담보가 없습니다.',
     cvJourneyColGrp: '담보와 비교 결과 그룹',
@@ -803,6 +809,8 @@
     insTalkKicker: `${TERM.talk}, 현재 조건과 기준 종형`,
     insTalkSecCmp: '비교 대상 및 기준',
     insTalkCmpBodyTpl: '우체국 {base} 기준으로 {peers} 비교했습니다(자료 기준: {asof}).',
+    insTalkPeerPickTpl: '요약지에 담은 타사: {names}(비교 타사 {n}개사 가운데 {m}곳. 같은 간편심사 유형의 타사를 먼저 담았고, 비교 타사 선택에서 바꿀 수 있습니다)',
+    insTalkPeerPickCustomTpl: '요약지에 담은 타사: {names}(비교 타사 선택에서 고른 {m}곳)',
     insTalkSecGate: TERM.gate,
     insTalkSecAdded: '추가한 항목',
     insTalkAddedEmpty: '추가한 항목이 없습니다. 왼쪽 목록에서 원하는 항목의 "추가"를 선택해 보세요.',
@@ -857,7 +865,7 @@
 
     // 관계 그래프(tab6) 문구
     grPresetCover: '담보별 연결',
-    grPresetCoverSub: '회사 종형 궤도, 교집합 담보 성좌, 특약 계보의 3층 입체 비교',
+    grPresetCoverSub: '회사 종형 궤도, 보유 그룹별 담보, 특약 계보의 3층 입체 비교',
     grPresetVariant: '종형 구성',
     grPresetVariantSub: '종형 하나의 특약, 급부, 표준담보 방사형 곡선 번들',
     grPresetNews: '시장 동향',
@@ -966,7 +974,7 @@
     grFltListKicker: '필터 대상 담보',
     grFltListTpl: '{name} ({n}개)',
     grCallNumNote: '담보 이름을 클릭하면 해당 표준담보의 3층 계보와 비교 결과를 확인합니다.',
-    grLgBundle: '보유(광섬유 번들)',
+    grLgBundle: '보유(경로 번들)',
     grLgHeldOne: '보유(개별 곡선)',
     grLgRelInc: '담보 관계 포함',
     grLgRelUni: '담보 관계 통합',
@@ -988,7 +996,7 @@
     grGroupListHeadTpl: '담보 목록 ({n}개)',
     grNotInScene: '현재 기준 종형과 비교 대상 종형이 보유하지 않은 담보입니다',
     grNetAria: `${TERM.graph} 담보별 연결`,
-    grNetEvBody: '표준담보나 교집합 성좌, 회사 종형, 대분류 허브를 클릭하면 궤도 광섬유 계보와 타사별 비교 결과를 확인할 수 있습니다.',
+    grNetEvBody: '표준담보나 보유 그룹, 회사 종형, 대분류 허브를 클릭하면 특약 계보 경로와 타사별 비교 결과를 확인할 수 있습니다.',
     grCopyNetCols: '그룹,담보,보장 대분류,표시,타사별 비교 결과',
     grCopyNetTitle: `${TERM.graph} 담보별 연결`,
     grExpColTpl: '{org} 특약 {r}, 급부 {b}',
@@ -1022,7 +1030,7 @@
     grLineMap: '곡선 (매핑)',
     grLineMapStrongTpl: '굵은 곡선 (매핑, 담당자 {st})',
     grLineRec: '점선 (매핑 검수 대기 급부의 추천 표준담보)',
-    grLineBundle: '광섬유 번들 곡선 (업권과 보장 대분류 수렴)',
+    grLineBundle: '경로 번들 곡선 (업권과 보장 대분류 수렴)',
     // 종형 구성 보기(요청 38의 6절)와 시장 동향 보기(7절)
     grVtEvBody: '특약, 급부, 표준담보를 클릭하면 속성을 보고, 가운데 종형 상자를 클릭하면 종형 속성과 보장 대분류별 수를 봅니다.',
     grMkEvBody: '회사, 시장 동향, 동향 분류를 클릭하면 속성과 관련 흐름 목록을 봅니다.',
@@ -1060,16 +1068,16 @@
     grCamFront: '정면 평면',
     grCamSide: '측면 계층',
     grCamReset: '초기 시점',
-    grBundleOn: '광섬유 번들',
+    grBundleOn: '경로 번들',
     grBundleOff: '개별 곡선',
-    grLayVenn: '교집합 성좌',
-    grLayConst: '별자리 돔',
-    grLaySpec: '업권 스펙트럼',
+    grLayVenn: '보유 그룹별',
+    grLayConst: '대분류 분포',
+    grLaySpec: '생손보 비교',
     grSpecAxisLife: '생명보험 편향',
     grSpecAxisMid: '업권 균형',
     grSpecAxisNonlife: '손해보험 편향',
     grCamHint: '커서 위치 휠 확대 / 드래그 조작 / 기관 더블클릭 시 종형 구성',
-    grBarCatLay: '성좌 배치',
+    grBarCatLay: '담보 배치',
     grBarCatCam: '기준 시점',
     grBarCatLine: '선 방식',
     grBarCatDrag: '드래그',
@@ -1085,7 +1093,7 @@
     grNavZoomIn: '확대',
     grNavZoomOut: '축소',
     grNavFocusL1: 'L1 기관',
-    grNavFocusL2: 'L2 성좌',
+    grNavFocusL2: 'L2 담보',
     grNavFocusL3: 'L3 계보',
     grWpFlyTip: '화면 밖 항목 / 클릭하면 해당 위치로 시점을 이동합니다',
     grWpLifeOrbit: '생명보험 궤도',
@@ -1118,9 +1126,9 @@
     grEvMissOurOnly: '미보유 (우체국 단독 보유)',
     grEvPeerVsTpl: '{org} 대비',
     grLayerL1: 'L1 회사 및 종형 궤도',
-    grLayerL2: 'L2 교집합 담보 성좌',
-    grLayerL2Const: 'L2 보급률 별자리 돔',
-    grLayerL2Spec: 'L2 업권 편향 스펙트럼',
+    grLayerL2: 'L2 보유 그룹별 담보',
+    grLayerL2Const: 'L2 대분류 분포',
+    grLayerL2Spec: 'L2 생손보 비교',
     grLayerL3Hub: 'L3 대분류 계보 아크',
     grLayerL3Chain: 'L3 특약 및 급부 계보',
     grHubTitleTpl: '{dom} 계보',
@@ -1135,10 +1143,10 @@
     grLgCorona: '생명보험(상)과 손해보험(하) 보유율 호',
     grEvSecSummaryTpl: '{sec} ({n}개사)',
     grPrismHead: '궤도 계층과 기호',
-    grLgPrismGold: '금색 성좌(단독 보유 / 우위 포함)',
-    grLgPrismRed: '적색 성좌(타사만 보유 기회)',
-    grLgPrismSlate: '슬레이트 성좌(공통 보유)',
-    grLgFiber: '광섬유 번들 곡선',
+    grLgPrismGold: '금색 담보(단독 보유 / 우위 포함)',
+    grLgPrismRed: '적색 담보(타사만 보유 기회)',
+    grLgPrismSlate: '슬레이트 담보(공통 보유)',
+    grLgFiber: '경로 번들 곡선',
     grLgL1Node: 'L1 회사 종형 엠블럼',
     grLgL3Node: 'L3 계보 허브 / 특약과 급부',
     grColDiag: '진단',
@@ -1375,6 +1383,27 @@
     return PEER_ORGS.slice();
   }
   function activeOrgs(s = st) { return ['EPOST'].concat(activePeerOrgs(s)); }
+  function summaryPeerOrgs(s = st) {
+    const base = S['기준별'][s.base];
+    const pref = (base && Array.isArray(base['요약지타사'])) ? base['요약지타사'] : [];
+    const sc = s.peerScope || 'all';
+    const act = activePeerOrgs(s);
+    if (sc === 'custom') return act.slice();
+    if (sc === 'all') {
+      const actSet = new Set(act);
+      const hit = pref.filter(o => actSet.has(o));
+      return hit.length ? hit : act.slice(0, 3);
+    }
+    const prefSet = new Set(pref);
+    const hit = act.filter(o => prefSet.has(o));
+    return hit.length ? hit : act.slice(0, 3);
+  }
+  function summaryPeerIds(s = st) {
+    const base = S['기준별'][s.base];
+    if (!base) return [];
+    const setP = new Set(summaryPeerOrgs(s));
+    return (base['맞붙는종형'] || []).filter(id => setP.has((vinfo(id) || {})['기관코드']));
+  }
   function inScope(codes, s = st) {
     if (!Array.isArray(codes) || !codes.length) return 0;
     if ((s.peerScope || 'all') === 'all') return codes.length;
@@ -1595,6 +1624,9 @@
     const pSet = new Set(pOrgs);
     const rawPeerIds = base ? base['맞붙는종형'] : [];
     const filteredPeerIds = st.peerScope === 'all' ? rawPeerIds : rawPeerIds.filter(id => pSet.has((vinfo(id) || {})['기관코드']));
+    const sumOrgs = summaryPeerOrgs(st);
+    const sumSet = new Set(sumOrgs);
+    const sumPeerIds = rawPeerIds.filter(id => sumSet.has((vinfo(id) || {})['기관코드']));
     return {
       S, D: DD,
       st: { ...st, peerPick: st.peerPick.slice(), grp: { ...st.grp }, sel: { ...st.sel }, sub: { ...st.sub } },
@@ -1602,6 +1634,7 @@
       baseId: st.base, base, baseInfo: vinfo(st.base),
       peerIds: filteredPeerIds, peers: filteredPeerIds.map(vinfo),
       allPeerIds: rawPeerIds,
+      summaryPeerOrgs: sumOrgs, summaryPeerIds: sumPeerIds,
       peerScope: st.peerScope, activePeerOrgs: pOrgs, activeOrgs: ['EPOST'].concat(pOrgs),
       inScope: codes => inScope(codes, st),
       filterScopeCodes: codes => filterScopeCodes(codes, st),
@@ -4778,10 +4811,17 @@
   }
 
   // ---------- 복사와 인쇄 ----------
-  function scopeLine() {
+  function scopeLine(o = {}) {
     const base = S['기준별'][st.base];
-    const pSet = new Set(activePeerOrgs());
-    const vids = base ? (st.peerScope === 'all' ? base['맞붙는종형'] : base['맞붙는종형'].filter(v => pSet.has((vinfo(v) || {})['기관코드']))) : [];
+    let vids = [];
+    if (base) {
+      if (o && o.card) {
+        vids = summaryPeerIds(st);
+      } else {
+        const pSet = new Set(activePeerOrgs());
+        vids = st.peerScope === 'all' ? base['맞붙는종형'] : base['맞붙는종형'].filter(v => pSet.has((vinfo(v) || {})['기관코드']));
+      }
+    }
     const peers = vids.length ? vids.map(vname).join(', ') : cp('condPeerNone');
     return cp('scopeLineTpl', { base: vname(st.base), peers, seg: condSegOnly(), asof: asofText(), notice: S['고지'] });
   }
@@ -4833,7 +4873,7 @@
     if (typeof el === 'string') el = document.getElementById(el);
     if (!el) return;
     const root = $('#print-root');
-    root.innerHTML = `<div class="ph">${esc(S['고지'])}${o.card ? `<span class="mk">${esc(cp('printMark'))}</span>` : ''}<span class="sc">${esc(o.title ? o.title + ' / ' : '')}${esc(scopeLine())}</span></div>`;
+    root.innerHTML = `<div class="ph">${esc(S['고지'])}${o.card ? `<span class="mk">${esc(cp('printMark'))}</span>` : ''}<span class="sc">${esc(o.title ? o.title + ' / ' : '')}${esc(scopeLine({ card: !!o.card }))}</span></div>`;
     root.appendChild(el.cloneNode(true));
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); root.innerHTML = ''; window.removeEventListener('afterprint', done); };
@@ -6270,7 +6310,7 @@
     },
     ui: UI, txt: TXT, mode, motionOn, motionRich, motionScale,
     cellOf, cellCounts, gateFlowRows, coverStageStacks, scopedPairs, firstSentence,
-    segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, orgSector, inScope, filterScopeCodes, ringTabMetrics,
+    segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, summaryPeerOrgs, summaryPeerIds, orgSector, inScope, filterScopeCodes, ringTabMetrics,
     limitOf, mapOf, condSummary, condSegOnly, scopeLine, asofText,
     copyText, copyRows, copyTable, print, toast, fitSel,
     boot,

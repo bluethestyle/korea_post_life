@@ -208,19 +208,29 @@ App.registerTab((function () {
   }
 
   // ---------- 비교 요약지 미리 보기(#z-right 기본 내용) ----------
+  function sumPeerOrgsOf(c) {
+    return c.summaryPeerOrgs || (App.summaryPeerOrgs ? App.summaryPeerOrgs(c.st) : (c.activePeerOrgs || []));
+  }
+  function sumPeerIdsOf(c) {
+    return c.summaryPeerIds || (App.summaryPeerIds ? App.summaryPeerIds(c.st) : (c.peerIds || []));
+  }
+
   function gateLine(c) {
     const g = c.seg;
     const who = App.condSegOnly();
     if (!g.cell) return `${who}: ${g.reason}${g.sexNote ? ` ${g.sexNote}` : ''}`;
     const cell = g.cell;
-    const shownOrgs = (c.activeOrgs || txt.ORG_ORDER).filter(o => o in cell['회사']);
+    const sumOrgs = sumPeerOrgsOf(c);
+    const sumSet = new Set(sumOrgs);
+    const shownOrgs = ['EPOST'].concat(sumOrgs).filter(o => o in cell['회사']);
+    const cntInSum = codes => (Array.isArray(codes) ? codes.filter(cd => sumSet.has(cd)).length : 0);
     let st;
     if (shownOrgs.length <= 4) {
       st = shownOrgs.map(o => `${txt.orgShort(o)} ${stateLabel(cell['회사'][o])}`).join(', ');
     } else {
-      const openP = c.inScope(cell['열린상대코드']);
-      const closedP = c.inScope(cell['닫힌상대코드']);
-      const unkP = c.inScope(cell['모르는상대코드']);
+      const openP = cntInSum(cell['열린상대코드']);
+      const closedP = cntInSum(cell['닫힌상대코드']);
+      const unkP = cntInSum(cell['모르는상대코드']);
       st = t('insGateSummaryTpl', {
         epost: `${txt.orgShort('EPOST')} ${stateLabel(cell['회사'].EPOST || '')}`,
         open: openP,
@@ -259,36 +269,66 @@ App.registerTab((function () {
 
   function cardItems(c) {
     const sel = pickSet(c);
-    const list = pts(c).filter(p => sel.has(p['포인트ID']));
+    const sumSet = new Set(sumPeerOrgsOf(c));
+    const list = pts(c).filter(p => {
+      if (!sel.has(p['포인트ID'])) return false;
+      const pv = p['비교종형ID'];
+      if (Array.isArray(pv) && pv.length > 0) {
+        return pv.some(vid => sumSet.has(orgOf(vid)));
+      }
+      return true;
+    });
     return CARD_ORDER.map(cat => ({ cat, xs: list.filter(p => p['분류'] === cat) })).filter(g => g.xs.length);
+  }
+
+  function peerPickNoteHTML(c) {
+    const sumOrgs = sumPeerOrgsOf(c);
+    const m = sumOrgs.length;
+    if (!m) return '';
+    const names = sumOrgs.map(txt.orgShort).join(', ');
+    if (c.peerScope === 'custom') {
+      return `<p class="icd-sm ins-peer-pick-note">${esc(t('insTalkPeerPickCustomTpl', { names, m: fmt(m) }))}</p>`;
+    }
+    const n = (c.activePeerOrgs || []).length;
+    if (m === n) return '';
+    return `<p class="icd-sm ins-peer-pick-note">${esc(t('insTalkPeerPickTpl', { names, n: fmt(n), m: fmt(m) }))}</p>`;
   }
 
   function cardHTML(c) {
     const groups = cardItems(c);
     const n = groups.reduce((a, g) => a + g.xs.length, 0);
     const flagN = groups.reduce((a, g) => a + g.xs.filter(p => p['원문대조']).length, 0);
-    const peerList = c.peerIds.map(v => `${fullN(v)}(${vinfo(v)['적용시작일'] || '기준일 자료 없음'})`);
+    const sumPeerIds = sumPeerIdsOf(c);
+    const peerList = sumPeerIds.map(v => `${fullN(v)}(${vinfo(v)['적용시작일'] || '기준일 자료 없음'})`);
     const peers = peerList.length ? txt.peerNamesEtc(peerList, 3) : App.t('condPeerNone');
+    const peerNote = peerPickNoteHTML(c);
+    const multiAttr = (c.allPeerIds || []).length > 3 ? ' data-multi-org="1"' : '';
     const comp = composeLine(c);
     const scBadge = c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
     const body = groups.map(g => {
       const heads = [...new Set(g.xs.map(head))];
+      let prevHead = '';
       return `<div class="sec" data-cat="${esc(g.cat)}">${esc(catLabel(g.cat))}</div>
         ${heads.length === 1 && heads[0] ? `<p class="icd-hd">${esc(heads[0])}${scBadge}</p>` : ''}
-        ${g.xs.map(p => `<div class="icd-qa" data-pid="${esc(p['포인트ID'])}">
-          ${heads.length > 1 && head(p) ? `<p class="icd-hd">${esc(head(p))}${scBadge}</p>` : ''}
+        ${g.xs.map(p => {
+          const curH = head(p);
+          const showHd = heads.length > 1 && curH && curH !== prevHead;
+          prevHead = curH;
+          return `<div class="icd-qa" data-pid="${esc(p['포인트ID'])}">
+          ${showHd ? `<p class="icd-hd">${esc(curH)}${scBadge}</p>` : ''}
           ${p['카드질문'] ? `<p class="icd-q"><span class="icd-l">예상 질문</span>${esc(p['카드질문'])}${scBadge}</p>` : ''}
           <p class="icd-a"><span class="icd-l">${p['카드질문'] ? '답' : '설명'}</span>${esc(p['카드답'] || p['문장'])}${scBadge}</p>
           ${cautionOf(c, p) ? `<p class="icd-w">주의: ${esc(cautionNote(cautionOf(c, p)))}${scBadge}</p>` : ''}
           ${p['주의'] && !(p['카드답'] || p['문장'] || '').includes(p['주의']) ? `<p class="icd-w">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}
-          ${p['원문대조'] ? `<p class="icd-f">${ui.flagText(p['원문대조글'] || ui.FLAG_TEXT)}</p>` : ''}</div>`).join('')}`;
+          ${p['원문대조'] ? `<p class="icd-f">${ui.flagText(p['원문대조글'] || ui.FLAG_TEXT)}</p>` : ''}</div>`;
+        }).join('')}`;
     }).join('');
-    return `<div class="rcard ins-card" id="insight-card" aria-label="${esc(t('insTalkPreviewAria'))}">
+    return `<div class="rcard ins-card" id="insight-card"${multiAttr} aria-label="${esc(t('insTalkPreviewAria'))}">
       <div class="icd-nt no-print"><span>${esc(S['고지'])}</span><span class="icd-mk">${esc(MARK)}</span></div>
       <span class="k">${esc(t('insTalkKicker'))}</span>
       <h3>우체국 ${esc(kindN(c.baseId))}<br><span class="gold-t">${esc(App.condSegOnly())}</span></h3>
       <div class="sec">${esc(t('insTalkSecCmp'))}</div>
-      <p class="icd-sm">${esc(t('insTalkCmpBodyTpl', { base: `${kindN(c.baseId)}(${vinfo(c.baseId)['적용시작일'] || '기준일 자료 없음'})`, peers: txt.josa(peers, '를'), asof: App.asofText() }))}</p>
+      <p class="icd-sm">${esc(t('insTalkCmpBodyTpl', { base: `${kindN(c.baseId)}(${vinfo(c.baseId)['적용시작일'] || '기준일 자료 없음'})`, peers: txt.josa(peers, '를'), asof: App.asofText() }))}</p>${peerNote ? `\n      ${peerNote}` : ''}
       <div class="sec">${esc(t('insTalkSecGate'))}</div>
       <p class="icd-sm">${esc(gateLine(c))}</p>
       ${n ? body : `<div class="sec">${esc(t('insTalkSecAdded'))}</div><p class="icd-sm">${esc(t('insTalkAddedEmpty'))}</p>`}
@@ -316,7 +356,7 @@ App.registerTab((function () {
     </div>`;
   }
 
-  /** A4 한 장(인쇄 영역 182x269mm)에 드는지 잰다 */
+  /** A4 한 장(인쇄 영역 182x269mm)에 드는지 측정한다 */
   function checkPages(root) {
     const scope = root || document;
     const card = scope.querySelector('#insight-card');
@@ -324,7 +364,7 @@ App.registerTab((function () {
     if (!card || !out) return;
     const box = document.createElement('div');
     box.className = 'icd-measure';
-    box.innerHTML = `<div class="ph">${esc(S['고지'])}<span class="mk">${esc(MARK)}</span><span class="sc">${esc(t('insPrintHeadPrefix'))}${esc(App.scopeLine())}</span></div>`;
+    box.innerHTML = `<div class="ph">${esc(S['고지'])}<span class="mk">${esc(MARK)}</span><span class="sc">${esc(t('insPrintHeadPrefix'))}${esc(App.scopeLine({ card: true }))}</span></div>`;
     box.appendChild(card.cloneNode(true));
     document.body.appendChild(box);
     const h = box.scrollHeight;

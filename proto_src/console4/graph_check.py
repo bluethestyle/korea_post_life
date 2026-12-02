@@ -174,8 +174,27 @@ SCREEN_JS = r"""
   const cv = document.getElementById('gr-tensor-canvas');
   const dbg = window.App && App.graphDebugState ? App.graphDebugState() : null;
   if (!cv || !dbg || !dbg.ready) return null;
+  cv.scrollIntoView({ block: 'center' });
   const r = cv.getBoundingClientRect();
-  return Object.assign({}, dbg, { rectW: r.width, rectH: r.height });
+  let l1LabelCovered = 0;
+  const l1LabelCoveredList = [];
+  (dbg.labels || []).forEach(l => {
+    if (l.type !== 'l1' || !l.box) return;
+    const [x0, y0, x1, y1] = l.box;
+    let hit = 0;
+    for (let i = 0; i < 5; i++) {
+      for (let j = 0; j < 3; j++) {
+        const x = r.left + x0 + 1 + (x1 - x0 - 2) * i / 4;
+        const y = r.top + y0 + 1 + (y1 - y0 - 2) * j / 2;
+        if (document.elementFromPoint(x, y) !== cv) hit++;
+      }
+    }
+    if (hit > 0) {
+      l1LabelCovered += hit;
+      l1LabelCoveredList.push({ org: String(l.text || '').split(' | ')[0], covered: hit });
+    }
+  });
+  return Object.assign({}, dbg, { rectW: r.width, rectH: r.height, l1LabelCovered, l1LabelCoveredList });
 }
 """
 
@@ -257,6 +276,13 @@ def layout_metrics(sc: dict) -> dict:
         1 for a, b in itertools.combinations(l1, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
     )
+    l1_l2_overlap = (
+        sum(
+            1 for a in l1 for b in l2
+            if b.get('keep', True) and math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
+        )
+        if len(l1) >= 4 else 0
+    )
     l3_overlap = sum(
         1 for a, b in itertools.combinations(l3, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
@@ -264,6 +290,15 @@ def layout_metrics(sc: dict) -> dict:
     prism_bad = sum(1 for n in l2 if not (n['prismH'] >= 8.0 and 0 <= n['row'] <= 4 and 0 <= n['col'] <= 4))
 
     labels = sc['labels']
+    l1_labeled_ids = {lb.get('for') for lb in labels if lb.get('type') == 'l1'}
+    l1_label_missing = (
+        sum(1 for n in l1 if n['id'] not in l1_labeled_ids)
+        if len(l1) >= 4 and W >= 680 and sc.get('l3Mode') == 'hubs' else 0
+    )
+    l1_label_covered = (
+        int(sc.get('l1LabelCovered', 0))
+        if len(l1) >= 4 and sc.get('l3Mode') == 'hubs' else 0
+    )
     lab_overlap = sum(1 for a, b in itertools.combinations(labels, 2) if rect_overlap(a['box'], b['box']))
     lab_out = sum(
         1 for lb in labels
@@ -289,9 +324,12 @@ def layout_metrics(sc: dict) -> dict:
         'l1_nodes': len(l1), 'l2_nodes': len(l2), 'l3_nodes': len(l3),
         'fibers_l12': sc['fibers']['l12'], 'fibers_l23': sc['fibers']['l23'],
         'non_finite': non_finite, 'node_outside': node_outside,
-        'world_overlap': world_overlap, 'l1_overlap': l1_overlap, 'l3_overlap': l3_overlap,
+        'world_overlap': world_overlap, 'l1_overlap': l1_overlap,
+        'l1_l2_overlap': l1_l2_overlap, 'l3_overlap': l3_overlap,
         'prism_bad': prism_bad,
-        'label_count': len(labels), 'label_overlap': lab_overlap, 'label_node_overlap': lab_node,
+        'label_count': len(labels), 'l1_label_missing': l1_label_missing,
+        'l1_label_covered': l1_label_covered,
+        'label_overlap': lab_overlap, 'label_node_overlap': lab_node,
         'label_outside': lab_out, 'label_font_min': fs_min,
         'headers_count': len(sc.get('headers', [])),
         'layout_ms': sc['ms'],
@@ -1048,12 +1086,16 @@ async def call_run(args):
 
 async def run(args):
     url = Path(args.html).resolve().as_uri() + '#t=graph'
-    sizes = [tuple(int(v) for v in s.split('x')) for s in args.sizes.split(',')]
+    sizes = [(int(s.split('x')[0]), int(s.split('x')[1]), False) for s in filter(None, args.sizes.split(','))]
+    touch_sizes = [(int(s.rstrip('t').split('x')[0]), int(s.rstrip('t').split('x')[1]), True) for s in filter(None, getattr(args, 'touch_sizes', '').split(','))]
+    all_specs = sizes + touch_sizes
     result = {'html': str(Path(args.html)), 'sizes': {}, 'data': {}, 'checks': {}}
     async with async_playwright() as p:
         br = await p.chromium.launch()
-        for (vw, vh) in sizes:
-            pg = await br.new_page(viewport={'width': vw, 'height': vh})
+        for spec_idx, (vw, vh, is_touch) in enumerate(all_specs):
+            sz_key = f'{vw}x{vh}t' if is_touch else f'{vw}x{vh}'
+            tctx = await br.new_context(viewport={'width': vw, 'height': vh}, has_touch=True, is_mobile=True) if is_touch else None
+            pg = await tctx.new_page() if tctx else await br.new_page(viewport={'width': vw, 'height': vh})
             errs, ext = [], []
             pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
             pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -1064,7 +1106,7 @@ async def run(args):
             bases = await pg.evaluate("() => Object.keys(App.S['기준별'])")
             names = await pg.evaluate("() => Object.fromEntries(Object.entries(App.S['기준별']).map(([k, v]) => [k, (App.txt.vinfo(k) || {})['종형명'] || k]))")
             per = {}
-            scopes = SCOPES if (vw, vh) == sizes[0] else ['all']
+            scopes = SCOPES if spec_idx == 0 else ['all']
             for scope in scopes:
                 for b in bases:
                     await set_cond(pg, b, scope)
@@ -1120,18 +1162,18 @@ async def run(args):
                 if await pg.evaluate("() => App.state.sel.graph != null"):
                     await pg.keyboard.press('Escape')
                     await pg.wait_for_timeout(180)
-                st4 = await stage4(pg, bases, names) if (vw, vh) == sizes[0] else {'selection': await stage4_sel(pg, bases, names)}
+                st4 = await stage4(pg, bases, names) if spec_idx == 0 else {'selection': await stage4_sel(pg, bases, names)}
             if await pg.evaluate("() => App.state.sel.graph != null"):
                 await pg.keyboard.press('Escape')
                 await pg.wait_for_timeout(180)
-            if (vw, vh) == sizes[0] and not args.no_alt:
+            if spec_idx == 0 and not args.no_alt:
                 try:
                     alt = await alt_checks(pg, base_ids(bases, names)[0])
                 except Exception as ex:
                     alt = {'error': str(ex)[:300], 'console_errors_so_far': errs[:10]}
                 alt['static'] = static_check()
                 result['alt'] = alt
-            if args.org_views and (vw, vh) == sizes[0]:
+            if args.org_views and spec_idx == 0:
                 views = {'cover': org_hits}
                 await pg.evaluate("() => { if (App.state.tab !== 'graph') App.go('graph'); }")
                 await pg.wait_for_timeout(250)
@@ -1153,13 +1195,15 @@ async def run(args):
             if not args.no_call:
                 await pg.evaluate("() => { if (App.state.tab !== 'graph') App.go('graph'); }")
                 await pg.wait_for_timeout(200)
-                call = await callout_checks(pg, bases, names, f'{vw}x{vh}' in set(filter(None, args.call_click_sizes.split(','))))
-            result['sizes'][f'{vw}x{vh}'] = {
+                call = await callout_checks(pg, bases, names, sz_key in set(filter(None, args.call_click_sizes.split(','))))
+            result['sizes'][sz_key] = {
                 'states': per, 'determinism': det, 'selection': sel, 'org_code_text': org_hits,
                 'console_errors': errs, 'external_requests': ext, 'hscroll': hscroll,
                 'math_random_in_html': math_random, 'stage4': st4, 'callout': call,
             }
             await pg.close()
+            if tctx:
+                await tctx.close()
 
         if args.cpu4:
             pg = await br.new_page(viewport={'width': sizes[0][0], 'height': sizes[0][1]})
@@ -1201,11 +1245,11 @@ async def run(args):
                 fails.append('non_finite')
             if L['node_outside']:
                 fails.append('node_outside')
-            if L['world_overlap'] or L['l1_overlap'] or L['l3_overlap']:
+            if L['world_overlap'] or L['l1_overlap'] or L['l1_l2_overlap'] or L['l3_overlap']:
                 fails.append('node_overlap')
             if L['prism_bad']:
                 fails.append('prism_bad')
-            if L['label_overlap'] or L['label_node_overlap'] or L['label_outside']:
+            if L['label_overlap'] or L['label_node_overlap'] or L['label_outside'] or L['l1_label_missing'] or L['l1_label_covered']:
                 fails.append('labels')
             if L['label_font_min'] < 13:
                 fails.append('label_font')
@@ -1290,7 +1334,8 @@ async def alt_run(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--html', default=str(ROOT / 'site/proto/console4.html'))
-    ap.add_argument('--sizes', default='1920x1080,1600x900,1366x768,1280x800')
+    ap.add_argument('--sizes', default='1920x1080,1600x900,1366x768,1280x800,1280x600,1366x650')
+    ap.add_argument('--touch-sizes', default='1280x680', help='터치 조건(has_touch=True, is_mobile=True)으로 검사할 해상도 목록')
     ap.add_argument('--out', default=str(ROOT / 'shots_console4/graph_check.json'))
     ap.add_argument('--no-stage4', action='store_true', help='4단계 측정(선택 펼침, 시점/번들, 근거 경로)을 건너뛴다')
     ap.add_argument('--no-alt', action='store_true', help='5, 6단계 측정(종형 구성, 시장 동향)을 건너뛴다')

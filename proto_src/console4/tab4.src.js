@@ -1498,8 +1498,19 @@ function journeyHTML(c) {
   h += `<div class="cvj-c cvj-t cvj-all">${dispLabels.map((d, i) => `<span class="cvj-b"><span class="cvj-l2">${esc(d.nm)}</span><b class="num">${dispVals(cols.map(x => x['전체']))[i]}</b></span>`).join('')}</div>`;
   const ours = cols[0];
   const parts = STEPS.map(s => ({ t: s, n: ours['합계'][s] || 0 })).concat(ours['기타'] ? [{ t: '기타', n: ours['기타'] }] : []);
-  const etcList = cols.map(x => `${orgN(x['종형ID'])} ${x['기타'] || 0}개`);
-  const etc = etcList.length <= 4 ? etcList.join(', ') : txt.peerNamesEtc(etcList, 4);
+  let etc;
+  if (cols.length <= 4) {
+    etc = cols.map(x => `${orgN(x['종형ID'])} ${x['기타'] || 0}개`).join(', ');
+  } else {
+    const nonZero = cols.filter(x => (x['기타'] || 0) >= 1);
+    if (!nonZero.length) {
+      etc = t('cvJourneyEtcAllZero');
+    } else {
+      const restCnt = cols.length - nonZero.length;
+      const nzTxt = nonZero.map(x => `${orgN(x['종형ID'])} ${x['기타']}개`).join(', ');
+      etc = restCnt > 0 ? `${nzTxt}, ${t('cvJourneyEtcRestTpl', { k: fmt(restCnt) })}` : nzTxt;
+    }
+  }
   return `<section class="panel cv-jr" id="cover-journey" aria-labelledby="cover-journey-h">
     <div class="panel-h"><div><span class="k">${ui.scope('base')} 보장 대분류와 치료 단계마다 표준담보를 집계합니다</span><h2 id="cover-journey-h"><span>${esc(t('cvJourneyTitle'))}</span>${ui.help('journey-grid', t('cvJourneyTitle'))}</h2></div>
       <div class="r"><span class="cvj-lg">${dispLabels.map((d, i) => `<span><i class="${journeyTone(i).lg}"></i>${esc(d.nm)}</span>`).join('')}<span><i class="lgz"></i>${esc(t('cvJourneyZero'))}</span></span>
@@ -2077,7 +2088,14 @@ function conclusion(c) {
     };
   }
   const bRa = ((c.base && c.base['브리핑']) || []).find(x => x['줄'] === '라');
-  if (bRa) return { text: App.firstSentence(bRa['문장']), flag: '' };
+  if (bRa) {
+    let raw = String(bRa['문장'] || '');
+    const bRow = (S['기준종형'] || []).find(b => b['종형ID'] === c.baseId);
+    const note = bRow && bRow['범위안내'];
+    if (note && raw.startsWith(note + ' ')) raw = raw.slice(note.length + 1);
+    else if (note && raw === note) raw = '';
+    return { text: App.firstSentence(raw), flag: '' };
+  }
   return { text: '', flag: '' };
 }
 

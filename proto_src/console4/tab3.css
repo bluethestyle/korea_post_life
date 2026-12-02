@@ -16,6 +16,16 @@
 .gtf-rows{display:flex;flex-direction:column;gap:8px}
 .gtf-row{display:grid;grid-template-columns:168px minmax(0,1fr);column-gap:12px;align-items:center;
   min-height:56px;border-bottom:1px solid var(--line);transition:border-color 140ms var(--ease-in)}
+.gtf-row[hidden]{display:none!important}
+.gtf-stage .gtf-fold-row{display:block;min-height:42px;padding:0;border-bottom:1px dashed var(--line-2)}
+.gtf-fold-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;
+  padding:6px 10px;border:0;background:var(--panel-lo);color:var(--ink-0);cursor:pointer;text-align:left;
+  font:600 13.5px/1.35 var(--f-ko)}
+.gtf-fold-btn:hover{background:var(--hover)}
+.gtf-fold-t{min-width:0;word-break:keep-all}
+.gtf-fold-m{display:inline-flex;align-items:center;gap:8px;flex:none}
+.gtf-fold-ic{display:inline-flex;transition:transform var(--t-sel) var(--ease)}
+.gtf-fold-row.is-open .gtf-fold-ic{transform:rotate(180deg)}
 .gtf-row.is-base .gtf-rkey,.gtf-row.is-hot .gtf-rkey,.gtf-row.has-row-sel .gtf-rkey{font-weight:600;box-shadow:inset 3px 0 0 var(--ink-0);padding-left:8px}
 .gtf-row.has-row-sel{border-bottom-color:var(--line-2)}
 .board.has-sel .gtf-row.has-row-sel .gtf-cell:not(.is-sel){opacity:.84}
