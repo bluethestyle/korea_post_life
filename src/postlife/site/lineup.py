@@ -29,6 +29,7 @@ from typing import Any
 from .. import config
 from . import compare as C
 from . import names as N
+from . import notice as NT
 from . import screen as SC
 from .model import HOME_ORG, MAX_AGE, Cond, Data
 
@@ -97,7 +98,7 @@ def company_codes(d: Data) -> list[str]:
 
 def pick_lineup(d: Data, codes: list[str]) -> dict[str, list[str | None]]:
     """등급(GRADES)마다 회사(codes 차례)마다 종형 하나. 정밀비교이고 판매 중(판매종료일이 빈 값)이며 간편고지약칭이 그 등급인
-    종형이 하나뿐일 때만 고르고, 없거나 둘 이상이면 None 이다. 우체국 종형을 고르지 못하면 멈춘다.
+    종형(네 자리 유형은 대응하는 세 자리 유형으로 본다. notice.grade)이 하나뿐일 때만 고르고, 없거나 둘 이상이면 None 이다. 우체국 종형을 고르지 못하면 멈춘다.
     우체국은 화면 비교에서 빼는 종형(screen.excluded)을 후보에서 빼고, 후보가 둘 이상이면 화면 기본 상품
     (screen.DEFAULT_PRODUCT)의 종형만 남긴다(예: 하나로OK보험 2종과 간편한건강보험 2606 2종이 모두 3.2.5)."""
     out: dict[str, list[str | None]] = {}
@@ -106,7 +107,7 @@ def pick_lineup(d: Data, codes: list[str]) -> dict[str, list[str | None]]:
         for code in codes:
             found = [v for v in d.variant_order if d.variants[v].get("기관코드") == code
                      and d.variants[v].get("비교역할구분") == C.COMPARE_ROLE
-                     and d.variants[v].get("판매종료일") in (None, "") and d.variants[v].get("간편고지약칭") == grade]
+                     and d.variants[v].get("판매종료일") in (None, "") and NT.grade(d.variants[v]) == grade]
             if code == HOME_ORG:
                 found = SC.prefer_default_product(d, [v for v in found if not SC.excluded(d, v)])
             row.append(found[0] if len(found) == 1 else None)

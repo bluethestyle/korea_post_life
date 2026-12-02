@@ -8,8 +8,9 @@ local/backfill/conditions_1202/설계_특약가입조건_결합제약.md 5절.
 한 종형, 한 표준담보의 계산(compute)
 1. 대표 급부: insights.Holding.rep(담보 비교표의 대표 급부, compare.pick_rep). 대표 급부가 금액 하나로 적을 수 없는 급부
    (차등지급, 실손보상, 분할지급, 현물급부)이거나 금액이 없으면 같은 담보의 확정 금액 급부 가운데 같은 순서로 다시 고른다.
-   그런 급부가 없으면 계산하지 않고 사유를 적는다. 그 담보에 매핑 검수 대기 급부가 있으면 계산하지 않는다(대기 급부가
-   대표가 될 수 있어서다).
+   그런 급부가 없으면 계산하지 않고 사유를 적는다. 그 담보에 매핑 검수 대기 급부가 있어도 확정된 급부가 있으면 그것으로 계산하고
+   알림에 "매핑 검수 대기 N건"을 적는다(대기 급부가 대표가 될 수 있어 알린다. 2026-12-02 실무자 답 반영. 그 전에는 계산하지 않았다).
+   확정된 급부가 없으면 "매핑 검수 대기 N건"이 계산하지 못한 사유다.
 2. 필요 가입금액 = T x 기준가입금액 ÷ 기준지급금액(compare.scaled 의 역산). 가입금액 대비 비율로 적힌 급부(ratio)는
    기준가입금액 100, 기준지급금액이 지급률이라 같은 식이 T ÷ 지급률이 된다(지급률 100%면 가입금액 = 지급액).
 3. 가입단위가 있으면 위로 올리고, 최저 가입금액보다 작으면 최저 가입금액으로 올린다. 가입단위는 sys_특약.가입단위만원
@@ -313,10 +314,20 @@ def amount_view(view: dict[str, Any]) -> bool:
     return not view.get("form") and bool(view.get("pay")) and bool(view.get("base"))
 
 
+def pending_note(h: I.Holding, sid: str) -> str | None:
+    """그 담보의 매핑 검수 대기 급부 수의 글("매핑 검수 대기 2건"). 없으면 None."""
+    n = len(h.waiting.get(sid) or [])
+    return f"{I.PENDING_MAPPING} {n}건" if n else None
+
+
 def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, list[str], list[str]]:
-    """계산에 쓸 급부: (급부 view, 계산하지 못한 사유, 알림)."""
-    if h.waiting.get(sid):
-        return None, [f"{I.PENDING_MAPPING} {len(h.waiting[sid])}건"], []
+    """계산에 쓸 급부: (급부 view, 계산하지 못한 사유, 알림). 가입금액 기준 보장금액 비교(amount_basis.py)도 이 규칙을 쓴다.
+    매핑 검수 대기 급부가 있어도 확정된 급부가 있으면 그것으로 고르고 알림에 "매핑 검수 대기 N건"을 적는다(2026-12-02 실무자 답 반영).
+    확정된 급부가 없으면 그 글이 계산하지 못한 사유다."""
+    wait = pending_note(h, sid)
+    pend = [wait] if wait else []
+    if wait and not h.confirmed.get(sid):
+        return None, pend, []
     rep = h.rep(sid)
     if rep is None:
         mine = h.confirmed.get(sid, [])
@@ -326,7 +337,7 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
     if data.not_offered(rep["tid"]):
         return None, [REASON_NOT_OFFERED], []
     if amount_view(rep):
-        return rep, [], []
+        return rep, [], pend
     views = [v for v in h.confirmed.get(sid, []) if amount_view(v) and not data.not_offered(v["tid"])]
     if not views:
         form = rep.get("form")
@@ -336,7 +347,7 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
               "base": v["base"], "ratio": v["ratio"], "wait": v["wait"], "red": v["red"], "name": v["name"]}
              for i, (v, c) in enumerate(zip(views, caps))]
     i = pick_rep(cands)
-    return views[i if i is not None else 0], [], [NOTE_ALT_REP] if rep.get("form") else []
+    return views[i if i is not None else 0], [], pend + ([NOTE_ALT_REP] if rep.get("form") else [])
 
 
 # ---------- 계산 ----------

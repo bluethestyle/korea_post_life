@@ -20,6 +20,7 @@ import pytest
 
 from postlife.site import console4 as C4
 from postlife.site import lineup
+from postlife.site import notice as NT
 from postlife.site import sales as SA
 from postlife.site import screen as SCR
 from postlife.site.model import load
@@ -214,6 +215,14 @@ SAME_CELL = {
     "함께": Seq({"특약명": str, "주계약": bool, "가입": Opt(NUM), "까닭": Seq(str), "근거": Seq(str), "한도": SAME_LIMIT}),
     "따라옴": Seq(Pos(str, Opt(str), Opt(NUM), Opt(str))), "알림": Seq(str),
 }
+# 가입금액 1,000만 원 기준 보장금액 비교(API.md "가입금액 기준 보장금액 비교", 2026-12-02 추가)
+AMOUNT_CELL = {
+    "계산": bool, "사유": Seq(str), "형식": Opt(str), "급부명": Opt(str), "특약명": Opt(str), "비율": bool,
+    "기준가입": Opt(NUM), "기준지급": Opt(NUM), "지급률": Opt(NUM), "곧지급액": bool, "기준금액": Opt(NUM), "지급액": Opt(NUM),
+    "1일당": Opt(NUM), "최저": Opt(NUM), "최고": Opt(NUM), "범위": Opt(str), "가능가입": Opt(NUM), "가능지급액": Opt(NUM),
+    "알림": Seq(str),
+}
+AMOUNT_PAIR = {"배수": Opt(NUM), "방향": Opt(str), "사유": Opt(str), "구조다름": bool, "알림": Seq(str)}
 CV = {
     "t": str,
     "ben": Seq(Pos(str, int, str)),
@@ -221,11 +230,14 @@ CV = {
     "b": Map({"cols": Seq(str), "rows": Seq(Pos(str, Seq(One(int, dict)), Map(dict))), "pairs": int, "dropped": int,
               "보유기관코드": Map(Seq(str)), "판정기관코드": Map(Map(Seq(str))), "판정상대수": Map(Map(int)),
               "쌍판정": Map(Seq(Opt(Pos(str, Seq(str))))), "판정요약": Map(Map(int)),
-              "같은보장금액": Map({"기준지급액": NUM, "칸": Seq(Opt(int)), "문장": str})}),
+              "같은보장금액": Map({"기준지급액": NUM, "칸": Seq(Opt(int)), "문장": str}),
+              "가입금액기준보장": Map({"일당": bool, "칸": Seq(Opt(int)), "비교": Seq(Opt(AMOUNT_PAIR)), "문장": str})}),
     "판정표": Map({"판정": str, "칩": str, "표시명": str}), "판정차례": Seq(str),
     "같은보장금액칸": Seq(SAME_CELL),
     "같은보장금액글": {"설명": str, "식": str, "기준조건": {"나이": Opt(int), "성별": Opt(str)}, "한도판정": Map(str),
                        "한도차례": Seq(str)},
+    "가입금액기준보장칸": Seq(AMOUNT_CELL),
+    "가입금액기준보장글": {"설명": str, "식": str, "기준가입금액": NUM, "형식": Map(str), "범위": Map(str), "방향차례": Seq(str)},
 }
 
 # ---------- d.json (const D) ----------
@@ -574,6 +586,113 @@ def test_same_benefit_checker_catches_mismatch(made):
     x["칸"].append(0)
     errs = same_benefit_errors(f)
     assert any("필요 가입금액" in e for e in errs) and any("cols" in e for e in errs)
+
+
+def amount_basis_errors(f: dict) -> list[str]:
+    """가입금액 1,000만 원 기준 보장금액 비교의 정합성(API.md "가입금액 기준 보장금액 비교"). 담보와 칸의 자리는 같은보장금액과 같고,
+    대표 급부도 같은 규칙(same_benefit.choose)이라 둘 다 계산한 칸은 급부와 특약이 같다. 계산한 칸은 지급액이 기준지급 x 1,000 ÷
+    기준가입이고(일당 금액으로 가입하는 특약은 환산하지 않음), 비교는 둘 다 1,000만 원 기준 값이 있을 때만 방향과 배수가 있다.
+    우위, 열위 같은 비교 결과 글자는 싣지 않는다."""
+    V, data = f["CV"], f["data"]
+    pool, same_pool, guide = V["가입금액기준보장칸"], V["같은보장금액칸"], V["가입금액기준보장글"]
+    base_amount = guide["기준가입금액"]
+    errs = []
+    used = set()
+    for vid, b in V["b"].items():
+        A, B = b["가입금액기준보장"], b["같은보장금액"]
+        if set(A) != set(B):
+            errs.append(f"{vid}: 가입금액기준보장의 담보가 같은보장금액과 다르다")
+        for sid, x in A.items():
+            if sid not in B:
+                continue
+            if [k is None for k in x["칸"]] != [k is None for k in B[sid]["칸"]]:
+                errs.append(f"{vid} {sid}: 칸의 자리가 같은보장금액과 다르다")
+                continue
+            if len(x["비교"]) != len(b["cols"]) - 1 or [p is None for p in x["비교"]] != [k is None for k in x["칸"][1:]]:
+                errs.append(f"{vid} {sid}: 비교가 칸과 맞지 않는다")
+                continue
+            daily = data.std[sid]["표준담보명"].endswith("일당")
+            if x["일당"] != daily or not x["문장"].strip():
+                errs.append(f"{vid} {sid}: 일당 표시나 문장이 잘못됐다")
+            cells = [None if k is None else pool[k] for k in x["칸"]]
+            used.update(k for k in x["칸"] if k is not None)
+            for k, ks in zip(x["칸"], B[sid]["칸"]):
+                if k is None:
+                    continue
+                c, s = pool[k], same_pool[ks]
+                if c["계산"] and s["계산"] and (c["특약명"], c["급부명"]) != (s["특약명"], s["급부명"]):
+                    errs.append(f"{vid} {sid}: 대표 급부가 같은보장금액 칸과 다르다")
+                if not c["계산"]:
+                    if not c["사유"] or c["지급액"] is not None or c["형식"] is not None:
+                        errs.append(f"{vid} {sid}: 계산하지 못한 칸에 사유가 없거나 금액이 있다")
+                    continue
+                if c["형식"] not in guide["형식"] or (c["형식"] != "금액") != daily:
+                    errs.append(f"{vid} {sid}: 형식이 담보의 지급 단위와 맞지 않는다")
+                if abs(c["지급률"] - c["기준지급"] / c["기준가입"]) > 1e-4 or \
+                        c["곧지급액"] != (c["형식"] == "금액" and abs(c["지급률"] - 1) < 1e-9):
+                    errs.append(f"{vid} {sid}: 지급률이나 곧지급액이 기준 금액과 맞지 않는다")
+                if c["형식"] == "일당가입":
+                    if c["지급액"] is not None or c["기준금액"] is not None or c["범위"] is not None:
+                        errs.append(f"{vid} {sid}: 일당 금액으로 가입하는 특약을 1,000만 원으로 환산했다")
+                else:
+                    if c["기준금액"] != base_amount or \
+                            abs(c["지급액"] - c["기준지급"] * base_amount / c["기준가입"]) > 0.01:
+                        errs.append(f"{vid} {sid}: 지급액이 가입금액 {base_amount}만 원의 환산이 아니다")
+                    if c["범위"] not in guide["범위"]:
+                        errs.append(f"{vid} {sid}: 모르는 범위")
+                    out = c["범위"] in ("최고 가입금액 초과", "최저 가입금액 미만")
+                    if out != (c["가능가입"] is not None) or \
+                            (out and abs(c["가능지급액"] - c["기준지급"] * c["가능가입"] / c["기준가입"]) > 0.01):
+                        errs.append(f"{vid} {sid}: 범위 밖 칸의 가입할 수 있는 금액과 지급액이 맞지 않는다")
+                if daily and not c["비율"] and c["1일당"] != c["기준지급"]:
+                    errs.append(f"{vid} {sid}: 1일당 금액이 급부표의 기준 지급금액과 다르다")
+            home = cells[0]
+            for c, p in zip(cells[1:], x["비교"]):
+                if c is None:
+                    continue
+                comparable = home["계산"] and c["계산"] and "일당가입" not in (home["형식"], c["형식"]) \
+                    and home["형식"] == c["형식"]
+                if not comparable:
+                    if p["방향"] is not None or p["배수"] is not None or not p["사유"]:
+                        errs.append(f"{vid} {sid}: 비교할 수 없는 건에 방향이 있거나 사유가 없다")
+                    continue
+                a, v = home["지급액"], c["지급액"]
+                want = "같음" if abs(a - v) < 1e-6 else ("당사가 많음" if a > v else "타사가 많음")
+                if p["방향"] != want or p["방향"] not in guide["방향차례"] or (a and abs(p["배수"] - v / a) > 1e-3):
+                    errs.append(f"{vid} {sid}: 방향이나 배수가 값과 맞지 않는다")
+                struct = home["형식"] == "금액" and home["곧지급액"] != c["곧지급액"]
+                if p["구조다름"] != struct or (struct and not any(n.startswith("구조 상이") for n in p["알림"])):
+                    errs.append(f"{vid} {sid}: 구조다름 표시나 알림이 맞지 않는다")
+    if used != set(range(len(pool))):
+        errs.append("가입금액기준보장칸에 가리키지 않는 칸이 있다")
+    verdict_words = ("우위", "열위", "나음", "못함")
+    blob = json.dumps([pool, [x for b in V["b"].values() for x in b["가입금액기준보장"].values()]], ensure_ascii=False)
+    if any(w in blob for w in verdict_words):
+        errs.append("가입금액기준보장에 비교 결과 글자가 있다")
+    return errs
+
+
+def test_amount_basis_entries_follow_pairs(made):
+    assert amount_basis_errors(made) == []
+    cv = made["CV"]
+    assert cv["가입금액기준보장글"]["기준가입금액"] == 1000
+    # 비교 결과(우위, 열위)의 산출에 넣지 않는다: 판정 열쇠의 값은 가입금액기준보장을 더하기 전과 같아야 한다(커밋 비교는 아래 시험)
+    assert "같은보장금액보험료" not in cv, "보험료 비교는 화면 자료에 싣지 않는다(config.SCREEN_PREMIUM)"
+
+
+def test_amount_basis_checker_catches_mismatch(made):
+    f = {"CV": copy.deepcopy(made["CV"]), "data": made["data"]}
+    pool = f["CV"]["가입금액기준보장칸"]
+    k = next(i for i, c in enumerate(pool) if c["계산"] and c["형식"] == "금액")
+    pool[k]["지급액"] = pool[k]["지급액"] + 1
+    d = next(i for i, c in enumerate(pool) if c["계산"] and c["형식"] == "일당가입")
+    pool[d]["지급액"] = 1
+    b = next(iter(f["CV"]["b"].values()))
+    x = list(b["가입금액기준보장"].values())[-1]      # 바꾼 칸(앞의 담보)과 다른 담보에서 비교 길이를 어긋나게 한다
+    x["비교"].append(None)
+    errs = amount_basis_errors(f)
+    assert any("환산이 아니다" in e for e in errs) and any("일당 금액으로 가입하는" in e for e in errs) \
+        and any("비교가 칸과" in e for e in errs)
 
 
 def test_cover_carries_forms_only_for_benefits_without_amount(made):
@@ -1266,6 +1385,7 @@ def test_all_companies_follow_the_same_contract(made_all):
     assert check(f["S"], SALES) == [] and check(f["CV"], CV) == [] and check(f["D"], D) == []
     assert added_value_errors(f) == []
     assert same_benefit_errors(f) == []
+    assert amount_basis_errors(f) == []
     d = f["D"]
     order = [o["code"] for o in d["orgs"]]
     assert set(order) == {v.get("기관코드") for v in data.variants.values()} and f["extra"] <= set(order)
@@ -1273,7 +1393,7 @@ def test_all_companies_follow_the_same_contract(made_all):
         for code, v in zip(order, vs):
             found = [x for x in data.variant_order if data.variants[x].get("기관코드") == code
                      and data.variants[x].get("비교역할구분") == "정밀비교" and not data.variants[x].get("판매종료일")
-                     and data.variants[x].get("간편고지약칭") == grade]
+                     and NT.grade(data.variants[x]) == grade]     # 네 자리 유형은 대응하는 세 자리 유형(notice.py)
             if code == HOME:      # 우체국은 화면 비교에서 뺀 상품을 빼고, 둘 이상이면 화면 기본 상품의 종형을 고른다(site/screen.py)
                 found = SCR.prefer_default_product(data, [x for x in found if not SCR.excluded(data, x)])
             assert v == (found[0] if len(found) == 1 else None), (grade, code, found)

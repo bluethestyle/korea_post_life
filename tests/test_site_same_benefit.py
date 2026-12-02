@@ -211,12 +211,19 @@ def test_no_amount_benefit_is_not_computed_and_amount_line_is_used_when_there_is
     assert r3["따라옴"] == [["급부5", SID2, None, "차등지급"]]
 
 
-def test_mapping_waiting_is_not_computed_and_extract_waiting_is_flagged(book):
+def test_mapping_waiting_is_computed_with_confirmed_and_flagged(book):
+    """매핑 검수 대기가 남아도 확정된 급부가 있으면 그것으로 계산하고 "매핑 검수 대기 N건"을 알림에 적는다(2026-12-02 실무자 답 반영).
+    확정된 급부가 없으면 그 글이 계산하지 못한 사유다. 추출 검수 대기 급부는 계산하고 알린다."""
     a = book.rider(V, "A", "암보장특약", lo=500)
     book.ben(a, SID, 1000, 1000)
     book.ben(a, SID, 1000, 2000, role="부수급부", state="대기")
     r = book.calc(V, SID)
-    assert not r["계산"] and r["사유"] == [f"{I.PENDING_MAPPING} 1건"]
+    assert r["계산"] and r["가입"] == 1000 and r["알림"][0] == f"{I.PENDING_MAPPING} 1건"
+    w = book.rider(P, "W", "대기특약")
+    book.ben(w, SID3, 1, 1, state="대기")
+    book.ben(w, SID3, 1, 1, state="대기")
+    r0 = book.calc(P, SID3)
+    assert not r0["계산"] and r0["사유"] == [f"{I.PENDING_MAPPING} 2건"] and r0["알림"] == []
     b = book.rider(P, "B", "수술특약")
     book.ben(b, SID2, 100, 100, basis="가입금액비율", logged=True)
     r2 = book.calc(P, SID2)

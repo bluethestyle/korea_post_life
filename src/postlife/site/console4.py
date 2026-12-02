@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from . import combo, eligibility, lineup
+from .. import config
+from . import amount_basis as AB
 from . import same_benefit as SB
 from . import premium as PREM
 from . import insights as I
@@ -184,6 +186,10 @@ def build_gate(data: Data) -> dict:
                      '한도빈칸': data.limit_gap(vid), '관문전용': SA.gate_only(data, vid),
                      '고지유형열쇠': SA.notice_key(data, vid),
                      '고지중대질병목록': v.get('고지중대질병목록') or None, '고지소견범위': v.get('고지소견범위') or None}
+        reading = SA.notice_reading(data, vid)
+        if reading is not None:
+            # 간편고지약칭이 네 자리인 종형에만 싣는다(API.md "네 자리 고지 유형"). 세 자리 유형만 있는 자료는 그대로다
+            info[vid]['고지해석'] = reading
     table = {}
     for sex in ('M', 'F'):
         for since in SINCE:
@@ -443,10 +449,14 @@ def num(x):
     return int(f) if f.is_integer() else round(f, 4)
 
 
-def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | None = None) -> dict:
+def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | None = None,
+                premium: bool | None = None) -> dict:
     """담보 비교 자료(cover.json). 기준 종형과 짝은 sales_obj(sales.json)를 따르고, 판정은 sales.py 가 쓰는 계산
     (insights.analyze 의 비교쌍, 시사점, 뺀 시사점)을 그대로 읽어 담는다(R10). 숫자와 판정을 새로 만들지 않는다.
     같은 보장금액 기준 비교(같은보장금액, 같은보장금액칸, 같은보장금액글)는 same_benefit 의 계산을 그대로 싣는다(판정은 만들지 않는다).
+    가입금액 기준 보장금액 비교(가입금액기준보장, 가입금액기준보장칸, 가입금액기준보장글)는 amount_basis 의 계산을 그대로 싣는다(가격 비교의
+    주된 방식. 2026-12-02 실무자 답). 같은 보장금액 기준 월 보험료(같은보장금액보험료)는 premium 이 참일 때만 싣는다(기본은
+    config.SCREEN_PREMIUM. 2026-12-02 실무자 의견으로 화면에는 넣지 않고 계산은 보관한다).
     자료 시각이 sales_obj 와 다르면 멈춘다."""
     S = sales_obj
     A = I.analyze(data, rel) if analysis is None else analysis
@@ -485,6 +495,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
 
     bases = {}
     same = SB.Pool(data, SB.default_cond(data))    # 같은 보장금액 기준 계산(same_benefit). 종형과 담보마다 한 번만 계산한다
+    by_amount = AB.Pool(data, same.cond)           # 가입금액 1,000만 원 기준 보장금액(amount_basis). 기본 조건은 같다
     for b in S['기준종형']:
         bid0 = b['종형ID']
         peers = S['기준별'][bid0]['맞붙는종형']
@@ -580,7 +591,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                        '판정기관코드': verdicts,
                        '판정상대수': {sid: {k: len(v) for k, v in per.items()} for sid, per in verdicts.items()},
                        '쌍판정': by_pair, '판정요약': verdict_summary(data, by_pair, peers),
-                       '같은보장금액': SB.for_base(data, vids, sids, pair, H, same)}
+                       '같은보장금액': SB.for_base(data, vids, sids, pair, H, same),
+                       '가입금액기준보장': AB.for_base(data, vids, sids, pair, H, by_amount)}
 
     # 급부와 특약은 번호로 가리킨다(줄마다 긴 ID를 되풀이하지 않게)
     # 판정표의 판정(이름)은 화면 코드가 글자로 분기해 그대로 두고, 화면에 보일 이름은 표시명에 따로 싣는다(용어 대조표 1-1)
@@ -597,8 +609,13 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
     # 앞의 열쇠 뒤에 붙여 기존 열쇠의 글 차례를 바꾸지 않는다
     out['같은보장금액칸'] = same.items
     out['같은보장금액글'] = SB.guide(same.cond)
-    # 같은 보장금액 기준 월 보험료(API.md "같은 보장금액 기준 월 보험료", premium.py). 칸은 같은보장금액칸과 같은 차례다
-    out['같은보장금액보험료'] = PREM.export(data, same, bases)
+    # 같은 보장금액 기준 월 보험료(API.md "같은 보장금액 기준 월 보험료", premium.py). 칸은 같은보장금액칸과 같은 차례다.
+    # 2026-12-02 실무자 의견("보험료 비교는 빼고 보장금액으로 비교")으로 기본은 싣지 않는다(config.SCREEN_PREMIUM)
+    if config.SCREEN_PREMIUM if premium is None else premium:
+        out['같은보장금액보험료'] = PREM.export(data, same, bases)
+    # 가입금액 1,000만 원 기준 보장금액 비교(API.md "가입금액 기준 보장금액 비교", amount_basis.py). 앞의 열쇠 뒤에 붙인다
+    out['가입금액기준보장칸'] = by_amount.items
+    out['가입금액기준보장글'] = AB.guide()
     return out
 
 
@@ -623,14 +640,15 @@ def assemble_tab4(cover_json_text: str, tab4_src_text: str) -> str:
 
 
 # ---------- 한 번에 ----------
-def export_texts(data: Data, src_dir: Path, rel: Relations | None = None) -> dict[str, str]:
+def export_texts(data: Data, src_dir: Path, rel: Relations | None = None, premium: bool | None = None) -> dict[str, str]:
     """사본 하나로 자료 파일 일곱(FILES)의 글을 만든다. tab3.js 와 tab4.src.js 의 손으로 쓴 코드는 src_dir 에서 읽는다.
+    premium 은 같은 보장금액 기준 월 보험료를 cover.json 에 실을지(None 이면 config.SCREEN_PREMIUM, 기본은 싣지 않음).
     순서: sales.json 을 먼저 만들고, 담보 비교 자료는 그 기준 종형과 짝을 따른다."""
     rel = load_relations() if rel is None else rel
     sales_text = dumps(SA.export(data, relations=rel))
     sales_obj = json.loads(sales_text)
     combo_obj, gate_obj = build_combo(data), build_gate(data)
-    cover = cover_text(build_cover(data, sales_obj, rel))
+    cover = cover_text(build_cover(data, sales_obj, rel, premium=premium))
     tab3 = inject_tab3((src_dir / 'tab3.js').read_text(encoding='utf-8'), tab3_blob(combo_obj, gate_obj))
     tab4 = assemble_tab4(cover, (src_dir / 'tab4.src.js').read_text(encoding='utf-8'))
     return {'sales.json': sales_text, 'combo.json': dumps(combo_obj), 'gate.json': dumps(gate_obj),

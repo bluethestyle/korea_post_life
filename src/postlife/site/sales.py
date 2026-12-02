@@ -15,6 +15,8 @@
 - 간편심사 종형: 이력이 없으면 해당 없음. 고지입원수술년수가 0이면 입원이나 수술의 기간 질문이 없는 종형이라 해당 없음(수술 여부보다
   먼저 본다. 빈칸은 자료 없음이다). 수술만이고 기간 질문이 수술을 묻지 않으면(고지수술포함여부 거짓) 해당 없음.
   그 밖에는 since가 고지입원수술년수 이상이면 해당 없음, 아니면 해당. 열이 비었으면 자료 없음.
+  간편고지약칭이 네 자리("3.2.5.5")인 종형은 종형 표의 열 대신 약칭의 해석(notice.py: 둘째 자리 입원, 셋째 자리 수술의 고지 기간)으로
+  입원 이력은 입원 기간, 수술만 이력은 수술 기간과 견준다(기간이 0이면 해당 없음). 그래서 열이 비어도 자료 없음이 되지 않는다.
 - 일반심사 종형: 이력이 있든 없든 늘 심사로 확인이다(2026-11-20 사용자 결정). 사업방법서에 일반심사의 입원, 수술 질문을 몇 년이
   지나면 넘는다는 근거가 없어, 이력이 오래됐다고 해당 없음으로 보지 않는다. 그래서 일반심사 종형은 열림이 되지 않는다.
 - 종형 상태: 질문 해당이나 나이 불가는 닫힘, 질문 자료 없음, 심사로 확인, 나이 자료 없음(질문 해당 없음이고 가입나이 자료가
@@ -101,6 +103,7 @@ from . import compare as C
 from . import eligibility
 from . import insights as I
 from . import names as N
+from . import notice as NT
 from . import revision as RV
 from . import screen as SC
 from . import terms
@@ -276,7 +279,9 @@ TEMPLATES = {
                "우체국 {우리종형:은} 입원·수술 고지항목이 없어 고지 대상에 해당하지 않습니다. {상대문장} "
                "가입 여부는 청약 후 인수심사로 결정됩니다.",
     "G1_상대_기간": "{상대:은} {상대기간}년 이내의 {상대범위:을} 고지 대상으로 합니다.",
-    "질문_기간": "{기간}년 이내 {범위}",
+    # 간편고지약칭이 네 자리인 상대 종형(입원과 수술의 고지 기간이 다름. notice.py). 입원수술기간은 "2년 이내의 입원과 5년 이내의 수술"
+    "G1_상대_기간_따로": "{상대:은} {입원수술기간:을} 고지 대상으로 합니다.",
+    "질문_기간":"{기간}년 이내 {범위}",
     "질문_기간만": "고지기간 {기간}년",
     "G2": "{나이}세는 우체국 {우리종형}의 가입나이({우리최저}~{우리최고}세) 범위 밖입니다. {상대문장}",
     "G2_상대": "{상대}의 가입나이는 {상대최저}~{상대최고}세입니다.",
@@ -746,6 +751,15 @@ def question_step(variant: dict, p: Profile) -> tuple[str | None, str]:
     if uw == SIMPLE:
         if p.since is None:
             return None, Q_NONE
+        split = NT.periods(variant)
+        if split is not None:             # 네 자리 유형(notice.py): 입원 이력은 입원 기간, 수술만 이력은 수술 기간으로 본다
+            hosp, surgery = split
+            years = surgery if p.surgery_only else hosp
+            if years == 0:
+                return (STEP_SURGERY if p.surgery_only else STEP_PERIOD), Q_NONE
+            if p.since >= years:
+                return STEP_PERIOD, Q_NONE
+            return (STEP_SURGERY if p.surgery_only else STEP_PERIOD), Q_HIT
         years = variant.get("고지입원수술년수")
         if years == 0:                    # 입원이나 수술의 기간 질문이 없는 종형(빈칸 None은 자료 없음이다)
             return STEP_PERIOD, Q_NONE
@@ -1229,6 +1243,38 @@ def notice_key(data: Data, vid: str) -> str:
     return "·".join(I._num_text(x) for x in vals)
 
 
+def matched_key(data: Data, vid: str) -> str | None:
+    """네 자리 유형 종형이 대응하는 당사 세 자리 유형의 열쇠("3·2·5", notice.py). 입원 고지 기간이 0이거나 그 열쇠의 당사 종형이
+    관문 나무(gate_targets)에 없으면 None(따로 둔다). 네 자리 유형이 아니면 None."""
+    short = NT.matched_short(data.variants[vid])
+    if short is None:
+        return None
+    key = "·".join(short.split("."))
+    return key if _home_of_key(data, key) else None
+
+
+def _home_of_key(data: Data, key: str) -> list[str]:
+    return [v for v in gate_targets(data) if _org(data, v) == HOME_ORG and notice_key(data, v) == key]
+
+
+def notice_reading(data: Data, vid: str) -> dict[str, Any] | None:
+    """네 자리 유형 종형의 해석과 당사 대응 유형과의 차이(화면 자료의 고지해석). 네 자리 유형이 아니면 None.
+    {입원년수, 수술년수, 대응열쇠(없으면 null), 차이글(대응이 없으면 null), 수술고지차이(참, 거짓, 모르면 null), 근거}."""
+    from .lineup import SHORT              # 화면의 회사 약칭("우체국", "현대해상")
+    f = NT.four_part(data.variants[vid])
+    if f is None:
+        return None
+    key = matched_key(data, vid)
+    text = differs = None
+    if key is not None:
+        home = {data.variants[v].get("고지수술포함여부") for v in _home_of_key(data, key)}
+        org = _org(data, vid)
+        text = NT.diff_text(SHORT.get(org) or data.org_name(org), f, SHORT.get(HOME_ORG) or data.org_name(HOME_ORG), home)
+        differs = NT.surgery_differs(f, home)
+    return {"입원년수": f.hosp, "수술년수": f.surgery, "대응열쇠": key, "차이글": text, "수술고지차이": differs,
+            "근거": NT.BASIS}
+
+
 def _notice_order(key: str) -> tuple:
     if key == GENERAL:
         return (1, ())
@@ -1280,6 +1326,9 @@ def notice_attributes(data: Data) -> dict[str, dict[str, Any]]:
                   "중대질병수별": _by_value(data, vids, lambda v: disease_count(data.variants[v])),
                   "가입나이별": {sex: _by_value(data, vids, lambda v, s=sex: list(age_span(data, v, s) or ()) or None)
                               for sex in ("M", "F")}}
+        reading = notice_reading(data, vids[0])
+        if reading is not None:           # 네 자리 유형의 열쇠에만 싣는다(같은 열쇠의 종형은 약칭이 같아 해석도 같다)
+            out[k]["고지해석"] = reading
     return out
 
 
@@ -1288,7 +1337,8 @@ def notice_groups(data: Data, base: str, peers: list[str]) -> list[dict[str, Any
     묶어, 열쇠마다 상대 회사 수(상대수)와 그 기관코드(상대코드), 상대 종형 수(종형수), 우리 종형 수(우리종형수), 이 기준 종형의
     맞붙는 종형 가운데 그 열쇠인 수(맞붙는종형수)를 센다. 기준은 기준 종형의 열쇠와 같은 묶음이다. 차례는 간편 열쇠(소견 개월,
     입원수술 년수, 중대질병 년수의 작은 순. 네 자리 열쇠는 같은 앞자리의 세 자리 열쇠 뒤), 일반심사, 미확인이다. 열쇠 안에서 갈리는
-    속성은 notice_attributes다."""
+    속성은 notice_attributes다. 네 자리 유형의 열쇠(현대해상 간편맞춤고지)에는 대응하는 당사 세 자리 유형의 열쇠(대응열쇠, matched_key.
+    없으면 null)와 그 열쇠가 기준 종형의 열쇠인지(대응기준)를 더한다. 열쇠 자체는 바꾸지 않는다(화면이 네 자리 열쇠로 행을 접는다)."""
     groups: dict[str, dict[str, Any]] = {}
 
     def group(k: str) -> dict[str, Any]:
@@ -1305,12 +1355,19 @@ def notice_groups(data: Data, base: str, peers: list[str]) -> list[dict[str, Any
         group(notice_key(data, v))["맞붙는종형수"] += 1
     mine = notice_key(data, base)
     group(mine)
+    matched = {}                          # 네 자리 유형 열쇠 → 대응하는 당사 세 자리 유형 열쇠(없으면 None)
+    for v in gate_targets(data):
+        if NT.four_part(data.variants[v]) is not None:
+            matched.setdefault(notice_key(data, v), matched_key(data, v))
     out = []
     for k in sorted(groups, key=_notice_order):
         g = groups[k]
         orgs = sorted(o for o in g.pop("orgs") if o)
         out.append({"열쇠": k, "기준": k == mine, "상대수": len(orgs), "상대코드": orgs, **{n: g[n] for n in
                     ("종형수", "우리종형수", "맞붙는종형수")}})
+        if k in matched:                  # 네 자리 유형 열쇠에만 더한다(세 자리 유형만 있는 자료는 그대로)
+            out[-1]["대응열쇠"] = matched[k]
+            out[-1]["대응기준"] = matched[k] is not None and matched[k] == mine
     return out
 
 
@@ -2009,6 +2066,12 @@ def scope_diff(data: Data, base: str, pv: str) -> tuple[str, dict, list, list[st
 def _period_part(data: Data, vid: str) -> str | None:
     """G2(질문)에서 열린 상대 종형의 기간 질문을 적는 문장. 기간 질문이 없으면(0년) 그렇다고 적는다. 값이 없으면 None."""
     v = data.variants[vid]
+    split = NT.periods(v)
+    if split is not None:                 # 네 자리 유형: 입원과 수술의 고지 기간을 따로 적는다
+        text = NT.period_phrase(*split)
+        if text is None:
+            return render("G2_상대_질문없음", {"상대": _peer_name(data, vid)})
+        return render("G1_상대_기간_따로", {"상대": _peer_name(data, vid), "입원수술기간": text})
     period = _period(v)
     try:
         if period == 0:
@@ -2029,10 +2092,18 @@ def _period_groups(data: Data, vids: list[str]) -> str:
     groups: dict[tuple, list[str]] = {}
     for vid in vids:
         v = data.variants[vid]
+        split = NT.periods(v)
+        if split is not None:             # 네 자리 유형은 입원과 수술의 기간을 따로 적은 말로 묶는다
+            text = NT.period_phrase(*split)
+            groups.setdefault((0, None) if text is None else ("따로", text), []).append(vid)
+            continue
         groups.setdefault((_period(v), _range_text(v) if _period(v) != 0 else None), []).append(vid)
     out = []
     for (period, rng), group in groups.items():
         who = and_join((_peer_name(data, v) for v in group), UNIT_KIND)
+        if period == "따로":
+            out.append(render("G1_상대_기간_따로", {"상대": who, "입원수술기간": rng}))
+            continue
         out.append(render("G2_상대_질문없음", {"상대": who}) if period == 0
                    else render("G1_상대_기간", {"상대": who, "상대기간": period, "상대범위": rng}))
     return " ".join(out)
@@ -3085,10 +3156,11 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
             values.update({"범위밖수": sum(out.values()), "범위밖나눔": ", ".join(f"{m} {out[m]}개" for m in majors)})
     grade = data.variants[base].get("간편고지약칭")
     if _is_simple(data, base) and grade:
+        # 같은 유형: 간편고지약칭이 같거나, 네 자리 유형이면 대응하는 세 자리 유형이 같은 것(notice.grade)
         gated = [v for v in gate_targets(data) if _org(data, v) != HOME_ORG and gate_only(data, v)
-                 and data.variants[v].get("간편고지약칭") == grade]
+                 and NT.grade(data.variants[v]) == grade]
         gated_orgs = {_org(data, v) for v in gated}
-        near = [p for p in peers if _org(data, p) in gated_orgs and data.variants[p].get("간편고지약칭") != grade]
+        near = [p for p in peers if _org(data, p) in gated_orgs and NT.grade(data.variants[p]) != grade]
         if gated and near:
             ids.append("라_가까운유형")
             values.update({"간편고지약칭": grade, "관문만종형": and_join(_peer_name(data, v) for v in gated),

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from . import notice as NT
 from .model import Cond, Data, HOME_ORG, Limit, WAITING_STATE, _blank
 
 # 사전에 없는 대분류는 뒤에 나온 순서대로 붙는다. 뇌심장보장은 뇌혈관과 심장을 한 급부로 함께 보장하는 담보
@@ -233,7 +234,8 @@ def build(data: Data, conds: list[Cond]) -> dict[str, Any]:
 
 
 def _uw_key(variant: dict, exact: bool = True) -> tuple:
-    digits = "".join(c for c in str(variant.get("간편고지약칭") or "") if c.isdigit())
+    """(심사유형, 간편고지약칭의 숫자). 간편고지약칭이 네 자리인 유형은 대응하는 세 자리 유형의 숫자다(notice.grade, 2026-12-02)."""
+    digits = "".join(c for c in str(NT.grade(variant) or "") if c.isdigit())
     return (variant.get("심사유형"), digits if exact else "")
 
 

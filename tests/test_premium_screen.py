@@ -1,6 +1,8 @@
 """화면 자료의 같은 보장금액 기준 월 보험료(cover.json 의 같은보장금액보험료) 규약 검사. 규약은 proto_src/console4/API.md
-"같은 보장금액 기준 월 보험료". 지금 스냅샷에는 보험료 행이 없어 모든 칸이 "보험료 자료 없음"이어야 하고, 커밋된 행 패키지의 행을 스냅샷에
-더한 가상 자료로는 환산과 조건, 합계가 규칙대로인지 본다. 보험료 행을 더해도 cover.json 의 다른 열쇠는 바뀌지 않아야 한다."""
+"같은 보장금액 기준 월 보험료". 2026-12-02 실무자 의견("보험료 비교는 빼고 보장금액으로 비교")으로 화면 자료에는 기본으로 싣지 않는다
+(config.SCREEN_PREMIUM 이 거짓). 기본 내보내기와 커밋된 cover.json 에 열쇠가 없는지 보고, 켰을 때(premium=True)의 계산은 그대로 본다:
+지금 스냅샷에는 보험료 행이 없어 모든 칸이 "보험료 자료 없음"이어야 하고, 커밋된 행 패키지의 행을 스냅샷에 더한 가상 자료로는 환산과
+조건, 합계가 규칙대로인지 본다. 보험료 행을 더해도 cover.json 의 다른 열쇠는 바뀌지 않아야 한다."""
 from __future__ import annotations
 
 import json
@@ -8,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from postlife import config
 from postlife.extract import premium_rows as PR
 from postlife.site import console4 as C4
 from postlife.site import premium as PM
@@ -25,8 +28,9 @@ VALUE = {"보험기간": str, "납입기간": str, "갱신": bool, "기준가입
 TOGETHER = ("특약명", "가입", "월보험료", "보험기간", "납입기간", "갱신", "사유")
 
 
-def cover_of(data: Data) -> dict:
-    texts = C4.export_texts(data, SRC)
+def cover_of(data: Data, premium: bool = True) -> dict:
+    """premium=True 는 보험료를 켠 내보내기(계산 검사용), False 는 화면 기본과 같은 내보내기."""
+    texts = C4.export_texts(data, SRC, premium=premium)
     first = texts["tab4.js"].split("\n", 1)[0]
     assert first == C4.LINE_HEAD + texts["cover.json"] + ";"
     return json.loads(texts["cover.json"])
@@ -124,12 +128,15 @@ def test_current_snapshot_has_no_premium_and_every_cell_says_so(real):
         ensure_ascii=False)}
 
 
-def test_committed_cover_carries_the_new_key(real):
-    """커밋된 cover.json 에 새 열쇠가 있고, 같은 자료 시각이면 스냅샷으로 만든 것과 같다."""
+def test_premium_is_off_by_default_and_only_drops_the_key(real):
+    """화면 기본(config.SCREEN_PREMIUM)은 끈 상태이고, 기본 내보내기와 커밋된 cover.json 에는 열쇠가 없다. 끈 것과 켠 것은 이 열쇠
+    말고는 같다(보험료를 빼도 다른 열쇠는 바뀌지 않는다)."""
+    assert config.SCREEN_PREMIUM is False
+    default = cover_of(load(SNAPSHOT), premium=None)
+    assert KEY not in default
+    assert {k: v for k, v in real.items() if k != KEY} == default
     committed = json.loads((SRC / "cover.json").read_text(encoding="utf-8"))
-    assert KEY in committed and list(committed)[-1] == KEY, "새 열쇠는 기존 열쇠 뒤에 붙인다"
-    if committed["t"] == real["t"]:
-        assert committed[KEY] == real[KEY]
+    assert KEY not in committed, "커밋된 화면 자료에 보험료 열쇠가 있다(2026-12-02 실무자 의견으로 화면에서 뺐다)"
 
 
 def test_premium_rows_change_only_the_new_key(real, virtual):

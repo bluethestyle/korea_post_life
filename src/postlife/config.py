@@ -79,6 +79,10 @@ SITE_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
 # 화면이 새 회사를 받을 준비가 되면 여기에 더한다. 시험용으로 다른 회사를 실어 보려면 화면 자료를 만드는 명령에 --orgs 를 준다.
 SCREEN_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
 
+# 분석 화면 자료(cover.json)에 같은 보장금액 기준 월 보험료(같은보장금액보험료)를 실을지. 2026-12-02 실무자 의견("보험료 비교는 빼고
+# 보장금액으로 비교")으로 끈다. 계산(src/postlife/site/premium.py)과 적재 경로(scripts/load_premiums.py)는 보관한다
+SCREEN_PREMIUM = False
+
 # 모으는 소식 일곱 가지 (2.2). 값은 판정 모델에 주는 설명이다.
 CATEGORIES = {
     "배타적사용권": "생명보험협회나 손해보험협회 신상품심의위원회에서 배타적 사용권을 신청했거나 받았다는 소식",
