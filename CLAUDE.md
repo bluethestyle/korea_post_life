@@ -4,6 +4,8 @@
 
 **수치 고정(2026-11-26 사용자 결정)**: 덱과 작품설명서의 수치는 2026-11-26 기준으로 고정했다. 제출(2026-11-30)까지 커밋 수, 개발 기간, 테스트 수를 다시 세지 않고, 사실 자료(`presentation_animation/facts.json`)를 다시 생성하지 않으며, 주간 마감 자료를 갱신해 화면과 덱에 반영하지 않는다. 문구나 배치만 고쳐 다시 빌드하는 것은 된다. 스냅샷이 자동으로 갱신돼 사실 자료 테스트가 실패하더라도 다시 생성하지 말고 사용자에게 알린다. 제출용 파일과 체크섬은 `local/submission/standalone/`(`FROZEN.txt`)에 있다.
 
+**제출 뒤(2026-12-01 사용자 결정)**: 미뤄 둔 데이터 적재와 정제를 다시 한다. 덱, 영상, 작품설명서의 수치는 2026-11-26 기준 그대로 두고(사실 자료를 다시 생성하지 않는다), 분석 화면만 새 자료로 갱신한다("덱은 놔두고 화면은 갱신"). 가격 비교는 같은 보장금액 기준 비교를 먼저 넣고 이어서 보험료 비교를 한다(2026-12-02 결정, 아래 "구조에서 꼭 알 것").
+
 처음 이어받을 때는 `docs/handoff.md`를 먼저 읽는다. 설계는 `docs/planning.md`, 지금까지 한 일과 결정 이유는 `docs/progress.md`에 있다.
 
 ## 사용자와 일하는 방식
@@ -69,6 +71,8 @@ Antigravity 최종 작업 기준 (2026-11-30 사용자 지시)
 사용자가 PC의 Antigravity로 `main`에 직접 푸시한 화면, 덱, 문구는 의도된 것이다. 이전 기준으로 되돌리지 않고, 나머지(영상, 문서, 캡처)를 그 버전에 맞춘다. 검수에서 표현이 어색해 보여도 고치지 않고 사용자에게 알리기만 한다. 화면이 잘리거나 동작하지 않는 결함은 사용자에게 알리고 지시를 받아 고친다.
 
 - 덱과 영상은 "의사결정 모델", "지식그래프", "기준 데이터(구글 시트)", "고의 오류"를 쓴다(2026-11-27 Antigravity 개편).
+- 버전은 원격 main이 기준이다(2026-12-02 사용자 지시). 작업을 시작하거나 푸시하기 전에 원격을 받아 그 위에 올리고, 원격에 먼저 올라온 Antigravity 커밋을 로컬 상태로 되돌리지 않는다.
+- 실무 활용 가이드(`docs/실무활용_가이드.md`, `site/guide/index.html`)는 Antigravity가 만들었지만, 자료와 화면이 바뀌면 Claude가 내용을 맞춰 계속 갱신한다(2026-12-02 사용자 지시: "가이드는 지금 우리 작업과 맞춰서 계속 업데이트").
 - 화면, 작품설명서, 공개 문서는 "확률 산정 모델", "관계 그래프", "모의 테스트"를 그대로 쓴다.
 
 문장 표현 (2026-11-25 사용자 지시)
@@ -160,6 +164,11 @@ gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/
   -f ref=main -f 'inputs[org]=hanwha'                     # 급부+가입조건
 gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=epost' -f 'inputs[parts]=급부'
 gh api -X POST .../workflows/map.yml/dispatches -f ref=main -F 'inputs[prune]=true'
+# 초기 적재 회사(meritz, samsunglife, kblife, kyobo, hyundai)는 행 패키지(data/backfill_rows/)를 커밋한 뒤 rows_in 으로 적재한다. 먼저 dry_run=true 로 본다
+gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=kyobo' -F 'inputs[rows_in]=true' -F 'inputs[dry_run]=true'
+# 두 모델의 매핑 의견 반영(dry_run 기본 true). hold_low_confidence 는 의견이 같아도 확신이 낮으면 대기로 둔다
+gh api -X POST .../workflows/apply-opinion.yml/dispatches -f ref=main -f 'inputs[opinion]=data/crosscheck/<회사>_mapping_opinion_2reader.jsonl' -f 'inputs[products]=<기관코드>' -f 'inputs[readers]=opus sonnet' -F 'inputs[dry_run]=true' -F 'inputs[hold_low_confidence]=true'
+gh workflow run weekly-close.yml --ref main    # 적재 뒤 주간 마감 자료(data/snapshot)를 수동으로 갱신(봇이 main 에 커밋하므로 끝나면 git pull)
 gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifact> -D <폴더>
 ```
 
@@ -169,6 +178,8 @@ gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifa
 - Gemini 무료 한도: 추출 `gemini-3.5-flash-lite` 하루 500회, 상위 `gemini-3.8-flash` 하루 20회, 확률 산정 `gemini-decision-1`. 하루 한도는 **한국 시간 17시**에 풀린다. 배치를 돌리기 전에 로컬 시험 호출로 상위 모델 한도를 쓰지 않는다.
 - 시트 쓰기는 RAW, 머리글이 스키마와 글자 그대로 같아야 한다. 열을 더할 때는 `scripts/add_column.py`.
 - 회사별 문서 꼴이 다르다. 우체국·한화는 모델 추출(`extract/benefits.py`, `pipeline.py`), 삼성화재는 PDF 표를 읽어(`extract/tables.py`) 문구 규칙으로 뽑는다(`extract/table_rules.py`). 회사별 주의점은 `docs/handoff.md`.
+- 초기 적재 회사는 로컬 문서로 만든 행 패키지로 적재한다(Actions 러너에서 공시실 접속이 막히거나 목록이 바뀌어도 되게). 패키지를 만들 때 `load_reader_product.py --rows-out`, 적재 전에 원문 표본 대조와 Actions 모의 실행을 하고, 적재 뒤에는 주간 마감 자료를 갱신해 기존 행이 없어지거나 바뀌지 않았는지 본다. 메리츠화재는 2026-12-02 에 공시 목록에서 대상 상품(2610)의 서류 경로가 사라져 Actions 문서 수집이 실패한다(상품 개정 여부 확인 필요).
+- 분석 화면의 비교 결과(우위, 열위)는 면책기간, 감액, 지급 형태로만 산출하고 지급액은 반영하지 않는다. 가입금액의 뜻이 회사마다 달라(우체국은 특약 가입금액에 급부별 비율이 붙고, 손해보험은 가입금액이 곧 지급액) 가입금액 단위만 맞춘 환산 지급액은 상품 구조 차이를 보여 줄 뿐이다. 가격 비교를 넣을 때는 지급액을 맞춘 뒤 필요한 가입금액과 조건을 비교한다(같은 보장금액 기준 비교). 타사의 특약 가입 한도와 결합 제약 적재가 선행이고, 보험료 비교(기획 3.3)가 그다음이다.
 - 화면은 오프라인 단독 HTML이고 GitHub Pages(`https://bluethestyle.github.io/korea_post_life/`)에 배포한다. 시연하는 분석 화면은 `site/proto/console4.html`(원본 `proto_src/console4/`, 화면 구현은 Antigravity), 발표 덱은 `site/deck/index.html`(원본 `proto_src/deck/`, 영상은 `site/deck/media/`), 관계 그래프 화면은 `site/proto/graph2.html`(원본 `proto_src/graph/`)이다. 루트 `site/index.html`은 이 화면들로 가는 안내 화면(손으로 쓴 파일)이고, 처음 만든 판단 화면은 초기 버전으로 `site/v1/index.html`에 있다. 외부 요청이 없어야 하고, 잘리거나 겹치는 글자가 없어야 한다. 고친 뒤에는 브라우저 점검을 돌린다.
 - 분석 화면은 폭 1280px 이상에서 화면 높이(`100dvh`)에 맞춘 고정 레이아웃이라 페이지 스크롤이 없고 패널 안에서 스크롤한다. 높이가 낮거나(폭 1280~1599px는 720px 미만, 1600px 이상은 760px 미만) 터치 기기이면 전체 높이의 하한만 확보하고 페이지를 스크롤한다(2026-11-30, 태블릿에서 아래가 잘리고 스크롤이 없던 결함 수정). 화면을 고친 뒤에는 표준 해상도뿐 아니라 낮은 높이(1280x600, 1366x650)와 터치 기기 조건에서도 잘린 패널이 없는지 본다(`tests/test_console4_build.py`의 화면 높이 테스트).
 
