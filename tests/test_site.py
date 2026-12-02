@@ -1024,7 +1024,9 @@ def test_실제_자료_화면_구성(built, real):
             assert all(payload["benefits"][b]["std"] == r["id"] for b in cell["lines"])
             assert all(payload["benefits"][b]["state"] == "대기" for b in cell["wait"])
             assert len(cell["by"]) == len(payload["conds"])
-    assert payload["s1"]["counts"]["premiums"] == 0               # 보험료 자료는 없고, 화면도 보험료를 만들지 않는다
+    # 자료 규모의 보험료 건수는 주간 마감 자료의 행 수 그대로다(2026-12-02 에 우체국 안내장과 가격공시 조회값을 적재).
+    # 보험료 비교는 화면에 넣지 않는다(실무자 의견)
+    assert payload["s1"]["counts"]["premiums"] == len(real.tables.get("sys_보험료예시", []))
 
 
 def test_실제_자료는_줄여_적어도_하나도_빠지지_않는다(built, real):

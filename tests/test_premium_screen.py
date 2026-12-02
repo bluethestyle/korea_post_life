@@ -121,11 +121,14 @@ def contract_errors(cv: dict, data: Data | None = None) -> list[str]:
     return errs
 
 
-def test_current_snapshot_has_no_premium_and_every_cell_says_so(real):
+def test_current_snapshot_cells_follow_the_contract_and_say_so_when_there_is_no_premium(real):
+    """보험료를 켠 화면 자료는 주간 마감 자료에 보험료 행이 있든 없든 계약을 지킨다. 행이 하나도 없으면 모든 항목이
+    "보험료 자료 없음"이다(2026-12-02 적재 뒤로는 행이 있다)."""
     assert contract_errors(real) == []
-    assert {json.dumps(c, ensure_ascii=False) for c in real[KEY]["칸"]} == {json.dumps(
-        {"계산": False, "사유": [PM.REASON_NO_DATA], "특약명": None, "가입": None, "따라옴": 0, "조건": [], "알림": []},
-        ensure_ascii=False)}
+    if not load(SNAPSHOT).tables.get("sys_보험료예시"):
+        assert {json.dumps(c, ensure_ascii=False) for c in real[KEY]["칸"]} == {json.dumps(
+            {"계산": False, "사유": [PM.REASON_NO_DATA], "특약명": None, "가입": None, "따라옴": 0, "조건": [], "알림": []},
+            ensure_ascii=False)}
 
 
 def test_premium_is_off_by_default_and_only_drops_the_key(real):

@@ -515,10 +515,14 @@ def test_writing_the_package_into_the_snapshot_adds_rows_and_keeps_every_existin
         new = {r[key]: r for r in after[tab]}
         assert all(new.get(k) == r for k, r in old.items()), tab                   # 기존 행은 모두 그대로
         added = [new[k] for k in set(new) - set(old)]
+        # 주간 마감 자료에 이 패키지가 이미 적재돼 있으면(2026-12-02 적재) 다시 써도 행이 늘지 않는다
+        want = {r[key] for r in package["행"][tab]} - set(old) if tab in ("sys_가입조건", "sys_결합제약") else set()
         if tab == "sys_가입조건":
-            assert len(added) == package["행수"][tab] and all(r["종형ID"] in targets and r["특약ID"] for r in added)
+            assert {r[key] for r in added} == want and all(r["종형ID"] in targets and r["특약ID"] for r in added)
+            assert {r[key] for r in package["행"][tab]} <= set(new)
         elif tab == "sys_결합제약":
-            assert len(added) == package["행수"][tab] and all(r["종형ID"] in targets for r in added)
+            assert {r[key] for r in added} == want and all(r["종형ID"] in targets for r in added)
+            assert {r[key] for r in package["행"][tab]} <= set(new)
         elif tab == "sys_작업로그":
             assert len(added) == 2 * len(targets)
         else:
