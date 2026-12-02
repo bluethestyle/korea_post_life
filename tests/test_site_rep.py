@@ -259,6 +259,20 @@ def test_narrower_disease_name_is_a_scope_limit():
     assert REP.flags("특정심장질환수술", "특약", None, std("STD_HT_SURG", "심장질환 수술비", "수술"))[0] == []
 
 
+def test_treatment_method_only_row_is_a_scope_limit():
+    """세기조절 방사선치료만 주는 행은 방사선치료 전체를 다루는 담보에서 범위 한정이다(4차 의미 검토: 현대해상 항암방사선치료비의 대표가
+    감액이 있는 세기조절 행으로 가 화면 판정이 바뀜). 담보 이름에 그 말이 있으면 보지 않는다."""
+    s = std("STD_CA_TX_RADIO", "항암방사선치료비", "치료")
+    c = [cand(0, "항암방사선(세기조절)치료(암(기타피부암,갑상선암제외))", "항암방사선(세기조절)치료", 100, 100, 100.0, tid="A"),
+         cand(1, "항암방사선치료Ⅱ(암(유사암제외))", "항암방사선치료Ⅱ", 100, 100, 100.0, tid="B")]
+    choice = REP.choose(c, s)
+    assert choice.index == 1 and choice.flags == ()
+    assert REP.flags(c[0]["name"], c[0]["rider"], None, s)[0] == ["범위"]
+    assert REP.flags("항암방사선치료", "항암세기조절방사선치료비특약", None, s)[0] == ["범위"]          # 특약명에만 있어도 본다
+    own = std("STD_CA_TX_IMRT", "항암 세기조절방사선치료비", "치료")
+    assert REP.flags(c[0]["name"], c[0]["rider"], None, own)[0] == []                          # 담보 자체가 세기조절이면 한정이 아니다
+
+
 def test_non_covered_only_row_is_a_scope_limit():
     """급부명이나 특약명에 '비급여'가 있어 비급여 치료만 주는 행은 범위 한정이다(대표는 지급 조건이 가장 넓은 특약)."""
     s = std("STD_CM_SURG_DISEASE", "질병 수술비", "수술")
@@ -378,6 +392,119 @@ def test_cause_amounts_without_scaled_amount_use_rate_then_pay():
                            cand(1, "질병 치료자금", "질병특약", 10, 2000, 100.0)], s).by_cause
     # 질병과 재해를 함께 적은 행은 재해 행이 아니다(원인별 비교에 넣지 않음)
     assert not REP.choose([cand(0, "치료자금(질병 또는 재해)", "치료특약", 20, 1000), cand(1, "질병 치료자금", "질병특약", 10, 1000)], s).by_cause
+
+
+# ---------- 4차 보완(2026-12-02) ----------
+def test_injury_first_rule_for_suture():
+    """대표규칙 재해우선(창상봉합술 치료비): 질병 행과 재해 행이 모두 있으면 금액과 관계없이 재해 행이 대표다(질병우선의 반대)."""
+    s = std("STD_CM_TX_SUTURE", "창상봉합술 치료비", "치료")
+    assert REP.rule_of(s) == REP.RULE_INJURY
+    # 한화생명 구조: 금액(20만 원)은 같고 한도형 특약의 지급률만 다르다(재해 20/5,000, 질병 20/7,000). 기본 규칙이면 질병 행이 앞선다
+    c = [cand(0, "급여 표재성 안면 및 경부 외 창상봉합술 치료자금(질병)", "질병통합치료보장특약(7천만원한도)", 20, 7000, role="대등복합"),
+         cand(1, "급여 안면 및 경부 외 창상봉합술 수술자금(2종)", "재해통합치료보장특약(5천만원한도)", 20, 5000)]
+    choice = REP.choose(c, s)
+    assert choice.index == 1 and choice.by_cause
+    assert C.pick_rep(c, std("STD_X", "어떤 치료비", "치료")) == 0
+    # 질병 행의 금액이 더 커도 재해 행(삼성생명 구조는 재해 20, 질병 10 이지만 반대여도 같다)
+    d = [cand(0, "질병통합치료비 보험금 급여 창상봉합술", "질병통합치료비특약", 30, 1000, role="대등복합"),
+         cand(1, "재해통합치료비 보험금 급여 창상봉합술", "재해통합치료비특약", 20, 1000, role="대등복합")]
+    assert C.pick_rep(d, s) == 1
+    # 메리츠화재 구조: 금액과 조건이 같고 질병 행에만 감액이 있다(기본 규칙이면 감액이 있는 질병 행)
+    e = [cand(0, "단순창상봉합술", "질병특정급여시술치료비", 100, 100, ratio=True, role="대등복합", tid="A"),
+         cand(1, "단순창상봉합술", "상해특정급여시술치료비", 100, 100, ratio=True, role="대등복합", tid="B")]
+    e[0]["red"] = [[12, 0.5]]
+    assert C.pick_rep(e, s) == 1 and C.pick_rep(e, std("STD_X", "어떤 치료비", "치료")) == 0
+    # 원인을 가리지 않는 행만 있으면 쓰지 않는다
+    assert not REP.choose([cand(0, "창상봉합술(질병·재해)", "특약", 10, 100), cand(1, "창상봉합술", "특약", 20, 100)], s).by_cause
+
+
+def test_metastatic_cancer_only_row_is_a_cancer_type_limit():
+    """전이암만 주는 행은 암 전체를 다루는 담보에서 범위 한정이다(현대해상 암 수술비의 '전이암수술'이 일반 암 행보다 앞서던 것)."""
+    surg = std("STD_CA_SURG", "암 수술비", "수술")
+    c = [cand(0, "전이암수술(간편맞춤고지)", "전이암수술(간편맞춤고지)", 100, 100, ratio=True, tid="A"),
+         cand(1, "암수술(간편맞춤고지)(암(유사암 제외))", "암수술(간편맞춤고지)", 100, 100, ratio=True, role="대등복합", tid="B")]
+    choice = REP.choose(c, surg)
+    assert choice.index == 1 and choice.flags == ()
+    for name in ("전이암직접치료입원일당(1-180일,요양병원제외)", "림프절전이암", "전이암 수술비Ⅱ(1년50%)"):
+        assert REP.flags(name, "특약", None, std("STD_CA_HOSP", "암 입원일당", "입원"))[0] == ["범위"], name
+    # 전이암을 포함한다는 표현은 한정이 아니다
+    general = std("STD_CA_DX_GENERAL", "일반암 진단비", "진단")
+    for name in ("암진단비(전이포함)", "원격전이포함 암진단비", "암 진단(전이 포함)"):
+        assert REP.flags(name, "암진단특약", None, general)[0] == [], name
+    # 담보 이름에 '전이암'이 있으면 보지 않는다(전이암 진단비의 '특정전이암' 행도 한정이 아니다)
+    meta = std("STD_CA_DX_METASTATIC", "전이암 진단비", "진단")
+    assert REP.flags("전이암진단비 림프절전이암", "암진단특약", None, meta)[0] == []
+    assert REP.flags("전이암 및 특정암 진단비", "전이암 및 특정암 진단비", None, meta)[0] == []
+
+
+def test_small_cancer_scope_looks_at_the_tail_of_each_name():
+    """소액암 계열 표현마다 그 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 오는지로 본다. 이름 어딘가에 '제외', '포함'이 있다고 한정이
+    아닌 것으로 보지 않는다(메리츠화재 4기암 진단비의 '원격전이포함 … (유사암제외) … 특정소액암')."""
+    stage4 = std("STD_CA_DX_STAGE4", "4기암 진단비", "진단")
+    rider = "무배당 간편한 암진단비보장 특별약관"
+    assert REP.flags("원격전이포함 4기 통합암진단비(유사암제외)(통합간편가입) 특정소액암", rider, None, stage4)[0] == ["범위"]
+    assert REP.flags("원격전이포함 4기 기타피부암 및 갑상선암진단비", "원격전이포함 4기 기타피부암 및 갑상선암진단비", None,
+                     stage4)[0] == ["범위"]
+    hosp = std("STD_CA_HOSP", "암 입원일당", "입원")
+    assert REP.flags("암직접치료입원일당(1-180일, 요양병원제외)(기타피부암, 갑상선암, 제자리암 및 경계성종양)", "암직접치료입원일당",
+                     None, hosp)[0] == ["범위"]
+    assert REP.flags("항암약물치료Ⅱ(감액및면책기간미적용)(유방암제외)(유사암)", "항암약물치료Ⅱ", None,
+                     std("STD_CA_TX_CHEMO", "항암약물치료비", "치료"))[0] == ["범위"]
+    # 그 표현 뒤에 '제외'나 '포함'이 오면 한정이 아니다
+    for name in ("암직접치료입원일당(암(기타피부암 및 갑상선암 제외))", "암 진단비(유사암 및 특정소액암 제외)", "암수술(유사암포함)",
+                 "기타피부암 및 갑상선암 제외(항암방사선치료)"):
+        assert REP.flags(name, "암특약", None, hosp)[0] == [], name
+    # 같은 괄호 안에 '암'이 따로 나열되면 암 전체와 함께 주는 표현이다(한화생명 표적항암약물허가치료자금)
+    target = std("STD_CA_TX_TARGET", "표적항암약물허가치료비", "치료")
+    assert REP.flags("표적항암약물허가치료자금(주사제)(암·기타피부암·갑상선암·1종)", "항암약물통합치료특약", None, target)[0] == []
+    assert REP.flags("표적항암약물허가치료자금(주사제 외)(기타피부암 및 갑상선암)", "항암약물통합치료특약", None, target)[0] == ["범위"]
+    # 급부명에 소액암 계열 표현이 없으면 특약명을 같은 방법으로 본다
+    assert REP.flags("직접치료입원일당", "소액암입원특약", None, hosp)[0] == ["범위"]
+    assert REP.flags("직접치료입원일당", "암입원특약(유사암 제외)", None, hosp)[0] == []
+    # 대표: 메리츠화재 통합암 진단비 구조(특정소액암 행이 아니라 다른 부위 행)
+    integ = std("STD_CA_DX_INTEGRATED", "통합암(전이 포함) 진단비", "진단")
+    c = [cand(0, "특정소액암(전이포함)", "통합암진단비(전이포함)(유사암제외)", 100, 100, ratio=True, role="대등복합"),
+         cand(1, "특정소화기암(전이포함)", "통합암진단비(전이포함)(유사암제외)", 100, 100, ratio=True, role="대등복합")]
+    c[0]["red"] = [[12, 0.5]]
+    assert C.pick_rep(c, integ) == 1
+
+
+def test_small_cancer_names_are_not_matched_by_cancer_type():
+    """암 종류 한정(CANCER_TYPE)은 소액암 계열 이름 안에서 맞지 않는다. 그래서 암 종류를 볼 때 소액암 계열 이름을 따로 떼지 않는다(4차
+    보완에서 효과가 없는 떼기를 지움). 표현을 더할 때 이 단정이 깨지면 떼기를 되살린다."""
+    for word in ("기타피부암", "갑상선암", "유사암", "소액암", "특정소액암", "제자리암", "경계성종양", "대장점막내암", "여성생식기제자리암"):
+        assert REP.CANCER_TYPE.search(word) is None, word
+        assert REP.SMALL.search(word), word
+
+
+def test_step_up_row_goes_after_the_level_row():
+    """체증형 행은 같은 칸에 체증형이 아닌 행이 있으면 이름 순서 앞에서 그 뒤로 간다(삼성화재 암 수술비, 간병인 사용 입원일당)."""
+    surg = std("STD_CA_SURG", "암 수술비", "수술")
+    c = [cand(0, "[갱신형][간편](체증형,수술시30%)암 수술비(유사암 포함)(1년50%)", "[갱신형][간편](체증형,수술시30%)암 수술비", 100, 100,
+              ratio=True, tid="A"),
+         cand(1, "[갱신형][간편]암 수술비 (유사암 제외)(1년50%)", "[갱신형][간편]암 수술비 (유사암 제외)(1년50%)", 100, 100,
+              ratio=True, tid="B")]
+    assert C.pick_rep(c, surg) == 1
+    # 특약명에만 '체증형'이 있어도 같다
+    d = [cand(0, "암 진단보험금", "무배당 암진단특약LH(체증형)", 1000, 1000), cand(1, "암 진단보험금", "무배당 암진단특약", 1000, 1000)]
+    assert C.pick_rep(d, std("STD_CA_DX_GENERAL", "일반암 진단비", "진단")) == 1
+    # 한정이 아니라서 금액이나 다른 조건이 앞서면 체증형 행이 대표가 된다(체증형만 다른 행끼리만 견준다)
+    e = [cand(0, "(체증형)질병 입원 간병인 사용일당", "특약", 200, 100, ratio=True, tid="A"),
+         cand(1, "질병 입원 간병인 사용일당", "특약", 100, 100, ratio=True, tid="B")]
+    cg = std("STD_CM_HOSP_CAREGIVER", "간병인 사용 입원일당", "입원")
+    assert C.pick_rep(e, cg) == 0 and REP.flags(e[0]["name"], "특약", None, cg)[0] == []
+    # 담보 이름에 '체증'이 있으면 보지 않는다(이름 순서)
+    assert C.pick_rep(c, std("STD_X", "체증형 암 수술비", "수술")) == 0
+
+
+def test_hospital_pair_normalizes_combined_cause_names():
+    """병원 등급만 다른 행을 찾을 때 '질병·재해'와 '질병 또는 재해'를 같은 표현으로 본다(한화생명 2~3인실 입원일당: 상급종합병원 행의
+    '(질병·재해)'와 종합병원 행의 '(질병 또는 재해)')."""
+    assert REP._without_hospital("상급종합병원 2-3인실 입원급여금(질병·재해)") == REP._without_hospital("종합병원 2-3인실 입원급여금(질병 또는 재해)")
+    s = std("STD_CM_HOSP_2P3P", "2~3인실 입원일당", "입원")
+    c = [cand(0, "상급종합병원 2-3인실 입원급여금(질병·재해)", "상급종합병원입원특약(2-3인실)(1-30일)", 1, 1, tid="A"),
+         cand(1, "종합병원 2-3인실 입원급여금(질병 또는 재해)", "종합병원입원특약(2-3인실)(1-30일)", 1, 1, tid="B")]
+    assert C.pick_rep(c, s) == 1
 
 
 # ---------- 최고 종 금액(6차 검토 중간-2) ----------
@@ -547,5 +674,18 @@ def test_real_snapshot_examples():
     for vid in ("KBLIFE_331000106_2c721d", "KBLIFE_335000106_3a1c10"):
         rep = I.Holding(data, vid).rep("STD_CA_DX_INTEGRATED")
         assert rep is not None and "림프종" not in rep["name"]
+    # 4차 보완: 창상봉합술 치료비는 재해 행(한화생명, 삼성생명은 재해통합 특약, 메리츠화재는 상해특정급여시술치료비)
+    for vid in ("HANWHALIFE_2597_aeb54c", "SAMSUNGLIFE_LP0825003AB01K01_cd01cf", "MERITZ_6AFLT_64162a", "MERITZ_6AFMG_32c659"):
+        rep = I.Holding(data, vid).rep("STD_CM_TX_SUTURE")
+        assert rep is not None and REP.cause(rep["name"], data.riders[rep["tid"]]["원시특약명"]) == "재해", vid
+    # 전이암 행(현대해상 암 수술비, 암 입원일당, 암 요양병원 입원일당), 체증형 행(삼성화재 암 수술비, 간병인 사용 입원일당), 소액암 행(메리츠화재
+    # 통합암 진단비)이 대표가 아니다
+    h = I.Holding(data, "HYUNDAI_11F0_f6ca67")
+    for sid in ("STD_CA_SURG", "STD_CA_HOSP", "STD_CA_HOSP_NURSING"):
+        assert "전이암" not in h.rep(sid)["name"], sid
+    h = I.Holding(data, "SAMSUNGFIRE_ZPB357050_a9cfb1")
+    for sid in ("STD_CA_SURG", "STD_CM_HOSP_CAREGIVER", "STD_CM_HOSP_NURSING_SVC"):
+        assert "체증" not in h.rep(sid)["name"], sid
+    assert "소액암" not in I.Holding(data, "MERITZ_6AFMG_32c659").rep("STD_CA_DX_INTEGRATED")["name"]
     # 사전이 87행인 지금 스냅샷에는 금액 비교 제외 담보가 없다
     assert [s for s in data.std.values() if REP.no_amount_form(s)] == []

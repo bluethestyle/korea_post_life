@@ -9,7 +9,8 @@
    뗀 이름이 같은 행)이 같은 칸에 있으면 그 행 뒤로 간다(2026-12-02 3차 보완, 삼성화재 뇌혈관질환 주요치료비)
 2. 금액이 원인별로 다르면(질병 행의 가장 큰 금액과 재해 행의 가장 큰 금액이 다르면) 질병 행을 먼저. 금액은 환산 금액이고, 질병 행과
    재해 행 모두에 환산 금액이 없으면(가입 한도 자료가 없는 회사) 지급률(기준지급금액 ÷ 기준가입금액), 그것도 없으면 기준지급금액으로
-   본다(3차 보완). 질병과 재해를 함께 적은 이름은 원인을 가리지 않는다(cause). 담보별 대표규칙이 질병우선이면 금액이 같아도 질병 행을 먼저
+   본다(3차 보완). 질병과 재해를 함께 적은 이름은 원인을 가리지 않는다(cause). 담보별 대표규칙이 질병우선이면 금액이 같아도 질병 행을 먼저,
+   재해우선이면(창상봉합술 치료비, 2026-12-02 4차 보완) 금액과 관계없이 재해 행을 먼저
 3. 주급부를 먼저
 4. 수술 담보의 종별 묶음(아래 "종별 수술")에서는 최고 종 행을 먼저. 묶음 안의 낮은 종 행은 금액이 같거나 몰라도 뒤로 간다
    (참조 구현은 금액이 없을 때만 종 숫자를 봤으나, 금액이 같은 종별 행에서도 최고 종 행을 고르게 고쳤다. 6차 검토 낮음-4).
@@ -17,7 +18,10 @@
 5. 조건이 같으면 금액(가입 한도로 환산한 지급액)이 큰 행. 종별 배율이 지급횟수제한에 적힌 행은 최고 종 배율을 곱한 금액으로 본다
 6. 그래도 같으면 기준지급금액(후보에 비율 급부가 있으면 지급률. 비율 급부와 금액 급부가 섞인 칸은 금액 급부도 기준지급금액 ÷
    기준가입금액 × 100 의 지급률로 환산해 지급률끼리 견주고, 지급률을 구할 수 없는 행은 뒤로. 3차 보완: 참조 구현은 섞인 칸에서 지급률
-   숫자 100과 금액 200만 원을 같은 숫자로 견주었다), 면책기간이 큰 행, 감액이 있는 행, 이름 순서
+   숫자 100과 금액 200만 원을 같은 숫자로 견주었다), 면책기간이 큰 행, 감액이 있는 행, 체증형이 아닌 행(급부명이나 특약명에 '체증'이
+   있는 행을 뒤로. 담보 이름에 '체증'이 있으면 보지 않음. 4차 보완: 삼성화재 '(체증형,수술시30%)암 수술비'가 '(' 때문에 이름 순서로
+   앞서던 것. 한정으로 넣으면 다른 한정 행과 같은 순위가 되어 6차 행선지의 메리츠화재 암 주요치료비가 비급여 한정 행으로 가므로 이름 순서
+   바로 앞에 둔다), 이름 순서
 휴일과 평일처럼 지급사유가 겹치지 않게 나뉜 행은 '휴일'을 한정으로 보아 평일(기본 조건) 행이 대표가 된다.
 
 한정(원시특약명, 원시급부명, 지급횟수제한을 공백을 뗀 뒤 본다)
@@ -29,12 +33,17 @@
 - 정도: '중증' 2점, '중등도', '중등증' 1점. 백분율 기준('N%이상')은 숫자가 낮은 행 먼저. 원시특약명에서는 질병군 이름을 떼고 보고,
   '특정중증치료', '중증수술'처럼 치료나 수술의 이름인 '중증'은 정도로 보지 않는다(6차 검토 낮음-1). 담보 이름에 그 말이 있으면
   (중증치매 진단비 등) 모든 행이 같은 조건이라 보지 않는다
-- 범위: 기타피부암, 갑상선암, 유사암, 소액암, 제자리암, 경계성종양, 대장점막내암만 주는 행('제외', '포함'이 함께 있으면 한정 아님.
-  담보 자체가 소액암, 유사암 범위이면 보지 않음. 6차 검토 낮음-3에서 뒤의 셋을 더함), 치아파절 제외, 휴일
-- 범위(암 종류, 3차 보완): 원시급부명이 암 가운데 일부 암만 주는 행(N대 특정암, 10대 주요암, 특정소화기암, 간담췌암, 개별 암 이름.
-  CANCER_TYPE)과 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행. 암 전체를 다루는 담보(CANCER_IDS)에서만 보고,
-  담보 이름에 암 종류를 정한 말('특정암', '주요암', '통합암', '소액암', '유사암', '고액암', 개별 암 이름)이 있으면 보지 않는다. 그 표현
-  뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙으면('유사암 제외', '특정암 및 소액암 포함') 한정이 아니다. 소액암 계열과 한곳(_cancer_scope)에서 본다
+- 범위: 기타피부암, 갑상선암, 유사암, 소액암, 제자리암, 경계성종양, 대장점막내암만 주는 행(담보 자체가 소액암, 유사암 범위이면 보지
+  않음. 6차 검토 낮음-3에서 뒤의 셋을 더함), 치아파절 제외, 휴일. 소액암 계열 표현마다 그 뒤에(괄호를 넘지 않고) '제외'나 '포함'이
+  오면 한정이 아니다(4차 보완: 이름 어디든 '제외', '포함'이 있으면 한정이 아니라고 보던 것을 고쳤다. '원격전이포함 … (유사암제외) …
+  특정소액암', '(요양병원제외)…(기타피부암, 갑상선암, …)'). 같은 괄호 안에 '암'이 따로 나열돼 있으면('(암·기타피부암·갑상선암)') 암
+  전체와 함께 주는 표현이라 한정이 아니다
+- 범위(암 종류, 3차 보완): 원시급부명이 암 가운데 일부 암만 주는 행(N대 특정암, 10대 주요암, 특정소화기암, 간담췌암, 개별 암 이름,
+  전이암. CANCER_TYPE)과 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행. 암 전체를 다루는 담보(CANCER_IDS)에서만 보고,
+  담보 이름에 암 종류를 정한 말('특정암', '주요암', '통합암', '소액암', '유사암', '고액암', 개별 암 이름, 전이암)이 있으면 보지 않는다. 그
+  표현 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙으면('유사암 제외', '특정암 및 소액암 포함') 한정이 아니다. 전이암(4차 보완, 현대해상
+  '전이암수술' 등)은 전이암만 주는 행이고, '전이포함', '원격전이포함'처럼 전이암을 포함한다는 표현은 맞지 않는다. 소액암 계열과
+  한곳(_cancer_scope)에서 보고, 제외, 포함 판정은 소액암 계열과 같은 함수(_only)를 쓴다
 - 범위(병명, 2026-12-02 메인 세션 결정): 원시급부명에 담보 이름의 병명보다 좁은 병명만 있는 행(DISEASE_TREE: 뇌혈관질환 ⊃ 뇌졸중 ⊃
   뇌출혈, 뇌경색, 심장질환 ⊃ 허혈성심장질환 ⊃ 급성심근경색). 급부명에 담보의 병명도 있으면('뇌혈관질환통원(뇌졸중)') 한정이 아니고,
   담보 이름에 그 좁은 병명이 있으면 보지 않는다. 담보 이름의 '허혈성'만 적힌 표기는 허혈성심장질환으로 보고, 급부명에 담보 병명의 바로
@@ -75,9 +84,10 @@ MAIN_ROLE = "주급부"
 GRADED = "종별 차등(최고 종 기준)"
 TOP_UNKNOWN = "최고 종 금액을 알 수 없음"
 
-# 대표규칙(표준담보_정의.jsonl). 최저기준은 기본 순서의 정도 기준(낮은 행 먼저)과 같고, 최고종은 수술 담보의 기본 순서와 같다
-RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP = "기본", "질병우선", "최저기준", "최고종"
-RULES = (RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP)
+# 대표규칙(표준담보_정의.jsonl). 최저기준은 기본 순서의 정도 기준(낮은 행 먼저)과 같고, 최고종은 수술 담보의 기본 순서와 같다.
+# 재해우선은 질병우선의 반대다(칸에 질병 행과 재해 행이 모두 있으면 금액과 관계없이 재해 행 먼저. 상해가 주된 원인인 창상봉합술 치료비)
+RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP, RULE_INJURY = "기본", "질병우선", "최저기준", "최고종", "재해우선"
+RULES = (RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP, RULE_INJURY)
 
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
@@ -94,11 +104,17 @@ SEV1 = re.compile(r"중등도|중등증")
 PCT = re.compile(r"(\d+(?:\.\d+)?)%이상")
 SMALL = re.compile(r"기타피부암|갑상선암|유사암|소액암|제자리암|경계성종양|대장점막내암")
 NOT_ONLY = re.compile(r"제외|포함")
+# 같은 괄호 안에 따로 나열된 '암'(암 전체). '(암·기타피부암·갑상선암)', '암 및 유사암'. '#'은 범위 표현이 있던 자리
+BARE_CANCER = re.compile(r"(^|[·∙・,/#]|및|와|과|또는)암([·∙・,/#]|및|와|과|또는|$)")
 OTHER_SCOPE = re.compile(r"치아파절제외|휴일")
+# 치료 방법 한정: 세기조절 방사선치료만 주는 행은 방사선치료 전체를 다루는 담보에서 범위 한정이다(담보 이름에 그 말이 있으면 보지 않는다.
+# 예: 항암 세기조절방사선치료비). 양성자, 중입자는 담보 이름과 얽혀 있어 넣지 않는다
+METHOD_SCOPE = re.compile(r"세기조절")
 SMALL_IDS = re.compile(r"SMALL|PSEUDO|THYROID|SKIN|CA_DX_SITE|BREAST_EARLY|PROSTATE")
-# 암 종류 한정(일부 암만 주는 행): N대 특정암, 특정소화기암, 간담췌암, 개별 암 이름. 소액암 계열(SMALL)은 따로 본다
+# 암 종류 한정(일부 암만 주는 행): N대 특정암, 특정소화기암, 간담췌암, 개별 암 이름, 전이암(4차 보완. '전이포함', '원격전이포함'처럼
+# 전이암을 포함한다는 표현은 '전이암'이 아니라 맞지 않는다). 소액암 계열(SMALL)은 따로 본다
 CANCER_TYPE = re.compile(
-    r"\d+대(특정|주요|고액|중대)?암|특정(소화기|생식기|호흡기|고액|주요)?암|주요암|고액암"
+    r"\d+대(특정|주요|고액|중대)?암|특정(소화기|생식기|호흡기|고액|주요)?암|주요암|고액암|전이암"
     r"|(간담췌|(?<!부)위|간|폐|췌장|담낭|담도|담관|대장|결장|직장|식도|유방|자궁경부|자궁체부|자궁|난소|전립선|방광|신장|신우|요관|두경부"
     r"|구강|후두|인두|고환|혈액|소화기|생식기|비뇨기|호흡기|부인|남성|여성|소아|희귀)암|백혈병|림프종|골수종|육종")
 # 암 전체를 다루는 담보(암 진단, 수술, 치료, 입원, 통원, 검사, 사망, 장해). 담보 이름에 암 종류를 정한 말이 있으면 보지 않는다
@@ -111,6 +127,7 @@ FORM_NAME = re.compile(r"(\d+대)?중증(생활습관병|난치성?질환자?)|�
 # 치료나 수술의 이름인 '중증'(정도가 아니다)
 SEV_NAME = re.compile(r"(특정)?중증(치료|수술)")
 HOSP_TYPES = {"수술", "치료", "입원", "통원", "검사"}
+STEP_UP = "체증"
 SURGERY = "수술"
 
 # 병명 포함 관계(넓은 병명 → 바로 아래의 좁은 병명). 범위 한정(병명)에 쓴다
@@ -167,29 +184,38 @@ def no_amount_form(std: dict[str, Any] | None) -> str | None:
 
 
 # ---------- 한정 ----------
-def _small_scope(name: str, rider: str) -> bool:
-    if SMALL.search(name):
-        return not NOT_ONLY.search(name)
-    if SMALL.search(rider):
-        return not NOT_ONLY.search(rider)
+def _only(pattern: re.Pattern, text: str) -> bool:
+    """text 에 pattern 의 표현이 있고, 그 가운데 하나라도 그 범위만 주는 표현인지. 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙으면
+    ('유사암 제외', '특정암 및 소액암 포함') 그 범위를 빼거나 더하는 표현이고, 같은 괄호 안에 '암'이 따로 나열돼 있으면('(암·기타피부암·
+    갑상선암)') 암 전체와 함께 주는 표현이라 한정이 아니다."""
+    for m in pattern.finditer(text):
+        tail = re.split(r"[()\[\]|]", text[m.end():], maxsplit=1)[0]
+        head = re.split(r"[()\[\]|]", text[:m.start()])[-1]
+        if not NOT_ONLY.search(tail) and not BARE_CANCER.search(head + "#" + tail):
+            return True
     return False
+
+
+def _small_scope(name: str, rider: str) -> bool:
+    """소액암 계열만 주는 행인지(공백을 뗀 이름). 급부명에 소액암 계열 표현이 있으면 급부명으로, 없으면 특약명으로 본다. 표현마다 그 뒤에
+    '제외'나 '포함'이 오는지로 본다(4차 보완: 이름 어디든 '제외', '포함'이 있으면 한정이 아니라고 보던 것을 고쳤다. 메리츠화재
+    '원격전이포함 4기 통합암진단비(유사암제외) … 특정소액암', 현대해상 '…(요양병원제외)…(기타피부암, 갑상선암, 제자리암 및 경계성종양)')."""
+    if SMALL.search(name):
+        return _only(SMALL, name)
+    return _only(SMALL, rider)
 
 
 def _cancer_type_scope(name: str, rider: str, sid: str, sname: str) -> bool:
     """원시급부명이 암 가운데 일부 암만 주는 행인지(공백을 뗀 이름). 암 전체를 다루는 담보(CANCER_IDS, 담보 이름에 암 종류를 정한 말이
-    없음)에서만 본다. 소액암 계열 이름은 _small_scope 가 보므로 떼고 보고, 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙은 암 종류
-    ('10대주요암 제외', '특정암 및 소액암 포함')는 보지 않는다. 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행은
-    급부마다 암 종류 하나를 주므로 모두 암 종류 한정이다."""
-    if not CANCER_IDS.search(sid) or CANCER_TYPE.search(SMALL.sub("#", sname)) or CANCER_COVER_WORD.search(sname):
+    없음)에서만 본다. 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙은 암 종류('10대주요암 제외', '특정암 및 소액암 포함')는 보지 않는다
+    (_only). 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행은 급부마다 암 종류 하나를 주므로 모두 암 종류 한정이다.
+    소액암 계열 이름은 _small_scope 가 본다(CANCER_TYPE 은 소액암 계열 이름 안에서 맞지 않아 따로 떼지 않는다. 4차 보완에서 효과가 없는
+    떼기를 지움)."""
+    if not CANCER_IDS.search(sid) or CANCER_TYPE.search(sname) or CANCER_COVER_WORD.search(sname):
         return False
     if CANCER_SPLIT.search(rider):
         return True
-    s = SMALL.sub("#", name)
-    for m in CANCER_TYPE.finditer(s):
-        tail = re.split(r"[()\[\]|]", s[m.end():], maxsplit=1)[0]
-        if "제외" not in tail and "포함" not in tail:
-            return True
-    return False
+    return _only(CANCER_TYPE, name)
 
 
 def _cancer_scope(name: str, rider: str, sid: str, sname: str) -> bool:
@@ -258,8 +284,9 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
     rider_hosp = std is None or ctype in HOSP_TYPES
     if HOSP.search(own) or (rider_hosp and HOSP.search(core)) or (ctype == SURGERY and HOSP_FORM.search(rn)):
         out.append("병원 등급")
+    method = bool(METHOD_SCOPE.search(rn + "|" + bn)) and not METHOD_SCOPE.search(sname)
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
-            or _non_covered_scope(bn, rn, sname, rider_hosp)):
+            or _non_covered_scope(bn, rn, sname, rider_hosp) or method):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0
@@ -416,7 +443,9 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
     narrow = {k for k, t in tier.items() if t == 2}
     if not any(_without_hospital(cands[k].get("name")) in wide for k in narrow):
         narrow = set()
-    if rule == RULE_DISEASE:
+    # 순서 2에서 뒤로 보내는 원인: 기본과 질병우선은 재해 행, 재해우선은 질병 행
+    late_cause = "질병" if rule == RULE_INJURY else "재해"
+    if rule in (RULE_DISEASE, RULE_INJURY):
         by_cause = any(x[4] == "질병" for x in info) and any(x[4] == "재해" for x in info)
     else:
         by_cause = _amounts_differ_by_cause(cands, info)
@@ -433,6 +462,12 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         r = rate(c)
         return (0, -r) if r is not None else (1, 0.0)
 
+    # 체증형 행(급부명이나 특약명에 '체증')은 이름 순서 앞에서 체증형이 아닌 행 뒤로 둔다(4차 보완. 삼성화재 '(체증형,수술시30%)암 수술비'가
+    # '(' 때문에 이름 순서로 앞서던 것). 담보 이름에 '체증'이 있으면 보지 않는다
+    sname = ns((std or {}).get("표준담보명"))
+    step_up = set() if STEP_UP in sname else {
+        k for k, c in enumerate(cands) if STEP_UP in ns(c.get("name")) + "|" + ns(c.get("rider"))}
+
     top_of: dict[str, int] = {}
     for g in grades.values():
         top_of[g.family] = max(top_of.get(g.family, 0), g.n)
@@ -446,9 +481,9 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         # 낮음-4). 다른 묶음이나 정액 행과는 금액으로 견준다
         below_top = 1 if (g is not None and g.n < top_of[g.family]) else 0
         # 병원 등급 한정 행끼리는 덜 좁은 행 먼저(종합병원 한정 행이 상급종합병원 한정 행보다 앞). 한정 없는 행은 nlim 으로 이미 앞이다
-        return (nlim, sev, pct, 1 if k in narrow else 0, 1 if (by_cause and why == "재해") else 0, 0 if c.get("role") == MAIN_ROLE else 1,
+        return (nlim, sev, pct, 1 if k in narrow else 0, 1 if (by_cause and why == late_cause) else 0, 0 if c.get("role") == MAIN_ROLE else 1,
                 below_top, -(eff if eff is not None else -1.0), second(c),
-                -(c.get("wait") or 0), 0 if c.get("red") else 1, str(c.get("name")))
+                -(c.get("wait") or 0), 0 if c.get("red") else 1, 1 if k in step_up else 0, str(c.get("name")))
 
     best = sorted(info, key=key)[0]
     k = best[0]

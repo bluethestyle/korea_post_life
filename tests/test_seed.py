@@ -73,7 +73,8 @@ def test_expansion_keeps_the_old_rows():
 
 
 def test_definition_seed_matches_the_dictionary():
-    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 329개와 대표선정을 적은 기존 담보 2개."""
+    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 329개와 대표선정을 적은 기존 담보 3개(질병 수술비,
+    상해 수술비, 2026-12-02 4차 보완에서 재해우선을 준 창상봉합술 치료비)."""
     from postlife import std_notes
     from postlife.site import rep
     rows = load("hum_표준담보사전")
@@ -81,7 +82,8 @@ def test_definition_seed_matches_the_dictionary():
     notes = std_notes.read()
     assert [tuple(n) for n in notes] == [std_notes.FIELDS] * len(notes)
     ids = [n["표준담보ID"] for n in notes]
-    assert len(ids) == len(set(ids)) == NEW_ROWS + 2
+    assert len(ids) == len(set(ids)) == NEW_ROWS + 3
+    assert {n["표준담보ID"]: n["대표규칙"] for n in notes}["STD_CM_TX_SUTURE"] == rep.RULE_INJURY
     assert set(r["표준담보ID"] for r in rows[OLD_ROWS:]) <= set(ids)
     assert [n["표준담보ID"] for n in notes if n["표준담보명"] != by_id[n["표준담보ID"]]["표준담보명"]] == []
     assert {n["대표규칙"] for n in notes} <= set(rep.RULES)
