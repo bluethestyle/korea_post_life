@@ -297,7 +297,10 @@ COMMITTED = {"samsunglife": {"종형": 6, "특약": 153, "급부": 600, "가입�
              "kblife": {"종형": 3, "특약": 212, "급부": 366, "가입조건": 24},
              "kyobo": {"종형": 7, "특약": 446, "급부": 927, "가입조건": 84},
              "hyundai": {"종형": 21, "특약": 772, "급부": 1782, "가입조건": 315},
-             "meritz": {"종형": 15, "특약": 893, "급부": 1521, "가입조건": 102}}
+             "meritz": {"종형": 15, "특약": 893, "급부": 1521, "가입조건": 102},
+             # 우체국은 이중 추출 표시가 있는 상품만 담는다(대상 설정의 "추출방식": "이중 추출"). 에버리치상해, 안전벨트,
+             # 나르미안전 1종, 어깨동무 세 종, 만원의행복(정밀비교 7)과 나르미안전 2종(관문전용)
+             "epost": {"종형": 8, "특약": 7, "급부": 39, "가입조건": 32}}
 
 
 @pytest.mark.parametrize("org", sorted(COMMITTED))
@@ -321,4 +324,5 @@ def test_committed_packages_match_the_checkout(org, tmp_path, monkeypatch):
     assert LC.main(["--rows-in", f"data/backfill_rows/{org}_conditions.json", "--org", org, "--targets", targets,
                     "--dry-run", "--result", str(out)]) == 0
     result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["가입조건 행"] == want["가입조건"] and not result["쓰지 않은 종형"]
+    assert result["가입조건 행"] == want["가입조건"]
+    assert len(result["쓰지 않은 종형"]) == want.get("값 파일 없는 종형", 0)

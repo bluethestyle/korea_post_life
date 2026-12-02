@@ -205,14 +205,27 @@ T3 = {
 }
 
 # ---------- tab4.js 첫 줄 (const CV) ----------
+# 같은 보장금액 기준 비교(API.md "같은 보장금액 기준 비교", 2026-12-02 추가)
+SAME_LIMIT = {"판정": str, "상한": Opt(NUM), "검수대기": bool}
+SAME_CELL = {
+    "계산": bool, "사유": Seq(str), "급부명": Opt(str), "특약명": Opt(str), "비율": bool, "기준가입": Opt(NUM),
+    "기준지급": Opt(NUM), "필요": Opt(NUM), "가입": Opt(NUM), "가입단위": Opt(NUM), "최저": Opt(NUM), "올림": Seq(str),
+    "지급액": Opt(NUM), "배수": Opt(NUM), "한도": Opt(SAME_LIMIT), "종합": Opt(str),
+    "함께": Seq({"특약명": str, "주계약": bool, "가입": Opt(NUM), "까닭": Seq(str), "근거": Seq(str), "한도": SAME_LIMIT}),
+    "따라옴": Seq(Pos(str, Opt(str), Opt(NUM), Opt(str))), "알림": Seq(str),
+}
 CV = {
     "t": str,
     "ben": Seq(Pos(str, int, str)),
     "rid": Seq(Pos(str, str)),
     "b": Map({"cols": Seq(str), "rows": Seq(Pos(str, Seq(One(int, dict)), Map(dict))), "pairs": int, "dropped": int,
               "보유기관코드": Map(Seq(str)), "판정기관코드": Map(Map(Seq(str))), "판정상대수": Map(Map(int)),
-              "쌍판정": Map(Seq(Opt(Pos(str, Seq(str))))), "판정요약": Map(Map(int))}),
+              "쌍판정": Map(Seq(Opt(Pos(str, Seq(str))))), "판정요약": Map(Map(int)),
+              "같은보장금액": Map({"기준지급액": NUM, "칸": Seq(Opt(int)), "문장": str})}),
     "판정표": Map({"판정": str, "칩": str, "표시명": str}), "판정차례": Seq(str),
+    "같은보장금액칸": Seq(SAME_CELL),
+    "같은보장금액글": {"설명": str, "식": str, "기준조건": {"나이": Opt(int), "성별": Opt(str)}, "한도판정": Map(str),
+                       "한도차례": Seq(str)},
 }
 
 # ---------- d.json (const D) ----------
@@ -494,6 +507,73 @@ def test_cover_shape_and_ids(files):
                     assert c["r"] is None or c["r"] < len(V["ben"]), (vid, sid)
                     assert all(i < len(V["ben"]) for i in c["i"]), (vid, sid)
             assert set(prs) <= set(b["cols"][1:]), (vid, sid)
+
+
+def same_benefit_errors(f: dict) -> list[str]:
+    """같은 보장금액 기준 비교의 정합성. 담보 줄은 비교 건(rows[k][2])이 있는 담보뿐이고, 칸은 cols 차례로 기준 종형과 비교 건이 있는
+    타사만 번호가 있다. 기준 지급액은 표준담보 사전의 비교기준단위다. 계산한 칸은 필요 가입금액이 식대로이고, 가입금액이 그보다 작지 않고,
+    지급액이 가입금액의 환산이다. 계산하지 못한 칸은 사유가 있고 금액이 비어 있다. 판정(우위, 열위)은 싣지 않는다."""
+    V, data = f["CV"], f["data"]
+    pool, guide = V["같은보장금액칸"], V["같은보장금액글"]
+    errs = []
+    used = set()
+    for vid, b in V["b"].items():
+        paired = {r[0]: set(r[2]) for r in b["rows"] if r[2]}
+        if set(b["같은보장금액"]) != set(paired):
+            errs.append(f"{vid}: 같은보장금액의 담보가 비교 건이 있는 담보와 다르다")
+        for sid, x in b["같은보장금액"].items():
+            if x["기준지급액"] != data.std[sid]["비교기준단위만원"]:
+                errs.append(f"{vid} {sid}: 기준지급액이 사전 값과 다르다")
+            want = [True] + [c in paired.get(sid, set()) for c in b["cols"][1:]]
+            if len(x["칸"]) != len(b["cols"]) or [k is not None for k in x["칸"]] != want:
+                errs.append(f"{vid} {sid}: 칸이 cols 와 비교 건에 맞지 않는다")
+            if any(k is not None and not 0 <= k < len(pool) for k in x["칸"]) or not x["문장"].strip():
+                errs.append(f"{vid} {sid}: 칸 번호나 문장이 잘못됐다")
+            used.update(k for k in x["칸"] if k is not None)
+            T = x["기준지급액"]
+            for k in x["칸"]:
+                if k is None or not 0 <= k < len(pool):
+                    continue
+                r = pool[k]
+                if not r["계산"]:
+                    if not r["사유"] or r["가입"] is not None or r["한도"] is not None:
+                        errs.append(f"{vid} {sid}: 계산하지 못한 칸에 사유가 없거나 금액이 있다")
+                    continue
+                need = T * r["기준가입"] / r["기준지급"]
+                if abs(r["필요"] - need) > 0.01 or r["가입"] < r["필요"] - 0.01:
+                    errs.append(f"{vid} {sid}: 필요 가입금액이 식과 다르다")
+                if abs(r["지급액"] - r["기준지급"] / r["기준가입"] * r["가입"]) > 0.01:
+                    errs.append(f"{vid} {sid}: 지급액이 가입금액의 환산이 아니다")
+                if r["종합"] not in guide["한도차례"] or r["한도"]["판정"] not in guide["한도차례"]:
+                    errs.append(f"{vid} {sid}: 모르는 한도 판정")
+                if any(t[1] is not None and t[1] not in data.std for t in r["따라옴"]):
+                    errs.append(f"{vid} {sid}: 따라오는 급부의 표준담보가 사전에 없다")
+    if used != set(range(len(pool))):
+        errs.append("같은보장금액칸에 가리키지 않는 칸이 있다")
+    if set(guide["한도판정"]) != set(guide["한도차례"]):
+        errs.append("한도판정과 한도차례가 다르다")
+    verdict_words = {"우위", "열위", "나음", "못함"}
+    if any(w in str(r) for r in pool for w in verdict_words):
+        errs.append("같은보장금액칸에 비교 결과 글자가 있다")
+    return errs
+
+
+def test_same_benefit_entries_follow_pairs(made):
+    assert same_benefit_errors(made) == []
+    # 기본 조건은 영업 인사이트의 대표 조건과 같다
+    assert made["CV"]["같은보장금액글"]["기준조건"] == {k: made["S"]["기준조건"][k] for k in ("나이", "성별")}
+
+
+def test_same_benefit_checker_catches_mismatch(made):
+    f = {"CV": copy.deepcopy(made["CV"]), "data": made["data"]}
+    b = next(iter(f["CV"]["b"].values()))
+    sid, x = next(iter(b["같은보장금액"].items()))
+    r = f["CV"]["같은보장금액칸"][x["칸"][0]]
+    assert r["계산"]
+    r["가입"] = r["필요"] / 2
+    x["칸"].append(0)
+    errs = same_benefit_errors(f)
+    assert any("필요 가입금액" in e for e in errs) and any("cols" in e for e in errs)
 
 
 def test_cover_carries_forms_only_for_benefits_without_amount(made):
@@ -1185,6 +1265,7 @@ def test_all_companies_follow_the_same_contract(made_all):
     f, data = made_all, made_all["data"]
     assert check(f["S"], SALES) == [] and check(f["CV"], CV) == [] and check(f["D"], D) == []
     assert added_value_errors(f) == []
+    assert same_benefit_errors(f) == []
     d = f["D"]
     order = [o["code"] for o in d["orgs"]]
     assert set(order) == {v.get("기관코드") for v in data.variants.values()} and f["extra"] <= set(order)

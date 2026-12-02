@@ -34,7 +34,8 @@ from .segment import pages_from_text
 PARTS = ("급부", "가입조건", "관문")
 CONDITION_TABS = ["sys_가입조건", "sys_결합제약"]
 BENEFIT_TABS = ["sys_상품종형", "sys_특약", "sys_급부"]      # 급부 추출이 채우는 탭. 보험료예시·급부질병코드는 다른 단계가 채운다
-LIMIT_COLUMNS = ("최소가입금액만원", "최대가입금액만원", "합산한도기준키")   # 급부 추출이 채우지 않는 sys_특약의 칸
+# 급부 추출(과 표, 두 판독 적재)이 채우지 않는 sys_특약의 칸. 다시 뽑을 때 시트에 있던 값을 잇는다. 가입단위만원은 2026-12-02 추가
+LIMIT_COLUMNS = ("최소가입금액만원", "최대가입금액만원", "합산한도기준키", "가입단위만원")
 GATE_TABS = ["sys_상품종형", "sys_특약"]                    # 관문전용 종형의 종형 행과 주계약 행
 GATE_KINDS = ("가입나이", "가입한도")                       # 관문전용 종형에서 뽑는 절
 MAIN_PART = "주계약가입조건"      # 시트에 있는 주계약의 가입조건만 뽑는 부분. PARTS(기본값)에 넣지 않는다
@@ -102,9 +103,11 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
     급부만 다시 뽑거나 가입조건을 뽑지 못했으면, 시트에 있던 같은 특약의 가입 한도를 새 특약 행이 이어받는다.
     관문전용 종형은 "관문" 부분에서만 처리한다(_run_gate). "급부"와 "가입조건" 부분은 관문전용 종형을 보지 않는다.
     MAIN_PART는 관문전용이 아닌 종형 가운데 이번에 "가입조건" 부분이 처리하지 않은 종형의 주계약 가입조건만 뽑는다(_run_main).
+    대상 설정의 상품 항목에 "추출방식": "이중 추출"이 있는 상품은 보지 않는다(variants.for_batch).
     """
     report = Report()
-    found, problems = variants.build(targets, index)
+    # 이중 추출 표시가 있는 상품(우체국 상해와 재해 상품)은 두 모델의 검증 결과 파일로 적재한다. 배치는 보지 않는다
+    found, problems = variants.build(variants.for_batch(targets), index)
     report.notes += problems
     if only:
         found = [v for v in found if v.row["공시상품코드"] in only]

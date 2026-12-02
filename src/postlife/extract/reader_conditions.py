@@ -373,7 +373,14 @@ def _flat(text: str) -> str:
 
 
 def _age_in(age: int, text: str) -> bool:
-    return re.search(rf"(?<!\d){age}세", _flat(text)) is not None
+    """나이 숫자가 쪽 글자에 있는가. "N세"로 적은 것과, 범위로 이어 적어 "세"가 뒤 숫자에만 붙은 것("만15~70세"의 15)을 본다."""
+    return re.search(rf"(?<!\d){age}(?:세|[~∼〜-]\d{{1,3}}세)", _flat(text)) is not None
+
+
+def _age_cap_in(age: int, text: str) -> bool:
+    """최고나이가 쪽에 "N세"로 없어도, 한 살 위부터 다른 조건이라고 적은 문장("50세이상 가입자의 경우 … 에 한하여")이 있으면
+    그 나이가 상한이다(우체국 어깨동무보험 사업방법서: 최고나이 49세는 "50세이상" 단서에서 나온다)."""
+    return re.search(rf"(?<!\d){age + 1}세이상", _flat(text)) is not None
 
 
 def _years(term: str, pay: str, ref: str) -> int | None:
@@ -524,7 +531,7 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
                 problems.append(f"식: {label} 최고나이 {hi}세가 식으로 계산한 {value}세와 다름")
         elif ids.normalize(line.get("최고나이식") or ""):
             problems.append(f"식: {label} 최고나이식 '{line['최고나이식']}'을 읽을 수 없음")
-        elif not _age_in(hi, text):
+        elif not _age_in(hi, text) and not _age_cap_in(hi, text):
             problems.append(f"나이: {label} 최고나이 {hi}세가 {n}쪽에 없음")
         for name in ("보험기간", "납입기간"):
             if not _period_in(line[name], flat):

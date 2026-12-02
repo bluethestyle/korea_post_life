@@ -133,6 +133,24 @@ def test_machine_checks_catch_numbers_not_on_the_page_and_wrong_formula():
     assert marks == []
 
 
+def test_lower_age_written_as_a_range_is_found_on_the_page():
+    # 우체국 사업방법서는 가입나이를 "만15~70세"처럼 범위로 적는다. 앞 숫자에는 "세"가 붙지 않는다
+    assert RC._age_in(15, "가입나이 만15~70세 전기납")
+    assert RC._age_in(70, "가입나이 만15~70세 전기납")
+    assert RC._age_in(51, "51∼60세 10, 15, 20년납") and RC._age_in(19, "만19 ~ 60세")
+    assert not RC._age_in(5, "만15~70세")                      # 15의 끝자리 5는 아니다
+    assert not RC._age_in(15, "15년납, 20~70세")               # 납입기간의 15는 나이가 아니다
+    assert not RC._age_in(15, "2015~2070세")
+
+
+def test_upper_age_from_a_restriction_sentence_is_found_on_the_page():
+    # "50세이상 가입자의 경우 80세만기 5년납에 한하여 가입가능"이면 그 밖의 줄의 최고나이는 49세다. 49세라는 글자는 쪽에 없다
+    text = "가입나이 만15~60세 주) 50세이상 가입자의 경우 80세만기 5년납에 한하여 가입가능"
+    assert not RC._age_in(49, text) and RC._age_cap_in(49, text)
+    assert not RC._age_cap_in(48, text) and not RC._age_cap_in(50, text)
+    assert not RC._age_cap_in(49, "150세이상") and not RC._age_cap_in(49, "50세 미만")
+
+
 def test_machine_checks_mark_pages_and_impossible_ages():
     t = reading()["표"][0]
     t["줄"] = [line("80세만기", "20년납", 0, 70, page=5), line("80세만기", "30년납", 61, 60, page=5)]

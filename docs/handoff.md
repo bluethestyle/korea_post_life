@@ -71,6 +71,18 @@
 11. 현대해상 원격지 임시거주비의 "(10만원한도)" 표기 확인.
 12. 사실 자료 재생성과 "응대 화법" 문구가 남은 `scripts/export_presentation_facts.py` 정리. 수치를 고정하는 동안은 하지 않습니다.
 
+**스키마 변경(2026-12-02 사용자 승인)의 시트 반영 순서**
+
+`sys_특약`에 `가입단위만원`, `sys_결합제약`에 `제약묶음키`(둘 다 선택 열, 탭의 끝)를 더했고, 제약유형에 `합산연동`, `가입불가`, 보험료예시 출처구분에 `안내장`을 더했습니다(`docs/planning.md` 5.5). 허용값은 머리행과 상관없고, 시트에 반영할 것은 열 둘입니다.
+
+1. 이 변경을 main에 푸시한 뒤, 다른 배치를 돌리기 전에 열 넣기를 두 번 실행합니다. 입력은 `tab`과 `column` 둘입니다(`.github/workflows/add-column.yml`).
+   - `gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/add-column.yml/dispatches -f ref=main -f 'inputs[tab]=sys_특약' -f 'inputs[column]=가입단위만원'`
+   - `gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/add-column.yml/dispatches -f ref=main -f 'inputs[tab]=sys_결합제약' -f 'inputs[column]=제약묶음키'`
+   - 첫 실행은 열을 넣은 뒤 "머리글 점검" 단계가 실패로 끝나는 것이 정상입니다(`sys_결합제약`에 아직 열이 없어서). 두 번째 실행의 머리글 점검이 "머리글은 모든 탭이 스키마와 같습니다"이면 끝입니다. 같은 동시 실행 그룹(`extract`)이라 두 실행이 겹치지 않습니다.
+2. 주간 마감 자료를 갱신합니다: `gh workflow run weekly-close.yml --ref main`, 끝나면 `git pull`. 사본의 두 탭 모든 행에 새 열이 null 로 생기고, 값과 화면 자료는 바뀌지 않아야 합니다(`tests/test_constraint_schema_1202.py`가 새 열이 있는 사본과 없는 사본에서 화면 자료가 같은지 봅니다).
+3. 열을 넣기 전에 다른 배치를 돌리면: 시트 읽기(`sheets_io.values_to_rows`)가 머리행이 스키마와 다르다며 멈춥니다. `sys_특약`이나 `sys_결합제약`을 읽는 실행(추출, 행 패키지 적재, 가입조건 적재, 매핑, 매핑 의견 반영, 주간 마감)과 `replace_variants`로 쓰는 모든 실행이 그렇고, 쓰기 전에 읽으므로 시트에는 아무것도 쓰지 않고 실패합니다. 시장 소식 수집(`collect.yml`)은 두 탭을 읽지 않아 영향이 없습니다. 일요일 23:40의 자동 주간 마감 전에 열을 넣어야 합니다.
+4. 커밋된 행 패키지(`data/backfill_rows/`)의 행에는 새 열이 없지만 다시 만들 필요가 없습니다. 형식 검사를 통과하고, 시트에 쓸 때 새 열은 빈칸으로 채워집니다. 급부를 다시 뽑을 때는 시트의 `가입단위만원` 값을 잇습니다(`job.LIMIT_COLUMNS`).
+
 **일하는 방식**
 
 - 역할 나눔(2026-11-23 결정): 화면 구현과 개선은 사용자 PC의 Antigravity가 `antigravity/<주제>` 브랜치와 PR로 하고, Claude는 자료, 계산, 문장, 화면이 읽는 자료의 규약, PR 검수와 머지를 맡습니다. 둘 사이의 경로는 GitHub 저장소뿐이라 화면 원본은 모두 저장소의 `proto_src/`(console4, deck, flow, fonts, graph)에 있습니다. 지시서는 `docs/gemini_requests/`(현황은 그 폴더의 `README.md`), Antigravity 작업 기록은 `docs/antigravity_log.md`에 있습니다.
@@ -203,6 +215,26 @@ Antigravity가 이어받을 수 있는 일은 `docs/gemini_requests/20_이어받
 ### 우체국
 
 - 가입조건 추출을 고칠 때는 실제 추출을 되돌려 돌리는 재현으로 행이 그대로인지 확인합니다(로컬 자료 꾸러미의 `replay/`).
+- 상해와 재해 상품(2026-12-02 등록, 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)과 이후 넣는 우체국 상품은 이중 추출 경로로 적재합니다. `data/targets/epost.json`의 상품 항목에 `"추출방식": "이중 추출"`을 적은 상품이 대상이고, 제미나이 배치(`extract_product.py`, `org=epost`이고 `rows_in`을 끈 실행)는 이 상품을 건너뜁니다. 이중 추출 경로는 표시가 있는 상품만 다루므로 기존 20개 종형(관문전용 포함)은 패키지에 들어가지 않고, 읽을 때도 표시 없는 종형의 행이 있으면 멈춥니다. 표시는 종형 행의 값과 종형ID, 종형계보키를 바꾸지 않습니다.
+- 표 읽기(`extract/tables.py`, `blocks.py`)가 우체국 급부 표(머리행 "지 급 액")를 읽지 못하고, 금액 숫자가 이미지인 요약서(나르미안전, 만원의행복, 어깨동무)는 쪽 이미지를 읽어 글자를 복원해야 해서, 추출 단위를 PDF에서 다시 만들지 않고 로컬에서 만든 파일을 받습니다(`--pieces <폴더>`에 `<공시상품코드>_pieces.json`과 `<공시상품코드>_pagetext.json`). 추출 단위의 `출처`에 요약서 해시(sha256 앞 16자리)를 적어 두면 공시 수집 결과의 요약서와 해시로 대조하고, 없으면 저장이름으로 대조합니다. 검증 결과 파일의 조각지문은 이 추출 단위와 대조합니다.
+- 절차
+  1. 문서 받기: `fetch_disclosure.py --org epost --dual`이 표시가 있는 상품만 공시상품코드로 골라 받습니다(이름으로 고르면 어깨동무연금보험까지 걸리고, 에버리치상해보험과 만원의행복보험은 이름에 "우체국"이 없음). 요청 사이에 1.5초 쉽니다. `--dual`이 없는 우체국 수집(Actions의 제미나이 배치)은 그대로입니다.
+  2. 추출 단위 만들기: 시범 스크립트 `local/backfill/epost_injury/pilot/src/make_pieces.py`(에버리치)처럼 요약서 표를 급부표조각/1 형식으로 쓰고, 이미지 금액은 쪽 이미지를 읽어 복원합니다. 배치 나누기와 두 모델 추출은 다른 회사와 같습니다(`split_pieces.py`, `compare_readers.py`).
+  3. 검증 결과 파일: `data/crosscheck/epost_<공시상품코드>_benefits_2reader.jsonl`, 가입조건은 `data/crosscheck/epost_main_conditions_2reader.jsonl`. 커밋 전에 원문 구절이 없는지 확인합니다(이름과 30자 이하 대상 낱말을 뺀 글자를 요약서, 사업방법서 쪽 글자와 12자 토막으로 비교).
+  4. 패키지 만들기와 모의 실행, 적재는 아래 명령. 가입조건 패키지가 아직 없으면 Actions의 `parts`에 `급부`만 줍니다.
+
+```bash
+python scripts/fetch_disclosure.py --org epost --dual --out local/backfill/epost_injury/docs
+python scripts/load_reader_product.py --docs local/backfill/epost_injury/docs --org epost --targets data/targets/epost.json \
+    --pieces local/backfill/epost_injury/pieces --rows-out data/backfill_rows/epost_benefits.json
+python scripts/load_reader_conditions.py --docs local/backfill/epost_injury/docs --org epost --targets data/targets/epost.json \
+    --pieces local/backfill/epost_injury/pieces --rows-out data/backfill_rows/epost_conditions.json
+python scripts/load_reader_product.py --rows-in data/backfill_rows/epost_benefits.json --org epost --targets data/targets/epost.json --snapshot data/snapshot
+gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=epost' \
+    -F 'inputs[rows_in]=true' -f 'inputs[parts]=급부' -F 'inputs[dry_run]=true'
+```
+
+- 이중 추출 경로는 세부보장이 둘 이상인 추출 단위의 급부를 모두 급부역할 "대등복합"으로 씁니다(`reader_rows.py`, 에버리치 주계약 9행이 모두 대등복합). 제미나이 배치로 적재한 기존 우체국 주계약은 "주급부" 14행과 "부수급부" 6행입니다. 이 값은 대표 급부 고르기(`site/compare.py`의 `pick_rep`: 주급부가 있으면 그 안에서만 고름)와 표시 순서(`site/model.py`의 `ROLE_ORDER`, `site/lineup.py`, 관계 그래프의 "주급부 먼저")에만 쓰이고, 매핑과 비교 결과 부호 계산의 다른 단계는 읽지 않습니다. 같은 종형 안에서 대등복합 행과 단일 세부보장 특약의 주급부 행이 한 표준담보에 함께 매핑되면 금액이 더 커도 대등복합 행은 대표가 되지 않습니다.
 
 ### 삼성생명, KB라이프생명, 교보생명, 현대해상, 메리츠화재 (행 패키지로 적재)
 

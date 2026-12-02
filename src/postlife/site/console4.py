@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from . import combo, eligibility, lineup
+from . import same_benefit as SB
+from . import premium as PREM
 from . import insights as I
 from . import sales as SA
 from . import terms
@@ -72,8 +74,8 @@ def combo_one(data: Data, vm, k, purpose, members, benefits):
         lim = r['lim'][k]
         cut = None
         if row['on'] and lim is not None and row['hi'] is not None and row['hi'] < lim:
-            for rule in vm['rules']:
-                if rule['target'] == tid and rule['type'] == '최대연동':
+            for rule in vm['rules']:           # 합산연동(2026-12-02 추가)도 상한을 줄인다. 글은 그 묶음 첫 행의 근거문구
+                if rule['target'] == tid and rule['type'] in ('최대연동', combo.SUM_LINK):
                     cut = {'기준': rule['base'], '기준이름': names.get(rule['base']), '글': rule.get('text'),
                            '수치': rule.get('num'), '단위': rule.get('unit')}
                     break
@@ -86,6 +88,9 @@ def combo_one(data: Data, vm, k, purpose, members, benefits):
                 rule = next((u for u in vm['rules'] if u['target'] == tid and u['base'] == x['base']), None)
                 if rule:
                     y['글'] = rule.get('text')
+            if 'bases' in x:                   # needAny: 묶음 가운데 하나 이상 가입해야 하는 기준 특약들(2026-12-02 추가)
+                y['기준들'] = list(x['bases'])
+                y['기준이름들'] = [names.get(b) for b in x['bases']]
             if 'num' in x:
                 y['수치'] = x['num']
             if 'hi' in x:
@@ -242,9 +247,12 @@ def compact_combo(c: dict) -> dict:
                     r = it['v']
                     rows = []
                     for x in r['특약']:
+                        # 여섯째 값(묶음의 기준 특약 번호 목록)은 needAny 에만 붙는다
                         why = [[y['code'], ri(y['기준']) if '기준' in y else None,
                                 ui({'기준': y.get('기준'), '글': y.get('글')}) if y.get('글') else None,
-                                y.get('수치'), y.get('상한')] for y in x['까닭']]
+                                y.get('수치'), y.get('상한')]
+                               + ([[ri(b, n) for b, n in zip(y['기준들'], y['기준이름들'])]] if '기준들' in y else [])
+                               for y in x['까닭']]
                         rows.append([ri(x['특약'], x['이름'], x['최소'], x['특약최대']), int(x['목적안']), int(x['켬']),
                                      x['금액'], x['나이한도'], x['상한'], int(x['한도대기']), int(x['한도자료없음']),
                                      ui(x['줄어듦']), why, int(x['의무부가']), int(x['주계약'])])
@@ -438,6 +446,7 @@ def num(x):
 def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | None = None) -> dict:
     """담보 비교 자료(cover.json). 기준 종형과 짝은 sales_obj(sales.json)를 따르고, 판정은 sales.py 가 쓰는 계산
     (insights.analyze 의 비교쌍, 시사점, 뺀 시사점)을 그대로 읽어 담는다(R10). 숫자와 판정을 새로 만들지 않는다.
+    같은 보장금액 기준 비교(같은보장금액, 같은보장금액칸, 같은보장금액글)는 same_benefit 의 계산을 그대로 싣는다(판정은 만들지 않는다).
     자료 시각이 sales_obj 와 다르면 멈춘다."""
     S = sales_obj
     A = I.analyze(data, rel) if analysis is None else analysis
@@ -475,6 +484,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         return bix[bid]
 
     bases = {}
+    same = SB.Pool(data, SB.default_cond(data))    # 같은 보장금액 기준 계산(same_benefit). 종형과 담보마다 한 번만 계산한다
     for b in S['기준종형']:
         bid0 = b['종형ID']
         peers = S['기준별'][bid0]['맞붙는종형']
@@ -569,7 +579,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         bases[bid0] = {'cols': vids, 'rows': rows, 'pairs': r['비교쌍'], 'dropped': r['뺀비교쌍'], '보유기관코드': owners,
                        '판정기관코드': verdicts,
                        '판정상대수': {sid: {k: len(v) for k, v in per.items()} for sid, per in verdicts.items()},
-                       '쌍판정': by_pair, '판정요약': verdict_summary(data, by_pair, peers)}
+                       '쌍판정': by_pair, '판정요약': verdict_summary(data, by_pair, peers),
+                       '같은보장금액': SB.for_base(data, vids, sids, pair, H, same)}
 
     # 급부와 특약은 번호로 가리킨다(줄마다 긴 ID를 되풀이하지 않게)
     # 판정표의 판정(이름)은 화면 코드가 글자로 분기해 그대로 두고, 화면에 보일 이름은 표시명에 따로 싣는다(용어 대조표 1-1)
@@ -582,6 +593,12 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         out['지급기준'] = forms
         out['지급기준글'] = {k: FORM_TEXT[k] for k in FORM_TEXT if k in set(forms.values())}
         out['금액없음글'] = dict(NO_AMOUNT_TEXT)
+    # 같은 보장금액 기준 비교(API.md "같은 보장금액 기준 비교"). 칸 결과는 종형과 담보마다 하나씩 두고 번호로 가리킨다.
+    # 앞의 열쇠 뒤에 붙여 기존 열쇠의 글 차례를 바꾸지 않는다
+    out['같은보장금액칸'] = same.items
+    out['같은보장금액글'] = SB.guide(same.cond)
+    # 같은 보장금액 기준 월 보험료(API.md "같은 보장금액 기준 월 보험료", premium.py). 칸은 같은보장금액칸과 같은 차례다
+    out['같은보장금액보험료'] = PREM.export(data, same, bases)
     return out
 
 

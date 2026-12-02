@@ -21,8 +21,11 @@ ALLOWED: dict[tuple[str, str], set[str]] = {
     # 비어 있으면 금액으로 본다. 뒤의 넷은 금액 하나로 담기지 않는 꼴(NO_AMOUNT_BASES)
     ("sys_급부", "지급기준구분"): {"금액", "가입금액비율", "차등지급", "실손보상", "분할지급", "현물급부"},
     ("sys_보험료예시", "성별"): {"M", "F"},
-    ("sys_보험료예시", "출처구분"): {"요약서", "계산기"},
-    ("sys_결합제약", "제약유형"): {"의무부가", "배타선택", "최대연동", "선행가입"},
+    # 안내장: 우체국 상품 안내장의 특약별 보험료 표(2026-12-02 추가)
+    ("sys_보험료예시", "출처구분"): {"요약서", "계산기", "안내장"},
+    # 합산연동: 대상 묶음의 가입금액 합계 ≤ 기준 묶음의 가입금액 합계 x 제약수치(비율). 가입불가: 그 종형에서 가입할 수 없는 특약
+    # (기준특약ID는 주계약). 둘 다 2026-12-02 추가
+    ("sys_결합제약", "제약유형"): {"의무부가", "배타선택", "최대연동", "선행가입", "합산연동", "가입불가"},
     ("sys_결합제약", "제약단위"): {"비율", "만원", "건수"},
     ("sys_급부질병코드", "포함여부"): {"Y", "N"},
     ("sys_시장동향", "분류유형"): {
@@ -36,6 +39,12 @@ ALLOWED: dict[tuple[str, str], set[str]] = {
     ("hum_담보매핑", "검토상태"): {"자동확정", "대기", "승인", "수정", "오류", "대상외"},
     ("hum_기준값", "기준분류"): {"법정한도", "색상기준", "판정구간", "대표조건", "표시문구"},
 }
+
+
+# 제약묶음키를 쓰는 제약유형. 선행가입은 같은 종형, 같은 대상특약, 같은 묶음키의 행 가운데 하나만 충족하면 되고(기준 특약 중 하나 이상),
+# 의무부가는 같은 종형, 같은 기준특약, 같은 묶음키의 행 가운데 하나만 가입하면 된다(대상 특약 중 하나 이상). 합산연동은 같은 종형,
+# 같은 묶음키의 행들의 기준특약ID 집합(기준 묶음)과 대상특약ID 집합(대상 묶음)을 가리킨다
+GROUPED_KINDS: tuple[str, ...] = ("선행가입", "의무부가", "합산연동")
 
 
 # 지급기준구분 가운데 두 금액과 감액을 비우는 값. 이 값의 급부는 금액 하나로 견줄 수 없다
@@ -136,9 +145,26 @@ def _logic(tab_name: str, row: dict[str, Any]) -> list[str]:
                 out.append(f"감액개월{n}과 감액지급률{n}은 함께 있어야 함")
         if isinstance(row.get("면책기간일수"), int) and row["면책기간일수"] < 0:
             out.append("면책기간일수가 음수")
+    if tab_name == "sys_특약":
+        unit = row.get("가입단위만원")
+        if isinstance(unit, (int, float)) and not isinstance(unit, bool) and unit <= 0:
+            out.append(f"가입단위만원이 0 이하: {unit}")
     if tab_name == "sys_결합제약":
+        kind, group = row.get("제약유형"), row.get("제약묶음키")
         if row.get("제약수치") not in (None, "") and row.get("제약단위") in (None, ""):
             out.append("제약수치가 있는데 제약단위가 비어 있음")
+        if group not in (None, "") and kind not in GROUPED_KINDS:
+            out.append(f"제약묶음키는 {', '.join(GROUPED_KINDS)}에만 씀: 제약유형={kind!r}")
+        if kind == "합산연동":
+            if group in (None, ""):
+                out.append("합산연동인데 제약묶음키가 비어 있음")
+            number = row.get("제약수치")
+            if number in (None, "") or row.get("제약단위") != "비율":
+                out.append("합산연동은 제약수치와 제약단위(비율)가 있어야 함")
+            elif isinstance(number, (int, float)) and not isinstance(number, bool) and number <= 0:
+                out.append(f"합산연동의 제약수치가 0 이하: {number}")
+        if kind == "가입불가" and row.get("제약수치") not in (None, ""):
+            out.append("가입불가에는 제약수치를 적지 않음")
     if tab_name in ("sys_급부질병코드", "hum_표준질병군"):
         s, e = row.get("시작코드"), row.get("끝코드")
         if isinstance(s, str) and isinstance(e, str):

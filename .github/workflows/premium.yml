@@ -1,0 +1,53 @@
+name: 보험료 적재
+
+# 커밋된 보험료 행 패키지(data/backfill_rows/<회사>_premiums.json)를 검증해 sys_보험료예시에 쓴다. 모델을 부르지 않는다.
+# 쓰는 범위는 패키지에 든 특약의 sys_보험료예시 행뿐이다(그 탭의 다른 회사 행과 다른 탭은 건드리지 않는다).
+# 패키지는 로컬에서 scripts/load_premiums.py --org <회사> --rows-out data/backfill_rows/<회사>_premiums.json 으로 만든다.
+on:
+  workflow_dispatch:
+    inputs:
+      org:
+        description: "회사(행 패키지 data/backfill_rows/<회사>_premiums.json)"
+        type: choice
+        options: [epost, kyobo, hyundai]
+        required: true
+      dry_run:
+        description: "시트에 쓰지 않고 결과만 본다"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extract
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+      INPUT_ORG: ${{ inputs.org }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 보험료 행 패키지 적재
+        run: |
+          args=()
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python scripts/load_premiums.py --org="$INPUT_ORG" --rows-in="data/backfill_rows/${INPUT_ORG}_premiums.json" \
+            --result result/premiums.json "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: premium-result
+          path: result
+          retention-days: 3

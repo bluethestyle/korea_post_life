@@ -10,6 +10,12 @@
 공시상품코드마다 사업방법서와 상품요약서만 받고(KB라이프생명은 약관도 받는다. sources.Source.optional), 항목마다 파일 전체의
 sha256을 더 적는다. 급부 표 조각은 만들지 않는다.
 회사마다 공시상품코드 자리의 값(상품코드, 게시 번호, 상품명)과 공시상품명이 필요한지는 sources.SOURCES에 적었다.
+
+우체국의 이중 추출 상품(--org epost --dual)은 대상 설정(data/targets/epost.json)에서 상품 항목에 "추출방식": "이중 추출"이 있는
+상품의 공시상품코드만, 판매 목록에서 이름이 아니라 코드로 골라 받는다(이름으로 고르면 "어깨동무보험"이 어깨동무연금보험까지
+걸리고, 에버리치상해보험과 만원의행복보험은 이름에 "우체국"이 없다). 로컬에서 두 모델 경로의 행 패키지를 만들 문서를 받을 때
+쓴다. 요청 사이를 EPOST_DUAL_PAUSE초 쉬고, 항목에 파일 전체의 sha256을 더한다. --dual이 없는 우체국 수집(Actions의
+제미나이 배치)은 EPOST_NAMES로 고르는 그대로다.
 """
 from __future__ import annotations
 
@@ -28,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.disclosure import epost, hanwha, samsungfire, sources  # noqa: E402
 from postlife.disclosure.http import session  # noqa: E402
-from postlife.extract import tables  # noqa: E402
+from postlife.extract import tables, variants  # noqa: E402
 from postlife.extract.segment import pages_from_text  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 
@@ -41,6 +47,7 @@ EPOST_PREVIOUS = ["우체국간편건강보험"]
 SAMSUNGFIRE_KINDS = ("사업방법서", "상품요약서")
 # 초기 적재 회사의 요청 사이 쉬기. 시험에서 바꿔 끼운다
 pause = time.sleep
+EPOST_DUAL_PAUSE = 1.5      # 우체국 이중 추출 상품을 받을 때 요청 사이 쉬는 초
 
 
 def pdf_pages(data: bytes) -> list[str]:
@@ -254,6 +261,62 @@ def fetch_source(src: sources.Source, s, out: Path, targets: Path, list_only: bo
     return index, rows, missing
 
 
+def fetch_epost_dual(s, out: Path, targets: Path, list_only: bool,
+                     on: str) -> tuple[list[dict], list[str], dict[str, list[str]]]:
+    """우체국 대상 설정에서 이중 추출 표시가 있는 상품의 공시상품코드마다 서류(사업방법서, 약관, 상품요약서)를 받는다.
+
+    판매 목록은 한 번 받고 코드로 고른다. 항목은 --dual이 없는 우체국 수집과 같은 열쇠(저장이름은 파일 이름에서 확장자를 뗀 것,
+    해시는 sha256 앞 16자리)에 파일 전체의 sha256을 더한다. 여러 종이 한 파일을 함께 쓰면 한 번만 받는다.
+    세 번째 값은 사업방법서나 상품요약서를 받지 못한 코드다."""
+    data = json.loads(targets.read_text(encoding="utf-8"))
+    codes = sorted(variants.codes_of(variants.for_dual(data))) if variants.has_dual(data) else []
+    if not codes:
+        return [], ["| | (대상 설정에 이중 추출 표시가 있는 상품이 없음) | | | | | |"], {}
+    selling = {x.code: x for x in epost.list_products(s, selling=True)}
+    index, rows, done = [], [], {}
+    for code in codes:
+        product = selling.get(code)
+        if product is None:
+            rows.append(f"| {code} | (판매상품 목록에 없음) | | | | | |")
+            continue
+        pause(EPOST_DUAL_PAUSE)
+        try:
+            docs = epost.list_documents(s, code, on)
+        except Exception as e:  # noqa: BLE001
+            rows.append(f"| {code} | {product.name} | 서류 목록 실패 | {type(e).__name__} | | | |")
+            continue
+        for doc in docs:
+            entry = {"기관": "EPOST", "상품코드": code, "상품명": product.name, "판매시작일": product.start,
+                     "판매종료일": product.end, "문서": doc.kind, "파일": doc.file_name, "등록일": doc.registered}
+            if doc.path in done:           # 여러 종이 한 파일을 함께 쓴다
+                index.append({**entry, **done[doc.path]})
+                rows.append(f"| {code} | {product.name} | {doc.kind} | {doc.file_name} | (앞 코드와 같은 파일) | | |")
+                continue
+            if list_only:
+                rows.append(f"| {code} | {product.name} | {doc.kind} | {doc.file_name} | | | |")
+                continue
+            pause(EPOST_DUAL_PAUSE)
+            try:
+                body = epost.download(s, doc)
+                saved = save(out, doc.file_name.rsplit(".", 1)[0], body)
+            except Exception as e:  # noqa: BLE001
+                print(f"  실패 {code} {doc.kind}: {e}"[:400])
+                rows.append(f"| {code} | {product.name} | {doc.kind} | {doc.file_name} | 실패: {type(e).__name__} | | |")
+                continue
+            digest = hashlib.sha256(body).hexdigest()
+            done[doc.path] = {**saved, "sha256": digest}
+            index.append({**entry, **done[doc.path]})
+            rows.append(f"| {code} | {product.name} | {doc.kind} | {doc.file_name} | {saved['쪽수']} | {len(body):,} | {digest} |")
+    missing = {}
+    if not list_only:
+        for code in codes:
+            have = {e["문서"] for e in index if e["상품코드"] == code}
+            lack = [k for k in ("사업방법서", "상품요약서") if k not in have]
+            if lack:
+                missing[code] = lack
+    return index, rows, missing
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, default=Path("out"))
@@ -263,9 +326,16 @@ def main() -> int:
     p.add_argument("--targets", type=Path,
                    help="추출 대상 설정. 안 주면 삼성화재는 data/targets/samsungfire.json, 초기 적재 회사는 "
                         "data/targets/<회사>.json(예: meritz.json), 그 밖에는 data/targets/hanwha.json")
+    p.add_argument("--dual", action="store_true",
+                   help="우체국(--org epost)만: 대상 설정(기본 data/targets/epost.json)에서 추출방식이 '이중 추출'인 상품의 "
+                        "공시상품코드만 코드로 골라 받는다(두 모델 경로의 행 패키지를 로컬에서 만들 때)")
     args = p.parse_args()
+    if args.dual and args.org != "epost":
+        p.error("--dual은 --org epost에서만 씁니다")
     if args.targets is None:
-        if args.org in sources.SOURCES:
+        if args.dual:
+            args.targets = Path("data/targets/epost.json")
+        elif args.org in sources.SOURCES:
             args.targets = Path(sources.SOURCES[args.org].targets)
         else:
             args.targets = Path("data/targets/samsungfire.json" if args.org == "samsungfire" else "data/targets/hanwha.json")
@@ -314,6 +384,20 @@ def main() -> int:
                 f.write("## 공시 문서 수집 (삼성화재)\n\n" + table + "\n")
         # 대상 코드 가운데 사업방법서, 상품요약서, 급부표 중 하나라도 빠진 것이 있으면 실패로 끝낸다.
         # 받은 문서와 목록은 위에서 이미 남겼다
+        return 0 if args.list_only or (index and not missing) else 1
+
+    if args.dual:
+        index, rows, missing = fetch_epost_dual(s, args.out, args.targets, args.list_only, today)
+        (args.out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+        table = "\n".join(["| 상품코드 | 상품명 | 문서 | 파일 | 쪽수 | 크기 | sha256 |",
+                           "| --- | --- | --- | --- | --- | --- | --- |"] + rows)
+        if missing:
+            table += "\n\n갖추지 못한 상품: " + ", ".join(f"{code}({', '.join(lack)})" for code, lack in missing.items())
+        print(table)
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as f:
+                f.write("## 공시 문서 수집 (우체국보험, 이중 추출 상품)\n\n" + table + "\n")
         return 0 if args.list_only or (index and not missing) else 1
 
     selling = epost.list_products(s, selling=True)

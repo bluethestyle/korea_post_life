@@ -48,6 +48,10 @@ assert set(FORM_TEXT) == set(NO_AMOUNT_BASES)
 # meta.json 의 선택 열쇠(가상 사본이 싣는다): 기관코드 → 기관 이름, 기관코드 → 업권
 META_NAMES, META_SECTORS = "기관이름", "기관업권"
 SECTOR_LIFE, SECTOR_NONLIFE = "생명보험", "손해보험"
+# 결합 제약 유형 가운데 2026-12-02 에 더한 둘(validate.ALLOWED). 가입불가는 그 종형에서 가입할 수 없는 특약(대상특약ID),
+# 합산연동은 같은 제약묶음키 행들의 대상 묶음 가입금액 합계 ≤ 기준 묶음 합계 x 제약수치(비율)
+NOT_OFFERED, SUM_LINK = "가입불가", "합산연동"
+GROUP_COLUMN = "제약묶음키"
 
 
 @dataclass(frozen=True)
@@ -176,6 +180,33 @@ class Data:
     def variant_of_rider(self, tid: str) -> str:
         return self.riders[tid]["종형ID"]
 
+    def not_offered(self, tid: str) -> bool:
+        """그 종형에서 가입할 수 없는 특약인지(결합 제약 가입불가의 대상)."""
+        if not hasattr(self, "_not_offered"):
+            self._not_offered = {r.get("대상특약ID") for rows in self.constraints_of.values() for r in rows
+                                 if r.get("제약유형") == NOT_OFFERED}
+        return tid in self._not_offered
+
+    def sum_groups(self, vid: str) -> dict[str, dict[str, Any]]:
+        """종형의 합산연동 묶음. {제약묶음키: {"bases": [기준특약ID], "targets": [대상특약ID], "k": 비율, "rows": [행]}}.
+        묶음키가 비었거나 수치가 없는 행, 시트에 없는 특약을 가리키는 행은 뺀다."""
+        cache = self.__dict__.setdefault("_sum_groups", {})
+        if vid in cache:
+            return cache[vid]
+        out: dict[str, dict[str, Any]] = cache.setdefault(vid, {})
+        for r in self.constraints_of.get(vid, []):
+            key = r.get(GROUP_COLUMN)
+            if r.get("제약유형") != SUM_LINK or _blank(key) or r.get("제약수치") is None:
+                continue
+            if r.get("기준특약ID") not in self.riders or r.get("대상특약ID") not in self.riders:
+                continue
+            g = out.setdefault(str(key), {"bases": [], "targets": [], "k": float(r["제약수치"]), "rows": []})
+            for side, col in (("bases", "기준특약ID"), ("targets", "대상특약ID")):
+                if r[col] not in g[side]:
+                    g[side].append(r[col])
+            g["rows"].append(r)
+        return out
+
     def limit_gap(self, vid: str) -> dict[str, Any] | None:
         """가입 한도·가입 나이 자료가 비어 있는 종형인지. 빠진 것이 없으면 None.
 
@@ -184,7 +215,7 @@ class Data:
         riders는 주계약을 포함한 특약 수, noMax는 그 가운데 최대 가입금액이 없는 수, noAge는 주계약 가입 나이 자료가 없는지.
         """
         tids = self.riders_of.get(vid, [])
-        no_max = sum(1 for t in tids if self.rider_cap(t, Cond()).amount is None)
+        no_max = sum(1 for t in tids if not self.not_offered(t) and self.rider_cap(t, Cond()).amount is None)
         main = self.main_rider(vid)
         no_age = not (main and self.condition_rows(main))
         if not no_max and not no_age:
@@ -320,6 +351,8 @@ class Data:
 
         주계약에 가입할 수 없는 나이면 특약도 가입할 수 없다.
         """
+        if self.not_offered(tid):
+            return Limit(False)
         own = self.age_limit(tid, cond)
         rider = self.riders[tid]
         vid = rider["종형ID"]
@@ -338,6 +371,18 @@ class Data:
             ceiling = link_ceiling(rule, base.amount)
             if ceiling is not None and (amount is None or ceiling < amount):
                 amount, pending = ceiling, base.pending
+        # 합산연동: 다른 대상 특약에 가입하지 않을 때 이 특약 하나의 상한은 기준 묶음 상한 합계 x 비율이다
+        for g in self.sum_groups(vid).values():
+            if tid not in g["targets"] or tid in g["bases"]:
+                continue
+            caps = [c for c in (self.rider_cap(b, cond) for b in g["bases"]) if c.ok]
+            if not caps:
+                return Limit(False)
+            if any(c.amount is None for c in caps):
+                continue
+            ceiling = g["k"] * sum(c.amount for c in caps)
+            if amount is None or ceiling < amount:
+                amount, pending = ceiling, any(c.pending for c in caps)
         return Limit(True, amount, pending, own.no_data)
 
     def age_edges(self) -> list[int]:

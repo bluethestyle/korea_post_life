@@ -20,6 +20,16 @@ from .model import Data, _blank
 # 정답 대조와 첫 실행의 오류 사례가 제출 설명 문서의 검증 근거라 적재 자료와 매핑과 검증 기록은 지우지 않는다.
 EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL",)
 
+# 표준담보 매핑이 끝날 때까지 화면 비교에서 빼는 상품(모상품ID).
+# 2026-12-02. 우체국 상해와 재해 상품(에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)은 급부와 가입조건을
+# 적재했지만, 표준담보 사전을 재해와 상해, 사망, 장해까지 넓히기 전이라 급부에 매핑이 없다. 그대로 화면에 넣으면 담보 비교의
+# 우체국 쪽이 모두 비고, 건강보험 담보를 기준으로 한 영업 인사이트의 "미보유" 항목이 상해 상품에 생긴다. 사전을 넓혀 매핑을 마치고
+# 비교할 타사 상품을 정하면 이 목록에서 뺀다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = (
+    "EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE",
+    "EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER", "EPOST_SHOULDER_INJURY", "EPOST_HAPPY",
+)
+
 # 화면에는 대표 종형만 쓰는 상품(모상품ID). 이 상품들은 화면의 모든 비교(기준 종형 목록, 담보 비교, 고객군 지도, 인수기준 비교,
 # 영업 인사이트, 구성 예시, 한도 표, 등급별 대표)에서 비교역할구분이 정밀비교(REPRESENTATIVE_ROLE)인 종형만 쓰고 관문전용 종형은 쓰지 않는다.
 # 2026-11-26 결정. 우체국하나로OK보험 2609 의 여덟 종형(종신형 WHOLE 넷, 만기형 TERM 넷)은 요약서와 사업방법서 한 벌을 함께 쓰고
@@ -40,10 +50,11 @@ def product_of(data: Data, vid: str) -> str | None:
 
 
 def excluded(data: Data, vid: str) -> bool:
-    """화면 비교에서 빼는 종형인지. 화면 비교에서 빼는 상품(EXCLUDED_PRODUCTS)의 종형이거나, 화면에는 대표 종형만 쓰는 상품
-    (REPRESENTATIVE_ONLY_PRODUCTS)의 종형 가운데 비교역할구분이 정밀비교가 아닌 종형(관문전용 등)이면 참이다."""
+    """화면 비교에서 빼는 종형인지. 화면 비교에서 빼는 상품(EXCLUDED_PRODUCTS)이나 매핑을 기다리는 상품(PENDING_MAPPING_PRODUCTS)의
+    종형이거나, 화면에는 대표 종형만 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 종형 가운데 비교역할구분이 정밀비교가 아닌 종형
+    (관문전용 등)이면 참이다."""
     product = product_of(data, vid)
-    if product in EXCLUDED_PRODUCTS:
+    if product in EXCLUDED_PRODUCTS or product in PENDING_MAPPING_PRODUCTS:
         return True
     return product in REPRESENTATIVE_ONLY_PRODUCTS and data.variants[vid].get("비교역할구분") != REPRESENTATIVE_ROLE
 
