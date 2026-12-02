@@ -47,7 +47,7 @@ def snapshot_variants():
 # 종형 만들기
 # ---------------------------------------------------------------------------
 
-def test_kyobo_targets_build_seven_variants_with_distinct_ids_not_on_the_snapshot():
+def test_kyobo_targets_build_seven_variants_with_distinct_ids_matching_the_snapshot():
     found, problems = VV.build(TARGETS, fake_index())
     assert problems == [] and len(found) == 7
     assert len({v.id for v in found}) == 7 and len({v.row["종형계보키"] for v in found}) == 7
@@ -55,10 +55,15 @@ def test_kyobo_targets_build_seven_variants_with_distinct_ids_not_on_the_snapsho
     assert {v.row["모상품ID"] for v in found} == {"KYOBO_MYPLAN_HEALTH", "KYOBO_SIMPLE_MYPLAN_HEALTH"}
     assert codes() == ["1001031", "1001042"]
     assert check_rows("sys_상품종형", [v.row for v in found]) == {}
-    # 스냅샷의 종형과 ID, 계보키가 겹치지 않는다
+    # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다. 교보생명은 2026-12-02 에 시트에 적재했으므로, 대상 설정이 만드는
+    # ID 와 계보키가 스냅샷의 교보생명 종형과 같아야 한다(이미 시트에 있는 ID 는 바뀌면 안 된다)
     snap = snapshot_variants()
+    others = [r for r in snap if r["기관코드"] != "KYOBO"]
+    mine = [r for r in snap if r["기관코드"] == "KYOBO"]
+    assert mine, "스냅샷에 교보생명 종형이 없다"
     for column in ("종형ID", "종형계보키", "개정판ID"):
-        assert not {v.row[column] for v in found} & {r[column] for r in snap}, column
+        assert not {v.row[column] for v in found} & {r[column] for r in others}, column
+        assert {v.row[column] for v in found} == {r[column] for r in mine}, column
     assert VV.attributes(TARGETS) == {v.id: {k: v.row[k] for k in VV.OPTIONAL} for v in found}
     assert all(v.plain_renewal_years == 20 for v in found)
 

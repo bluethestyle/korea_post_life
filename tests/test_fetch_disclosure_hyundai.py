@@ -213,8 +213,13 @@ def test_real_targets_make_distinct_variant_ids_and_lineage_keys():
     precise = sorted((r["모상품ID"], r["간편고지약칭"]) for r in rows if r["비교역할구분"] == "정밀비교")
     assert precise == [("HYUNDAI_NAESAMEN_3N_SIMPLE_SE", "3.5.5"), ("HYUNDAI_PERFECT_PLUS_SE", "일반")]
     assert VV.attributes(REAL).keys() == {r["종형ID"] for r in rows}
-    # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다
+    # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다. 현대해상은 2026-12-02 에 시트에 적재했으므로, 대상 설정이 만드는
+    # ID 와 계보키가 스냅샷의 현대해상 종형과 같아야 한다(이미 시트에 있는 ID 는 바뀌면 안 된다)
     snapshot = [json.loads(line) for line in (ROOT / "data/snapshot/sys_상품종형.jsonl").read_text(encoding="utf-8").splitlines()
                 if line.strip()]
-    assert not {r["종형ID"] for r in rows} & {s["종형ID"] for s in snapshot}
-    assert not {r["종형계보키"] for r in rows} & {s["종형계보키"] for s in snapshot}
+    others = [s for s in snapshot if s["기관코드"] != "HYUNDAI"]
+    mine = [s for s in snapshot if s["기관코드"] == "HYUNDAI"]
+    assert mine, "스냅샷에 현대해상 종형이 없다"
+    for column in ("종형ID", "종형계보키"):
+        assert not {r[column] for r in rows} & {s[column] for s in others}, column
+        assert {r[column] for r in rows} == {s[column] for s in mine}, column
