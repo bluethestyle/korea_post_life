@@ -731,6 +731,7 @@ def rider_row(variant_id: str, name: str, label: str, renewal_years: int | None,
         "최소가입금액만원": None,
         "최대가입금액만원": None,
         "합산한도기준키": None,
+        "가입단위만원": None,
     }
 
 

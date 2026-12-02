@@ -71,6 +71,18 @@
 11. 현대해상 원격지 임시거주비의 "(10만원한도)" 표기 확인.
 12. 사실 자료 재생성과 "응대 화법" 문구가 남은 `scripts/export_presentation_facts.py` 정리. 수치를 고정하는 동안은 하지 않습니다.
 
+**스키마 변경(2026-12-02 사용자 승인)의 시트 반영 순서**
+
+`sys_특약`에 `가입단위만원`, `sys_결합제약`에 `제약묶음키`(둘 다 선택 열, 탭의 끝)를 더했고, 제약유형에 `합산연동`, `가입불가`, 보험료예시 출처구분에 `안내장`을 더했습니다(`docs/planning.md` 5.5). 허용값은 머리행과 상관없고, 시트에 반영할 것은 열 둘입니다.
+
+1. 이 변경을 main에 푸시한 뒤, 다른 배치를 돌리기 전에 열 넣기를 두 번 실행합니다. 입력은 `tab`과 `column` 둘입니다(`.github/workflows/add-column.yml`).
+   - `gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/add-column.yml/dispatches -f ref=main -f 'inputs[tab]=sys_특약' -f 'inputs[column]=가입단위만원'`
+   - `gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/add-column.yml/dispatches -f ref=main -f 'inputs[tab]=sys_결합제약' -f 'inputs[column]=제약묶음키'`
+   - 첫 실행은 열을 넣은 뒤 "머리글 점검" 단계가 실패로 끝나는 것이 정상입니다(`sys_결합제약`에 아직 열이 없어서). 두 번째 실행의 머리글 점검이 "머리글은 모든 탭이 스키마와 같습니다"이면 끝입니다. 같은 동시 실행 그룹(`extract`)이라 두 실행이 겹치지 않습니다.
+2. 주간 마감 자료를 갱신합니다: `gh workflow run weekly-close.yml --ref main`, 끝나면 `git pull`. 사본의 두 탭 모든 행에 새 열이 null 로 생기고, 값과 화면 자료는 바뀌지 않아야 합니다(`tests/test_constraint_schema_1202.py`가 새 열이 있는 사본과 없는 사본에서 화면 자료가 같은지 봅니다).
+3. 열을 넣기 전에 다른 배치를 돌리면: 시트 읽기(`sheets_io.values_to_rows`)가 머리행이 스키마와 다르다며 멈춥니다. `sys_특약`이나 `sys_결합제약`을 읽는 실행(추출, 행 패키지 적재, 가입조건 적재, 매핑, 매핑 의견 반영, 주간 마감)과 `replace_variants`로 쓰는 모든 실행이 그렇고, 쓰기 전에 읽으므로 시트에는 아무것도 쓰지 않고 실패합니다. 시장 소식 수집(`collect.yml`)은 두 탭을 읽지 않아 영향이 없습니다. 일요일 23:40의 자동 주간 마감 전에 열을 넣어야 합니다.
+4. 커밋된 행 패키지(`data/backfill_rows/`)의 행에는 새 열이 없지만 다시 만들 필요가 없습니다. 형식 검사를 통과하고, 시트에 쓸 때 새 열은 빈칸으로 채워집니다. 급부를 다시 뽑을 때는 시트의 `가입단위만원` 값을 잇습니다(`job.LIMIT_COLUMNS`).
+
 **일하는 방식**
 
 - 역할 나눔(2026-11-23 결정): 화면 구현과 개선은 사용자 PC의 Antigravity가 `antigravity/<주제>` 브랜치와 PR로 하고, Claude는 자료, 계산, 문장, 화면이 읽는 자료의 규약, PR 검수와 머지를 맡습니다. 둘 사이의 경로는 GitHub 저장소뿐이라 화면 원본은 모두 저장소의 `proto_src/`(console4, deck, flow, fonts, graph)에 있습니다. 지시서는 `docs/gemini_requests/`(현황은 그 폴더의 `README.md`), Antigravity 작업 기록은 `docs/antigravity_log.md`에 있습니다.

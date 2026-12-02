@@ -97,6 +97,7 @@ TABS: dict[str, Tab] = {
             Column("최소가입금액만원", "float", False),
             Column("최대가입금액만원", "float", False),
             Column("합산한도기준키", "str", False),
+            Column("가입단위만원", "float", False),   # 가입금액을 고를 수 있는 단위(예: 500만원 단위). 2026-12-02 추가
         ),
     ),
     "sys_급부": Tab(
@@ -156,6 +157,8 @@ TABS: dict[str, Tab] = {
             Column("제약수치", "float", False),
             Column("제약단위", "str", False),
             Column("근거문구", "str", False),
+            # "중 하나 이상" 묶음과 합산연동의 묶음을 가리키는 키(validate.GROUPED_KINDS). 2026-12-02 추가
+            Column("제약묶음키", "str", False),
         ),
     ),
     "sys_급부질병코드": Tab(

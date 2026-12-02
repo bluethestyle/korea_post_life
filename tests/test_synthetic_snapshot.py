@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from postlife import config
+from postlife.schema import TABS
 from postlife.snapshot import read_snapshot
 from postlife.site import sales as S
 from postlife.site.model import load
@@ -50,7 +51,10 @@ def test_real_rows_are_untouched_and_names_are_fake(made):
     for tab, rows in src.items():
         key = ID_TABS.get(tab)
         real = [r for r in out[tab] if not (key and is_syn(r[key]))]
-        dump = lambda rs: sorted(json.dumps(r, ensure_ascii=False, sort_keys=True) for r in rs)  # noqa: E731
+        # 사본을 뜬 뒤 스키마에 더한 선택 열(예: sys_특약.가입단위만원)은 원래 사본에 열쇠가 없고, 가상 사본은 스키마의 모든 열을
+        # null 로 적는다. 열쇠가 없는 것과 null 을 같게 본다
+        dump = lambda rs: sorted(json.dumps({c: r.get(c) for c in TABS[tab].header}, ensure_ascii=False, sort_keys=True)  # noqa: E731
+                                 for r in rs)
         assert dump(real) == dump(rows), tab
     meta = json.loads((made / "meta.json").read_text(encoding="utf-8"))
     assert meta["기관이름"] == {"SYNLIFE01": "가상생명 01", "SYNFIRE01": "가상화재 01"}

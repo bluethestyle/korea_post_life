@@ -457,15 +457,50 @@ var PostlifeCalc = (function () {
     return ka.every(function (k) { return Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]; });
   }
 
+  /* 묶음 규칙을 모은다(combo.py의 _groups와 같다). 열쇠는 "대상\u0000묶음키" 꼴의 글자다. */
+  function groupsOf(rules, pos) {
+    var need = {}, duty = {}, sums = {}, off = {};
+    var has = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
+    rules.forEach(function (rule) {
+      var g = rule.group;
+      if (rule.type === '가입불가') { off[rule.target] = true; }
+      else if (rule.type === '선행가입' && g) {
+        var nk = rule.target + '\u0000' + g;
+        if (!has(need, nk)) need[nk] = [];
+        need[nk].push(rule);
+      } else if (rule.type === '의무부가' && g) {
+        var dk = rule.base + '\u0000' + g;
+        if (!has(duty, dk)) duty[dk] = [];
+        if (duty[dk].indexOf(rule.target) < 0) duty[dk].push(rule.target);
+      } else if (rule.type === '합산연동') {
+        if (!has(sums, g)) sums[g] = {bases: [], targets: [], k: Number(rule.num)};
+        if (sums[g].bases.indexOf(rule.base) < 0) sums[g].bases.push(rule.base);
+        if (sums[g].targets.indexOf(rule.target) < 0) sums[g].targets.push(rule.target);
+      }
+    });
+    var n = Object.keys(pos).length;
+    Object.keys(duty).forEach(function (key) {
+      duty[key].sort(function (a, b) {
+        var pa = has(pos, a) ? pos[a] : n, pb = has(pos, b) ? pos[b] : n;
+        return pa - pb;
+      });
+    });
+    return {need: need, duty: duty, sums: sums, off: off};
+  }
+
   /* 고른 조합에 제약을 적용한다.
      vm: 종형의 조합 자료, k: 조건 번호, want: {특약ID: 원하는 가입금액}. 금액이 null이면 고를 수 있는 최대.
-     주계약은 want에 없어도 가입한 것으로 본다. reasons가 비어 있지 않은 특약은 고를 수 없다. */
+     주계약은 want에 없어도 가입한 것으로 본다. reasons가 비어 있지 않은 특약은 고를 수 없다.
+     묶음키(group), 합산연동, 가입불가의 규칙은 combo.py의 모듈 설명과 같다. */
   function evaluate(vm, k, want) {
     var order = vm.riders.map(function (r) { return r.tid; });
+    var pos = {};
+    order.forEach(function (t, i) { pos[t] = i; });
     var byId = {};
     vm.riders.forEach(function (r) { byId[r.tid] = r; });
     var main = vm.main;
     var has = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
+    var grp = groupsOf(vm.rules, pos);
     var selected = {};
     Object.keys(want).forEach(function (t) { if (has(byId, t)) selected[t] = true; });
     if (main && has(byId, main)) selected[main] = true;
@@ -479,20 +514,36 @@ var PostlifeCalc = (function () {
         var src = done[tid] ? newAmounts : amounts;
         return has(src, tid) ? src[tid] : null;
       };
+      var floorOk = function (rule) {
+        return !(rule.num !== null && rule.num !== undefined && rule.unit === '만원' && (amountOf(rule.base) || 0) < rule.num);
+      };
       order.forEach(function (tid) {
         var r = byId[tid];
         var lo = r.min || 0;
         var hi = r.lim[k];
         var reasons = [];
         var forced = false;
+        var seen = {};
+        if (grp.off[tid]) reasons.push({code: 'notOffered'});
         if (!r.ok[k]) reasons.push({code: 'age'});
         if (tid !== main && (!main || !isOn(main))) reasons.push({code: 'main'});
         vm.rules.forEach(function (rule) {
           if (rule.target !== tid) return;
           var base = rule.base;
-          if (rule.type === '선행가입') {
+          var g = rule.group;
+          var members, bases, x;
+          if (rule.type === '선행가입' && g && grp.need[tid + '\u0000' + g].length > 1) {
+            if (seen['need\u0000' + g]) return;
+            seen['need\u0000' + g] = true;
+            members = grp.need[tid + '\u0000' + g];
+            bases = members.map(function (u) { return u.base; });
+            if (!members.some(function (u) { return isOn(u.base) && floorOk(u); }) &&
+                !(bases.indexOf(main) >= 0 && !isOn(main))) {
+              reasons.push({code: 'needAny', bases: bases});
+            }
+          } else if (rule.type === '선행가입') {
             if (!isOn(base)) { if (base !== main) reasons.push({code: 'need', base: base}); }   // 주계약이 기준이면 'main' 사유와 같은 말
-            else if (rule.num !== null && rule.num !== undefined && rule.unit === '만원' && (amountOf(base) || 0) < rule.num) {
+            else if (!floorOk(rule)) {
               reasons.push({code: 'needAmount', base: base, num: rule.num});
             }
           } else if (rule.type === '최대연동') {
@@ -503,8 +554,31 @@ var PostlifeCalc = (function () {
             }
           } else if (rule.type === '배타선택') {
             if (isOn(base)) reasons.push({code: 'exclusive', base: base});
+          } else if (rule.type === '의무부가' && g && grp.duty[base + '\u0000' + g].length > 1) {
+            members = grp.duty[base + '\u0000' + g];
+            var first = null;
+            for (var i = 0; i < members.length; i++) { if (!grp.off[members[i]]) { first = members[i]; break; } }
+            if (isOn(base) && tid === first && !members.some(function (t) { return t !== tid && isOn(t); })) forced = true;
           } else if (rule.type === '의무부가') {
             if (isOn(base)) forced = true;
+          } else if (rule.type === '합산연동') {
+            x = grp.sums[g];
+            if (seen['sum\u0000' + g] || x.bases.indexOf(tid) >= 0) return;
+            seen['sum\u0000' + g] = true;
+            var onBases = x.bases.filter(function (b) { return isOn(b); });
+            if (!onBases.length) {
+              if (!(x.bases.indexOf(main) >= 0 && !isOn(main))) reasons.push({code: 'needAny', bases: x.bases.slice()});
+              return;
+            }
+            var baseAmounts = onBases.map(function (b) { return amountOf(b); });
+            if (baseAmounts.some(function (a) { return a === null || a === undefined; })) return;   // 기준 금액을 아직 모른다
+            var total = 0.0;
+            baseAmounts.forEach(function (a) { total += a; });
+            var cap = x.k * total;
+            x.targets.forEach(function (t) { if (t !== tid && isOn(t)) cap -= amountOf(t) || 0; });
+            if (cap < 0) cap = 0.0;
+            if (hi === null || hi === undefined || cap < hi) hi = cap;
+            if (cap <= 0 && !reasons.length) reasons.push({code: 'belowMin', hi: cap});
           }
         });
         if (hi === undefined) hi = null;

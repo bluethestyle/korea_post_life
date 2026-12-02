@@ -11,15 +11,21 @@
 - 배타선택: 기준특약에 가입하면 대상특약을 고를 수 없다.
 - 의무부가: 기준특약에 가입하면 대상특약이 함께 붙는다.
 - 가입금액은 특약의 최소 가입금액과 나이 구간 한도 사이에서만 고를 수 있다.
+- 제약묶음키(2026-12-02 추가, 규칙의 group): 같은 대상, 같은 묶음키의 선행가입은 기준 특약 가운데 하나만 가입하면 된다
+  (아니면 사유 needAny). 같은 기준, 같은 묶음키의 의무부가는 대상 특약 가운데 하나만 가입하면 되고, 하나도 고르지 않았으면
+  특약 차례의 첫 특약(가입불가가 아닌 것)이 붙는다. 묶음키가 없거나 묶음에 행이 하나뿐이면 전과 같다.
+- 합산연동: 같은 묶음키 행들의 기준특약 집합(기준 묶음)과 대상특약 집합(대상 묶음)에서, 대상 특약 하나의 상한은
+  기준 묶음 가입금액 합계 x 제약수치 - 다른 대상 특약 가입금액 합계다. 기준 묶음에 하나도 가입하지 않았으면 needAny.
+- 가입불가: 그 종형에서 고를 수 없다(사유 notOffered).
 """
 from __future__ import annotations
 
 from typing import Any
 
 from .compare import COMPARE_ROLE, pick_rep, scaled
-from .model import Cond, Data, is_ratio
+from .model import GROUP_COLUMN, NOT_OFFERED, SUM_LINK, Cond, Data, _blank, is_ratio
 
-KNOWN_RULES = {"선행가입", "최대연동", "배타선택", "의무부가"}
+KNOWN_RULES = {"선행가입", "최대연동", "배타선택", "의무부가", SUM_LINK, NOT_OFFERED}
 
 
 # ---------- 화면에 넘길 자료 ----------
@@ -46,11 +52,28 @@ def variant_model(data: Data, vid: str, conds: list[Cond]) -> dict[str, Any]:
     for c in data.constraints_of.get(vid, []):
         rule = {"type": c["제약유형"], "base": c["기준특약ID"], "target": c["대상특약ID"],
                 "num": c.get("제약수치"), "unit": c.get("제약단위"), "text": c.get("근거문구")}
-        if rule["type"] in KNOWN_RULES and rule["base"] in known and rule["target"] in known and rule["base"] != rule["target"]:
+        if not _blank(c.get(GROUP_COLUMN)):      # 묶음키가 있는 행만 열쇠를 싣는다(없는 자료의 화면 자료가 그대로이게)
+            rule["group"] = str(c[GROUP_COLUMN])
+        if rule_ok(rule, known):
             rules.append(rule)
         else:
             skipped.append(rule)
     return {"main": data.main_rider(vid), "riders": riders, "rules": rules, "skipped": skipped}
+
+
+def rule_ok(rule: dict[str, Any], known: set[str]) -> bool:
+    """계산에 쓸 수 있는 제약인지. 모르는 유형, 종형에 없는 특약을 가리키는 행, 묶음키나 수치가 없는 합산연동은 빼서
+    skipped(화면의 "적용하지 못한 제약")에 둔다. 가입불가는 대상 특약만 본다(기준은 주계약)."""
+    kind = rule["type"]
+    if kind not in KNOWN_RULES or rule["target"] not in known:
+        return False
+    if kind == NOT_OFFERED:
+        return True
+    if rule["base"] not in known or rule["base"] == rule["target"]:
+        return False
+    if kind == SUM_LINK:
+        return bool(rule.get("group")) and rule.get("num") is not None and rule.get("unit") == "비율"
+    return True
 
 
 def reference_benefit(data: Data, tid: str) -> str | None:
@@ -79,6 +102,34 @@ def _ceiling(rule: dict, base_amount: float | None) -> float | None:
     return None if base_amount is None else base_amount * float(rule["num"])
 
 
+def _groups(rules: list[dict[str, Any]], pos: dict[str, int]) -> dict[str, Any]:
+    """묶음 규칙을 모은다. need: (대상, 묶음키) -> 선행가입 규칙들, duty: (기준, 묶음키) -> 의무부가 대상들,
+    sums: 묶음키 -> {bases, targets, k}, off: 가입불가 대상. 차례는 규칙 차례이고 duty 의 대상은 특약 차례로 둔다."""
+    need: dict[tuple, list] = {}
+    duty: dict[tuple, list] = {}
+    sums: dict[str, dict[str, Any]] = {}
+    off: set[str] = set()
+    for rule in rules:
+        g = rule.get("group")
+        if rule["type"] == NOT_OFFERED:
+            off.add(rule["target"])
+        elif rule["type"] == "선행가입" and g:
+            need.setdefault((rule["target"], g), []).append(rule)
+        elif rule["type"] == "의무부가" and g:
+            items = duty.setdefault((rule["base"], g), [])
+            if rule["target"] not in items:
+                items.append(rule["target"])
+        elif rule["type"] == SUM_LINK:
+            x = sums.setdefault(g, {"bases": [], "targets": [], "k": float(rule["num"])})
+            if rule["base"] not in x["bases"]:
+                x["bases"].append(rule["base"])
+            if rule["target"] not in x["targets"]:
+                x["targets"].append(rule["target"])
+    for items in duty.values():
+        items.sort(key=lambda t: pos.get(t, len(pos)))
+    return {"need": need, "duty": duty, "sums": sums, "off": off}
+
+
 def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[str, Any]:
     """고른 조합에 제약을 적용한다.
 
@@ -88,8 +139,10 @@ def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[
     reasons가 비어 있지 않으면 고를 수 없는 특약이다.
     """
     order = [r["tid"] for r in vm["riders"]]
+    pos = {t: i for i, t in enumerate(order)}
     by_id = {r["tid"]: r for r in vm["riders"]}
     main = vm.get("main")
+    grp = _groups(vm["rules"], pos)
     selected = {t for t in want if t in by_id} | ({main} if main in by_id else set())
     amounts: dict[str, float | None] = {}
     rows: list[dict[str, Any]] = []
@@ -105,12 +158,18 @@ def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[
         def amount_of(tid: str) -> float | None:
             return new_amounts.get(tid) if tid in done else amounts.get(tid)
 
+        def floor_ok(rule: dict[str, Any]) -> bool:
+            return not (rule.get("num") is not None and rule.get("unit") == "만원" and (amount_of(rule["base"]) or 0) < rule["num"])
+
         for tid in order:
             r = by_id[tid]
             lo = r.get("min") or 0
             hi = r["lim"][k]
             reasons: list[dict[str, Any]] = []
             forced = False
+            seen: set[tuple] = set()
+            if tid in grp["off"]:
+                reasons.append({"code": "notOffered"})
             if not r["ok"][k]:
                 reasons.append({"code": "age"})
             if tid != main and (main is None or not is_on(main)):
@@ -119,11 +178,21 @@ def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[
                 if rule["target"] != tid:
                     continue
                 base = rule["base"]
-                if rule["type"] == "선행가입":
+                g = rule.get("group")
+                if rule["type"] == "선행가입" and g and len(grp["need"][(tid, g)]) > 1:
+                    if ("need", g) in seen:
+                        continue
+                    seen.add(("need", g))
+                    members = grp["need"][(tid, g)]
+                    bases = [u["base"] for u in members]
+                    if not any(is_on(u["base"]) and floor_ok(u) for u in members) and \
+                            not (main in bases and not is_on(main)):    # 주계약이 묶음에 있고 꺼졌으면 "main" 사유와 같은 말
+                        reasons.append({"code": "needAny", "bases": bases})
+                elif rule["type"] == "선행가입":
                     if not is_on(base):
                         if base != main:               # 주계약이 기준이면 위의 "main" 사유와 같은 말이다
                             reasons.append({"code": "need", "base": base})
-                    elif rule.get("num") is not None and rule.get("unit") == "만원" and (amount_of(base) or 0) < rule["num"]:
+                    elif not floor_ok(rule):
                         reasons.append({"code": "needAmount", "base": base, "num": rule["num"]})
                 elif rule["type"] == "최대연동":
                     if not is_on(base):
@@ -136,9 +205,40 @@ def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[
                 elif rule["type"] == "배타선택":
                     if is_on(base):
                         reasons.append({"code": "exclusive", "base": base})
+                elif rule["type"] == "의무부가" and g and len(grp["duty"][(base, g)]) > 1:
+                    members = grp["duty"][(base, g)]
+                    first = next((t for t in members if t not in grp["off"]), None)
+                    if is_on(base) and tid == first and not any(is_on(t) for t in members if t != tid):
+                        forced = True
                 elif rule["type"] == "의무부가":
                     if is_on(base):
                         forced = True
+                elif rule["type"] == SUM_LINK:
+                    if ("sum", g) in seen or tid in grp["sums"][g]["bases"]:
+                        continue
+                    seen.add(("sum", g))
+                    x = grp["sums"][g]
+                    on_bases = [b for b in x["bases"] if is_on(b)]
+                    if not on_bases:
+                        if not (main in x["bases"] and not is_on(main)):
+                            reasons.append({"code": "needAny", "bases": list(x["bases"])})
+                        continue
+                    base_amounts = [amount_of(b) for b in on_bases]
+                    if any(a is None for a in base_amounts):
+                        continue                       # 기준 금액을 아직 모른다(다음 차례에 다시 본다)
+                    total = 0.0
+                    for a in base_amounts:
+                        total += a
+                    top = x["k"] * total
+                    for t in x["targets"]:
+                        if t != tid and is_on(t):
+                            top -= amount_of(t) or 0
+                    if top < 0:
+                        top = 0.0
+                    if hi is None or top < hi:
+                        hi = top
+                    if top <= 0 and not reasons:
+                        reasons.append({"code": "belowMin", "hi": top})
             if not reasons and hi is not None and lo > hi:
                 reasons.append({"code": "belowMin", "hi": hi})
             on = not reasons and (tid == main or tid in want or forced)

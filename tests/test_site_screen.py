@@ -264,3 +264,20 @@ def test_product_short_names():
             r["공시상품명"] = "무배당 우체국하나로OK보험(해약환급금50%지급형) 2609 2종(간편가입)(종신)"
             r["종형명"] = "2종(간편가입)[해약환급금50%지급형, 종신]"
     assert S.product_short(d, EO) == "하나로OK보험 2609"
+
+
+def test_products_loaded_before_their_mapping_stay_off_the_screen():
+    """이중 추출 경로로 적재한 우체국 상품(대상 설정의 "추출방식" 표시)은 표준담보 매핑이 끝날 때까지 화면 비교에서 뺀다.
+    새 상품을 대상 설정에 더하면 이 목록에도 더해야 하고, 매핑을 마친 상품은 목록에서 뺀 뒤 이 테스트의 기대값을 고친다."""
+    import json
+    from pathlib import Path
+    targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
+    marked = {p["모상품ID"] for p in targets["상품"] if p.get("추출방식")}
+    assert marked == set(SC.PENDING_MAPPING_PRODUCTS)
+    assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.EXCLUDED_PRODUCTS)
+    assert SC.DEFAULT_PRODUCT not in SC.PENDING_MAPPING_PRODUCTS
+
+    class One:
+        variants = {"v": {"모상품ID": "EPOST_EVERRICH", "비교역할구분": "정밀비교"},
+                    "w": {"모상품ID": "EPOST_SIMPLE", "비교역할구분": "정밀비교"}}
+    assert SC.excluded(One, "v") and not SC.excluded(One, "w")

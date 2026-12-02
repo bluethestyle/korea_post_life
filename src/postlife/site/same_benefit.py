@@ -12,14 +12,20 @@ local/backfill/conditions_1202/설계_특약가입조건_결합제약.md 5절.
    대표가 될 수 있어서다).
 2. 필요 가입금액 = T x 기준가입금액 ÷ 기준지급금액(compare.scaled 의 역산). 가입금액 대비 비율로 적힌 급부(ratio)는
    기준가입금액 100, 기준지급금액이 지급률이라 같은 식이 T ÷ 지급률이 된다(지급률 100%면 가입금액 = 지급액).
-3. 가입단위가 있으면 위로 올리고, 최저 가입금액보다 작으면 최저 가입금액으로 올린다. 가입단위 열은 시트에 없어서 그 특약을
-   대상으로 하는 결합 제약의 근거문구("주계약 보험가입금액 이내에서 500만원 단위")에서만 읽는다. 자료가 없으면 적용하지 않고
-   알림에 "가입단위 자료 없음", "최저 가입금액 자료 없음"을 적는다.
+3. 가입단위가 있으면 위로 올리고, 최저 가입금액보다 작으면 최저 가입금액으로 올린다. 가입단위는 sys_특약.가입단위만원
+   (2026-12-02 추가한 선택 열)이 있으면 그 값, 없거나 비면 그 특약을 대상으로 하는 결합 제약의 근거문구("주계약 보험가입금액
+   이내에서 500만원 단위")에서 읽는다. 자료가 없으면 적용하지 않고 알림에 "가입단위 자료 없음", "최저 가입금액 자료 없음"을 적는다.
 4. 기본 조건(sales.representative_profile: 기준값 탭의 대표 나이와 성별)에서 Data.age_limit 로 가입 한도 안인지 본다.
    최대연동처럼 다른 특약에 걸린 한도는 5에서 따로 본다.
-5. 이미 적재된 결합 제약(선행가입, 최대연동, 의무부가, 배타선택)을 바뀌는 것이 없을 때까지 적용해 함께 가입해야 하는 특약과
-   금액을 낸다. 주계약은 늘 포함하고(최저 가입금액), 최대연동(비율)이면 기준 특약을 대상 금액 ÷ 수치 이상으로 올린다.
+5. 이미 적재된 결합 제약(선행가입, 최대연동, 의무부가, 배타선택, 합산연동)을 바뀌는 것이 없을 때까지 적용해 함께 가입해야
+   하는 특약과 금액을 낸다. 주계약은 늘 포함하고(최저 가입금액), 최대연동(비율)이면 기준 특약을 대상 금액 ÷ 수치 이상으로 올린다.
+   합산연동이면 기준 묶음의 가입금액 합계가 대상 묶음 합계 ÷ 수치 이상이 되게 기준 묶음의 특약 하나(이미 넣은 것이 있으면 그것,
+   없으면 특약 차례의 첫 특약)를 올린다. 제약묶음키로 묶은 선행가입과 의무부가는 묶음 가운데 하나만 넣는다(이미 넣은 것이 없으면
+   특약 차례의 첫 특약, 가입불가 특약은 고르지 않는다). 가입불가 특약은 계산하지 않고 사유를 적으며, 함께 가입해야 하는 특약이
+   가입불가이면 그 특약의 한도 판정이 "가입 불가"다.
 6. 그 가입금액에서 같은 특약의 다른 급부가 얼마씩 따라오는지(표준담보 이름과 금액, 금액 없는 급부는 유형만).
+7. 대표 급부가 체증형(지급횟수제한 문구에 체증, 할증, "가입 후 N년 이상". 담보 비교표의 지급 형태 꼬리표 insights.pay_tags)이면
+   급부표의 기준 지급금액(첫 지급액)으로 계산했다는 알림을 적는다.
 
 우위, 열위 같은 비교 결과는 만들지 않는다. 회사별 필요 가입금액, 함께 가입하는 특약, 한도 판정, 계산하지 못한 사유만 준다.
 """
@@ -33,22 +39,25 @@ from typing import Any, Iterable
 from . import insights as I
 from .compare import pick_rep, scaled
 from .lineup import SHORT
-from .model import Cond, Data, MAIN_KIND
+from .model import GROUP_COLUMN, NOT_OFFERED, SUM_LINK, Cond, Data, MAIN_KIND, _blank
 from .sales import has_final, josa, representative_profile
 
 EPS = 1e-9
-KNOWN_RULES = ("선행가입", "최대연동", "의무부가", "배타선택")    # combo.KNOWN_RULES 와 같은 넷
+KNOWN_RULES = ("선행가입", "최대연동", "의무부가", "배타선택", SUM_LINK, NOT_OFFERED)    # combo.KNOWN_RULES 와 같다
+UNIT_COLUMN = "가입단위만원"
 UNIT_TEXT = re.compile(r"(\d[\d,]*)\s*만\s*원\s*단위")
 
 # 한도 판정(특약 하나). 종합은 아래 차례에서 먼저 나오는 값이다(가장 막히는 것부터)
+LIMIT_NOT_OFFERED = "가입 불가"
 LIMIT_AGE = "가입연령 밖"
 LIMIT_EXCLUSIVE = "함께 가입 불가"
 LIMIT_OVER = "한도 초과"
 LIMIT_UNKNOWN_AMOUNT = "가입금액 미정"
 LIMIT_NO_DATA = "한도 자료 없음"
 LIMIT_IN = "한도 이내"
-LIMIT_ORDER = (LIMIT_AGE, LIMIT_EXCLUSIVE, LIMIT_OVER, LIMIT_UNKNOWN_AMOUNT, LIMIT_NO_DATA, LIMIT_IN)
+LIMIT_ORDER = (LIMIT_NOT_OFFERED, LIMIT_AGE, LIMIT_EXCLUSIVE, LIMIT_OVER, LIMIT_UNKNOWN_AMOUNT, LIMIT_NO_DATA, LIMIT_IN)
 LIMIT_TEXT = {
+    LIMIT_NOT_OFFERED: "이 종형에서는 가입할 수 없는 특약입니다(결합 제약 가입불가)",
     LIMIT_AGE: "기본 조건의 나이에 가입할 수 없습니다",
     LIMIT_EXCLUSIVE: "결합 제약(배타선택) 때문에 함께 가입할 수 없습니다",
     LIMIT_OVER: "필요 가입금액이 가입 한도를 초과합니다",
@@ -66,12 +75,15 @@ NOTE_EXTRACT = "추출 검수 대기 급부"
 NOTE_LIMIT_PENDING = "가입 한도 검수 대기"
 NOTE_RAISED = "결합 제약 때문에 가입금액을 올림"
 NOTE_ALT_REP = "대표 급부가 금액 하나로 적을 수 없는 급부라 같은 담보의 금액 급부로 계산"
+NOTE_STEP = "체증형 급부라 첫 지급액(급부표의 기준 지급금액)으로 계산"
+NOTE_GROUP = "'중 하나 이상' 묶음의 결합 제약은 특약 차례의 첫 특약으로 계산"
 
 # 계산하지 못한 사유
 REASON_FORM = "금액 하나로 맞출 수 없는 급부({form})"
 REASON_NO_AMOUNT = "기준 금액 자료 없음"
 REASON_NO_REP = "대표 급부를 정할 수 없음"
 REASON_NO_UNIT_T = "표준담보 사전에 비교기준단위 없음"
+REASON_NOT_OFFERED = "이 종형에서는 가입할 수 없는 특약"
 
 # 올림의 까닭
 UP_UNIT, UP_MIN = "가입단위", "최저 가입금액"
@@ -103,7 +115,11 @@ def money(x: float) -> str:
 
 # ---------- 특약 자료 ----------
 def rider_unit(data: Data, tid: str) -> float | None:
-    """특약의 가입단위(만 원). 열이 없어서 이 특약을 대상으로 하는 결합 제약의 근거문구에서만 읽는다. 없으면 None."""
+    """특약의 가입단위(만 원). sys_특약.가입단위만원이 있으면 그 값, 열이 없거나(열을 더하기 전 사본) 비면 이 특약을 대상으로 하는
+    결합 제약의 근거문구에서 읽는다. 없으면 None."""
+    own = data.riders[tid].get(UNIT_COLUMN)
+    if not _blank(own) and float(own) > 0:
+        return float(own)
     vid = data.riders[tid]["종형ID"]
     for rule in data.constraints_of.get(vid, []):
         if rule.get("대상특약ID") != tid:
@@ -138,6 +154,8 @@ def fit(need: float | None, unit: float | None, lo: float | None) -> tuple[float
 
 def limit_check(data: Data, tid: str, amount: float | None, cond: Cond, fixed: Iterable[float] = ()) -> dict[str, Any]:
     """특약 하나의 한도 판정. fixed 는 만원 단위 최대연동 상한(다른 특약과 무관한 금액)."""
+    if data.not_offered(tid):
+        return {"판정": LIMIT_NOT_OFFERED, "상한": None, "검수대기": False}
     lim = data.age_limit(tid, cond)
     if not lim.ok:
         return {"판정": LIMIT_AGE, "상한": None, "검수대기": False}
@@ -165,6 +183,7 @@ class Need:
     amount: float | None
     causes: list[str]
     texts: list[str]
+    picked: bool = False        # "중 하나 이상" 묶음에서 특약 차례로 골라 넣은 특약
 
 
 def requirements(data: Data, vid: str, tid: str, amount: float | None) -> tuple[dict[str, Need], dict[str, list[float]], list[str]]:
@@ -174,8 +193,21 @@ def requirements(data: Data, vid: str, tid: str, amount: float | None) -> tuple[
     combo.evaluate 의 규칙과 같지만, 그쪽은 고른 금액을 한도로 깎고 이쪽은 필요한 금액을 맞추려고 기준 특약을 올린다.
     """
     rules = [r for r in data.constraints_of.get(vid, [])
-             if r.get("제약유형") in KNOWN_RULES and r.get("기준특약ID") in data.riders and r.get("대상특약ID") in data.riders
-             and r["기준특약ID"] != r["대상특약ID"]]
+             if r.get("제약유형") in KNOWN_RULES and r.get("대상특약ID") in data.riders
+             and (r["제약유형"] == NOT_OFFERED
+                  or (r.get("기준특약ID") in data.riders and r["기준특약ID"] != r["대상특약ID"]))]
+    order = {t: i for i, t in enumerate(data.riders_of.get(vid, []))}
+    pre: dict[tuple, list[dict]] = {}          # (대상, 묶음키) -> 선행가입 행
+    duty: dict[tuple, list[str]] = {}          # (기준, 묶음키) -> 의무부가 대상
+    for r in rules:
+        key = None if _blank(r.get(GROUP_COLUMN)) else str(r[GROUP_COLUMN])
+        if key and r["제약유형"] == "선행가입":
+            pre.setdefault((r["대상특약ID"], key), []).append(r)
+        elif key and r["제약유형"] == "의무부가":
+            items = duty.setdefault((r["기준특약ID"], key), [])
+            if r["대상특약ID"] not in items:
+                items.append(r["대상특약ID"])
+    sums = data.sum_groups(vid)
     need: dict[str, Need] = {tid: Need(amount, [], [])}
     fixed: dict[str, list[float]] = {}
     blocked: list[str] = []
@@ -200,6 +232,15 @@ def requirements(data: Data, vid: str, tid: str, amount: float | None) -> tuple[
             lo = at_least if lo is None else max(lo, at_least)
         return lo
 
+    def first(xs: Iterable[str]) -> str:
+        """묶음에서 넣을 특약: 특약 차례의 첫 특약(가입불가는 피하고, 모두 가입불가면 그 가운데 첫 특약)."""
+        ranked = sorted(xs, key=lambda x: order.get(x, len(order)))
+        return next((x for x in ranked if not data.not_offered(x)), ranked[0])
+
+    def floor_of(r: dict) -> float | None:
+        n, unit = r.get("제약수치"), r.get("제약단위")
+        return float(n) if n is not None and unit == "만원" else None
+
     main = data.main_rider(vid)
     if main is not None and main != tid:
         put(main, least(main), CAUSE_MAIN, None)
@@ -208,9 +249,23 @@ def requirements(data: Data, vid: str, tid: str, amount: float | None) -> tuple[
         for r in rules:
             base, target, kind, text = r["기준특약ID"], r["대상특약ID"], r["제약유형"], r.get("근거문구") or None
             n, unit = r.get("제약수치"), r.get("제약단위")
-            if kind == "선행가입" and target in need:
-                floor = float(n) if n is not None and unit == "만원" else None
-                changed |= put(base, least(base, floor), kind, text)
+            key = None if _blank(r.get(GROUP_COLUMN)) else str(r[GROUP_COLUMN])
+            if kind == "선행가입" and key and len(pre[(target, key)]) > 1:
+                members = pre[(target, key)]
+                if target not in need or r is not members[0]:
+                    continue
+                inside = [m for m in members if m["기준특약ID"] in need]
+                if inside:              # 이미 넣은 기준 특약이 있으면 그 하한만 맞춘다
+                    for m in inside:
+                        if floor_of(m) is not None:
+                            changed |= put(m["기준특약ID"], least(m["기준특약ID"], floor_of(m)), kind, m.get("근거문구") or None)
+                    continue
+                pick = first(m["기준특약ID"] for m in members)
+                m = next(m for m in members if m["기준특약ID"] == pick)
+                changed |= put(pick, least(pick, floor_of(m)), kind, m.get("근거문구") or None)
+                need[pick].picked = True
+            elif kind == "선행가입" and target in need:
+                changed |= put(base, least(base, floor_of(r)), kind, text)
             elif kind == "최대연동" and target in need:
                 if unit == "만원" and n is not None:
                     caps = fixed.setdefault(target, [])
@@ -222,10 +277,32 @@ def requirements(data: Data, vid: str, tid: str, amount: float | None) -> tuple[
                 req = None if t_amount is None or k <= 0 else t_amount / k
                 req, _ = fit(req, rider_unit(data, base), rider_min(data, base))
                 changed |= put(base, req, kind, text)
+            elif kind == "의무부가" and key and len(duty[(base, key)]) > 1:
+                members = duty[(base, key)]
+                if base in need and not any(x in need for x in members):
+                    pick = first(members)
+                    changed |= put(pick, least(pick), kind, text)
+                    need[pick].picked = True
             elif kind == "의무부가" and base in need:
                 changed |= put(target, least(target), kind, text)
             elif kind == "배타선택" and base in need and target in need and base not in blocked:
                 blocked.append(base)
+        for g in sums.values():         # 합산연동: 묶음마다 한 번
+            targets = [x for x in g["targets"] if x in need and x not in g["bases"]]
+            if not targets or g["k"] <= 0 or any(need[x].amount is None for x in targets):
+                continue
+            want = sum(need[x].amount for x in targets) / g["k"]
+            have = [b for b in g["bases"] if b in need]
+            have_sum = sum(need[b].amount or 0 for b in have)
+            if have_sum >= want - EPS:
+                continue
+            pick = min(have, key=lambda b: order.get(b, len(order))) if have else first(g["bases"])
+            now = need[pick].amount if pick in need and need[pick].amount is not None else 0.0
+            amt, _ = fit(now + want - have_sum, rider_unit(data, pick), rider_min(data, pick))
+            text = next((r.get("근거문구") for r in g["rows"] if r.get("근거문구")), None)
+            changed |= put(pick, amt, SUM_LINK, text)
+            if not have:
+                need[pick].picked = True
         if not changed:
             break
     return need, fixed, blocked
@@ -242,10 +319,15 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
         return None, [f"{I.PENDING_MAPPING} {len(h.waiting[sid])}건"], []
     rep = h.rep(sid)
     if rep is None:
+        mine = h.confirmed.get(sid, [])
+        if mine and all(data.not_offered(v["tid"]) for v in mine):
+            return None, [REASON_NOT_OFFERED], []
         return None, [REASON_NO_REP], []
+    if data.not_offered(rep["tid"]):
+        return None, [REASON_NOT_OFFERED], []
     if amount_view(rep):
         return rep, [], []
-    views = [v for v in h.confirmed.get(sid, []) if amount_view(v)]
+    views = [v for v in h.confirmed.get(sid, []) if amount_view(v) and not data.not_offered(v["tid"])]
     if not views:
         form = rep.get("form")
         return None, [REASON_FORM.format(form=form) if form else REASON_NO_AMOUNT], []
@@ -306,6 +388,10 @@ def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
         notes.append(NOTE_EXTRACT)
     if lim["검수대기"] or any(t["한도"]["검수대기"] for t in together):
         notes.append(NOTE_LIMIT_PENDING)
+    if any(t.kind == I.STEP for t in I.pay_tags(view.get("limit"))):
+        notes.append(NOTE_STEP)
+    if any(n.picked for x, n in reqs.items() if x != tid):
+        notes.append(NOTE_GROUP)
     follow = []
     for bid in data.benefits_of.get(tid, []):
         if bid == view["id"]:
@@ -368,7 +454,9 @@ def sentence(std_name: str, T: float, parts: list[tuple[str, dict[str, Any]]], c
         out.append(f"{std_name} {josa(money(T), '을')} 받으려면 "
                    + ", ".join(phrase(o, r, std_name, T) for o, r in done) + "에 가입해야 합니다.")
     for o, r in done:
-        if r["종합"] == LIMIT_OVER:
+        if r["종합"] == LIMIT_NOT_OFFERED:
+            out.append(f"{josa(o, '은')} 함께 가입해야 하는 특약 가운데 이 종형에서 가입할 수 없는 특약이 있습니다.")
+        elif r["종합"] == LIMIT_OVER:
             out.append(f"{josa(o, '은')} {at}에서 {over_text(r)}.")
         elif r["종합"] == LIMIT_AGE:
             out.append(f"{josa(o, '은')} {at}의 나이에 가입할 수 없습니다.")

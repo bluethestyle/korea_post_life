@@ -1249,6 +1249,7 @@ def build_rows(targets: list[Target], ages: list[AgeItem], limits: list[LimitIte
                     out.constraints.append({
                         "제약ID": row_id, "종형ID": target.variant_id, "기준특약ID": base_id, "대상특약ID": rider_id,
                         "제약유형": c.kind, "제약수치": value, "제약단위": unit, "근거문구": c.quote[:200] or None,
+                        "제약묶음키": None,
                     })
                     out.origin[row_id] = [c.key]
     out.notes = list(dict.fromkeys(out.notes))
