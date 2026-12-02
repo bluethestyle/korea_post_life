@@ -883,3 +883,65 @@ def test_held_names_make_no_row_whatever_the_reading():
     # 보류한 줄도 특약 행은 남는다. 특약ID는 조각 이름으로 만든다
     assert "가나 진단비" in {r["원시특약명"] for r in built.riders}
     assert any(n.startswith("행을 만들지 않은 줄: 보류 4") for n in built.notes)
+
+
+# ---------------------------------------------------------------------------
+# 요약서가 같은 특약 행을 되풀이해 적은 곳
+# ---------------------------------------------------------------------------
+
+def _repeat_pieces():
+    return RR.load_pieces(pieces_file([
+        piece("가나 입원일당", [cover("가나 입원일당", "가나병으로 입원한 경우", "1일당 가입금액", page=10)]),                     # R001
+        piece("가나 입원일당", [cover("가나 입원일당", "가나병으로  입원한 경우", "1일당 가입금액", page=11)], first=11, last=11),  # R002: 쪽과 띄어쓰기만 다름
+        piece("다라 진단비", [cover("다라 진단비", "다라병으로 진단 확정된 경우", "가입금액")]),                                     # R003
+        piece("다라 진단비", [cover("다라 진단비", "다라병으로 진단 확정된 경우", "가입금액의 20%")]),                               # R004: 값이 다름
+        piece("다라 진단비", [cover("다라 진단비", "다라병으로 진단 확정된 경우", "가입금액의 20%")], first=12, last=12),           # R005: R004와 같음
+        piece("다라 진단비", [cover("다라 진단비", "다라병으로 진단 확정된 경우", "가입금액의 30%")]),                               # R006: 또 다름
+        piece("마바 진단비", [cover("마바 진단비", "마바병으로 진단 확정된 경우", "가입금액")], label="기본계약"),                   # R007
+        piece("마바 진단비", [cover("마바 진단비", "마바병으로 진단 확정된 경우", "가입금액")], label="선택계약"),                   # R008: 구분이 다름
+    ]))
+
+
+def _repeat_values():
+    return {"R001-1": reading("R001-1", 지급단위="1일당"), "R002-1": reading("R002-1", 쪽=11, 지급단위="1일당"),
+            "R003-1": reading("R003-1"), "R004-1": reading("R004-1", 지급률=20), "R005-1": reading("R005-1", 지급률=20, 쪽=12),
+            "R006-1": reading("R006-1", 지급률=30), "R007-1": reading("R007-1"), "R008-1": reading("R008-1")}
+
+
+def test_a_repeated_rider_row_with_the_same_values_is_not_a_new_rider():
+    built = RR.build_rows(VID, _repeat_pieces(), _repeat_values(), renewal_years=20)
+    names = [r["원시특약명"] for r in built.riders]
+    # 가나 입원일당은 하나만 남는다(쪽과 띄어쓰기만 다른 둘째 행은 만들지 않는다)
+    assert names.count("가나 입원일당") == 1
+    assert len([b for b in built.benefits if b["원시급부명"] == "가나 입원일당"]) == 1
+    first = next(b for b in built.benefits if b["원시급부명"] == "가나 입원일당")
+    assert first["근거문서쪽수"] == 10 and first["특약ID"] == ids.rider_id(VID, "가나 입원일당")
+    assert built.skipped["R002-1"].startswith(RR.REPEAT) and "R001-1" not in built.skipped
+    assert built.repeated == {"가나 입원일당": 1, "다라 진단비": 1}
+    assert any("되풀이해 적어" in n and "특약 2개" in n for n in built.notes)
+    assert check_rows("sys_급부", built.benefits) == {} and check_rows("sys_특약", built.riders) == {}
+
+
+def test_same_name_riders_with_other_values_or_labels_stay_separate_with_the_same_ids():
+    built = RR.build_rows(VID, _repeat_pieces(), _repeat_values(), renewal_years=20)
+    # 값이 다른 같은 이름은 구분을 붙인 특약ID로 따로 남는다. R005를 건너뛰어도 R006의 ID는 R005를 만들 때와 같다
+    taken: set[str] = set()
+    keys = [T.id_name(n, lb, taken) for n, lb in (("가나 입원일당", "선택계약"), ("가나 입원일당", "선택계약"),
+                                                  ("다라 진단비", "선택계약"), ("다라 진단비", "선택계약"),
+                                                  ("다라 진단비", "선택계약"), ("다라 진단비", "선택계약"),
+                                                  ("마바 진단비", "기본계약"), ("마바 진단비", "선택계약"))]
+    assert keys[3] == "다라 진단비(선택계약)" and keys[5] == "다라 진단비(선택계약 3)"
+    want = {ids.rider_id(VID, k) for k in (keys[0], keys[2], keys[3], keys[5], keys[6], keys[7])}
+    assert {r["특약ID"] for r in built.riders} == want
+    assert len(built.riders) == 6 and len(built.benefits) == 6
+    assert "R004-1" not in built.skipped and "R006-1" not in built.skipped and "R008-1" not in built.skipped
+    assert built.skipped["R005-1"].startswith(RR.REPEAT)
+
+
+def test_two_riders_without_rows_are_a_repeat_when_the_covers_read_the_same():
+    pieces = RR.load_pieces(pieces_file([
+        piece("가나 진단비", [cover("가나 진단비", "가나병으로 진단 확정된 경우", "가입금액")], first=10, last=10),
+        piece("가나 진단비", [cover("가나 진단비", "가나병으로 진단 확정된 경우", "가입금액")], first=11, last=11),
+    ]))
+    built = RR.build_rows(VID, pieces, {}, renewal_years=20)       # 판정이 끝난 값이 없어 두 줄 모두 행을 만들 수 없다
+    assert len(built.riders) == 1 and not built.benefits and built.repeated == {"가나 진단비": 1}

@@ -1693,6 +1693,7 @@ class Built:
     skipped: dict[str, str] = field(default_factory=dict)              # 번호 → 행을 만들지 않은 사유
     skipped_riders: dict[str, str] = field(default_factory=dict)       # 특약명 → 특약 행(과 그 급부 행)을 만들지 않은 사유
     no_rows: dict[str, dict[str, Any]] = field(default_factory=dict)   # 행없음 줄 번호 → 남기는 정보(사유, 면책, 한도 구절)
+    repeated: dict[str, int] = field(default_factory=dict)             # 요약서가 되풀이해 적어 만들지 않은 특약 이름 → 횟수
     notes: list[str] = field(default_factory=list)
 
 
@@ -1879,6 +1880,10 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
       (두 판독이 행없음 줄의 감액을 읽지 않았다), 면책기간일수, 지급횟수제한(한도 구절), 근거 쪽은 읽은 대로 채운다.
       급부ID 규칙은 table_rules와 같다(ids.benefit_id).
       이름이 여럿인 조각에 세부보장이 하나면 급부 이름을 특약 이름으로 바꿔 적는다(table_rules와 같다).
+    - 되풀이한 특약 행: 같은 요약서에 이름과 구분(담보구분)이 같은 특약 행이 또 나오고, 그 행의 급부 행이 근거문서쪽수와
+      띄어쓰기를 뺀 모든 값에서 앞의 행과 같으면, 둘째 행은 별개 특약이 아니다. 특약 행도 급부 행도 만들지 않고(앞 행의
+      특약ID와 급부ID는 그대로) skipped에 "되풀이" 사유를 남기고 notes에 수를 센다. 값이 하나라도 다르면 위처럼 구분을 붙여
+      별개 특약으로 만든다. 둘째 행의 특약ID 몫은 id_name으로 그대로 쓴 것으로 셈해, 셋째 행 이후의 ID는 바뀌지 않는다.
     - 행을 만들 수 없는 줄(행없음사유가 "그밖"인 줄, 모름, 기계 검사에 걸린 줄)은 skipped에 사유를 남긴다. 행없음 줄은
       행이 되든 안 되든 no_rows에 사유, 면책일수, 보장개시일, 한도 구절을 남긴다. 표 읽기가 이름을 잘못 낸 줄(name_problem)은 판독 값과 상관없이 "보류"로 남긴다.
       특약명들 가운데 괄호 짝이 맞지 않는 이름(broken_brackets)이 있는 추출 단위는 특약 행을 만들지 않고 세부보장마다 "보류"로 남긴다.
@@ -1890,6 +1895,7 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
     out = Built()
     docs = _with_summary(pages, docs)       # 지급단위근거가 가리키는 문서별 쪽 글자(다른 문서는 docs로 받는다)
     taken: set[str] = set()
+    firsts: dict[str, list[tuple[dict[str, Any], str, bool, list[dict[str, Any]], list]]] = {}   # 이름 → 만든 특약, 그 급부 행, 세부보장 요약
     lost = 0                    # 갱신주기년이 없어 뺀 특약에 걸린 세부보장 줄 수(특약마다 센다)
     for piece in pieces:
         names = piece.names or (piece.title,)
@@ -1912,7 +1918,10 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
             groups.setdefault(_squash(c.name), []).append(c)
         labelled = {key: len(covers) > 1 and not unresolved_targets(covers, readings)
                     for key, covers in groups.items()}
+        sig = _piece_sig(piece, problems, readings)
         for name in names:
+            # 같은 이름이 또 나오기 전에 먼저 나온 특약이 있었는지 본다(id_name이 taken에 이름을 넣기 전에)
+            seen = firsts.get(name, ()) if name in taken else ()
             key_name = T.id_name(name, piece.label, taken)
             renewal = is_renewal(name)
             years = years_for(name, renewal_years) if renewal else None
@@ -1920,47 +1929,109 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
                 out.skipped_riders[name] = "갱신형 특약인데 갱신주기년이 없음(사람이 정할 값)"
                 lost += len(piece.covers)
                 continue
-            rider = T.rider_row(variant_id, name, T.MAIN_LABEL if piece.main else piece.label, years, key_name)
-            if renewal:
-                rider["갱신여부"] = True
-                rider["갱신주기년"] = years
-            out.riders.append(rider)
-            for key, covers in groups.items():
-                if labelled[key]:
-                    for c in covers:
-                        if not problems[c.number]:
-                            _add(out, rider, readings[c.number], c, piece, role, c.name,
-                                 readings[c.number].get("대상") or "", docs)
+            for prev_rider, prev_label, prev_main, prev_rows, prev_sig in seen:
+                if (prev_label, prev_main) != (piece.label, piece.main):
                     continue
-                rows = []
-                for c in covers:
-                    if problems[c.number]:
-                        rows = []
-                        break
-                    label = name if len(names) > 1 and len(piece.covers) == 1 else c.name
-                    rows.append((c, _row(rider, readings[c.number], c, piece, role, label, docs=docs)))
-                if len(covers) > 1:
-                    blocked = any(problems[c.number] for c in covers)
-                    distinct = {repr(sorted(r.items())) for _, r in rows}
-                    if blocked or len(distinct) > 1:
-                        why = "그중 행을 만들 수 없는 줄이 있음" if blocked else "값이 서로 다름"
-                        nums = [c.number for c in covers]
-                        for n in nums:
-                            out.skipped.setdefault(n, f"이름이 같은 세부보장({', '.join(nums)})의 {why}. 급부ID가 겹침")
-                        continue
-                for _, row in rows[:1]:
-                    out.benefits.append(row)
-                    bid = row["급부ID"]
-                    out.numbers[bid] = tuple(dict.fromkeys(out.numbers.get(bid, ()) + tuple(x.number for x, _ in rows)))
+                trial = Built()
+                _emit(trial, prev_rider, name, piece, names, role, groups, labelled, problems, readings, docs)
+                if _same_piece(trial.benefits, prev_rows, sig, prev_sig):
+                    # 요약서가 같은 특약 행을 되풀이해 적었다. 둘째 행은 별개 특약이 아니므로 만들지 않는다.
+                    # key_name은 이미 taken에 넣었다. 셋째 행부터 붙는 구분이 둘째 행을 만들 때와 같아 ID가 바뀌지 않는다
+                    why = (f"{REPEAT}: 같은 요약서에 같은 이름, 같은 구분의 특약 행이 값까지 같게 앞에서 나옴"
+                           f"(특약ID {prev_rider['특약ID']})")
+                    out.repeated[name] = out.repeated.get(name, 0) + 1
+                    for c in piece.covers:
+                        out.skipped.setdefault(c.number, why)
+                    break
+            else:
+                rider = T.rider_row(variant_id, name, T.MAIN_LABEL if piece.main else piece.label, years, key_name)
+                if renewal:
+                    rider["갱신여부"] = True
+                    rider["갱신주기년"] = years
+                out.riders.append(rider)
+                before = len(out.benefits)
+                _emit(out, rider, name, piece, names, role, groups, labelled, problems, readings, docs)
+                firsts.setdefault(name, []).append((rider, piece.label, piece.main, out.benefits[before:], sig))
     _drop_clashes(out)
     if out.skipped_riders:
         examples = ", ".join(list(out.skipped_riders)[:3])
         out.notes.append(f"갱신주기년이 없어 뺀 갱신형 특약 {len(out.skipped_riders)}개, 그 특약의 세부보장 {lost}줄"
                          f"(사람이 정할 값). 예: {examples}")
+    if out.repeated:
+        examples = ", ".join(list(out.repeated)[:3])
+        out.notes.append(f"요약서가 같은 특약 행을 되풀이해 적어 둘째 행부터 만들지 않은 특약 {sum(out.repeated.values())}개"
+                         f"(이름, 구분, 급부 값이 같고 근거문서쪽수와 띄어쓰기만 다름). 예: {examples}")
     kinds = Counter(why.split(":", 1)[0].split("(", 1)[0] for why in out.skipped.values())
     if kinds:
         out.notes.append("행을 만들지 않은 줄: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
     return out
+
+
+REPEAT = "되풀이"
+
+
+def _squash_values(row: Mapping[str, Any]) -> dict[str, Any]:
+    """되풀이인지 가리려고 급부 행을 비교할 때 쓰는 값. 근거문서쪽수를 빼고, 글자 값은 띄어쓰기를 없앤다."""
+    return {k: (re.sub(r"\s+", "", v) if isinstance(v, str) else v) for k, v in row.items() if k != "근거문서쪽수"}
+
+
+def _squash_any(v: Any) -> Any:
+    if isinstance(v, str):
+        return re.sub(r"\s+", "", v)
+    if isinstance(v, Mapping):
+        return {k: _squash_any(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_squash_any(x) for x in v]
+    return v
+
+
+def _piece_sig(piece: PieceView, problems: Mapping[str, str], readings: Mapping[str, Mapping[str, Any]]) -> list:
+    """추출 단위의 세부보장별 이름, 지급사유, 지급금액, 행을 만들 수 있는지, 판정이 끝난 값(쪽 번호는 뺀다). 띄어쓰기는 없앤다."""
+    return [[_squash_any([c.name, c.reason, c.amount, c.only]), bool(problems[c.number]),
+             _squash_any({k: x for k, x in (readings.get(c.number) or {}).items() if k not in ("쪽", "면책근거쪽")})]
+            for c in piece.covers]
+
+
+def _same_piece(a: Sequence[Mapping[str, Any]], b: Sequence[Mapping[str, Any]], sig_a: list, sig_b: list) -> bool:
+    """같은 특약 행을 되풀이한 것인가. 급부 행이 있으면 근거문서쪽수와 띄어쓰기를 뺀 값이 모두 같을 때,
+    급부 행이 둘 다 없으면(검수 대기 따위) 세부보장의 원문 글자와 판정 값이 같을 때."""
+    if a or b:
+        return ([x[1] for x in sig_a] == [x[1] for x in sig_b] and len(a) == len(b)
+                and all(_squash_values(x) == _squash_values(y) for x, y in zip(a, b)))
+    return sig_a == sig_b
+
+
+def _emit(out: Built, rider: Mapping[str, Any], name: str, piece: PieceView, names: Sequence[str], role: str,
+          groups: Mapping[str, Sequence[CoverView]], labelled: Mapping[str, bool], problems: Mapping[str, str],
+          readings: Mapping[str, Mapping[str, Any]], docs: Mapping[str, Mapping[int, str]] | None) -> None:
+    """한 특약(rider)에 이 추출 단위의 세부보장들로 급부 행을 만들어 out에 넣는다."""
+    for key, covers in groups.items():
+        if labelled[key]:
+            for c in covers:
+                if not problems[c.number]:
+                    _add(out, rider, readings[c.number], c, piece, role, c.name,
+                         readings[c.number].get("대상") or "", docs)
+            continue
+        rows = []
+        for c in covers:
+            if problems[c.number]:
+                rows = []
+                break
+            label = name if len(names) > 1 and len(piece.covers) == 1 else c.name
+            rows.append((c, _row(rider, readings[c.number], c, piece, role, label, docs=docs)))
+        if len(covers) > 1:
+            blocked = any(problems[c.number] for c in covers)
+            distinct = {repr(sorted(r.items())) for _, r in rows}
+            if blocked or len(distinct) > 1:
+                why = "그중 행을 만들 수 없는 줄이 있음" if blocked else "값이 서로 다름"
+                nums = [c.number for c in covers]
+                for n in nums:
+                    out.skipped.setdefault(n, f"이름이 같은 세부보장({', '.join(nums)})의 {why}. 급부ID가 겹침")
+                continue
+        for _, row in rows[:1]:
+            out.benefits.append(row)
+            bid = row["급부ID"]
+            out.numbers[bid] = tuple(dict.fromkeys(out.numbers.get(bid, ()) + tuple(x.number for x, _ in rows)))
 
 
 def _row(rider: Mapping[str, Any], v: Mapping[str, Any], cover: CoverView, piece: PieceView, role: str, label: str,
