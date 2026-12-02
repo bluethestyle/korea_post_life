@@ -197,13 +197,13 @@ def test_real_summary_follows_edges(real):
 
 @REAL
 def test_real_graph_carries_every_type_of_site_orgs_only(real):
-    data = load(SNAPSHOT)            # 기본(config.SITE_ORGS)으로 거른 사본
+    data = load(SNAPSHOT)            # 기본(config.SCREEN_ORGS)으로 거른 사본
     s = real["summary"]
-    assert set(s["회사"]) == set(config.SITE_ORGS)
+    assert set(s["회사"]) == set(config.SCREEN_ORGS)
     assert list(s["종형"]) == data.variant_order, "화면에 올린 회사의 종형 전부를 화면의 종형 차례로 싣는다"
     for kind in ("종형", "특약", "급부"):
-        assert org_of(real, kind) <= set(config.SITE_ORGS), kind
-    others = {n[3] for n in real["nodes"] if real["kinds"][n[1]] == "회사"} - set(config.SITE_ORGS)
+        assert org_of(real, kind) <= set(config.SCREEN_ORGS), kind
+    others = {n[3] for n in real["nodes"] if real["kinds"][n[1]] == "회사"} - set(config.SCREEN_ORGS)
     other_ix = {i for i, n in enumerate(real["nodes"]) if real["kinds"][n[1]] == "회사" and n[3] in others}
     assert {real["ekinds"][e[2]] for e in real["edges"] if e[0] in other_ix or e[1] in other_ix} <= {"발표"}
     # 급부가 없는 관문전용 종형은 특약도 싣지 않는다

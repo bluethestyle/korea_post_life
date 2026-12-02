@@ -2,7 +2,7 @@
 
 쓰기: python proto_src/graph/build_data.py [출력 경로] [--snapshot 스냅샷 폴더] [--orgs all | EPOST,HANWHALIFE,...]
       출력 경로를 주지 않으면 proto_src/graph/graph.json 에 쓴다. 그다음 python proto_src/graph/build.py 로 합친다.
-      화면에 올릴 회사(config.SITE_ORGS)만 싣는다(src/postlife/site/orgs.py 가 스냅샷을 읽은 자리에서 거른다). --orgs 로 바꾸며,
+      화면에 올릴 회사(config.SCREEN_ORGS)만 싣는다(src/postlife/site/orgs.py 가 스냅샷을 읽은 자리에서 거른다). --orgs 로 바꾸며,
       기본과 다른 묶음은 proto_src/graph/graph.json 에 쓰지 않는다(커밋되는 자료다. out/graph_all.json 처럼 다른 곳에 쓴다).
 읽는 것(모두 저장소 안)
 - data/snapshot/ 의 sys_상품종형, sys_특약, sys_급부, hum_담보매핑, sys_결합제약, sys_시장동향, sys_작업로그, hum_기준값,
@@ -45,6 +45,7 @@ from postlife.snapshot import read_snapshot  # noqa: E402
 from postlife import config  # noqa: E402
 from postlife.config import ALL_ORGS  # noqa: E402
 from postlife.site import insights  # noqa: E402
+from postlife.site import names  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
 from postlife.site import sales  # noqa: E402
 from postlife.site import terms  # noqa: E402
@@ -137,15 +138,18 @@ def reduce_txt(b: dict) -> str:
     return ', '.join(out) or '없음'
 
 
-def type_label(v: dict) -> str:
+def type_label(v: dict, name: str | None = None) -> str:
     """종형 노드의 이름: 공시상품명(앞의 "무배당 "을 뗀다) 뒤에 종형명. 종형명이 이름에 두 번 들지 않게 한다(띄어쓰기는 무시한다).
-    - 공시상품명이 종형명으로 끝나면 공시상품명만 쓴다("… 2606 1종(간편가입315)").
+    name 은 표시 종형명(names.kind_name. 같은 이름의 반복을 뺀 것)이고, 주지 않으면 공시 종형명이다.
+    - 공시상품명이 종형명으로 끝나거나 종형명을 이미 품고 있으면 공시상품명만 쓴다("… 2606 1종(간편가입315)",
+      "…(Hi2610) 1종(일반형), 2종(납입면제형)" 의 1종(일반형)).
     - 공시상품명의 끝 낱말이 종형명의 앞부분이면 종형명에서 그 앞부분을 뗀 나머지만 붙인다
       ("… 7종(해약환급금미지급형)" 과 "7종(해약환급금 미지급형) 315·5" → "… 7종(해약환급금미지급형) 315·5").
     """
-    prod, name = v['공시상품명'].replace('무배당 ', ''), str(v.get('종형명') or '')
+    prod = v['공시상품명'].replace('무배당 ', '')
+    name = str(v.get('종형명') or '') if name is None else name
     sq = lambda s: s.replace(' ', '')  # noqa: E731
-    if sq(prod).endswith(sq(name)):
+    if sq(prod).endswith(sq(name)) or (name and sq(name) in sq(prod)):
         return prod
     last = sq(prod.rsplit(' ', 1)[-1])
     if last and sq(name).startswith(last):
@@ -318,7 +322,8 @@ def build(snap_dir: Path = SNAP, orgs=None) -> tuple[dict, dict, list]:
     type_ids = set()
     for v in types:
         o = org_node(v['기관코드'])
-        node(v['종형ID'], '종형', type_label(v), v['기관코드'], 공시상품명=v['공시상품명'], 종형명=v['종형명'],
+        kind = names.kind_name(data, v['종형ID'])        # 표시 종형명(반복을 뺀 이름). 우체국, 한화생명, 삼성화재는 공시 종형명 그대로
+        node(v['종형ID'], '종형', type_label(v, kind), v['기관코드'], 공시상품명=v['공시상품명'], 종형명=kind,
              간편고지=v.get('간편고지약칭'), 갱신유형=v.get('갱신유형'), 갱신주기년=v.get('갱신주기년'),
              심사유형=v.get('심사유형'), 환급유형=v.get('환급유형'), 적용시작일=v.get('적용시작일'))
         more(v['종형ID'], 개정판ID=v.get('개정판ID'), 모상품ID=v.get('모상품ID'), 종형계보키=v.get('종형계보키'),

@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from . import compare as C
+from . import names as N
 from . import screen as SC
 from .model import Cond, Data, HOME_ORG
 from .relations import NONE as COVER_NONE, SAME as COVER_SAME, Cover, Relations, load_relations
@@ -344,9 +345,10 @@ def amount_verdict(code: str) -> dict[str, Any]:
 
 # ---------- 보유 ----------
 def variant_label(data: Data, vid: str) -> str:
-    """사유 글에 적는 종형 이름: "한화생명 간편가입형(1년)"(회사 이름과 종형명. sales 의 _peer_name 과 같은 꼴)."""
+    """사유 글에 적는 종형 이름: "한화생명 간편가입형(1년)"(회사 이름과 표시 종형명(names.kind_name). sales 의 _peer_name 과
+    같은 꼴)."""
     v = data.variants.get(vid) or {}
-    return f"{data.org_name(v.get('기관코드'))} {v.get('종형명') or vid}"
+    return f"{data.org_name(v.get('기관코드'))} {N.kind_name(data, vid)}"
 
 
 def pending_text(data: Data, vid: str, kind: str, n: int) -> str:

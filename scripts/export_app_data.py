@@ -11,7 +11,7 @@
 - tab3.js, tab4.js   위 자료를 실은 탭 코드. 손으로 쓴 코드(tab3.js 의 표식 밖, tab4.src.js)는 proto_src/console4 에서 읽고 고치지 않는다
 
 --out 을 다른 폴더로 주면 거기에 일곱 파일을 쓰고 proto_src/console4 는 건드리지 않는다(견주어 볼 때).
-화면에는 config.SITE_ORGS 의 회사만 싣는다(src/postlife/site/orgs.py 가 사본을 읽는 자리에서 거른다). --orgs 로 바꾼다
+화면에는 config.SCREEN_ORGS 의 회사만 싣는다(src/postlife/site/orgs.py 가 사본을 읽는 자리에서 거른다). --orgs 로 바꾼다
 (all 은 사본의 모든 회사, EPOST,HANWHALIFE,SAMSUNGFIRE,MERITZ 처럼 쉼표로 이으면 그 회사들). 기본과 다른 묶음은
 proto_src/console4 에 쓰지 않는다(커밋되는 자료다). 시험용 자료는 --out out/console4_all 처럼 다른 폴더에 쓰고,
 합칠 때는 python proto_src/console4/build.py out/console4_all.html --src <그 폴더> 로 합친다(손으로 쓴 코드도 그 폴더에 있어야

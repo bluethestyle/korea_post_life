@@ -27,6 +27,7 @@ from postlife.site.model import load
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "data" / "snapshot"
 SRC = ROOT / "proto_src" / "console4"
+THREE = {"EPOST", "HANWHALIFE", "SAMSUNGFIRE"}      # 처음 화면에 올린 세 회사(이 회사들만 있을 때의 사실을 보는 검사가 쓴다)
 
 pytestmark = pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
 
@@ -497,7 +498,9 @@ def test_cover_shape_and_ids(files):
 
 def test_cover_carries_forms_only_for_benefits_without_amount(made):
     """금액 하나로 담기지 않는 급부(지급기준구분 차등지급 따위)가 있을 때만 cover.json 에 지급기준, 지급기준글, 금액없음글을 싣는다."""
-    assert not {"지급기준", "지급기준글", "금액없음글"} & set(made["CV"])       # 세 회사 사본에는 그런 급부가 없다
+    from postlife import config
+    if set(config.SCREEN_ORGS) == THREE:
+        assert not {"지급기준", "지급기준글", "금액없음글"} & set(made["CV"])   # 세 회사 사본에는 그런 급부가 없다
     spec = importlib.util.spec_from_file_location("sales_book_for_cover_test", Path(__file__).with_name("test_site_sales.py"))
     book = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(book)
@@ -635,7 +638,7 @@ def _flow_errors(at: str, c: dict, m: dict, S: dict, gate: dict, orgs: set) -> l
         if vid not in gate["종형정보"] or not 0 <= k < len(steps) or v not in STOPS:
             errs.append(f"{at}: 관문흐름 종형 {vid} {k} {v}")
     return errs
-NOTICE_KEY = re.compile(r"^\d+(?:\.\d+)?·\d+(?:\.\d+)?·\d+(?:\.\d+)?$")
+NOTICE_KEY = re.compile(r"^\d+(?:\.\d+)?·\d+(?:\.\d+)?·\d+(?:\.\d+)?(?:·\d+)?$")    # 네 자리는 간편고지약칭이 네 자리인 유형
 SECTORS = ("생명보험", "손해보험")
 
 
@@ -753,13 +756,16 @@ def added_value_errors(f: dict) -> list[str]:
     for vid, x in info.items():
         key, q = x["고지유형열쇠"], x["질문"]
         vals = [q["months"], q["hospYears"], q["majorYears"]]
+        short = str(x.get("간편고지약칭") or "")
         if x["심사"] == "일반심사":
             want = "일반심사"
+        elif x["심사"] == "간편심사" and re.fullmatch(r"\d+(?:\.\d+){3}", short):
+            want = short.replace(".", "·")             # 네 자리 유형(현대해상 간편맞춤고지)은 약칭 표기 그대로 한 유형
         elif x["심사"] != "간편심사" or any(v is None for v in vals):
-            want = "모름"
+            want = SA.NOTICE_UNKNOWN
         else:
             want = "·".join(_num_text(v) for v in vals)
-        if key != want or not (key in ("일반심사", "모름") or NOTICE_KEY.match(key)):
+        if key != want or not (key in ("일반심사", SA.NOTICE_UNKNOWN) or NOTICE_KEY.match(key)):
             errs.append(f"gate {vid}: 고지유형열쇠 {key!r}, 고지 열로는 {want!r}")
         if T["관문"]["I"].get(vid, {}).get("고지유형열쇠") != key:
             errs.append(f"tab3 {vid}: 고지유형열쇠가 gate.json 과 다르다")
@@ -1046,6 +1052,15 @@ def test_map_columns_and_flow_on_three_companies(made):
         assert all(c["일부나이로만열림"] == (c["열린상대수"] == 0 and c["일부열린상대수"] > 0) for c in cells), name
         assert all(bool(c["일부열린나이"]) or not c["일부열린상대수"] for c in cells), name
         stops |= {(S["관문마디"]["차례"][k], v) for c in cells for k, v in c["관문흐름"]["종형"].values()}
+        # 미확인으로 멈추는 것은 그 마디의 고지 열이 빈 종형뿐이다(현대해상 간편맞춤고지의 네 자리 유형처럼 입원과 수술의 기간이 달라
+        # 고지입원수술년수가 비었거나 수술 포함 여부가 빈 종형). 세 회사 사본에는 없다
+        blank_col = {"입원·수술 고지기간": "고지입원수술년수", "수술 포함 여부": "고지수술포함여부"}
+        for c in cells:
+            for vid, (k, v) in c["관문흐름"]["종형"].items():
+                if v == SA.STOP_UNKNOWN:
+                    step = S["관문마디"]["차례"][k]
+                    assert step in blank_col and data.variants[vid].get(blank_col[step]) in (None, ""), (name, vid, step)
+    stops = {x for x in stops if x[1] != SA.STOP_UNKNOWN}
     assert stops <= {("가입나이", "고지 해당"), ("입원·수술 고지기간", "고지 해당"), ("수술 포함 여부", "고지 해당"),
                      ("필요소견", "일반심사 대상")}
     assert {("가입나이", "고지 해당"), ("입원·수술 고지기간", "고지 해당"), ("수술 포함 여부", "고지 해당")} <= stops
@@ -1154,7 +1169,7 @@ def made_all():
     """사본의 모든 회사(--orgs all)로 만든 자료. 화면에 올린 회사 밖의 회사가 사본에 없으면 건너뛴다."""
     from postlife import config
     data = load(SNAPSHOT, "all")
-    extra = {v.get("기관코드") for v in data.variants.values()} - set(config.SITE_ORGS)
+    extra = {v.get("기관코드") for v in data.variants.values()} - set(config.SCREEN_ORGS)
     if not extra:
         pytest.skip("사본에 화면에 올린 회사 밖의 회사가 없다")
     out = unpack(C4.export_texts(data, SRC))

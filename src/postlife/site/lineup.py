@@ -6,7 +6,7 @@
 회사에서 고르게 바꿨다(세 회사 사본의 결과는 바이트까지 같다). 상대가 셋 이상이면 시사점(_insights)의 빈자리와 고유는
 상대 모두를, 조건 차이는 상대 모두가 가진 담보를 본다(두 상대일 때의 규칙을 상대 수만큼 늘린 것).
 
-- 회사는 화면에 올린 회사(사본을 읽을 때 site/orgs.py 가 config.SITE_ORGS 나 --orgs 로 거른 회사)다. 차례는 config.SITE_ORGS 의
+- 회사는 화면에 올린 회사(사본을 읽을 때 site/orgs.py 가 config.SCREEN_ORGS 나 --orgs 로 거른 회사)다. 차례는 config.SCREEN_ORGS 의
   차례(우체국이 처음), 그 밖의 회사는 사본의 종형 차례다(company_codes).
 - 종형은 간편 세 등급(GRADES)마다 회사마다 하나다(pick_lineup). 비교역할구분이 정밀비교이고 판매종료일이 비었으며 간편고지약칭이
   그 등급인 종형이 하나뿐이면 그 종형, 없거나 둘 이상이면 고르지 않고 null 로 둔다. 우체국 종형을 고를 수 없으면 멈춘다.
@@ -28,12 +28,17 @@ from typing import Any
 
 from .. import config
 from . import compare as C
+from . import names as N
 from . import screen as SC
 from .model import HOME_ORG, MAX_AGE, Cond, Data
 
 STATE = "자동확정"
 
-SHORT = {"EPOST": "우체국", "HANWHALIFE": "한화생명", "SAMSUNGFIRE": "삼성화재"}
+# 화면의 회사 짧은 이름(d.json orgs[].short, 화면 코드의 orgShort). 규칙은 처음 세 회사와 같다: 회사 이름에 업권을 붙인 통용 이름
+# (한화생명, 삼성화재처럼 같은 그룹의 생명보험사와 손해보험사가 구분되게 업권 말을 남긴다). 우체국보험은 우체국, KB라이프생명은
+# 이름에 이미 생명보험사임이 드러나 KB라이프로 줄인다. 없는 회사는 기관 이름 그대로다
+SHORT = {"EPOST": "우체국", "HANWHALIFE": "한화생명", "SAMSUNGFIRE": "삼성화재",
+         "MERITZ": "메리츠화재", "SAMSUNGLIFE": "삼성생명", "KBLIFE": "KB라이프", "KYOBO": "교보생명", "HYUNDAI": "현대해상"}
 GRADES = ["3.1.5", "3.2.5", "3.5.5"]     # 심사 등급(간편고지 약칭)
 DEFAULT_GRADE = "3.2.5"
 # 비교 화면에 싣는 표준담보 16개. 3.2.5 세 종형 가운데 둘 이상이 자동확정 급부를 가진 것에서 암, 뇌혈관, 심장, 공통이 섞이게 골랐다.
@@ -83,10 +88,10 @@ def terms(other: dict, base: dict) -> str:
 
 
 def company_codes(d: Data) -> list[str]:
-    """화면에 올린 회사(사본을 읽을 때 거른 회사, 곧 d 에 종형이 있는 회사)의 기관코드. config.SITE_ORGS 의 차례(우체국이 처음)이고,
+    """화면에 올린 회사(사본을 읽을 때 거른 회사, 곧 d 에 종형이 있는 회사)의 기관코드. config.SCREEN_ORGS 의 차례(우체국이 처음)이고,
     그 밖의 회사(--orgs 로 더한 회사, 가상 사본의 회사)는 사본의 종형 차례로 뒤에 붙는다."""
     present = list(dict.fromkeys(d.variants[v].get("기관코드") for v in d.variant_order))
-    head = [HOME_ORG] + [c for c in config.SITE_ORGS if c != HOME_ORG]
+    head = [HOME_ORG] + [c for c in config.SCREEN_ORGS if c != HOME_ORG]
     return [c for c in head if c in present] + [c for c in present if c not in head and c is not None]
 
 
@@ -263,7 +268,7 @@ def export(d: Data) -> dict[str, Any]:
         main = d.main_rider(v)
         rows = d.condition_rows(main) if main else []
         variants[v] = {
-            "org": r["기관코드"], "product": r["공시상품명"], "name": r["종형명"], "grade": r["간편고지약칭"],
+            "org": r["기관코드"], "product": r["공시상품명"], "name": N.kind_name(d, v), "grade": r["간편고지약칭"],
             "uw": r["심사유형"], "renew": r["갱신유형"], "cycle": r.get("갱신주기년"), "start": r.get("적용시작일"),
             "q": [r.get("고지최근소견개월"), r.get("고지입원수술년수"), r.get("고지중대질병년수")],
             "ages": sorted({(x["최저가입나이"], x["최고가입나이"]) for x in rows}),

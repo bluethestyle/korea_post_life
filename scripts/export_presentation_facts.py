@@ -1039,12 +1039,18 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     # 암 수술비 예(화면이 처음 여는 기준 종형의 담보 비교 행. 칸의 대표 급부 r 을 그대로 읽는다)
     first = sales["기준종형"][0]["종형ID"]
     base = cover["b"][first]
+    # 덱의 수치는 사실 자료의 회사(config.SITE_ORGS) 기준으로 고정했다(2026-11-26). 화면 자료에 그 밖의 회사(config.SCREEN_ORGS 로
+    # 더한 회사)가 있어도 아래 예들은 SITE_ORGS 회사의 칸(site_cols)과 비교 건만 읽는다. 화면이 세 회사면 모든 칸이다
+    site = set(config.SITE_ORGS)
+    org_of = lambda vid: sales["종형"][vid]["기관코드"]  # noqa: E731
+    site_cols = [(i, vid) for i, vid in enumerate(base["cols"]) if org_of(vid) in site]
     row = next((r for r in base["rows"] if r[0] == EXAMPLE_STD), None)
     if row is None:
         raise FactsError(f"담보 비교 자료에 {EXAMPLE_STD} 행이 없다")
     std_name = sales["표준담보"][EXAMPLE_STD]["이름"]
     per_org: dict[str, Any] = {}
-    for vid, cell in zip(base["cols"], row[1]):
+    for i, vid in site_cols:
+        cell = row[1][i]
         ben = cover_cell_benefit(cover, cell)
         if ben is None:
             raise FactsError(f"{EXAMPLE_STD}: {vid} 칸에 대표 급부가 없다")
@@ -1057,14 +1063,14 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     pairs = {sales["종형"][vid]["기관코드"]: {"items": [{"item": it[0], "ours": it[1], "peer": it[2], "verdict": terms.name(it[3])}
                                                      for it in p["it"]],
                                            "excluded": bool(p.get("x"))}
-             for vid, p in row[2].items()}
+             for vid, p in row[2].items() if org_of(vid) in site}
     names = sales["표준담보"]
 
     def held(cell: Any) -> bool:
         return isinstance(cell, dict) and bool(cell.get("i"))
 
     missing = [names[sid]["이름"] for sid, cells, *_ in base["rows"]
-               if names[sid]["급부유형"] == "치료" and not held(cells[0]) and all(held(c) for c in cells[1:])]
+               if names[sid]["급부유형"] == "치료" and not held(cells[0]) and all(held(cells[i]) for i, _ in site_cols[1:])]
     cover_src = screen_source(f"b[기준종형[0].종형ID].rows[{EXAMPLE_STD}] 의 칸마다 대표 급부(r)와 비교쌍(it)", COVER)
     out["example_cancer_surgery"] = fact(
         {"standard_coverage": std_name, "standard_coverage_id": EXAMPLE_STD, "orgs": per_org, "pairs": pairs,
@@ -1076,7 +1082,7 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
                                                "암 수술비 예의 회사별 급부 이름(원문 급부명 그대로)", as_of, cover_src)
 
     # 검수 대기로 비교에서 뺀 첫 비교 건(3부 절차 5의 예). 암 수술비 행에 있으면 그것, 없으면 행 차례로 첫 건
-    pending = [(r, vid) for r in base["rows"] for vid, p in r[2].items() if p.get("x")]
+    pending = [(r, vid) for r in base["rows"] for vid, p in r[2].items() if p.get("x") and org_of(vid) in site]
     pending.sort(key=lambda rv: rv[0][0] != EXAMPLE_STD)
     if not pending:
         raise FactsError("기준 종형의 담보 비교에 검수 대기로 뺀 비교 건이 없다")
@@ -1112,7 +1118,7 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
         return {"benefit": ben[0], "rider": cover["rid"][ben[1]][0], "doc_kind": ben[10], "doc_page": ben[11]}
 
     def verdicts(sid: str) -> dict[str, str]:
-        return {org: terms.name(k) for k, orgs_ in base["판정기관코드"][sid].items() for org in orgs_}
+        return {org: terms.name(k) for k, orgs_ in base["판정기관코드"][sid].items() for org in orgs_ if org in site}
 
     narrow = []
     for sid in EXAMPLE_SPLIT_NARROW:
@@ -1122,7 +1128,8 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     if not (isinstance(ours_broad, dict) and ours_broad.get("c") and not ours_broad.get("i")):
         raise FactsError(f"{EXAMPLE_SPLIT_BROAD}: 우체국 칸이 관계 담보로 덮는 칸이 아니다")
     peers = {}
-    for vid, cell in zip(base["cols"][1:], by_id[EXAMPLE_SPLIT_BROAD][1][1:]):
+    for i, vid in site_cols[1:]:
+        cell = by_id[EXAMPLE_SPLIT_BROAD][1][i]
         peers[sales["종형"][vid]["기관코드"]] = dict(ben_view(cell, f"{EXAMPLE_SPLIT_BROAD} {vid} 칸"),
                                                     variant=sales["종형"][vid]["종형명"])
     out["example_split_rider"] = fact(
@@ -1137,7 +1144,8 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
         "관계는 data/seed/표준담보_관계.jsonl 의 행입니다. 화면 기준 종형(화면이 처음 여는 것)에서 센 값입니다.")
 
     # 관계가 있어 "관련 담보로 보장"으로 보이는 비교 건(관계가 없으면 그 타사에 담보가 없어 우체국 단독 보유로 보였을 것)
-    covered = [(sid, org) for sid, *_ in base["rows"] for org in base["판정기관코드"][sid].get("관계 담보로 덮음", [])]
+    covered = [(sid, org) for sid, *_ in base["rows"] for org in base["판정기관코드"][sid].get("관계 담보로 덮음", [])
+               if org in site]
     out["relation_covered_pairs"] = fact(
         {"pairs": len(covered), "coverages": len({s for s, _ in covered}),
          "names": list(dict.fromkeys(names[s]["이름"] for s, _ in covered)),

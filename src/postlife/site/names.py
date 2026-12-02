@@ -1,0 +1,88 @@
+"""화면과 문장에 적는 종형 이름(표시 종형명).
+
+공시 종형명을 그대로 적으면 같은 말이 두 번 나오고 길어서 유형 코드 말고는 구분되지 않는 회사가 있다(2026-12-02 8개사 시험 빌드).
+  현대해상 "1종(표준형(간편맞춤고지)) 2형(납입면제미적용형) 간편맞춤고지(3.2.2.5)"   → "간편맞춤고지(3.2.2.5)"
+  메리츠화재 "통합간편심사형 2형(해약환급금미지급형(납입후50%)) 1종(보험료 납입면제 미적용형) 325간편심사형" → "325간편심사형"
+규칙(short_kind): 종형명을 괄호 밖의 띄어쓰기로 나눈 낱말이 둘 이상이고, 마지막 낱말에 간편심사 유형 표기(숫자 셋 이상을 이은
+"3.2.2.5", "325", "3.10.5")와 글자 이름이 함께 있으며, 그 글자 이름이 앞 낱말의 글자와 네 글자 이상 겹치면(같은 이름의 반복)
+마지막 낱말만 쓴다. 같은 회사의 다른 종형과 이름이 겹치게 되면 줄이지 않는다(kind_name).
+줄이지 않는 경우: "7종(해약환급금 미지급형) 355·5"(마지막 낱말에 글자 이름이 없다), "간편가입형(1년)"(낱말이 하나),
+"3종 2형(간편고지형 3.5.5)"(앞 낱말과 겹치는 글자가 없다). 우체국, 한화생명, 삼성화재의 종형명은 하나도 줄지 않는다(시험).
+공시 종형명(sys_상품종형.종형명)은 바꾸지 않는다. 이 이름은 화면 자료를 만들 때만 쓴다.
+"""
+from __future__ import annotations
+
+import re
+from .model import Data
+
+CODE = re.compile(r"\d(?:[.·]?\d){2,}")       # 간편심사 유형 표기(3.2.2.5, 325, 3.10.5, 355·5)
+OVERLAP = 4                                     # 앞 낱말과 이만큼 겹치면 같은 이름의 반복으로 본다
+_OPEN, _CLOSE = "([", ")]"
+
+
+def words(name: str) -> list[str]:
+    """괄호(소괄호와 대괄호) 밖의 띄어쓰기로 나눈 낱말."""
+    out, cur, depth = [], [], 0
+    for ch in name:
+        if ch in _OPEN:
+            depth += 1
+        elif ch in _CLOSE:
+            depth = max(0, depth - 1)
+        if ch.isspace() and depth == 0:
+            if cur:
+                out.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    if cur:
+        out.append("".join(cur))
+    return out
+
+
+def _letters(word: str) -> str:
+    """낱말에서 숫자, 괄호, 문장 부호, 띄어쓰기를 뺀 글자."""
+    return re.sub(r"[\d\s.·,()\[\]%/]", "", word)
+
+
+def _overlap(a: str, b: str) -> int:
+    """두 글자열에 함께 든 가장 긴 연속 글자의 길이."""
+    best = 0
+    for i in range(len(a)):
+        for j in range(i + best + 1, len(a) + 1):
+            if a[i:j] in b:
+                best = j - i
+            else:
+                break
+    return best
+
+
+def short_kind(name: str) -> str | None:
+    """반복을 뺀 짧은 종형명(마지막 낱말). 규칙에 맞지 않으면 None."""
+    ws = words(str(name or ""))
+    if len(ws) < 2:
+        return None
+    last = ws[-1]
+    letters = _letters(last)
+    if not CODE.search(last) or len(letters) < 2:
+        return None
+    if not any(_overlap(letters, _letters(w)) >= OVERLAP for w in ws[:-1]):
+        return None
+    return last
+
+
+def kind_name(data: Data, vid: str) -> str:
+    """화면과 문장에 적는 종형 이름. 반복이 없으면 공시 종형명 그대로다. 줄인 이름이 같은 회사의 다른 종형의 이름(줄인 것이든
+    아니든)과 같으면 줄이지 않는다."""
+    v = data.variants.get(vid) or {}
+    raw = str(v.get("종형명") or vid)
+    short = short_kind(raw)
+    if short is None:
+        return raw
+    org = v.get("기관코드")
+    for other, x in data.variants.items():
+        if other == vid or x.get("기관코드") != org:
+            continue
+        name = str(x.get("종형명") or other)
+        if short in (name, short_kind(name)):
+            return raw
+    return short

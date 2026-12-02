@@ -1,6 +1,7 @@
 """화면에 올릴 회사로 사본을 거른다.
 
-시트(정본)와 사본(data/snapshot)에는 회사가 하나씩 더 들어오지만, 화면은 config.SITE_ORGS 의 회사만 싣는다.
+시트(정본)와 사본(data/snapshot)에는 회사가 하나씩 더 들어오지만, 화면은 config.SCREEN_ORGS 의 회사만 싣는다
+(발표 사실 자료가 세는 config.SITE_ORGS 와 따로 둔다).
 화면 자료를 만드는 길(site/model.py 의 load, scripts/build_site.py, scripts/export_app_data.py, proto_src/graph/build_data.py)은
 모두 사본을 읽은 직후 filter_tables 를 거친다.
 
@@ -13,7 +14,7 @@
 거르지 않는 것: 회사와 무관한 탭(hum_표준담보사전, hum_기준값, hum_표준질병군)과 sys_시장동향(지금도 적재하지 않은 회사의
 소식을 싣는다).
 
-orgs 값: None 이면 config.SITE_ORGS, "all" 이면 거르지 않음, 쉼표로 이은 글자나 기관코드의 묶음이면 그 회사들.
+orgs 값: None 이면 config.SCREEN_ORGS, "all" 이면 거르지 않음, 쉼표로 이은 글자나 기관코드의 묶음이면 그 회사들.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ COMPANY_TABS = ("sys_상품종형", "sys_특약", "sys_급부", "sys_급부질�
 def parse(value: str | Iterable[str] | None) -> tuple[str, ...] | str:
     """--orgs 값이나 load 의 orgs 인자를 풀어 기관코드 묶음이나 ALL 로. 빈 목록은 받지 않는다."""
     if value is None:
-        return tuple(config.SITE_ORGS)
+        return tuple(config.SCREEN_ORGS)
     if isinstance(value, str):
         if value.strip().lower() == ALL:
             return ALL
@@ -43,8 +44,8 @@ def parse(value: str | Iterable[str] | None) -> tuple[str, ...] | str:
 
 
 def is_default(orgs: tuple[str, ...] | str) -> bool:
-    """config.SITE_ORGS 와 같은 묶음인지(순서는 보지 않는다). 커밋되는 화면 자료는 기본 묶음으로만 만든다."""
-    return orgs != ALL and set(orgs) == set(config.SITE_ORGS)
+    """config.SCREEN_ORGS 와 같은 묶음인지(순서는 보지 않는다). 커밋되는 화면 자료는 기본 묶음으로만 만든다."""
+    return orgs != ALL and set(orgs) == set(config.SCREEN_ORGS)
 
 
 def describe(orgs: tuple[str, ...] | str) -> str:
@@ -54,7 +55,7 @@ def describe(orgs: tuple[str, ...] | str) -> str:
 def add_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--orgs", default=None,
                         help="화면에 올릴 회사의 기관코드(쉼표로 잇는다. all 은 사본의 모든 회사). "
-                             f"주지 않으면 config.SITE_ORGS({','.join(config.SITE_ORGS)})")
+                             f"주지 않으면 config.SCREEN_ORGS({','.join(config.SCREEN_ORGS)})")
 
 
 def _prefix(row_id: Any) -> str:

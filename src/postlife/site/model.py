@@ -4,7 +4,7 @@
 - 급부의 표준담보: hum_담보매핑의 확정표준담보ID (검토상태가 자동확정·승인·수정인 행만)
 - 검토 대기 표시: sys_작업로그에서 작업단계가 "사람검토이관"인 행의 대상행ID
 - 나이·성별 조건 구간과 그 구간의 가입 한도
-load는 화면에 올릴 회사(config.SITE_ORGS)의 행만 남긴다(site/orgs.py). Data를 직접 만들면 거르지 않는다.
+load는 화면에 올릴 회사(config.SCREEN_ORGS)의 행만 남긴다(site/orgs.py). Data를 직접 만들면 거르지 않는다.
 """
 from __future__ import annotations
 
@@ -374,7 +374,7 @@ def link_ceiling(rule: dict, base_amount: float | None) -> float | None:
 
 
 def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None) -> Data:
-    """사본을 읽어 화면에 올릴 회사의 행만 남긴다(site/orgs.py). orgs 를 주지 않으면 config.SITE_ORGS, "all" 이면 모든 회사."""
+    """사본을 읽어 화면에 올릴 회사의 행만 남긴다(site/orgs.py). orgs 를 주지 않으면 config.SCREEN_ORGS, "all" 이면 모든 회사."""
     snapshot_dir = Path(snapshot_dir)
     meta_path = snapshot_dir / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}

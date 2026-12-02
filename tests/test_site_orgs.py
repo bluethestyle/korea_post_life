@@ -101,14 +101,28 @@ def orgs_in(out, tab, key):
 
 
 def test_parse():
-    assert O.parse(None) == tuple(config.SITE_ORGS) == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
+    # 기본은 화면용 목록(config.SCREEN_ORGS)이다. 우체국이 처음이다
+    assert O.parse(None) == tuple(config.SCREEN_ORGS) and config.SCREEN_ORGS[0] == "EPOST"
     assert O.parse("all") == O.parse(" ALL ") == O.ALL
     assert O.parse("epost, meritz,EPOST") == ("EPOST", "MERITZ")
     assert O.parse(["EPOST", "MERITZ"]) == ("EPOST", "MERITZ")
     with pytest.raises(ValueError):
         O.parse(" , ")
-    assert O.is_default(("SAMSUNGFIRE", "EPOST", "HANWHALIFE")) and not O.is_default(O.ALL)
-    assert not O.is_default(("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ"))
+    assert O.is_default(tuple(reversed(config.SCREEN_ORGS))) and not O.is_default(O.ALL)
+    assert not O.is_default((*config.SCREEN_ORGS, "ZZZLIFE"))
+
+
+def test_fact_orgs_stay_three_whatever_the_screen_shows():
+    """발표 사실 자료가 세는 회사(config.SITE_ORGS)는 덱 수치를 고정한 세 회사 그대로다(2026-11-26 사용자 결정). 화면용 목록을
+    넓혀도 화면 자료의 기본 회사만 바뀌고 사실 자료의 회사는 바뀌지 않는다."""
+    assert config.SITE_ORGS == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
+    assert set(config.SITE_ORGS) <= set(config.SCREEN_ORGS)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(config, "SCREEN_ORGS", (*config.SITE_ORGS, "MERITZ", "HYUNDAI"))
+        assert O.parse(None) == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "HYUNDAI")
+        assert config.SITE_ORGS == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
+        assert O.is_default(("HYUNDAI", "EPOST", "MERITZ", "HANWHALIFE", "SAMSUNGFIRE"))
+        assert not O.is_default(config.SITE_ORGS)
 
 
 def test_rows_of_orgs_outside_the_list_are_dropped():
@@ -165,7 +179,7 @@ def test_load_filters_by_default_and_fixes_row_counts(tmp_path):
     snap = tmp_path / "snapshot"
     write_snapshot(tables(), snap, datetime(2026, 11, 23, 10, tzinfo=KST))
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(config, "SITE_ORGS", ("EPOST",))
+        mp.setattr(config, "SCREEN_ORGS", ("EPOST",))
         data = load(snap)
     assert {v["기관코드"] for v in data.variants.values()} == {"EPOST"}
     assert data.meta["row_counts"]["sys_급부"] == 2 and data.meta["row_counts"]["sys_작업로그"] == 3
@@ -174,14 +188,14 @@ def test_load_filters_by_default_and_fixes_row_counts(tmp_path):
     assert {v["기관코드"] for v in every.variants.values()} == {"EPOST", "MERITZ"}
     assert every.meta == json.loads((snap / "meta.json").read_text(encoding="utf-8"))
     assert set(load(snap, "MERITZ").variants) == {"MERITZ_M1_aaaaaa"}
-    # 기본 목록(세 회사)이면 MERITZ 는 빠지고 EPOST 는 남는다
-    assert {v["기관코드"] for v in load(snap).variants.values()} == {"EPOST"}
+    # 기본 목록(config.SCREEN_ORGS)에 없는 회사는 빠지고 EPOST 는 남는다
+    assert {v["기관코드"] for v in load(snap).variants.values()} == {"EPOST", "MERITZ"} & set(config.SCREEN_ORGS)
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
 def test_real_snapshot_carries_only_site_orgs_by_default():
     data = load(SNAPSHOT)
-    assert {v["기관코드"] for v in data.variants.values()} <= set(config.SITE_ORGS)
+    assert {v["기관코드"] for v in data.variants.values()} <= set(config.SCREEN_ORGS)
     assert all(data.riders[b["특약ID"]]["종형ID"] in data.variants for b in data.benefits.values())
 
 

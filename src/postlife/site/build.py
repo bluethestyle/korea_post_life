@@ -126,7 +126,7 @@ def build_site(snapshot_dir: Path, out_path: Path, previous_dir: Path | None = N
                commentary_path: Path | None = None, orgs: str | Iterable[str] | None = None) -> dict[str, Any]:
     """previous_dir를 주면 지난주 사본과 견줘 화면 1에 대표 조건의 우열 변화를 싣는다. 해설 글에서 버린 글은 warnings에 남긴다.
 
-    orgs는 화면에 올릴 회사다(site/orgs.py). 주지 않으면 config.SITE_ORGS이고, 지난주 사본도 같은 회사로 거른다."""
+    orgs는 화면에 올릴 회사다(site/orgs.py). 주지 않으면 config.SCREEN_ORGS이고, 지난주 사본도 같은 회사로 거른다."""
     data = load(snapshot_dir, orgs)
     previous = None
     if previous_dir is not None:

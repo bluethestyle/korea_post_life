@@ -100,6 +100,7 @@ from .. import ids
 from . import compare as C
 from . import eligibility
 from . import insights as I
+from . import names as N
 from . import revision as RV
 from . import screen as SC
 from . import terms
@@ -212,6 +213,48 @@ NOTES = (
      "글": "일반심사 종형은 이력과 관계없이 인수심사로 결정합니다.",
      "출처": _RULE_SOURCE},
 )
+SIMPLE_RULE_KEY = "간편청약제한"
+# 간편 청약 제한 규정(직전 3개월 이내 같은 회사의 일반심사 가입이나 청약이 있으면 간편 청약을 거절하거나 가입할 수 없다)을
+# 사업방법서의 간편심사 운영 규정에서 확인한 회사와 그 문서. 쪽은 PDF 쪽이다.
+# - 우체국 9~10쪽, 한화생명 8~9쪽, 삼성화재 97~98쪽(2026-11-20)
+# - 현대해상 59쪽(직전 3개월 안의 일반심사 가입이면 유병력자 여부를 추가로 심사하고 확인할 수 없으면 청약 거절),
+#   메리츠화재 52쪽(같은 규정), KB라이프생명 12쪽(일반심사 가입 뒤 3개월 안에는 간편심사에 가입할 수 없음)(2026-12-02)
+# 확인하지 못한 회사: 교보생명(교보간편마이플랜건강보험Ⅱ 14쪽은 일반심사 가입 뒤 6개월 안의 간편 가입 희망자에게 일반심사를
+# 안내하는 규정), 삼성생명(삼성The라이트간편건강보험 34쪽, 삼성New플러스원건강보험 39쪽은 일반고지형 청약을 안내하는 규정).
+# 같은 규정이 아니어서 넣지 않았다(2026-12-02)
+SIMPLE_RULE_SOURCES = {
+    "EPOST": "무배당 우체국간편한건강보험(20년갱신형) 2606 사업방법서",
+    "HANWHALIFE": "한화생명 시그니처 H통합보험 무배당 사업방법서",
+    "SAMSUNGFIRE": "무배당 삼성화재 간편보험 새로고침(2607.5)(자동갱신형) 사업방법서",
+    "MERITZ": "무배당 메리츠 통합간편건강보험(세만기형)2610(통합간편심사형) 사업방법서",
+    "KBLIFE": "KB 딱좋은 요즘 건강보험 무배당 사업방법서",
+    "HYUNDAI": "무배당 현대해상 내삶엔(3N)맞춤간편건강보험(세만기형)(Hi2607) 사업방법서",
+}
+SIMPLE_RULE_TAIL = "의 간편고지 운영 규정"
+SIMPLE_RULE_SCOPE = "사업방법서에서 이 규정을 확인한 회사는 {확인회사}이고, {미확인회사}의 사업방법서에서는 같은 규정을 확인하지 못했습니다."
+
+
+def notes(data: Data) -> list[dict[str, Any]]:
+    """지도와 관문 탭에 붙이는 주석(NOTES). 간편 청약 제한 주석의 출처는 화면에 올린 회사 가운데 규정을 확인한 회사의 사업방법서
+    (SIMPLE_RULE_SOURCES, 화면의 회사 차례)이고, 규정을 확인하지 못한 회사가 화면에 있으면 확인한 회사와 확인하지 못한 회사를
+    글 끝에 밝힌다(SIMPLE_RULE_SCOPE). 화면의 회사가 모두 확인한 회사면 글은 NOTES 그대로다."""
+    from .lineup import company_codes
+    codes = company_codes(data)
+    known = [c for c in codes if c in SIMPLE_RULE_SOURCES]
+    unknown = [c for c in codes if c not in SIMPLE_RULE_SOURCES]
+    out = []
+    for x in NOTES:
+        if x["열쇠"] == SIMPLE_RULE_KEY and known:
+            x = dict(x, 출처=", ".join(SIMPLE_RULE_SOURCES[c] for c in known) + SIMPLE_RULE_TAIL)
+            if unknown:
+                x["글"] = x["글"] + " " + render_scope(data, known, unknown)
+        out.append(x)
+    return out
+
+
+def render_scope(data: Data, known: list[str], unknown: list[str]) -> str:
+    return SIMPLE_RULE_SCOPE.format(확인회사=", ".join(data.org_name(c) for c in known),
+                                    미확인회사=and_join(data.org_name(c) for c in unknown))
 
 # 단정 주의 목록의 종류(용어 대조표 80, 85)
 CAUTION_OTHER, CAUTION_PAY = "조건이 다른 특약 동시 판매", "지급 형태 상이"
@@ -607,7 +650,8 @@ def _org_name(data: Data, vid: str) -> str:
 
 
 def _kind_name(data: Data, vid: str) -> str:
-    return str(data.variants[vid].get("종형명") or vid)
+    """화면과 문장에 적는 종형 이름(names.kind_name: 공시 종형명에서 같은 이름의 반복을 뺀 것)."""
+    return N.kind_name(data, vid)
 
 
 def _peer_name(data: Data, vid: str) -> str:
@@ -636,7 +680,7 @@ def _kind_rest(product: str, kind: str, least: int = 4) -> str:
 def full_name(data: Data, vid: str) -> str:
     """회사, 공시상품명, 종형명. 공시상품명에 회사명이나 종형명이 이미 들어 있으면 한 번만 적는다. 회사명은 줄이지 않는다."""
     v = data.variants[vid]
-    org, product, kind = _org_name(data, vid), str(v.get("공시상품명") or ""), str(v.get("종형명") or "")
+    org, product, kind = _org_name(data, vid), str(v.get("공시상품명") or ""), _kind_name(data, vid)
     head = product if org in product else f"{org} {product}"
     rest = _kind_rest(product, kind)
     return head + (f" {rest}" if rest else "")
@@ -1159,17 +1203,26 @@ def compared_orgs(data: Data, vids: Iterable[str]) -> list[str]:
     return sorted({_org(data, v) for v in vids} - {HOME_ORG, None})
 
 
-NOTICE_UNKNOWN = "모름"
+# 고지 유형 열쇠를 정하지 못한 종형의 열쇠. 화면에 그대로 보이므로 용어 대조표의 말(91번, 모름 → 미확인)로 적는다
+NOTICE_UNKNOWN = "미확인"
+# 간편고지약칭이 네 자리인 간편심사 유형(현대해상 간편맞춤고지의 "3.2.5.5": 최근 소견 개월, 입원 년수, 수술 년수, 중대질병 년수).
+# 입원과 수술의 기간이 달라 종형 표의 고지입원수술년수가 비거나 한 값으로 줄어 있다
+FOUR_PART = re.compile(r"\d+(?:\.\d+){3}")
 
 
 def notice_key(data: Data, vid: str) -> str:
     """종형의 고지 유형 열쇠. 일반심사 종형은 "일반심사", 간편심사 종형은 종형 표의 고지 열(고지최근소견개월,
     고지입원수술년수, 고지중대질병년수)을 가운뎃점으로 이은 "3·2·5" 꼴(입원과 수술의 기간 질문이 없는 종형은 그 열이 0이라
-    가운데가 0)이다. 심사유형을 모르거나 세 열 가운데 빈 값이 있으면 "모름"이다. 같은 열쇠의 종형을 화면이 한 묶음으로 그린다."""
+    가운데가 0)이다. 간편고지약칭이 네 자리("3.2.5.5")인 간편심사 종형은 그 표기를 가운뎃점으로 이은 "3·2·5·5"가 한 유형이다
+    (시트 값은 그대로 두고 열쇠만 이렇게 만든다. 관문 판정은 종형 표의 고지 열을 그대로 쓴다). 심사유형을 모르거나 세 열 가운데
+    빈 값이 있으면 "미확인"이다. 같은 열쇠의 종형을 화면이 한 묶음으로 그린다."""
     v = data.variants[vid]
     kind = v.get("심사유형")
     if kind == GENERAL:
         return GENERAL
+    short = str(v.get("간편고지약칭") or "").strip()
+    if kind == SIMPLE and FOUR_PART.fullmatch(short):
+        return "·".join(short.split("."))
     vals = [v.get("고지최근소견개월"), v.get("고지입원수술년수"), v.get("고지중대질병년수")]
     if kind != SIMPLE or any(_blank(x) for x in vals):
         return NOTICE_UNKNOWN
@@ -1234,7 +1287,8 @@ def notice_groups(data: Data, base: str, peers: list[str]) -> list[dict[str, Any
     """기준 종형별 고지 유형 집계(고지유형별). 관문 나무가 그리는 종형(gate_targets, 관문전용 포함)을 고지 유형 열쇠(notice_key)로
     묶어, 열쇠마다 상대 회사 수(상대수)와 그 기관코드(상대코드), 상대 종형 수(종형수), 우리 종형 수(우리종형수), 이 기준 종형의
     맞붙는 종형 가운데 그 열쇠인 수(맞붙는종형수)를 센다. 기준은 기준 종형의 열쇠와 같은 묶음이다. 차례는 간편 열쇠(소견 개월,
-    입원수술 년수, 중대질병 년수의 작은 순), 일반심사, 모름이다. 열쇠 안에서 갈리는 속성은 notice_attributes다."""
+    입원수술 년수, 중대질병 년수의 작은 순. 네 자리 열쇠는 같은 앞자리의 세 자리 열쇠 뒤), 일반심사, 미확인이다. 열쇠 안에서 갈리는
+    속성은 notice_attributes다."""
     groups: dict[str, dict[str, Any]] = {}
 
     def group(k: str) -> dict[str, Any]:
@@ -2747,14 +2801,28 @@ def spread(values: list[float]) -> dict[str, float] | None:
     return {"최소": min(values), "중앙": int(mid) if float(mid).is_integer() else mid, "최대": max(values)}
 
 
-def _gate_only_cells(data: Data, seg: dict[str, Any]) -> tuple[int, list[str], bool]:
-    """(열린 상대 종형이 관문전용뿐인 칸의 수, 그 종형 이름, 그 종형이 모두 우리 간편 종형에 없는 기간 질문인지)."""
+def _gate_only_cells(data: Data, seg: dict[str, Any]) -> tuple[int, list[tuple[str, str]], bool]:
+    """(열린 상대 종형이 관문전용뿐인 칸의 수, 그 종형의 (종형ID, 이름), 그 종형이 모두 우리 간편 종형에 없는 기간 질문인지)."""
     cells = [x for line in seg["칸"] for x in line if x.get("관문만수집")]
     found = list(dict.fromkeys((y["종형ID"], y["이름"]) for x in cells for y in x["관문만수집"]))
     ours = {_period(data.variants[v]) for v in gate_targets(data, seg["갱신유형"])
             if _org(data, v) == HOME_ORG and _is_simple(data, v)}
     unique = all(_period(data.variants[v]) not in ours for v, _ in found)
-    return len(cells), [name for _, name in found], unique
+    return len(cells), found, unique
+
+
+def kinds_by_org(data: Data, vids: list[str]) -> str:
+    """타사 종형 목록을 문장에 적는 말. MANY 개보다 적으면 이름을 잇고(and_join, 지금까지와 같다), 많으면 이름 대신 회사마다의
+    종형 수와 전체 수를 적는다("한화생명 1개, 현대해상 6개, 교보생명 3개, 모두 10개"). 회사 차례는 화면의 회사 차례다."""
+    if len(vids) < MANY:
+        return and_join(_peer_name(data, v) for v in vids)
+    from .lineup import company_codes
+    rank = {c: i for i, c in enumerate(company_codes(data))}
+    per: dict[str, int] = {}
+    for v in vids:
+        per[_org(data, v)] = per.get(_org(data, v), 0) + 1
+    orgs = sorted(per, key=lambda o: (rank.get(o, len(rank)), str(o)))
+    return ", ".join([f"{data.org_name(o)} {per[o]}{UNIT_KIND}" for o in orgs] + [f"모두 {len(vids)}{UNIT_KIND}"])
 
 
 def _line_landscape(data: Data, seg: dict[str, Any]) -> dict[str, Any]:
@@ -2770,7 +2838,8 @@ def _line_landscape(data: Data, seg: dict[str, Any]) -> dict[str, Any]:
     closed = sum(1 for x in cells if x["라벨"] == LABELS[ONLY_CLOSED] and x["보조"] == GENERAL_NOTE)
     places = cells_of(seg, LABELS[ONLY_OPEN])
     summary = ", ".join(places[:2]) + (f" 외 {len(places) - 2}개 구간" if len(places) > 2 else "")
-    gate_cells, gate_names, unique = _gate_only_cells(data, seg)
+    gate_cells, gate_found, unique = _gate_only_cells(data, seg)
+    gate_names = [name for _, name in gate_found]
     no_age_codes = no_age_orgs(data, seg["갱신유형"])
     no_age = [data.org_name(o) for o in no_age_codes]
     values = {"전체칸수": len(cells), "우리간편만열림칸수": only, "우리간편만열림요약": summary, "함께열림칸수": both,
@@ -2807,7 +2876,7 @@ def _line_landscape(data: Data, seg: dict[str, Any]) -> dict[str, Any]:
         values.update({"전용만칸수": len(limited), "전용상품": f"{and_join(heads)}({label})"})
         tails.append("가_전용만")
     if tails:              # 관문만 열린 칸, 나이 자료가 없는 상대, 일부 나이만 열린 상대는 둘째 문장 하나로 잇는다
-        text += " " + _connect([render(t, {**values, "관문만종형": and_join(gate_names, UNIT_KIND),
+        text += " " + _connect([render(t, {**values, "관문만종형": kinds_by_org(data, [v for v, _ in gate_found]),
                                            "나이자료없음회사": and_join(no_age, UNIT_ORG)})
                                 for t in tails])
     return _brief_line("가", SCOPE_ALL, values, text, TAB_MARKET, used + tails, 구역=AREA_SEGMENT)
@@ -3112,7 +3181,7 @@ def _export_point(data: Data, x: dict[str, Any], texts: _Texts) -> dict[str, Any
 
 def _variant_info(data: Data, vid: str) -> dict[str, Any]:
     v = data.variants[vid]
-    return {"회사": _org_name(data, vid), "기관코드": _org(data, vid), "종형명": v.get("종형명"), "이름": _peer_name(data, vid),
+    return {"회사": _org_name(data, vid), "기관코드": _org(data, vid), "종형명": _kind_name(data, vid), "이름": _peer_name(data, vid),
             "전체이름": full_name(data, vid), "심사": v.get("심사유형"), "간편고지약칭": v.get("간편고지약칭"),
             "갱신": v.get("갱신유형"), "환급": v.get("환급유형"), "적용시작일": v.get("적용시작일"),
             "판매종료일": v.get("판매종료일"), "비교역할": v.get("비교역할구분")}
@@ -3162,7 +3231,8 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
     - 포인트의 관문만수집은 관문전용 종형을 적은 관문 포인트(G2, G3)에만 참으로 싣는다. 짝과 견준 G3에는 차이항목(SCOPE_ITEMS
       가운데 다른 것)을 싣는다.
     - 시장 소식의 요약은 보도를 옮긴 인용이다(news_summary의 인용, 출처표시, 주의표현, 인용안내).
-    - "주석"은 지도와 관문 탭에 늘 붙이는 고정 주석(NOTES)이다. 항목마다 열쇠, 탭, 글, 출처다.
+    - "주석"은 지도와 관문 탭에 늘 붙이는 주석(notes: NOTES 에서 간편 청약 제한의 출처를 화면의 회사로 맞춘 것)이다. 항목마다
+      열쇠, 탭, 글, 출처다.
     - "표시명"은 화면 코드가 키로 쓰는 값(가입 가능 상태, 지도 라벨, 판정, 분류, 탭 따위)마다 화면에 보일 이름이다(terms.display_names.
       값 → 이름의 평면 맵). 값은 바꾸지 않고 화면이 글자를 낼 때만 이 표를 거친다(용어 대조표 적용 계획 1-1).
     """
@@ -3188,6 +3258,7 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         s = pts["범위"]
         by_base[base] = {
             "맞붙는종형": peers,
+            "요약지타사": summary_peers(data, base, peers),
             "범위": {"상대": [{"종형ID": r["종형ID"], "머리말": texts.add(r["머리말"]), "구조다름": r["구조다름"]} for r in s["상대"]],
                    "회사수": s["회사수"], "머리말": texts.add(s["머리말"]), "비교쌍": s["비교쌍"], "뺀비교쌍": s["뺀비교쌍"],
                    "뺀시사점": s["뺀시사점"], "문장": s["문장"], "업권별": s["업권별"]},
@@ -3232,7 +3303,7 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         # 지도 칸의 관문흐름이 번호로 가리키는 마디의 이름과 차례, 아무도 멈추지 않는 전제 마디, 멈춘 값
         "관문마디": {"차례": list(GATE_STEPS), "전제": list(PREMISE_STEPS), "멈춘값": [STOP_HIT, STOP_UNKNOWN, STOP_REVIEW]},
         "고지유형속성": notice_attributes(data),
-        "주석": [dict(x, 탭=list(x["탭"])) for x in NOTES],
+        "주석": [dict(x, 탭=list(x["탭"])) for x in notes(data)],
         "한도표": limit_steps(data),
         "개정변동": rev,
         "시장소식": news,
@@ -3240,6 +3311,31 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         "글": texts.items,
         "표시명": terms.display_names(),
     }
+
+
+# 비교 요약지(A4 한 장)에 기본으로 담는 타사 수. 8개사 화면에서 모든 타사를 담으면 한 장을 넘어(약 1.1장, 2026-12-02 시험 빌드)
+# 요약지에는 화면에서 선택한 타사만 담고, 처음 선택은 이 규칙으로 정한다(2026-12-02 사용자 결정)
+SUMMARY_PEERS_MAX, SUMMARY_PEERS_MIN = 3, 2
+
+
+def summary_peers(data: Data, base: str, peers: list[str]) -> list[str]:
+    """비교 요약지에 기본으로 담을 타사의 기관코드(기준별의 요약지타사). 맞붙는 종형(peers. 정밀 비교 자료가 있는 종형에서 회사마다
+    하나)이 기준 종형과 같은 간편심사 유형(compare._uw_key: 간편고지약칭의 숫자가 같은 간편심사, 일반심사끼리)인 회사를 화면의
+    회사 차례로 앞에서 SUMMARY_PEERS_MAX 곳까지 고른다. 그런 회사가 SUMMARY_PEERS_MIN 곳보다 적으면 나머지 맞붙는 종형의 회사를
+    화면 차례로 더해 SUMMARY_PEERS_MIN 곳까지 채운다(맞붙는 종형이 그보다 적으면 있는 만큼)."""
+    from .lineup import company_codes
+    rank = {c: i for i, c in enumerate(company_codes(data))}
+    mine = C._uw_key(data.variants[base], True)
+    ordered = sorted(peers, key=lambda v: (rank.get(_org(data, v), len(rank)), peers.index(v)))
+    same = [v for v in ordered if C._uw_key(data.variants[v], True) == mine]
+    picked = same[:SUMMARY_PEERS_MAX]
+    for v in ordered:
+        if len(picked) >= SUMMARY_PEERS_MIN:
+            break
+        if v not in picked:
+            picked.append(v)
+    picked = sorted(picked, key=ordered.index)
+    return list(dict.fromkeys(_org(data, v) for v in picked))
 
 
 def _base_extra(data: Data, ctx: _Ctx, b: str) -> dict[str, Any]:
