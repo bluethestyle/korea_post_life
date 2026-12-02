@@ -1,0 +1,551 @@
+"""대표 급부를 고르는 순서(site/rep.py, compare.pick_rep), 종별 수술비의 최고 종 금액, 금액 비교에서 빼는 담보.
+
+순서와 시험 예는 표준담보 사전 확장안 6차 12.2절(local/backfill/dictionary_1202/확장안_v6.md, tools_v6/rep_test_v6.py)이다.
+시험 예는 6차 행선지(이동 후보를 반영한 매핑)의 행이라 지금 스냅샷에는 그대로 없어서, 급부명, 특약명, 금액만 옮긴 작은 후보로 본다.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from postlife import std_notes
+from postlife.site import amount_basis as AB
+from postlife.site import compare as C
+from postlife.site import insights as I
+from postlife.site import orgs as site_orgs
+from postlife.site import rep as REP
+from postlife.site import same_benefit as SB
+from postlife.site.model import Data, load
+from test_site_same_benefit import AGE50, Book, P, V
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def std(sid, name, kind):
+    return {"표준담보ID": sid, "표준담보명": name, "급부유형": kind, "보장대분류": "공통보장", "보장중분류": "x"}
+
+
+def cand(i, name, rider="특약", pay=None, base=None, val=None, role="주급부", limit=None, tid="T", ratio=False, wait=0):
+    return {"i": i, "name": name, "rider": rider, "pay": pay, "base": base, "val": val, "role": role, "limit": limit,
+            "tid": tid, "ratio": ratio, "wait": wait, "red": []}
+
+
+# ---------- 6차 시험 예(rep_test_v6.py 의 여섯) ----------
+def test_holiday_row_is_not_the_representative():
+    """5차: 안전벨트 교통재해 사망은 평일 행(휴일은 범위 한정)."""
+    s = std("STD_DT_INJURY_TRAFFIC", "교통재해 사망보험금", "사망")
+    c = [cand(0, "휴일교통재해사망보험금", "주계약", 20000, 1000, 20000.0), cand(1, "평일교통재해사망보험금", "주계약", 10000, 1000, 10000.0)]
+    assert C.pick_rep(c, s) == 1
+
+
+def test_tertiary_hospital_row_is_not_the_representative():
+    """5차: 뇌혈관질환 통원일당은 상급종합병원이 아닌 통원 행."""
+    s = std("STD_BR_OUT", "뇌혈관질환 통원일당", "통원")
+    c = [cand(0, "상급종합병원뇌혈관질환통원보험금(뇌혈관질환·상급종합병원)", "무배당 뇌질환클리닉특약N(비갱신형) 2609", 10, 1000, 10.0),
+         cand(1, "뇌혈관질환통원보험금(뇌혈관질환)", "무배당 뇌질환클리닉특약N(비갱신형) 2609", 1, 1000, 1.0)]
+    assert C.pick_rep(c, s) == 1
+    assert REP.choose(c, s).flags == ()
+
+
+def test_disease_row_first_when_amounts_differ_by_cause():
+    """5차: 삼성생명 에크모는 질병 행(재해 2000, 질병 1000)."""
+    s = std("STD_CM_TX_ECMO", "에크모 치료비", "치료")
+    c = [cand(0, "재해통합치료비 보험금[재해 통합치료(주요치료)] 급여 부분체외순환치료 (보험연도 기준 각 연간1회한)",
+              "재해통합치료비(1-5종수술보장형)특약U(Light)(갱신형,무배당)", 2000, 1000, 2000.0),
+         cand(1, "질병통합치료비 보험금[질병 통합치료(주요치료)] 급여 부분체외순환치료",
+              "질병통합치료비(1-5종수술보장형)특약U(Light)(갱신형,무배당)", 1000, 1000, 1000.0)]
+    choice = REP.choose(c, s)
+    assert choice.index == 1 and choice.by_cause
+
+
+def test_disease_first_rule_applies_even_when_amounts_are_equal():
+    """대표규칙 질병우선(정의 시드의 처치 담보): 금액이 같아도 질병 행이 대표다."""
+    s = std("STD_CM_TX_ECMO", "에크모 치료비", "치료")
+    assert REP.rule_of(s) == REP.RULE_DISEASE
+    c = [cand(0, "재해 부분체외순환치료", "재해통합치료비특약", 1000, 1000, 1000.0),
+         cand(1, "질병 부분체외순환치료", "질병통합치료비특약", 1000, 1000, 1000.0)]
+    assert C.pick_rep(c, s) == 1
+    # 기본 규칙 담보에서는 금액이 같으면 순서 2를 쓰지 않는다(이름 순서로 재해 행)
+    assert C.pick_rep(c, std("STD_X", "어떤 치료비", "치료")) == 0
+
+
+def test_late_start_day_is_a_limit():
+    """6차(중간-2): 메리츠화재 질병 입원일당은 181일 이상 행이 아닌 1일 이상 행."""
+    s = std("STD_CM_HOSP_DISEASE", "질병 입원일당", "입원")
+    c = [cand(0, "질병입원일당(181일이상)(요양,정신,한방병원제외)(통합간편가입)",
+              "질병입원일당(181일이상)(요양,정신,한방병원제외)(통합간편가입)", 100, 100, 100.0),
+         cand(1, "질병입원일당(1일이상)(통합간편가입)", "질병입원일당(1일이상)(통합간편가입)", 100, 100, 100.0)]
+    assert C.pick_rep(c, s) == 1
+    assert REP.flags(c[0]["name"], c[0]["rider"], None, s)[0] == ["지급 시작일"]
+
+
+def test_disease_group_name_is_not_severity():
+    """6차(중간-2): 교보생명 4대중증생활습관병 특약 행을 정도 한정으로 보지 않는다."""
+    s = std("STD_CV_SURG_STENT", "뇌·심장질환 스텐트삽입술·풍선혈관성형술 수술비", "수술")
+    c = [cand(0, "관상동맥 스텐트삽입수술 보험금(급여)", "무배당 특정스텐트삽입수술특약(갱신형)", 100, 1000, 100.0),
+         cand(1, "관상동맥성형 수술보험금", "무배당 4대중증생활습관병심장수술특약(갱신형)", 200, 1000, 200.0)]
+    assert C.pick_rep(c, s) == 1
+    assert REP.flags(c[1]["name"], c[1]["rider"], None, s) == ([], 0, 0.0)
+
+
+def test_rider_hospital_name_does_not_limit_death_benefit():
+    """6차(중간-2): 삼성생명 종합병원이상 특약의 재해사망은 병원 등급 한정이 아니다(사망 급부에는 특약명의 병원 표기를 적용하지 않음)."""
+    s = std("STD_DT_INJURY", "상해사망보험금", "사망")
+    c = [cand(0, "재해사망보험금", "주계약", 1000, 1000, 1000.0),
+         cand(1, "재해사망보험금", "전액본인부담(비급여포함)암통합보장(연간복합치료최대3회,종합병원이상)", 6000, 6000, 6000.0)]
+    assert C.pick_rep(c, s) == 1
+    assert REP.flags(c[1]["name"], c[1]["rider"], None, s)[0] == []
+
+
+# ---------- 6차 검토 낮음 지적의 수정 ----------
+def test_treatment_name_with_severe_is_not_severity():
+    """낮음-1: 현대해상 '특정중증치료(4종, 급여)'의 '중증'은 치료 이름이다."""
+    s = std("STD_CV_TX_MAJOR", "뇌·심장질환 주요치료비", "치료")
+    assert REP.flags("특정중증치료(4종, 급여)", "심뇌혈관질환주요치료비", None, s)[2] == 0.0
+    assert REP.flags("특정중증치료(4종, 급여)", "심뇌혈관질환주요치료비", None, s)[1] == 0
+    # 담보 이름에 '중증'이 있으면 모든 행이 같은 조건이라 보지 않는다
+    assert REP.flags("중증치매진단비", "치매보장특약", None, std("STD_DM_DX_SEVERE", "중증치매 진단비", "진단"))[1] == 0
+    assert REP.flags("당뇨병진단(중증)", "당뇨특약", None, std("STD_SD_DX_DIABETES", "당뇨병 진단비", "진단"))[1] == 2
+
+
+def test_hospital_in_surgery_form_name_limits_surgery_only():
+    """낮음-2: '상급종합병원수술보장형' 특약의 수술 급부는 병원 등급 한정, 같은 특약의 검사 급부는 아니다."""
+    rider = "질병통합치료비(상급종합병원수술보장형)특약U(Light)(갱신형,무배당)"
+    assert "병원 등급" in REP.flags("질병통합치료비 보험금", rider, None, std("STD_CM_SURG_DISEASE", "질병 수술비", "수술"))[0]
+    assert REP.flags("급여 골밀도 검사", rider, None, std("STD_CM_EXAM_BMD", "골밀도 검사비", "검사"))[0] == []
+
+
+def test_small_cancer_scope_names():
+    """낮음-3: 제자리암, 경계성종양, 대장점막내암만 주는 행도 범위 한정이다(일반 암 담보에서)."""
+    s = std("STD_CA_OUT", "암 통원일당", "통원")
+    assert "범위" in REP.flags("제자리암, 경계성종양, 대장점막내암 직접치료통원", "암직접치료통원특약", None, s)[0]
+    assert "범위" not in REP.flags("암직접치료통원(기타피부암, 대장점막내암 제외)", "암통원특약", None, s)[0]
+    # 담보 자체가 소액암 범위이면 보지 않는다
+    assert REP.flags("갑상선암 수술", "암수술특약", None, std("STD_CA_SURG_SMALL", "소액암·유사암 수술비", "수술"))[0] == []
+
+
+def test_top_grade_row_even_when_amounts_are_equal():
+    """낮음-4: KB라이프 1~5종수술(분리형)처럼 다섯 종 행의 금액이 같아도 최고 종 행이 대표다."""
+    s = std("STD_CM_SURG_GRADE", "종별 수술비(최고 종 기준)", "수술")
+    c = [cand(i, f"1~5종수술(분리형)특약({i + 1}종)", "1~5종수술(분리형)특약", 100, 100, 1000.0, ratio=True) for i in range(5)]
+    choice = REP.choose(c, s)
+    assert choice.index == 4 and choice.grade == REP.GRADED and choice.factor == 1.0
+    # 금액이 없어도(차등지급) 최고 종 행이 대표이고, 그 칸은 최고 종 금액을 알 수 없다
+    d = [cand(i, f"질병수술Ⅳ(1-5종)(수술회당지급)({i + 1}종)", "질병수술Ⅳ(1-5종)(수술회당지급)") for i in range(5)]
+    choice = REP.choose(d, s)
+    assert choice.index == 4 and choice.grade == REP.TOP_UNKNOWN
+
+
+def test_grade_number_does_not_beat_a_bigger_fixed_amount():
+    """종 숫자는 같은 종별 묶음 안에서만 본다. 금액을 모를 때 정액 행보다 종별 행을 앞세우지 않는다(기준지급금액으로 견준다)."""
+    s = std("STD_CM_SURG_SPINE", "척추질환 수술비", "수술")
+    c = [cand(0, "척추질환관혈수술자금(척추질환·관혈수술)", "근골격계다빈도수술보장특약", 500, 500),
+         cand(1, "척추질환수술자금(1종)", "척추질환(1-5종)수술특약", 2, 10),
+         cand(2, "척추질환수술자금(3~5종)", "척추질환(1-5종)수술특약", 10, 10)]
+    choice = REP.choose(c, s)
+    assert choice.index == 0 and choice.grade is None
+    # 묶음 안에서는 '(3~5종)' 행이 최고 종이다(1종 행과 같은 묶음)
+    assert REP.grade_of(c[1]["name"], "T").family == REP.grade_of(c[2]["name"], "T").family
+
+
+# ---------- 검증 지적의 수정과 더한 규칙(2026-12-02) ----------
+def test_mixed_rate_and_amount_rows_compare_by_rate():
+    """비율 행과 금액 행이 섞인 칸은 금액 행도 지급률(기준지급금액 ÷ 기준가입금액 × 100)로 환산해 지급률끼리 견준다(교보생명
+    스텐트삽입수술비 구조: 특정스텐트삽입수술특약LH 의 100% 비율 행, 4대중증생활습관병 특약의 200/1,000 = 20% 금액 행. 가입 한도 자료가
+    없어 환산 금액은 비어 있음). 지급률 숫자 100과 금액 200만 원을 같은 숫자로 견주지 않는다."""
+    s = std("STD_CV_SURG_STENT", "뇌·심장질환 스텐트삽입술·풍선혈관성형술 수술비", "수술")
+    c = [cand(0, "관상동맥 스텐트삽입수술 보험금(급여)", "무배당 특정스텐트삽입수술특약LH(무해약환급금형)", 100, 100, role="대등복합",
+              ratio=True, tid="A"),
+         cand(1, "관상동맥성형 수술보험금", "무배당 4대중증생활습관병심장수술특약(갱신형)", 200, 1000, role="대등복합", tid="B"),
+         cand(2, "관상동맥 스텐트삽입수술 보험금(급여)", "무배당 특정스텐트삽입수술특약(갱신형)", 100, 1000, role="대등복합", tid="C")]
+    assert C.pick_rep(c, s) == 0
+    # 금액 행의 지급률이 더 크면 금액 행이 앞(1,500/1,000 = 150%)
+    c2 = c + [cand(3, "관상동맥성형 수술보험금", "무배당 4대중증생활습관병심장수술특약(갱신형)", 1500, 1000, role="대등복합", tid="D")]
+    assert C.pick_rep(c2, s) == 3
+    # 지급률을 구할 수 없는 행(기준가입금액이 없음)은 기준지급금액이 커도 지급률을 구할 수 있는 행 뒤로 간다
+    c3 = [cand(0, "가수술", "특약", 5000, None, role="대등복합"), cand(1, "나수술", "특약", 10, 100, ratio=True, role="대등복합")]
+    assert C.pick_rep(c3, s) == 1
+    # 지급률이 0인 행이라도 지급률을 구할 수 없는 행보다 앞이다
+    c4 = [cand(0, "가수술", "특약", 5000, None, role="대등복합"), cand(1, "나수술", "특약", 0, 100, ratio=True, role="대등복합")]
+    assert C.pick_rep(c4, s) == 1
+    # 후보가 모두 금액 행이면 기준지급금액으로 견준다(500/1,000 이 300/100 보다 앞)
+    assert C.pick_rep([cand(0, "가수술", "특약", 300, 100), cand(1, "나수술", "특약", 500, 1000)], s) == 1
+    # 후보가 모두 비율 행이면 지금처럼 지급률로 견준다(100/100 = 100%가 150/300 = 50%보다 앞)
+    d = [cand(0, "가수술", "특약", 150, 300, ratio=True), cand(1, "나수술", "특약", 100, 100, ratio=True)]
+    assert C.pick_rep(d, s) == 1
+
+
+def test_top_grade_amount_comes_from_the_highest_grade_row():
+    """최고 종 금액은 묶음의 최고 종 행에서 읽는다. 최고 종 행의 금액이 비어 있으면 낮은 종에 금액이 있어도 알 수 없음이다."""
+    s = std("STD_CM_SURG_GRADE", "종별 수술비(최고 종 기준)", "수술")
+    # 5종 행의 금액이 비어 있고 1~4종 행에는 금액이 있음(행 차례를 섞어 둠)
+    c = [cand(0, "수술자금(3종)", "수술특약", 300, 100, 300.0), cand(1, "수술자금(5종)", "수술특약"),
+         cand(2, "수술자금(1종)", "수술특약", 100, 100, 100.0), cand(3, "수술자금(4종)", "수술특약", 400, 100, 400.0)]
+    choice = REP.choose(c, s)
+    assert choice.grade == REP.TOP_UNKNOWN and sorted(choice.unknown) == [0, 1, 2, 3]
+    # 최고 종 행에만 금액이 있고 낮은 종 행은 비어 있으면 최고 종 금액을 안다
+    d = [cand(0, "수술자금(1종)", "수술특약"), cand(1, "수술자금(5종)", "수술특약", 500, 100, 500.0),
+         cand(2, "수술자금(2종)", "수술특약")]
+    choice = REP.choose(d, s)
+    assert choice.index == 1 and choice.grade == REP.GRADED and choice.unknown == []
+    # 범위 행 둘('1~2종', '3~5종')의 묶음에서는 '3~5종' 행이 최고 종이다
+    e = [cand(0, "수술자금(1~2종)", "수술특약", 100, 100, 100.0), cand(1, "수술자금(3~5종)", "수술특약")]
+    assert REP.choose(e, s).grade == REP.TOP_UNKNOWN
+
+
+def test_combined_cause_rider_is_not_injury():
+    """'질병재해', '질병·재해', '질병 및 재해', '재해질병'처럼 함께 적은 이름은 원인을 가리지 않는다(재해로 보지 않음)."""
+    for rider in ("전신마취(3시간이상) 질병재해통합수술보장특약(상급종합병원)", "질병·재해 수술특약", "질병 및 재해 수술특약",
+                  "재해질병수술특약", "상해·질병 수술비"):
+        assert REP.cause("수술자금", rider) == "미상", rider
+    # 급부명에 질병과 재해를 함께 적은 행도 원인을 가리지 않는다(삼성생명 중환자실입원보험금(질병·재해) 구조. 특약명에는 원인 표기가 없음)
+    for name in ("중환자실입원보험금(질병·재해)", "수술보험금(질병재해)", "입원급여금(재해 및 질병)", "입원보험금(질병 또는 재해)"):
+        assert REP.cause(name, "중환자실보장특약") == "미상", name
+    # 급부명에 원인이 따로 적혀 있으면 그것을 따른다
+    assert REP.cause("수술자금(질병)", "질병재해통합수술특약") == "질병"
+    assert REP.cause("재해수술자금", "질병·재해 수술특약") == "재해"
+    assert REP.cause("재해수술자금", "수술특약") == "재해" and REP.cause("질병수술자금", "수술특약") == "질병"
+    # 질병재해 특약 행이 재해 행으로 잡혀 원인별 금액이 다르다고 보지 않는다(한화생명 전신마취 수술비 구조)
+    s = std("STD_CM_SURG_ANESTHESIA", "전신마취 수술비", "수술")
+    c = [cand(0, "종합병원 전신마취 6시간 이상 동반 수술자금", "재해통합치료보장특약(5천만원한도)", 500, 5000, 500.0),
+         cand(1, "상급종합병원 전신마취 3시간 이상 동반 수술자금(10시간 이상)", "전신마취(3시간이상) 질병재해통합수술보장특약(상급종합병원)",
+              1000, 1000, 1000.0),
+         cand(2, "종합병원 전신마취 6시간 이상 동반 수술자금(질병)", "질병통합치료보장특약(7천만원한도)", 500, 7000, 500.0,
+              role="대등복합")]
+    choice = REP.choose(c, s)
+    assert not choice.by_cause and choice.index == 1
+    # 급부명에 질병과 재해를 함께 적은 행을 재해 행으로 보면 원인별 금액이 달라 보여 질병 행이 대표가 된다. 그렇게 보지 않는다
+    s2 = std("STD_CM_ICU", "중환자실 입원일당", "입원")
+    d = [cand(0, "중환자실입원보험금(질병·재해)", "중환자실보장특약", 300, 1000, 300.0),
+         cand(1, "질병중환자실입원보험금", "질병중환자실특약", 100, 1000, 100.0, role="대등복합")]
+    choice = REP.choose(d, s2)
+    assert not choice.by_cause and choice.index == 0
+
+
+def test_narrower_disease_name_is_a_scope_limit():
+    """급부명에 담보 이름의 병명보다 좁은 병명만 있으면 범위 한정이다(우체국 뇌혈관질환 통원일당: 뇌출혈 통원 행이 아니라 뇌혈관질환 통원 행)."""
+    s = std("STD_BR_OUT", "뇌혈관질환 통원일당", "통원")
+    rider = "무배당 뇌질환클리닉특약N(비갱신형) 2609"
+    c = [cand(0, "상급종합병원뇌혈관질환통원보험금(뇌혈관질환·상급종합병원)", rider, 10, 1000, 10.0),
+         cand(1, "뇌출혈통원보험금(뇌출혈)", rider, 2, 1000, 2.0),
+         cand(2, "뇌혈관질환통원보험금(뇌혈관질환)", rider, 1, 1000, 1.0)]
+    choice = REP.choose(c, s)
+    assert choice.index == 2 and choice.flags == ()
+    assert REP.flags(c[1]["name"], rider, None, s)[0] == ["범위"]
+    # 담보의 병명이 함께 있으면 한정이 아니다
+    assert REP.flags("뇌혈관질환통원보험금(뇌졸중)", rider, None, s)[0] == []
+    # 병명 포함 관계: 뇌졸중 ⊃ 뇌출혈, 뇌경색, 심장질환 ⊃ 허혈성심장질환 ⊃ 급성심근경색
+    assert REP.flags("뇌경색진단", "특약", None, std("STD_BR_DX_STROKE", "뇌졸중 진단비", "진단"))[0] == ["범위"]
+    assert REP.flags("허혈성심장질환통원", "특약", None, std("STD_HT_OUT", "심장질환 통원일당", "통원"))[0] == ["범위"]
+    assert REP.flags("급성심근경색수술", "특약", None, std("STD_HT_SURG_IHD", "허혈성심장질환 수술비", "수술"))[0] == ["범위"]
+    assert REP.flags("급성심근경색수술", "특약", None, std("STD_HT_SURG", "심장질환 수술비", "수술"))[0] == ["범위"]
+    # 담보 이름에 그 좁은 병명이 있으면 보지 않는다
+    assert REP.flags("뇌출혈진단", "특약", None, std("STD_BR_DX_ICH", "뇌출혈 진단비", "진단"))[0] == []
+    assert REP.flags("뇌출혈수술", "특약", None, std("STD_X", "2대질병 수술비(뇌출혈, 급성심근경색증)", "수술"))[0] == []
+    # 담보 이름의 '허혈성'은 허혈성심장질환으로 본다(허혈성심장질환 행은 한정이 아니고, 그보다 좁은 급성심근경색 행은 한정)
+    thrombo = std("STD_HT_TX_THROMBOLYSIS", "심장질환 혈전용해치료비(허혈성, 특정심장질환 포함)", "치료")
+    assert REP.flags("허혈성심장질환 혈전용해치료", "특약", None, thrombo)[0] == []
+    assert REP.flags("급성심근경색 혈전용해치료", "특약", None, thrombo)[0] == ["범위"]
+    # 담보 병명의 바로 아래 병명이 표에 있는 대로 모두 적혀 있으면 한정이 아니다(뇌졸중 담보의 '뇌출혈 및 뇌경색증' 진단 행)
+    stroke = std("STD_BR_DX_STROKE", "뇌졸중 진단비", "진단")
+    assert REP.flags("뇌출혈 및 뇌경색증 진단비", "특약", None, stroke)[0] == []
+    assert REP.flags("뇌출혈 진단비", "특약", None, stroke)[0] == ["범위"]
+    # 바로 아래 병명이 하나뿐인 관계(뇌혈관질환 ⊃ 뇌졸중)에서는 뇌졸중 행이 여전히 한정이다
+    assert REP.flags("뇌졸중 통원", "특약", None, s)[0] == ["범위"]
+    # 뇌와 심장을 함께 다루는 담보, 다른 병명 안의 '심장질환'은 보지 않는다
+    assert REP.flags("급성심근경색 혈전제거술", "특약", None, std("STD_CV_TX_THROMBECTOMY", "뇌·심장질환 혈전제거술 치료비", "치료"))[0] == []
+    assert REP.flags("특정심장질환수술", "특약", None, std("STD_HT_SURG", "심장질환 수술비", "수술"))[0] == []
+
+
+def test_non_covered_only_row_is_a_scope_limit():
+    """급부명이나 특약명에 '비급여'가 있어 비급여 치료만 주는 행은 범위 한정이다(대표는 지급 조건이 가장 넓은 특약)."""
+    s = std("STD_CM_SURG_DISEASE", "질병 수술비", "수술")
+    c = [cand(0, "질병 비급여 수술비", "질병 병원급별 수술비 특약", 100, 100, 100.0, ratio=True, tid="A"),
+         cand(1, "질병 입원 수술비", "질병 입원∙통원 수술비Ⅱ", 100, 100, 100.0, ratio=True, tid="B")]
+    choice = REP.choose(c, s)
+    assert choice.index == 1 and choice.flags == ()
+    assert REP.flags(c[0]["name"], c[0]["rider"], None, s)[0] == ["범위"]
+    assert REP.flags("수술자금", "비급여 암주요치료특약", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == ["범위"]
+    # 급여와 비급여를 모두 주는 표현은 한정이 아니다
+    for text in ("암수술(비급여포함)", "급여·비급여 암수술", "급여/비급여 암수술", "급여 및 비급여 암수술"):
+        assert REP.flags(text, "암특약", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == [], text
+    assert REP.flags("수술자금", "전액본인부담(비급여포함)암통합보장", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == []
+    # '비급여' 뒤 몇 글자 안에 '포함'이 오는 형태도 급여와 비급여를 모두 주는 표현이다
+    multi = std("STD_CA_TX_MULTI", "암 복합치료비(연간 횟수 조건)", "치료")
+    assert REP.flags("암주요치료(비급여1회이상포함)", "암주요치료특약", None, multi)[0] == []
+    assert REP.flags("암주요치료(2회)", "[생활비]암주요치료(비급여1회이상포함)(연간주요치료2회및3회이상)", None, multi)[0] == []
+    # 급부명을 먼저 본다: 급부명이 '급여'로 시작하거나 '(급여)' 표기가 있으면 특약명에 '비급여'가 있어도 한정이 아니다
+    psma = std("STD_CA_EXAM_PSMA", "전립선암 PSMA PET 검사비", "검사")
+    rider = "비급여집중암통합치료보장특약(8천만원한도)"
+    assert REP.flags("급여특정PSMAPET검사(전립선암(전이포함))", rider, None, psma)[0] == []
+    assert REP.flags("암재활치료(급여)", rider, None, std("STD_CA_TX_REHAB", "암 재활치료비", "치료"))[0] == []
+    # 급부명에 '비급여'가 있으면 특약명과 상관없이 한정이고, 급부명에 급여, 비급여 표기가 없을 때만 특약명의 '비급여'를 본다
+    assert REP.flags("비급여특정PSMAPET검사", "암검사특약", None, psma)[0] == ["범위"]
+    assert REP.flags("암주요검사", rider, None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == ["범위"]
+    # '입원급여금'의 '급여'는 급여 표기가 아니다
+    assert REP.flags("암입원급여금", "비급여암입원특약", None, std("STD_CA_HOSP", "암 입원일당", "입원"))[0] == ["범위"]
+    # 담보 이름에 '비급여'가 있으면 보지 않고, 사망 급부에는 특약명의 '비급여'를 적용하지 않는다
+    assert REP.flags("비급여 수술", "특약", None, std("STD_X", "비급여 수술비", "수술"))[0] == []
+    assert REP.flags("사망보험금", "비급여 암치료특약", None, std("STD_DT_DISEASE", "질병사망보험금", "사망"))[0] == []
+
+
+def test_cancer_type_only_row_is_a_scope_limit():
+    """3차 보완: 암 가운데 일부 암만 주는 행은 암 전체를 다루는 담보에서 범위 한정이다(메리츠화재 6AFLT 항암약물치료비, 삼성화재
+    항암방사선·약물치료비(통합))."""
+    chemo = std("STD_CA_TX_CHEMO", "항암약물치료비", "치료")
+    rider26 = "26종 항암방사선및약물치료비(전이포함)(유사암제외)"
+    c = [cand(0, "항암약물치료 간담췌암(전이포함)", rider26, 100, 100, ratio=True, role="대등복합", tid="A"),
+         cand(1, "항암약물치료 기타 호흡기 및 흉곽암(전이포함)", rider26, 100, 100, ratio=True, role="대등복합", tid="A"),
+         cand(2, "항암약물치료비(암(유사암제외))", "암진단및치료비Ⅱ", 100, 100, ratio=True, role="대등복합", tid="B")]
+    choice = REP.choose(c, chemo)
+    assert choice.index == 2 and choice.flags == ()
+    # 암 종류별로 급부를 나눈 특약의 행은 이름에 암 종류 표현이 없어도(흉곽암) 한정이다
+    assert REP.flags(c[1]["name"], rider26, None, chemo)[0] == ["범위"]
+    both = std("STD_CA_TX_CHEMORADIO", "항암방사선·약물치료비(통합)", "치료")
+    d = [cand(0, "[갱신형][간편]10대 주요암 항암방사선·약물 치료비(1년50%)", "[갱신형][간편]10대 주요암 항암방사선·약물 치료비(1년50%)",
+              100, 100, ratio=True, tid="A"),
+         cand(1, "[갱신형][간편]계속받는 항암방사선∙약물 치료비(연간1회한)(1년50%)(암)", "[갱신형][간편]계속받는 항암방사선∙약물 치료비",
+              100, 100, ratio=True, tid="B")]
+    assert C.pick_rep(d, both) == 1
+    general = std("STD_CA_DX_GENERAL", "일반암 진단비", "진단")
+    for name in ("특정소화기암 진단비", "4대특정암진단", "위암 진단비", "백혈병 진단비"):
+        assert REP.flags(name, "암진단특약", None, general)[0] == ["범위"], name
+    # 뒤에 '제외'나 '포함'이 붙으면 한정이 아니다
+    for name in ("암 진단비(유사암 및 특정소액암 제외)", "암(10대주요암 제외) 진단비", "암(특정암 및 소액암포함)다빈치로봇수술보험금"):
+        assert REP.flags(name, "암특약", None, general)[0] == [], name
+    # 담보 이름에 암 종류를 정한 말이 있으면 보지 않는다(KB라이프 통합암 진단비의 T/NK세포림프종 행, N대 특정암 진단비의 위암 행)
+    assert REP.flags("T/NK세포림프종 진단", "통합암(전이포함)진단특약", None,
+                     std("STD_CA_DX_INTEGRATED", "통합암(전이 포함) 진단비", "진단"))[0] == []
+    assert REP.flags("위암 진단", "특정암진단특약", None, std("STD_CA_DX_SPECIFIC", "N대 특정암 진단비", "진단"))[0] == []
+    assert REP.flags("전립선암 PSMA PET 검사", "암검사특약", None, std("STD_CA_EXAM_PSMA", "전립선암 PSMA PET 검사비", "검사"))[0] == []
+    # 암 담보가 아니면 보지 않는다
+    assert REP.flags("위암 수술", "수술특약", None, std("STD_CM_SURG_DISEASE", "질병 수술비", "수술"))[0] == []
+    # 소액암 계열 규칙은 그대로다
+    assert REP.flags("유사암 진단비", "암진단특약", None, general)[0] == ["범위"]
+
+
+def test_general_hospital_row_before_tertiary_hospital_row():
+    """3차 보완: 병원 등급 한정 행끼리는 덜 좁은 행 먼저(삼성화재 뇌혈관질환 주요치료비: 상급종합병원 행이 아니라 같은 급부의 종합병원 행)."""
+    s = std("STD_BR_TX_MAJOR", "뇌혈관질환 주요치료비", "치료")
+    c = [cand(0, "[갱신형][간편]상급종합병원 뇌혈관질환 중환자실 입원지원금(연간1회한)(1년감액)",
+              "[갱신형][간편]상급종합병원 뇌혈관∙허혈성심장질환 특정치료비Ⅲ(1년감액)", 100, 100, ratio=True, role="대등복합", tid="A"),
+         cand(1, "[갱신형][간편]종합병원 뇌혈관질환 중환자실 입원지원금(연간1회한)(1년감액)",
+              "[갱신형][간편]종합병원 뇌혈관∙허혈성심장질환 특정치료비Ⅲ(1년감액)", 100, 100, ratio=True, role="대등복합", tid="B")]
+    assert C.pick_rep(c, s) == 1
+    assert REP.hospital_tier(c[0]["name"], c[0]["rider"], None, s) == 2
+    assert REP.hospital_tier(c[1]["name"], c[1]["rider"], None, s) == 1
+    assert REP.hospital_tier("상급병실(1인실)입원(종합병원이상) 보험금", "특약", None, s) == 1
+    # 한정 없는 행이 있으면 그 행이 먼저다
+    c2 = c + [cand(2, "뇌혈관질환 중환자실 입원지원금", "뇌혈관질환치료특약", 100, 100, ratio=True, role="대등복합", tid="C")]
+    assert C.pick_rep(c2, s) == 2
+    # 병원 등급만 다른 행이 칸에 없으면(다른 급부의 종합병원 행뿐이면) 상급종합병원 행을 뒤로 보내지 않는다(메리츠화재 1인실 입원일당 구조:
+    # 종합병원 수술입원일당 행이 상급종합병원 입원일당 행을 대신하지 않게)
+    one = std("STD_CM_HOSP_1P", "1인실 입원일당", "입원")
+    d = [cand(0, "상급병실(1인실) 상급종합병원 일반상해입원일당(1일이상 10일한도)", "상급병실(1인실) 상급종합병원 일반상해입원일당", 100, 100,
+              ratio=True, tid="A"),
+         cand(1, "상급병실(1인실) 종합병원 일반상해수술입원일당(1일이상 10일한도)", "상급병실(1인실) 종합병원 일반상해수술입원일당", 100, 100,
+              ratio=True, tid="B")]
+    assert C.pick_rep(d, one) == 0
+    # 같은 칸에 병원 등급만 다른 행이 하나라도 있으면 상급종합병원 행은 모두 종합병원 행 뒤로 간다(한화생명 전신마취 수술비 구조: 같은
+    # 급부의 다른 버전 상급종합병원 행이 남아 대표가 되지 않게)
+    anes = std("STD_CM_SURG_ANESTHESIA", "전신마취 수술비", "수술")
+    e = [cand(0, "상급종합병원 전신마취 3시간 이상 동반 수술자금(10시간 이상)", "전신마취 질병재해통합수술보장특약(상급종합병원)", 1000, 1000,
+              tid="A"),
+         cand(1, "상급종합병원 전신 마취 3시간 이상 동반 수술자금(마취시간 10시간 이상)", "전신마취 질병재해통합수술보장특약(상급종합병원)(갱신형)",
+              1000, 1000, tid="B"),
+         cand(2, "종합병원 전신마취 3시간 이상 동반 수술자금(마취시간 10시간 이상)", "전신마취 질병재해통합수술보장특약(종합병원)", 1000, 1000,
+              tid="C")]
+    assert C.pick_rep(e, anes) == 2
+
+
+def test_cause_amounts_without_scaled_amount_use_rate_then_pay():
+    """3차 보완: 환산 금액이 없으면(가입 한도 자료가 없는 회사) 지급률, 그것도 없으면 기준지급금액으로 원인별 금액을 견준다."""
+    s = std("STD_X_TX", "어떤 치료비", "치료")
+    # 지급률이 원인별로 다르다(재해 10/1,000 = 1%, 질병 10/2,000 = 0.5%): 질병 행 먼저
+    c = [cand(0, "재해 치료자금", "재해통합치료보장특약", 10, 1000, role="대등복합"),
+         cand(1, "질병 치료자금", "질병통합치료보장특약", 10, 2000, role="대등복합")]
+    choice = REP.choose(c, s)
+    assert choice.by_cause and choice.index == 1
+    # 지급률이 같으면(1% 대 1%) 쓰지 않는다
+    assert not REP.choose([cand(0, "재해 치료자금", "재해특약", 10, 1000), cand(1, "질병 치료자금", "질병특약", 20, 2000)], s).by_cause
+    # 지급률을 구할 수 없으면 기준지급금액
+    choice = REP.choose([cand(0, "재해 치료자금", "재해특약", 20, None), cand(1, "질병 치료자금", "질병특약", 10, None)], s)
+    assert choice.by_cause and choice.index == 1
+    # 환산 금액이 있으면 환산 금액으로 견준다(지급률이 달라도 환산 금액이 같으면 쓰지 않음)
+    assert not REP.choose([cand(0, "재해 치료자금", "재해특약", 10, 1000, 100.0),
+                           cand(1, "질병 치료자금", "질병특약", 10, 2000, 100.0)], s).by_cause
+    # 질병과 재해를 함께 적은 행은 재해 행이 아니다(원인별 비교에 넣지 않음)
+    assert not REP.choose([cand(0, "치료자금(질병 또는 재해)", "치료특약", 20, 1000), cand(1, "질병 치료자금", "질병특약", 10, 1000)], s).by_cause
+
+
+# ---------- 최고 종 금액(6차 검토 중간-2) ----------
+SAMSUNG_8 = ("1회의 입원당 1회의 「수술 및 시술」 또는 1회의 통원당 1회의 「수술 및 시술」에 한하여 보장 / 1종, 2종, 5종 : 해당 "
+             "세부보장의 가입금액의 100% 3종, 4종 : 해당 세부보장의 가입금액의 150% 6종 : 해당 세부보장의 가입금액의 200% 7종 : "
+             "해당 세부보장의 가입금액의 300% 8종 : 해당 세부보장의 가입금액의 500% / 총 2개 세부보장으로 구성되어 있음")
+SAMSUNG_5 = "단, 동시에 두 종류 이상의 수술을 받은 경우에는 그 수술 중 가장 높은 가입금액에 해당하는 한 종류의 수술에 대해서만 지급 / 총 5개 세부보장으로 구성되어 있음"
+
+
+def test_top_grade_rate_from_the_limit_text():
+    assert REP.grade_rates(SAMSUNG_8)[8] == 500.0 and REP.grade_rates(SAMSUNG_8)[3] == 150.0
+    assert REP.grade_rates(SAMSUNG_5) == {}
+    s = std("STD_CM_SURG_INJURY", "상해 수술비", "수술")
+    c = [cand(0, "[갱신형][간편]상해 1~8종 수술비 (시술포함)", "[갱신형][간편]상해 1~8종 수술비 (시술포함)", 100, 100, 1000.0,
+              limit=SAMSUNG_8, ratio=True, tid="A"),
+         cand(1, "[갱신형][간편]상해 입원 수술비 (당일입원 제외)", "[갱신형][간편]상해 입원 수술비", 100, 100, 1000.0, ratio=True, tid="B")]
+    choice = REP.choose(c, s)
+    assert choice.index == 0 and choice.grade == REP.GRADED and choice.factor == 5.0
+
+
+def test_whole_table_row_without_rates_is_unknown_and_blocks_the_fixed_row():
+    """'1~5종 수술비'(총 5개 세부보장)는 최고 종 금액을 알 수 없다. 같은 칸의 정액 행으로 대신 비교하지 않는다."""
+    s = std("STD_CM_SURG_INJURY", "상해 수술비", "수술")
+    c = [cand(0, "[갱신형][간편]상해 1~5종 수술비", "[갱신형][간편]상해 1~5종 수술비", 100, 100, 1000.0, limit=SAMSUNG_5,
+              ratio=True, tid="A"),
+         cand(1, "상해수술비", "상해수술비", 100, 100, 1000.0, ratio=True, tid="B")]
+    choice = REP.choose(c, s)
+    assert choice.grade == REP.TOP_UNKNOWN and choice.unknown == [0]
+    # 수술이 아닌 담보에는 종 규칙을 쓰지 않는다
+    assert REP.choose(c, std("STD_X", "어떤 치료비", "치료")).grade is None
+
+
+class GradeBook(Book):
+    """수술 담보 하나(종별 급부의 이름과 지급횟수제한을 적을 수 있게)."""
+    SURG = "STD_CM_SURG_INJURY"
+
+    def __init__(self):
+        super().__init__()
+        self.t["hum_표준담보사전"].append({**self.t["hum_표준담보사전"][0], "표준담보ID": self.SURG, "표준담보명": "상해 수술비",
+                                       "급부유형": "수술", "비교기준단위만원": 100, "보장대분류": "공통보장", "보장중분류": "수술비"})
+
+    def named(self, tid, name, base, pay, limit=None, basis=None):
+        bid = self.ben(tid, self.SURG, base, pay, basis=basis)
+        row = next(b for b in self.t["sys_급부"] if b["급부ID"] == bid)
+        row["원시급부명"], row["지급횟수제한"] = name, limit
+        return bid
+
+
+@pytest.fixture()
+def gbook():
+    b = GradeBook()
+    b.main = b.rider(V, "M", "주계약", lo=1000, hi=4000, main=True)
+    b.ben(b.main, None, 1000, 1000)
+    b.cond(b.main, V, 15, 65, 4000)
+    return b
+
+
+def test_same_benefit_and_amount_basis_use_the_top_grade(gbook):
+    a = gbook.rider(V, "A", "재해수술특약", lo=500, hi=2000)
+    for g, pay in ((1, 10), (3, 50), (5, 300)):
+        gbook.named(a, f"재해수술보험금({g}종)", 1000, pay)
+    gbook.cond(a, V, 15, 65, 2000)
+    data = Data(gbook.t)
+    h = I.Holding(data, V)
+    assert h.rep(GradeBook.SURG)["name"] == "재해수술보험금(5종)" and h.core(GradeBook.SURG)["grade"] == REP.GRADED
+    r = SB.compute(data, h, GradeBook.SURG, AGE50)
+    assert r["계산"] and r["급부명"] == "재해수술보험금(5종)" and SB.NOTE_GRADED in r["알림"]
+    ab = AB.compute(data, h, GradeBook.SURG, AGE50)
+    assert ab["계산"] and ab["지급액"] == 300 and SB.NOTE_GRADED in ab["알림"]
+
+
+def test_rate_from_limit_text_scales_the_amount(gbook):
+    t = gbook.rider(P, "S", "[갱신형][간편]상해 1~8종 수술비 (시술포함)")
+    gbook.named(t, "[갱신형][간편]상해 1~8종 수술비 (시술포함)", 100, 100, limit=SAMSUNG_8, basis="가입금액비율")
+    data = Data(gbook.t)
+    h = I.Holding(data, P)
+    assert h.core(GradeBook.SURG)["factor"] == 5.0
+    ab = AB.compute(data, h, GradeBook.SURG, AGE50)
+    assert ab["계산"] and ab["지급액"] == 5000 and ab["기준지급"] == 500 and SB.NOTE_GRADED in ab["알림"]
+    sb = SB.compute(data, h, GradeBook.SURG, AGE50)
+    assert sb["계산"] and sb["필요"] == 20                 # 기준 지급액 100만 원 ÷ 가입금액의 500%
+
+
+def test_unknown_top_grade_is_left_out_of_amount_comparison(gbook):
+    t = gbook.rider(P, "S", "상해수술Ⅲ(1-5종)(수술회당지급)")
+    for g in range(1, 6):
+        gbook.named(t, f"상해수술Ⅲ(1-5종)(수술회당지급)({g}종)", None, None, basis="차등지급")
+    f = gbook.rider(P, "F", "상해수술비")
+    gbook.named(f, "상해수술비", 100, 100, basis="가입금액비율")
+    data = Data(gbook.t)
+    h = I.Holding(data, P)
+    core = h.core(GradeBook.SURG)
+    assert core["grade"] == REP.TOP_UNKNOWN and core["val"] is None
+    for res in (SB.compute(data, h, GradeBook.SURG, AGE50), AB.compute(data, h, GradeBook.SURG, AGE50)):
+        assert not res["계산"] and res["사유"] == [SB.REASON_TOP_UNKNOWN]
+
+
+# ---------- 금액 비교 제외 ----------
+def test_amount_excluded_dictionary_entries():
+    notes = std_notes.notes()
+    off = sorted(sid for sid, n in notes.items() if n["금액비교"] is False)
+    assert len(off) == 20
+    assert REP.no_amount_form({"표준담보ID": "STD_CA_LIVING", "급부유형": "생활자금"}) == "분할지급"
+    assert REP.no_amount_form({"표준담보ID": "STD_CL_LIABILITY", "급부유형": "비용"}) == "실손보상"
+    assert REP.no_amount_form({"표준담보ID": "STD_IJ_DX_FRACTURE_TIER", "급부유형": "진단"}) == "차등지급"
+    # 치매 장기요양 지원금 셋은 생활자금이지만 금액으로 비교한다
+    assert REP.no_amount_form({"표준담보ID": "STD_DM_SVC_HOME", "급부유형": "생활자금"}) is None
+    # 정의 시드에 없는 담보는 급부유형으로 정한다
+    assert REP.no_amount_form({"표준담보ID": "STD_NEW", "급부유형": "비용"}) == "실손보상"
+    assert REP.no_amount_form({"표준담보ID": "STD_CA_DX_GENERAL", "급부유형": "진단"}) is None
+    # 금액비교가 거짓인 담보는 생활자금, 비용 유형이거나 구성이 섞인 차등 담보다
+    kinds = {json.loads(l)["표준담보ID"]: json.loads(l)["급부유형"]
+             for l in (ROOT / "data/seed/hum_표준담보사전.jsonl").read_text(encoding="utf-8").splitlines() if l}
+    assert {sid for sid in off if kinds[sid] not in ("생활자금", "비용")} == {
+        "STD_CM_TX_PROCEDURE", "STD_IJ_DX_FRACTURE_TIER", "STD_IJ_DX_BURN_TIER", "STD_IJ_TX_AUTO", "STD_IJ_SURG_FRACTURE_TIER"}
+
+
+def test_excluded_dictionary_entry_is_not_compared_by_amount(gbook):
+    book = gbook
+    """금액 비교를 하지 않는 담보: 칸의 금액(val)이 비고 판정은 x, 같은 보장금액과 가입금액 기준 보장금액은 계산하지 않는다.
+    급부 행의 금액은 그대로 남는다."""
+    sid = "STD_CA_LIVING"
+    book.t["hum_표준담보사전"].append({**book.t["hum_표준담보사전"][0], "표준담보ID": sid, "표준담보명": "암 생활자금(분할지급)",
+                                   "급부유형": "생활자금", "비교기준단위만원": 100})
+    for vid, key in ((V, "L"), (P, "Q")):
+        t = book.rider(vid, key, "암생활자금특약", lo=100, hi=1000)
+        book.ben(t, sid, 1000, 100)
+        book.cond(t, vid, 15, 65, 1000)
+    data = Data(book.t)
+    hv, hp = I.Holding(data, V), I.Holding(data, P)
+    assert hv.rep(sid)["form"] == "분할지급" and hv.rep(sid)["pay"] == 100 and hv.rep(sid)["amountExcluded"]
+    assert hv.core(sid)["val"] is None
+    assert C.verdict(hp.core(sid), hv.core(sid)) == "x"
+    assert I.compare_conditions(hv.rep(sid), hp.rep(sid))["지급형태"] == I.HOLD
+    for res in (SB.compute(data, hv, sid, AGE50), AB.compute(data, hv, sid, AGE50)):
+        assert not res["계산"] and res["사유"] == [SB.REASON_EXCLUDED.format(form="분할지급")]
+    # 근거 패널이 쓰는 원래 급부 줄(benefit_view)은 금액 급부 그대로다
+    bid = hv.confirmed[sid][0]["id"]
+    assert "form" not in data.benefit_view(bid) and data.benefit_view(bid)["pay"] == 100
+
+
+# ---------- 실제 스냅샷 ----------
+SNAPSHOT = ROOT / "data" / "snapshot"
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_examples():
+    data = load(SNAPSHOT)
+    # 우체국 뇌혈관질환 통원일당(EPOST_P400083_33bf47): 상급종합병원 행(10/1,000)이 대표가 아니다
+    h = I.Holding(data, "EPOST_P400083_33bf47")
+    rep = h.rep("STD_BR_OUT")
+    assert rep is not None and "상급종합병원" not in rep["name"]
+    # 병명 범위 한정: 뇌출혈 통원 행이 아니라 한정 없는 뇌혈관질환 통원 행(EPOST_P400085_e0a7cd 도 같음)
+    for vid in ("EPOST_P400083_33bf47", "EPOST_P400085_e0a7cd"):
+        rep = I.Holding(data, vid).rep("STD_BR_OUT")
+        assert rep is not None and "뇌출혈" not in rep["name"] and rep["name"].replace(" ", "").startswith("뇌혈관질환통원보험금")
+    # 3차 보완: 암 종류 한정(메리츠화재 6AFLT 항암약물치료비는 간담췌암 행이 아니라 암(유사암제외) 일반 행, 삼성화재 항암방사선·약물치료비
+    # (통합)는 10대 주요암 행이 아님. KB라이프 통합암 진단비는 림프종 행으로 가지 않음), 병원 등급(삼성화재 뇌혈관질환 주요치료비는 종합병원 행)
+    data = load(SNAPSHOT, site_orgs.parse("all"))       # 8개사
+    rep = I.Holding(data, "MERITZ_6AFLT_64162a").rep("STD_CA_TX_CHEMO")
+    assert rep is not None and rep["name"].replace(" ", "") == "항암약물치료비(암(유사암제외))"
+    for vid in ("SAMSUNGFIRE_ZPB357050_a9cfb1", "SAMSUNGFIRE_ZPB358050_863d5a"):
+        rep = I.Holding(data, vid).rep("STD_CA_TX_CHEMORADIO")
+        assert rep is not None and "10대" not in rep["name"]
+        rep = I.Holding(data, vid).rep("STD_BR_TX_MAJOR")
+        assert rep is not None and "종합병원" in rep["name"] and "상급종합병원" not in rep["name"]
+    for vid in ("KBLIFE_331000106_2c721d", "KBLIFE_335000106_3a1c10"):
+        rep = I.Holding(data, vid).rep("STD_CA_DX_INTEGRATED")
+        assert rep is not None and "림프종" not in rep["name"]
+    # 사전이 87행인 지금 스냅샷에는 금액 비교 제외 담보가 없다
+    assert [s for s in data.std.values() if REP.no_amount_form(s)] == []

@@ -10,11 +10,14 @@ import json
 from typing import Any
 
 from . import notice as NT
+from . import rep as REP
+from ..validate import DICTIONARY_GROUPS
 from .model import Cond, Data, HOME_ORG, Limit, WAITING_STATE, _blank
 
 # 사전에 없는 대분류는 뒤에 나온 순서대로 붙는다. 뇌심장보장은 뇌혈관과 심장을 한 급부로 함께 보장하는 담보
-# (docs/proposals/표준담보사전_확장안.md 9절 2번)
-GROUP_ORDER = ["암보장", "뇌혈관보장", "심장보장", "뇌심장보장", "공통보장"]
+# (docs/proposals/표준담보사전_확장안.md 9절 2번). 공통보장 뒤의 아홉은 2026-12-02 사전 확장(재해와 상해, 사망, 장해까지 전 담보)에서
+# 더했다(validate.ALLOWED 의 보장대분류 허용값과 같은 14개)
+GROUP_ORDER = list(DICTIONARY_GROUPS)
 COMPARE_ROLE = "정밀비교"
 MAIN_ROLE = "주급부"
 
@@ -28,30 +31,13 @@ def scaled(pay: float | None, base: float | None, amount: float | None) -> float
 
 
 # ---------- 대표 급부 ----------
-def pick_rep(cands: list[dict[str, Any]]) -> int | None:
-    """한 표준담보에 이어진 급부 가운데 대표 줄의 번호(cands 안의 "i")를 고른다.
-
-    1. 급부역할이 주급부인 줄이 있으면 그 가운데서, 없으면 전체에서 고른다.
-    2. 금액(val)이 가장 큰 줄. 종별 수술비는 이 규칙으로 최고 종이 대표가 된다.
-    3. 금액이 같거나 모르면(가입 한도 자료가 없는 줄) 기준지급금액이 큰 줄, 그래도 같으면 조건이 더 엄격한 줄(면책이 긴 줄, 감액이 있는 줄).
-       좋은 조건을 대표로 내세워 실제보다 유리하게 보이는 일을 막기 위함이다.
-       다만 가입금액 대비 비율로 적힌 급부(ratio)가 끼어 있으면, 그 기준지급금액은 지급률 숫자라 금액과 바로 견줄 수 없다.
-       그때는 모든 줄을 기준가입금액 대비 지급률(기준지급금액 ÷ 기준가입금액)로 견준다. 금액 급부끼리는 기준지급금액으로 견준다.
-    """
-    if not cands:
-        return None
-    pool = [c for c in cands if c.get("role") == MAIN_ROLE] or cands
-    by_rate = any(c.get("ratio") for c in pool)
-
-    def second(c: dict[str, Any]) -> float:
-        pay = c.get("pay")
-        if not by_rate:
-            return pay or 0
-        return pay / c["base"] if pay is not None and c.get("base") else 0
-
-    best = sorted(pool, key=lambda c: (-(c["val"] if c.get("val") is not None else -1.0), -second(c),
-                                       -(c.get("wait") or 0), 0 if c.get("red") else 1, str(c.get("name"))))[0]
-    return best["i"]
+def pick_rep(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> int | None:
+    """한 표준담보에 이어진 급부 가운데 대표 줄의 번호(cands 안의 "i")를 고른다. 순서는 rep.py 의 모듈 설명이다(표준담보 사전
+    확장안 6차 12.2절, 2026-12-02): 한정이 없는 행, 원인별 금액이 다르면 질병 행, 주급부, 금액이 큰 행, 수술 담보는 종 숫자가 큰 행,
+    기준지급금액(후보에 비율 급부가 있으면 지급률. 섞인 칸은 금액 급부도 지급률로 환산), 면책이 긴 행, 감액이 있는 행, 이름 순서.
+    std 는 표준담보 사전 행이다(급부유형, 대표규칙, 소액암 범위 담보 여부를 본다). cands 에 "rider"(원시특약명), "limit"(지급횟수제한),
+    "tid"(특약ID)가 있으면 한정과 종별 묶음을 더 정확히 본다."""
+    return REP.pick(cands, std)
 
 
 # ---------- 우열 ----------
@@ -129,7 +115,8 @@ def verdict(other: dict[str, Any], base: dict[str, Any]) -> str:
 
 # ---------- 칸 ----------
 def collect(data: Data, vid: str) -> tuple[dict[str, list[dict]], dict[str, list[dict]], list[dict]]:
-    """종형의 급부를 표준담보별로 나눈다: (확정, 추천만 있는 검토 대기, 추천도 없는 검토 대기)."""
+    """종형의 급부를 표준담보별로 나눈다: (확정, 추천만 있는 검토 대기, 추천도 없는 검토 대기).
+    금액 비교에서 빼는 담보(rep.no_amount_form)의 확정 급부는 form 에 그 지급 형태 이름을 넣고 amountExcluded 를 참으로 둔다."""
     confirmed: dict[str, list[dict]] = {}
     waiting: dict[str, list[dict]] = {}
     loose: list[dict] = []
@@ -137,6 +124,10 @@ def collect(data: Data, vid: str) -> tuple[dict[str, list[dict]], dict[str, list
         for bid in data.benefits_of.get(tid, []):
             view = data.benefit_view(bid)
             if view["std"]:
+                form = REP.no_amount_form(data.std.get(view["std"]))
+                if form and not view.get("form"):
+                    # 금액 비교에서 빼는 담보(rep.no_amount_form): 금액 없는 급부와 같게 다룬다. 급부 행의 금액은 근거 패널에 그대로 보인다
+                    view = {**view, "form": form, "amountExcluded": True}
                 confirmed.setdefault(view["std"], []).append(view)
             elif view["state"] == WAITING_STATE:
                 if view["rec"] in data.std:
@@ -151,25 +142,39 @@ def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) 
 
     waiting은 이 칸에 매핑 검토 대기 급부가 있는지. 확정 급부가 없을 때 빈자리와 구분하는 데 쓴다.
     caps의 None은 두 가지다: 이 나이에 가입할 수 없는 줄(no에 번호를 적음)이거나, 가입은 되는데 가입 한도 자료가 없는 줄.
+    grade 는 수술 담보의 종별 표시(rep.GRADED: 대표가 종별 급부이고 최고 종 금액을 앎, rep.TOP_UNKNOWN: 최고 종 금액을 알 수 없어 val 을
+    비움)이고 없으면 열쇠가 없다. factor 는 대표 금액에 곱한 최고 종 배율(1이 아닐 때만)이다. vals 는 줄마다 환산한 값 그대로다.
     """
     if not views:
         return {"kind": "none", "waiting": waiting}
+    std = data.std.get(views[0].get("std")) if views[0].get("std") else None
     caps: list[Limit] = [data.rider_cap(v["tid"], cond) for v in views]
-    vals = [scaled(v["pay"], v["base"], c.amount) if c.ok else None for v, c in zip(views, caps)]
+    # 금액 없는 급부(form)는 환산하지 않는다. 금액 비교에서 빼는 담보의 급부도 collect 가 form 을 넣어 여기서 빈 값이 된다
+    vals = [scaled(v["pay"], v["base"], c.amount) if c.ok and not v.get("form") else None for v, c in zip(views, caps)]
     cands = [{"i": i, "role": v["role"], "val": vals[i], "pay": v["pay"], "base": v["base"], "ratio": v["ratio"],
-              "wait": v["wait"], "red": v["red"], "name": v["name"]}
+              "wait": v["wait"], "red": v["red"], "name": v["name"], "limit": v.get("limit"), "tid": v["tid"],
+              "rider": (data.riders.get(v["tid"]) or {}).get("원시특약명")}
              for i, v in enumerate(views) if caps[i].ok]
-    rep = pick_rep(cands)
+    choice = REP.choose(cands, std)
+    rep = choice.index
     if rep is None:
         return {"kind": "unavail", "vals": vals, "caps": [None] * len(views)}
     view = views[rep]
     blocked = [i for i, c in enumerate(caps) if not c.ok]
+    # 대표 금액: 종별 배율이 지급횟수제한에 적힌 행은 최고 종 배율을 곱하고, 최고 종 금액을 알 수 없는 칸은 비운다(rep.py)
+    val = vals[rep]
+    if choice.grade == REP.TOP_UNKNOWN:
+        val = None
+    elif val is not None:
+        val = val * choice.factor
     return {
         **({"no": blocked} if blocked else {}),
         "kind": "ok", "rep": rep, "vals": vals, "caps": [c.amount if c.ok else None for c in caps],
-        "val": vals[rep], "wait": view["wait"], "red": view["red"], "limit": view["limit"],
+        "val": val, "wait": view["wait"], "red": view["red"], "limit": view["limit"],
         "pend": data.verdict_pending(view) or caps[rep].pending,
         "capPend": caps[rep].pending,
+        **({"grade": choice.grade} if choice.grade else {}),
+        **({"factor": choice.factor} if choice.factor != 1.0 else {}),
     }
 
 
@@ -202,7 +207,7 @@ def build(data: Data, conds: list[Cond]) -> dict[str, Any]:
             cores = {vid: cell_core(data, views[vid], cond, bool(waits[vid])) for vid in vids}
             for vid in vids:
                 core = cores[vid]
-                state = {k: core[k] for k in ("kind", "rep", "vals", "caps", "capPend", "no") if k in core}
+                state = {k: core[k] for k in ("kind", "rep", "vals", "caps", "capPend", "no", "grade", "factor") if k in core}
                 state["vs"] = ["B" if b == vid else verdict(core, cores[b]) for b in bases]
                 key = json.dumps(state, ensure_ascii=False, sort_keys=True)
                 states, index = tables[vid]

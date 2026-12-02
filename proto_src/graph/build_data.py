@@ -7,8 +7,10 @@
 읽는 것(모두 저장소 안)
 - data/snapshot/ 의 sys_상품종형, sys_특약, sys_급부, hum_담보매핑, sys_결합제약, sys_시장동향, sys_작업로그, hum_기준값,
   meta.json(자료 시각)
-- data/seed/hum_표준담보사전.jsonl (사용여부가 참인 행만)
-- data/seed/표준담보_관계.jsonl (표준담보 사이의 넓고 좁은 관계. ID 로 엣지를 만든다)
+- data/seed/hum_표준담보사전.jsonl (사용여부가 참인 행만). 스냅샷에 hum_표준담보사전이 있으면 그 사전에도 있는 담보만 싣는다
+  (2026-12-02 사전 확장처럼 시드에 담보를 먼저 더하고 시트에는 나중에 올릴 때, 매핑 행이 없는 새 담보 노드를 싣지 않게 한다)
+- data/seed/표준담보_관계.jsonl (표준담보 사이의 넓고 좁은 관계. ID 로 엣지를 만든다. 위 이유로 시드 사전에는 있고 스냅샷 사전에는
+  아직 없는 담보의 관계는 건너뛴다)
 - data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다)
 싣는 종형: 화면에 올린 회사의 종형 전부(2026-11-23까지는 세 회사의 간편 종형 하나와 일반 종형 하나씩, 여섯만 실었다).
 차례는 화면의 종형 차례(site/model.py 의 Data.variant_order)다. 급부가 없는 관문전용 종형은 종형 노드와 판매 엣지만 싣는다.
@@ -187,12 +189,15 @@ def org_props(data: Data, code: str, picked: tuple[str, ...]) -> dict:
     return {'기관구분': kind, '업권': sector, '비교대상': code in picked}
 
 
-def relation_rows(std_by_id: dict[str, dict]) -> list[dict]:
+def relation_rows(std_by_id: dict[str, dict], pending: set[str] = frozenset()) -> list[dict]:
     """담보 관계 엣지의 원천: 시드(data/seed/표준담보_관계.jsonl)의 ID 와 관계, 이중 추출 파일의 확신 값.
-    시드의 ID 가 사전(사용여부 참)에 없거나 같은 (관계, 넓은담보, 좁은담보)의 이중 추출 행이 없으면 빌드를 멈춘다."""
+    시드의 ID 가 사전(사용여부 참)에 없거나 같은 (관계, 넓은담보, 좁은담보)의 이중 추출 행이 없으면 빌드를 멈춘다.
+    pending(시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보)이 낀 관계는 건너뛴다."""
     conf = {(r['관계'], r['넓은담보'], r['좁은담보']): r for r in jl(REL)}
     out = []
     for r in jl(REL_SEED):
+        if any(r.get(k) in pending for k in ('넓은담보ID', '좁은담보ID')):
+            continue
         missing = [r[k] for k in ('넓은담보ID', '좁은담보ID') if r.get(k) not in std_by_id]
         if missing:
             raise GraphDataError(f'담보 관계 시드의 표준담보ID 가 사전(사용여부 참)에 없다: {missing} ({r})')
@@ -283,6 +288,11 @@ def build(snap_dir: Path = SNAP, orgs=None) -> tuple[dict, dict, list]:
     meta = json.loads((snap_dir / 'meta.json').read_text(encoding='utf-8'))
     data = Data(snap, meta)              # 화면 자료(sales.json)와 같은 모델. 종형 차례와 맞붙는 종형을 여기서 얻는다
     std = [r for r in jl(STD) if r.get('사용여부')]
+    pending: set[str] = set()            # 시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보(시트에 올리기 전)
+    if snap.get('hum_표준담보사전'):
+        sheet_ids = {r['표준담보ID'] for r in snap['hum_표준담보사전']}
+        pending = {r['표준담보ID'] for r in std if r['표준담보ID'] not in sheet_ids}
+        std = [r for r in std if r['표준담보ID'] in sheet_ids]
     shown_orgs = tuple(sorted({v['기관코드'] for v in data.variants.values()})) if picked == site_orgs.ALL else picked
 
     types = [data.variants[vid] for vid in data.variant_order]
@@ -374,7 +384,7 @@ def build(snap_dir: Path = SNAP, orgs=None) -> tuple[dict, dict, list]:
                     e['q']['확정방식'] = BY_MODEL if isinstance(prob, (int, float)) else BY_CROSS
                 linked.add(m['급부ID'])
 
-    for r in relation_rows(std_by_id):
+    for r in relation_rows(std_by_id, pending):
         # 방향은 좁은 담보 → 넓은 담보 그대로다. 지금 화면 둘이 엣지 상세의 출발과 도착, 화살표에 방향을 쓰므로 1단계에서는
         # 바꾸지 않았다(넓은 담보 → 좁은 담보로 바꾸는 일은 화면 2단계 머지 뒤 3단계에서 한다)
         edge(r['좁은담보ID'], r['넓은담보ID'], '관계', 관계=r['관계'], 확신_gemini=r['확신_gemini'],

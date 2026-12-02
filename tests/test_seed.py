@@ -15,8 +15,17 @@ UNITS = {"진단": 1000.0, "수술": 100.0, "입원": 1.0, "통원": 1.0}
 TREATMENT_HIGH = ("주요치료비", "표적항암약물허가치료비", "면역항암약물허가치료비", "항암양성자·중입자방사선치료비")
 # 확장안(docs/proposals/표준담보사전_확장안.md) 13절 2번이 정한 예외: 1일 1회 정액으로 주는 일당 꼴만 담아 1만 원
 UNIT_EXCEPTIONS = {"STD_CV_TX_REHAB": 1.0}
-# ID 규칙 STD_대분류_유형_세부의 대분류 머리
-ID_HEAD = {"암보장": "STD_CA_", "뇌혈관보장": "STD_BR_", "심장보장": "STD_HT_", "뇌심장보장": "STD_CV_", "공통보장": "STD_CM_"}
+# ID 규칙 STD_대분류_유형_세부의 대분류 머리. 공통보장 뒤의 아홉은 2026-12-02 사전 확장에서 더했다
+ID_HEAD = {"암보장": "STD_CA_", "뇌혈관보장": "STD_BR_", "심장보장": "STD_HT_", "뇌심장보장": "STD_CV_", "공통보장": "STD_CM_",
+           "특정질병보장": "STD_SD_", "치매간병보장": "STD_DM_", "상해보장": "STD_IJ_", "장해보장": "STD_DS_", "사망보장": "STD_DT_",
+           "어린이보장": "STD_KD_", "임신출산보장": "STD_MT_", "치아보장": "STD_DN_", "비용배상보장": "STD_CL_"}
+# 2026-12-02 사전 확장 전의 87행(ID와 값을 바꾸지 않는다). 확장한 담보는 88행째부터다
+OLD_ROWS = 87
+NEW_ROWS = 329
+# 비교기준단위만원은 1, 10, 100, 1,000 가운데 하나이고 급부유형의 기본값을 넘지 않는다(확장안 6차 4.3절)
+UNIT_STEPS = {1.0, 10.0, 100.0, 1000.0}
+TYPE_MAX = {"진단": 1000.0, "수술": 100.0, "입원": 1.0, "통원": 1.0, "치료": 1000.0, "검사": 10.0, "장해": 1000.0, "사망": 1000.0,
+            "생활자금": 1000.0, "비용": 1000.0}
 
 
 def load(tab):
@@ -38,10 +47,49 @@ def expected_unit(row):
 
 def test_dictionary_size_and_units():
     rows = load("hum_표준담보사전")
-    assert 40 <= len(rows) <= 100                    # 상한은 확장안 9절 3번
-    wrong = {r["표준담보ID"]: r["비교기준단위만원"] for r in rows if r["비교기준단위만원"] != expected_unit(r)}
+    # 2026-12-02 사전 확장(재해와 상해, 사망, 장해까지 전 담보): 87행에서 416행. 그 전의 상한 100개(확장안 9절 3번)는 이 결정으로 풀었다
+    assert len(rows) == OLD_ROWS + NEW_ROWS
+    old = rows[:OLD_ROWS]
+    wrong = {r["표준담보ID"]: r["비교기준단위만원"] for r in old if r["비교기준단위만원"] != expected_unit(r)}
     assert wrong == {}
-    assert all(r["급부유형"] == "치료" for r in rows if r["표준담보ID"] in UNIT_EXCEPTIONS)
+    assert all(r["급부유형"] == "치료" for r in old if r["표준담보ID"] in UNIT_EXCEPTIONS)
+    assert {r["표준담보ID"]: r["비교기준단위만원"] for r in rows
+            if r["비교기준단위만원"] not in UNIT_STEPS or r["비교기준단위만원"] > TYPE_MAX[r["급부유형"]]} == {}
+
+
+def test_expansion_keeps_the_old_rows():
+    """기존 87행은 주간 마감 자료(시트)의 사전과 ID와 값이 같고 시드의 앞에 그대로 있다. 새 행은 뒤에 붙였다.
+    시트에 새 행을 올린 뒤에도(주간 마감 자료가 416행) 기존 87행의 비교는 그대로 성립한다."""
+    rows = load("hum_표준담보사전")
+    snapshot = SEED.parent / "snapshot" / "hum_표준담보사전.jsonl"
+    if snapshot.exists():
+        sheet = {r["표준담보ID"]: r for r in (json.loads(l) for l in snapshot.read_text(encoding="utf-8").splitlines() if l)}
+        old = {r["표준담보ID"]: r for r in rows[:OLD_ROWS]}
+        assert set(old) <= set(sheet)
+        assert [sid for sid in old if sheet[sid] != old[sid]] == []
+    ids = [r["표준담보ID"] for r in rows]
+    assert len(ids) == len(set(ids))
+    assert sum(1 for r in rows if r["사용여부"] is False) == 1      # 쓰지 않는 담보는 심혈관질환 진단비 하나
+
+
+def test_definition_seed_matches_the_dictionary():
+    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 329개와 대표선정을 적은 기존 담보 2개."""
+    from postlife import std_notes
+    from postlife.site import rep
+    rows = load("hum_표준담보사전")
+    by_id = {r["표준담보ID"]: r for r in rows}
+    notes = std_notes.read()
+    assert [tuple(n) for n in notes] == [std_notes.FIELDS] * len(notes)
+    ids = [n["표준담보ID"] for n in notes]
+    assert len(ids) == len(set(ids)) == NEW_ROWS + 2
+    assert set(r["표준담보ID"] for r in rows[OLD_ROWS:]) <= set(ids)
+    assert [n["표준담보ID"] for n in notes if n["표준담보명"] != by_id[n["표준담보ID"]]["표준담보명"]] == []
+    assert {n["대표규칙"] for n in notes} <= set(rep.RULES)
+    assert all(isinstance(n["금액비교"], bool) and n["정의"].strip() for n in notes)
+    # 정의는 우리가 쓴 글이다. 따옴표로 원문을 길게 옮긴 곳이 없다(따옴표 안은 상품이나 급부 이름만)
+    import re
+    quoted = [q for n in notes for q in re.findall(r"[\'\"“‘「]([^\'\"”’」]+)[\'\"”’」]", n["정의"])]
+    assert [q for q in quoted if len(q) > 30] == []
 
 
 def test_dictionary_groups_ids_and_names():
@@ -49,7 +97,10 @@ def test_dictionary_groups_ids_and_names():
     # 화면 3은 GROUP_ORDER 순서로 대분류를 보인다. 뇌심장보장은 심장보장 다음이다(확장안 9절 2번)
     assert {r["보장대분류"] for r in rows} <= set(GROUP_ORDER)
     assert GROUP_ORDER.index("뇌심장보장") == GROUP_ORDER.index("심장보장") + 1
-    assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows)] == [g for g in GROUP_ORDER if g in ID_HEAD]
+    assert len(GROUP_ORDER) == 14 and set(GROUP_ORDER) == set(ID_HEAD)
+    # 기존 87행은 앞의 다섯 대분류 차례로, 새 329행은 14개 대분류 차례로 묶여 있다
+    assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[:OLD_ROWS])] == GROUP_ORDER[:5]
+    assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[OLD_ROWS:])] == GROUP_ORDER
     assert [r["표준담보ID"] for r in rows if not r["표준담보ID"].startswith(ID_HEAD[r["보장대분류"]])] == []
     # 판정 문항은 표준담보명을 선택지 이름으로 쓰므로 이름이 겹치면 답을 사전 행으로 되돌릴 수 없다
     names = [r["표준담보명"] for r in rows]

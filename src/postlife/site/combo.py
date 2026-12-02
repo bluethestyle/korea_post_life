@@ -22,7 +22,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .compare import COMPARE_ROLE, pick_rep, scaled
+from .compare import COMPARE_ROLE, scaled
+from .rep import legacy_pick
 from .model import GROUP_COLUMN, NOT_OFFERED, SUM_LINK, Cond, Data, _blank, is_ratio
 
 KNOWN_RULES = {"선행가입", "최대연동", "배타선택", "의무부가", SUM_LINK, NOT_OFFERED}
@@ -266,7 +267,9 @@ def evaluate(vm: dict[str, Any], k: int, want: dict[str, float | None]) -> dict[
 def payouts(vm: dict[str, Any], benefits: dict[str, dict[str, Any]], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """가입한 특약의 급부를 가입금액에 비례해 환산하고 표준담보별로 묶는다.
 
-    한 표준담보에 줄이 여럿이면 더하지 않고 대표 줄을 고른다(원인이 다른 급부를 더하면 과장되기 때문).
+    한 표준담보에 줄이 여럿이면 더하지 않고 대표 줄을 고른다(원인이 다른 급부를 더하면 과장되기 때문). 대표는 2026-12-02 전의 규칙
+    (rep.legacy_pick: 주급부 가운데 금액이 큰 줄)으로 고른다. 초기 버전 화면이 같은 계산을 calc.js 의 pickRep 으로 하므로 둘이 같아야 한다
+    (tests/test_site.py 의 calc.js 맞대기). 담보 비교표의 대표 규칙(compare.pick_rep)은 2026-12-02 사전 확장 6차 순서로 바뀌었다.
     돌려주는 값: {"groups": [{std, rep, lines}], "others": [표준담보에 이어지지 않은 급부]}.
     lines의 각 줄은 {bid, val, reduced}이고 reduced는 [[개월, 감액 기간의 지급액], ...].
     """
@@ -291,5 +294,5 @@ def payouts(vm: dict[str, Any], benefits: dict[str, dict[str, Any]], rows: list[
                   "base": benefits[l["bid"]].get("base"), "ratio": benefits[l["bid"]].get("ratio"),
                   "wait": benefits[l["bid"]].get("wait"), "red": benefits[l["bid"]].get("red"),
                   "name": benefits[l["bid"]]["name"]} for i, l in enumerate(lines)]
-        out.append({"std": std, "rep": pick_rep(cands), "lines": lines})
+        out.append({"std": std, "rep": legacy_pick(cands), "lines": lines})
     return {"groups": out, "others": others}

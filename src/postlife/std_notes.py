@@ -1,0 +1,30 @@
+"""표준담보의 정의, 금액 비교 여부, 대표규칙(data/seed/표준담보_정의.jsonl). 시트에 올리지 않는 시드 자료다.
+
+2026-12-02 사전 확장(재해와 상해, 사망, 장해까지 전 담보) 6차 확정안의 new_dictionary_v6_additions.jsonl 에서 옮겼다(새 담보 329개와
+대표선정을 적은 기존 담보 2개). 사전(hum_표준담보사전)의 열을 늘리지 않으려고 따로 둔다(docs/planning.md 표준담보 사전 절).
+열: 표준담보ID, 표준담보명, 정의, 금액비교(참이면 금액으로 비교), 대표규칙(기본, 질병우선, 최저기준, 최고종), 대표선정(규칙의 글), 출처.
+쓰는 곳: 화면 자료의 금액 비교 제외와 대표 급부 순서(site/rep.py), 매핑의 선택지 표(extract/mapping.py 의 choice_tables).
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+NOTES_PATH = ROOT / "data" / "seed" / "표준담보_정의.jsonl"
+FIELDS = ("표준담보ID", "표준담보명", "정의", "금액비교", "대표규칙", "대표선정", "출처")
+
+
+def read(path: Path = NOTES_PATH) -> list[dict[str, Any]]:
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+@lru_cache(maxsize=1)
+def notes() -> dict[str, dict[str, Any]]:
+    """표준담보ID → 정의 시드의 줄. 파일이 없으면 빈 dict."""
+    return {r["표준담보ID"]: r for r in read()}

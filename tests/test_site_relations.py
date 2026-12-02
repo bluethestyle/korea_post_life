@@ -25,15 +25,43 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     seed = read(R.RELATIONS_PATH)
     assert R.RELATIONS_PATH == SEED / "표준담보_관계.jsonl"
     assert seed == R.rows_from_names(read(PROPOSAL), dictionary)
-    assert len(seed) == 32
+    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)을 더했다
+    assert len(seed) == 32 + 83
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 32
+    assert len(relations) == 115
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
     assert {r[k] for r in seed for k in ("넓은담보ID", "좁은담보ID")} <= used
+    # 같은 관계, 같은 두 담보가 두 번 나오지 않는다(고리는 Relations 가 막는다)
+    pairs = [(r["넓은담보ID"], r["좁은담보ID"]) for r in seed]
+    assert len(pairs) == len(set(pairs)) and len({(b, a) for a, b in pairs} & set(pairs)) == 0
+
+
+def test_relations_waiting_for_the_move_fit_the_seed():
+    """이동(종별 수술비의 원인별 행을 상해 수술비, 질병 수술비로 옮김) 뒤에만 성립하는 관계 둘(data/proposals/표준담보_관계_이동후.jsonl).
+    지금 시드와 합쳐도 고리와 겹침이 없다. 시드에는 아직 넣지 않는다."""
+    dictionary = read(SEED / "hum_표준담보사전.jsonl")
+    later = read(ROOT / "data" / "proposals" / "표준담보_관계_이동후.jsonl")
+    assert [(r["넓은담보ID"], r["좁은담보ID"]) for r in later] == [("STD_CM_SURG_GRADE", "STD_CM_SURG_DISEASE"),
+                                                                ("STD_CM_SURG_GRADE", "STD_CM_SURG_INJURY")]
+    assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
+        [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
+    seed = read(R.RELATIONS_PATH)
+    both = R.Relations(seed + [{k: r[k] for k in R.FIELDS} for r in later])
+    assert both.check(dictionary) == [] and len(both) == 117
+    assert not ({(r["넓은담보ID"], r["좁은담보ID"]) for r in later} & {(r["넓은담보ID"], r["좁은담보ID"]) for r in seed})
+
+
+def test_relations_within_the_data_dictionary():
+    """화면 자료는 자료의 사전(주간 마감 자료)에 있는 담보의 관계만 쓴다(시드 사전이 시트보다 앞설 때)."""
+    seed = read(R.RELATIONS_PATH)
+    old = {r["표준담보ID"] for r in read(SEED / "hum_표준담보사전.jsonl")[:87]}
+    within = R.load_relations(within=old)
+    assert len(within) == 32 and all(r["넓은담보ID"] in old and r["좁은담보ID"] in old for r in within.rows)
+    assert len(R.load_relations()) == len(seed)
 
 
 def test_name_not_in_dictionary_stops():

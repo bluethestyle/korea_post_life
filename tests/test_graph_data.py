@@ -492,8 +492,12 @@ def test_real_relations_follow_the_seed_ids(real):
     """담보 관계 엣지는 시드 파일의 ID 와 관계로 만들고(좁은 담보 → 넓은 담보), 확신 값만 이중 추출 파일에서 붙인다."""
     ids = [n[0] for n in real["nodes"]]
     conf = {(r["관계"], r["넓은담보"], r["좁은담보"]): r for r in G.jl(G.REL)}
+    # 시드 사전에는 있고 스냅샷 사전(시트)에는 아직 없는 담보의 관계는 싣지 않는다(2026-12-02 사전 확장을 시트에 올리기 전)
+    sheet = {r["표준담보ID"] for r in G.jl(G.SNAP / "hum_표준담보사전.jsonl")}
     want = []
     for r in G.jl(SEED_REL):
+        if r["넓은담보ID"] not in sheet or r["좁은담보ID"] not in sheet:
+            continue
         c = conf[(r["관계"], r["넓은담보"], r["좁은담보"])]
         p = {"관계": r["관계"], "확신_gemini": c.get("확신_gemini"), "확신_claude": c.get("확신_claude")}
         want.append((r["좁은담보ID"], r["넓은담보ID"], {k: v for k, v in p.items() if v is not None}))

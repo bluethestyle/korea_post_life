@@ -98,6 +98,12 @@ class Relations:
     def __len__(self) -> int:
         return len(self.rows)
 
+    def within(self, ids: Iterable[str]) -> "Relations":
+        """두 담보가 모두 ids 안에 있는 관계 줄만 남긴 Relations. 시드 사전이 시트(주간 마감 자료)보다 앞설 때(2026-12-02 사전 확장처럼
+        시드에 담보를 먼저 더하고 시트에는 나중에 올릴 때), 화면 자료가 자료의 사전에 없는 담보의 관계를 쓰지 않게 한다."""
+        keep = set(ids)
+        return Relations(r for r in self.rows if r.get("넓은담보ID") in keep and r.get("좁은담보ID") in keep)
+
     @staticmethod
     def _walk(start: str, step: dict[str, set[str]]) -> set[str]:
         seen: set[str] = set()
@@ -180,6 +186,8 @@ def read_rows(path: Path = RELATIONS_PATH) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def load_relations(path: Path = RELATIONS_PATH) -> Relations:
-    """시드 파일의 관계. 파일이 없으면 관계가 없는 것으로 본다."""
-    return Relations(read_rows(path))
+def load_relations(path: Path = RELATIONS_PATH, within: Iterable[str] | None = None) -> Relations:
+    """시드 파일의 관계. 파일이 없으면 관계가 없는 것으로 본다. within(표준담보ID 목록, 보통 자료의 사전)을 주면 두 담보가 모두 그 안에
+    있는 관계만 남긴다(Relations.within)."""
+    rel = Relations(read_rows(path))
+    return rel if within is None else rel.within(within)

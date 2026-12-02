@@ -27,6 +27,7 @@ from . import premium as PREM
 from . import insights as I
 from . import sales as SA
 from . import terms
+from . import rep as REP
 from .model import FORM_TEXT, MAX_AGE, Data
 from .relations import Relations, load_relations
 
@@ -494,6 +495,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         return bix[bid]
 
     bases = {}
+    excluded: dict[str, str] = {}       # 금액 비교를 하지 않는 담보(rep.no_amount_form) → 지급 형태 이름
     same = SB.Pool(data, SB.default_cond(data))    # 같은 보장금액 기준 계산(same_benefit). 종형과 담보마다 한 번만 계산한다
     by_amount = AB.Pool(data, same.cond)           # 가입금액 1,000만 원 기준 보장금액(amount_basis). 기본 조건은 같다
     for b in S['기준종형']:
@@ -538,6 +540,9 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
             for p in c['상대종형ID']:
                 cautious[(c['표준담보ID'], p)] = c['종류']
         for sid in sids:
+            form = REP.no_amount_form(data.std.get(sid))
+            if form:
+                excluded[sid] = form
             cells = []
             for v in vids:
                 h = H[v]
@@ -558,6 +563,10 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                 cell = {'r': add_ben(rep['id']) if rep else None, 'i': [add_ben(x['id']) for x in keep], 'n': len(conf)}
                 if rep:
                     cell['o'] = h.other_lines(sid, rep)
+                    grade = h.core(sid).get('grade')
+                    if grade:
+                        # 수술 담보의 종별 표시(rep.GRADED, rep.TOP_UNKNOWN). 종별 급부가 없는 칸에는 열쇠가 없다
+                        cell['g'] = grade
                 if waiting:
                     cell['w'] = len(waiting)
                 logs = [x['id'] for x in conf if x['id'] in data.pending_benefit]
@@ -616,6 +625,10 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
     # 가입금액 1,000만 원 기준 보장금액 비교(API.md "가입금액 기준 보장금액 비교", amount_basis.py). 앞의 열쇠 뒤에 붙인다
     out['가입금액기준보장칸'] = by_amount.items
     out['가입금액기준보장글'] = AB.guide()
+    # 금액 비교를 하지 않는 담보(API.md "금액 비교를 하지 않는 담보와 종별 수술비"). 그런 담보가 표에 없으면 싣지 않는다
+    if excluded:
+        out['금액비교제외'] = {sid: excluded[sid] for sid in sorted(excluded, key=lambda s: (order.get(s, 9999), s))}
+        out['금액비교제외글'] = REP.EXCLUDED_TEXT
     return out
 
 
@@ -644,7 +657,7 @@ def export_texts(data: Data, src_dir: Path, rel: Relations | None = None, premiu
     """사본 하나로 자료 파일 일곱(FILES)의 글을 만든다. tab3.js 와 tab4.src.js 의 손으로 쓴 코드는 src_dir 에서 읽는다.
     premium 은 같은 보장금액 기준 월 보험료를 cover.json 에 실을지(None 이면 config.SCREEN_PREMIUM, 기본은 싣지 않음).
     순서: sales.json 을 먼저 만들고, 담보 비교 자료는 그 기준 종형과 짝을 따른다."""
-    rel = load_relations() if rel is None else rel
+    rel = load_relations(within=data.std) if rel is None else rel
     sales_text = dumps(SA.export(data, relations=rel))
     sales_obj = json.loads(sales_text)
     combo_obj, gate_obj = build_combo(data), build_gate(data)

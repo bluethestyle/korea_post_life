@@ -955,7 +955,7 @@ class _Ctx:
 
     def __init__(self, data: Data, analysis: dict | None, relations: Relations | None):
         self.data = data
-        self.rel = load_relations() if relations is None else relations
+        self.rel = load_relations(within=data.std) if relations is None else relations
         self.vids, bases = I.base_variants(data)
         self.order = I.std_order(data)
         self.hold: dict[str, I.Holding] = {}
@@ -3308,7 +3308,7 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
     - "표시명"은 화면 코드가 키로 쓰는 값(가입 가능 상태, 지도 라벨, 판정, 분류, 탭 따위)마다 화면에 보일 이름이다(terms.display_names.
       값 → 이름의 평면 맵). 값은 바꾸지 않고 화면이 글자를 낼 때만 이 표를 거친다(용어 대조표 적용 계획 1-1).
     """
-    relations = load_relations() if relations is None else relations
+    relations = load_relations(within=data.std) if relations is None else relations
     analysis = I.analyze(data, relations) if analysis is None else analysis
     ctx = _Ctx(data, analysis, relations)
     texts = _Texts()

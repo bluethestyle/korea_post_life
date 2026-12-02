@@ -1,0 +1,486 @@
+"""대표 급부를 고르는 순서와 종별 수술비의 최고 종 금액, 금액 비교에서 빼는 담보.
+
+한 종형의 한 표준담보에 급부가 여럿이면 그 가운데 하나를 대표로 골라 비교한다(compare.pick_rep). 순서는 표준담보 사전 확장안
+6차 12.2절(2026-12-02 사용자 결정. local/backfill/dictionary_1202/확장안_v6.md, 참조 구현 tools_v6/rep_v6.py)이다.
+
+순서
+1. 지급 조건의 한정이 없는 행을 먼저. 한정이 적은 행 먼저, 정도 기준은 낮은 행 먼저(아래 "한정"). 병원 등급 한정 행끼리는
+   덜 좁은 행 먼저: 상급종합병원(권역, 국립암센터, 암중점치료기관) 한정 행은 병원 등급만 다른 종합병원 한정 행(급부명에서 병원 표기를
+   뗀 이름이 같은 행)이 같은 칸에 있으면 그 행 뒤로 간다(2026-12-02 3차 보완, 삼성화재 뇌혈관질환 주요치료비)
+2. 금액이 원인별로 다르면(질병 행의 가장 큰 금액과 재해 행의 가장 큰 금액이 다르면) 질병 행을 먼저. 금액은 환산 금액이고, 질병 행과
+   재해 행 모두에 환산 금액이 없으면(가입 한도 자료가 없는 회사) 지급률(기준지급금액 ÷ 기준가입금액), 그것도 없으면 기준지급금액으로
+   본다(3차 보완). 질병과 재해를 함께 적은 이름은 원인을 가리지 않는다(cause). 담보별 대표규칙이 질병우선이면 금액이 같아도 질병 행을 먼저
+3. 주급부를 먼저
+4. 수술 담보의 종별 묶음(아래 "종별 수술")에서는 최고 종 행을 먼저. 묶음 안의 낮은 종 행은 금액이 같거나 몰라도 뒤로 간다
+   (참조 구현은 금액이 없을 때만 종 숫자를 봤으나, 금액이 같은 종별 행에서도 최고 종 행을 고르게 고쳤다. 6차 검토 낮음-4).
+   다른 묶음이나 정액 행과는 5의 금액으로 견준다(종 숫자로 정액 행보다 앞세우지 않는다)
+5. 조건이 같으면 금액(가입 한도로 환산한 지급액)이 큰 행. 종별 배율이 지급횟수제한에 적힌 행은 최고 종 배율을 곱한 금액으로 본다
+6. 그래도 같으면 기준지급금액(후보에 비율 급부가 있으면 지급률. 비율 급부와 금액 급부가 섞인 칸은 금액 급부도 기준지급금액 ÷
+   기준가입금액 × 100 의 지급률로 환산해 지급률끼리 견주고, 지급률을 구할 수 없는 행은 뒤로. 3차 보완: 참조 구현은 섞인 칸에서 지급률
+   숫자 100과 금액 200만 원을 같은 숫자로 견주었다), 면책기간이 큰 행, 감액이 있는 행, 이름 순서
+휴일과 평일처럼 지급사유가 겹치지 않게 나뉜 행은 '휴일'을 한정으로 보아 평일(기본 조건) 행이 대표가 된다.
+
+한정(원시특약명, 원시급부명, 지급횟수제한을 공백을 뗀 뒤 본다)
+- 지급 시작일: 'N일째', 'N일초과', 'N일이상입원', '(N일이상', 입원일수 구간 '(N-M일)' (N ≥ 2)
+- 병원 등급: 상급종합병원, 종합병원, 권역, 국립암센터, 암중점치료기관. 원시급부명과 지급횟수제한에서 본다. 원시특약명에서는
+  질병군과 형태 이름(…중증생활습관병, 중증난치질환, …수술보장형)을 뗀 뒤 수술, 치료, 입원, 통원, 검사 담보에만 적용한다(사망, 진단,
+  장해 급부에는 특약명의 병원 표기를 적용하지 않는다). 다만 '상급종합병원수술보장형'처럼 형태 이름 안의 병원 표기는 수술 담보의
+  급부에 한정으로 본다(6차 검토 낮음-2)
+- 정도: '중증' 2점, '중등도', '중등증' 1점. 백분율 기준('N%이상')은 숫자가 낮은 행 먼저. 원시특약명에서는 질병군 이름을 떼고 보고,
+  '특정중증치료', '중증수술'처럼 치료나 수술의 이름인 '중증'은 정도로 보지 않는다(6차 검토 낮음-1). 담보 이름에 그 말이 있으면
+  (중증치매 진단비 등) 모든 행이 같은 조건이라 보지 않는다
+- 범위: 기타피부암, 갑상선암, 유사암, 소액암, 제자리암, 경계성종양, 대장점막내암만 주는 행('제외', '포함'이 함께 있으면 한정 아님.
+  담보 자체가 소액암, 유사암 범위이면 보지 않음. 6차 검토 낮음-3에서 뒤의 셋을 더함), 치아파절 제외, 휴일
+- 범위(암 종류, 3차 보완): 원시급부명이 암 가운데 일부 암만 주는 행(N대 특정암, 10대 주요암, 특정소화기암, 간담췌암, 개별 암 이름.
+  CANCER_TYPE)과 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행. 암 전체를 다루는 담보(CANCER_IDS)에서만 보고,
+  담보 이름에 암 종류를 정한 말('특정암', '주요암', '통합암', '소액암', '유사암', '고액암', 개별 암 이름)이 있으면 보지 않는다. 그 표현
+  뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙으면('유사암 제외', '특정암 및 소액암 포함') 한정이 아니다. 소액암 계열과 한곳(_cancer_scope)에서 본다
+- 범위(병명, 2026-12-02 메인 세션 결정): 원시급부명에 담보 이름의 병명보다 좁은 병명만 있는 행(DISEASE_TREE: 뇌혈관질환 ⊃ 뇌졸중 ⊃
+  뇌출혈, 뇌경색, 심장질환 ⊃ 허혈성심장질환 ⊃ 급성심근경색). 급부명에 담보의 병명도 있으면('뇌혈관질환통원(뇌졸중)') 한정이 아니고,
+  담보 이름에 그 좁은 병명이 있으면 보지 않는다. 담보 이름의 '허혈성'만 적힌 표기는 허혈성심장질환으로 보고, 급부명에 담보 병명의 바로
+  아래 병명이 표에 있는 대로 모두 적혀 있으면('뇌졸중' 담보의 '뇌출혈 및 뇌경색증') 한정이 아니다(3차 보완)
+- 범위(비급여, 2026-12-02 메인 세션 결정, 실무자 확인 항목 "대표는 지급 조건이 가장 넓은 특약"): 비급여 치료만 주는 행. 담보 이름에
+  '비급여'가 있으면 보지 않고, '비급여포함', '비급여1회이상포함', '급여·비급여', '급여/비급여', '급여 및 비급여'처럼 급여와 비급여를 모두
+  주는 표현은 한정이 아니다. 급부명을 먼저 본다(3차 보완): 급부명에 '비급여'가 있으면 한정, 급부명이 '급여'로 시작하거나 '(급여)' 표기가
+  있으면 특약명에 '비급여'가 있어도 한정이 아니고, 급부명에 급여, 비급여 표기가 없을 때만 특약명의 '비급여'를 본다. 특약명은 병원 등급처럼
+  수술, 치료, 입원, 통원, 검사 담보에만 본다
+- 지급 횟수(최초 1회, 연간 1회, 1회당), 갱신형, 간편고지는 한정으로 보지 않는다
+
+종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
+- 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
+  보고, 묶음의 최고 종 행의 금액을 최고 종 금액으로 본다.
+- 종 범위가 1종부터인 행이 묶음에 혼자이면(삼성화재 '1~5종 수술비', '1~8종 수술비', 메리츠화재 '수술비(1-7종)') 한 행이 모든 종을
+  준다. 지급횟수제한에 '8종 : 가입금액의 500%'처럼 최고 종의 배율이 적혀 있으면 그 배율을 곱한 금액이 최고 종 금액이고, 없으면
+  최고 종 금액을 알 수 없다(삼성화재 1~5종은 '총 5개 세부보장'이라 세부보장 가입금액을 모른다).
+- 최고 종 행의 금액이 비어 있으면(차등지급) 최고 종 금액을 알 수 없다.
+- 칸(종형, 담보)에 최고 종 금액을 알 수 없는 종별 묶음이 하나라도 있으면 그 칸은 "최고 종 금액을 알 수 없음"(TOP_UNKNOWN)이고 금액
+  비교(담보 비교표의 지급액, 같은 보장금액, 가입금액 기준 보장금액)에서 뺀다. 같은 칸의 정액 행으로 대신 비교하지 않는다(한쪽은 최고 종
+  금액, 다른 쪽은 정액인 비교가 생기지 않게. 6차 검토 중간-2).
+- 대표가 종별 급부이고 최고 종 금액을 알면 그 칸은 "종별 차등(최고 종 기준)"(GRADED)이다. 정액 수술비(종별이 아닌 급부)와 최고 종
+  금액을 비교하는 것은 실무자 답대로 허용하고 이 표시를 함께 싣는다.
+
+금액 비교에서 빼는 담보(시트 열을 늘리지 않는다. 확장안 4차 13.3절)
+- data/seed/표준담보_정의.jsonl 의 금액비교가 거짓인 담보. 이 파일에 없는 담보는 급부유형이 생활자금이나 비용이면 뺀다.
+- 뺄 때 쓰는 지급 형태 이름(model.FORM_TEXT 의 값): 생활자금은 분할지급, 비용은 실손보상, 그 밖(구성이 섞인 차등 담보)은 차등지급.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+
+from ..std_notes import notes
+
+MAIN_ROLE = "주급부"
+GRADED = "종별 차등(최고 종 기준)"
+TOP_UNKNOWN = "최고 종 금액을 알 수 없음"
+
+# 대표규칙(표준담보_정의.jsonl). 최저기준은 기본 순서의 정도 기준(낮은 행 먼저)과 같고, 최고종은 수술 담보의 기본 순서와 같다
+RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP = "기본", "질병우선", "최저기준", "최고종"
+RULES = (RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP)
+
+# 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
+NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
+NO_AMOUNT_OTHER_FORM = "차등지급"
+EXCLUDED_TEXT = ("금액 비교를 하지 않는 담보입니다(생활자금과 비용 유형, 종류나 등급마다 금액이 다른 급부를 모은 담보). 보유 여부는 "
+                 "그대로 보고 금액과 감액은 비교하지 않습니다. 급부의 금액은 근거에 그대로 보입니다.")
+
+LATE = re.compile(r"([2-9]|\d{2,})일(째|초과|이상입원)|\(([2-9]|\d{2,})-\d+일|\(([2-9]|\d{2,})일이상")
+HOSP = re.compile(r"상급종합병원|종합병원|권역|국립암센터|암중점치료기관")
+HOSP_WORD = re.compile(r"상급종합병원|종합병원(이상)?|권역|국립암센터|암중점치료기관")
+HOSP_FORM = re.compile(r"(상급종합병원|종합병원)[가-힣]*수술보장형")
+SEV2 = re.compile(r"중증")
+SEV1 = re.compile(r"중등도|중등증")
+PCT = re.compile(r"(\d+(?:\.\d+)?)%이상")
+SMALL = re.compile(r"기타피부암|갑상선암|유사암|소액암|제자리암|경계성종양|대장점막내암")
+NOT_ONLY = re.compile(r"제외|포함")
+OTHER_SCOPE = re.compile(r"치아파절제외|휴일")
+SMALL_IDS = re.compile(r"SMALL|PSEUDO|THYROID|SKIN|CA_DX_SITE|BREAST_EARLY|PROSTATE")
+# 암 종류 한정(일부 암만 주는 행): N대 특정암, 특정소화기암, 간담췌암, 개별 암 이름. 소액암 계열(SMALL)은 따로 본다
+CANCER_TYPE = re.compile(
+    r"\d+대(특정|주요|고액|중대)?암|특정(소화기|생식기|호흡기|고액|주요)?암|주요암|고액암"
+    r"|(간담췌|(?<!부)위|간|폐|췌장|담낭|담도|담관|대장|결장|직장|식도|유방|자궁경부|자궁체부|자궁|난소|전립선|방광|신장|신우|요관|두경부"
+    r"|구강|후두|인두|고환|혈액|소화기|생식기|비뇨기|호흡기|부인|남성|여성|소아|희귀)암|백혈병|림프종|골수종|육종")
+# 암 전체를 다루는 담보(암 진단, 수술, 치료, 입원, 통원, 검사, 사망, 장해). 담보 이름에 암 종류를 정한 말이 있으면 보지 않는다
+CANCER_IDS = re.compile(r"^STD_(CA_|DT_CANCER|DS_CANCER)")
+# 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')
+CANCER_SPLIT = re.compile(r"(?<![~\-\d])([2-9]|\d{2,})종항?암")
+CANCER_COVER_WORD = re.compile(r"특정암|주요암|통합암|소액암|유사암|고액암|말기암")
+# 특약명에서 정도, 병원 등급을 볼 때 떼는 질병군과 형태 이름
+FORM_NAME = re.compile(r"(\d+대)?중증(생활습관병|난치성?질환자?)|희귀(질환)?[,·∙]?중증난치성?질환자?|[가-힣]*수술보장형")
+# 치료나 수술의 이름인 '중증'(정도가 아니다)
+SEV_NAME = re.compile(r"(특정)?중증(치료|수술)")
+HOSP_TYPES = {"수술", "치료", "입원", "통원", "검사"}
+SURGERY = "수술"
+
+# 병명 포함 관계(넓은 병명 → 바로 아래의 좁은 병명). 범위 한정(병명)에 쓴다
+DISEASE_TREE = {"뇌혈관질환": ("뇌졸중",), "뇌졸중": ("뇌출혈", "뇌경색"),
+                "심장질환": ("허혈성심장질환",), "허혈성심장질환": ("급성심근경색",)}
+BRAIN = {"뇌혈관질환", "뇌졸중", "뇌출혈", "뇌경색"}
+# 긴 이름부터 찾아 '허혈성심장질환' 안의 '심장질환'을 따로 세지 않는다
+# '특정심장질환', '류마티스심장질환'처럼 다른 병명 안의 '심장질환'은 세지 않는다
+DISEASE = re.compile("|".join(
+    ("(?<!특정)(?<!류마티스)" + x if x == "심장질환" else x)
+    for x in sorted({k for k in DISEASE_TREE} | {x for v in DISEASE_TREE.values() for x in v}, key=len, reverse=True)))
+ISCHEMIC = re.compile(r"허혈성(?!심장질환)")
+# 급여와 비급여를 모두 주는 표현(비급여 한정이 아님). '비급여1회이상포함'처럼 '비급여' 뒤 몇 글자 안에 '포함'이 오는 형태도 같다
+BOTH_PAY = re.compile(r"비급여[^()\[\]|]{0,6}?포함|급여[·∙・,/및와과]*비급여")
+# 급부명의 급여 표기(비급여가 아닌 급여): '급여'로 시작하거나 '(급여)'
+COVERED_ONLY = re.compile(r"^급여|\(급여\)")
+NON_COVERED = "비급여"
+# 질병과 재해를 함께 적은 이름(원인을 가리지 않음). '질병 또는 재해'도 같다
+BOTH_CAUSE = re.compile(r"질병([·∙・,/및와과]|또는|혹은)*(재해|상해)|(재해|상해)([·∙・,/및와과]|또는|혹은)*질병")
+
+GRADE_RANGE = re.compile(r"(\d+)\s*[~\-]\s*(\d+)\s*종")
+GRADE_ONE = re.compile(r"(\d+)\s*종")
+GRADE_TOKEN = re.compile(r"\(\s*\d+\s*[~\-]\s*\d+\s*종\s*\)|\d+\s*[~\-]\s*\d+\s*종|\(\s*\d+\s*종\s*\)|\d+\s*종")
+# 지급횟수제한의 종별 배율: "1종, 2종, 5종 : 해당 세부보장의 가입금액의 100% 3종, 4종 : …의 150%"
+GRADE_RATE = re.compile(r"((?:\d+\s*종\s*,?\s*)+):\s*[^:/]*?가입금액의\s*(\d+(?:\.\d+)?)\s*%")
+
+
+def ns(text: Any) -> str:
+    return re.sub(r"\s", "", str(text or ""))
+
+
+# ---------- 담보별 시드(정의, 금액 비교, 대표규칙. std_notes.py) ----------
+def rule_of(std: dict[str, Any] | None) -> str:
+    if not std:
+        return RULE_DEFAULT
+    return (notes().get(std.get("표준담보ID")) or {}).get("대표규칙") or RULE_DEFAULT
+
+
+def amount_compared(std: dict[str, Any] | None) -> bool:
+    """이 담보를 금액으로 비교하는지. 정의 시드의 금액비교, 없으면 급부유형이 생활자금이나 비용이 아니면 참."""
+    if not std:
+        return True
+    note = notes().get(std.get("표준담보ID"))
+    if note is not None and "금액비교" in note:
+        return bool(note["금액비교"])
+    return std.get("급부유형") not in NO_AMOUNT_TYPE_FORM
+
+
+def no_amount_form(std: dict[str, Any] | None) -> str | None:
+    """금액 비교에서 빼는 담보면 그 지급 형태 이름(분할지급, 실손보상, 차등지급), 아니면 None."""
+    if amount_compared(std):
+        return None
+    return NO_AMOUNT_TYPE_FORM.get(std.get("급부유형"), NO_AMOUNT_OTHER_FORM)
+
+
+# ---------- 한정 ----------
+def _small_scope(name: str, rider: str) -> bool:
+    if SMALL.search(name):
+        return not NOT_ONLY.search(name)
+    if SMALL.search(rider):
+        return not NOT_ONLY.search(rider)
+    return False
+
+
+def _cancer_type_scope(name: str, rider: str, sid: str, sname: str) -> bool:
+    """원시급부명이 암 가운데 일부 암만 주는 행인지(공백을 뗀 이름). 암 전체를 다루는 담보(CANCER_IDS, 담보 이름에 암 종류를 정한 말이
+    없음)에서만 본다. 소액암 계열 이름은 _small_scope 가 보므로 떼고 보고, 뒤에(괄호를 넘지 않고) '제외'나 '포함'이 붙은 암 종류
+    ('10대주요암 제외', '특정암 및 소액암 포함')는 보지 않는다. 암 종류별로 급부를 나눈 특약('26종 항암방사선및약물치료비')의 행은
+    급부마다 암 종류 하나를 주므로 모두 암 종류 한정이다."""
+    if not CANCER_IDS.search(sid) or CANCER_TYPE.search(SMALL.sub("#", sname)) or CANCER_COVER_WORD.search(sname):
+        return False
+    if CANCER_SPLIT.search(rider):
+        return True
+    s = SMALL.sub("#", name)
+    for m in CANCER_TYPE.finditer(s):
+        tail = re.split(r"[()\[\]|]", s[m.end():], maxsplit=1)[0]
+        if "제외" not in tail and "포함" not in tail:
+            return True
+    return False
+
+
+def _cancer_scope(name: str, rider: str, sid: str, sname: str) -> bool:
+    """범위 한정(암): 소액암 계열만 주는 행(담보 자체가 소액암, 유사암 범위이면 보지 않음)과 암 종류 한정 행."""
+    small_cov = bool(SMALL_IDS.search(sid) or SMALL.search(sname))
+    return (_small_scope(name, rider) and not small_cov) or _cancer_type_scope(name, rider, sid, sname)
+
+
+def _narrower(term: str) -> set[str]:
+    out: set[str] = set()
+    for x in DISEASE_TREE.get(term, ()):
+        out |= {x} | _narrower(x)
+    return out
+
+
+def _disease_scope(name: str, sname: str) -> bool:
+    """원시급부명에 담보 이름의 병명보다 좁은 병명만 있는지(공백을 뗀 이름). 뇌와 심장을 함께 다루는 담보('뇌·심장질환 …',
+    '심뇌혈관 …')에서는 보지 않는다(뇌 행과 심장 행이 각각 담보의 일부라서)."""
+    # 담보 이름의 '허혈성'만 적힌 표기는 허혈성심장질환으로 본다('심장질환 혈전용해치료비(허혈성, 특정심장질환 포함)')
+    sname = ISCHEMIC.sub("허혈성심장질환", sname)
+    cov = set(DISEASE.findall(sname))
+    if not cov:
+        return False
+    rest = DISEASE.sub("", sname)
+    brain = bool(cov & BRAIN) or "뇌" in rest
+    heart = bool(cov - BRAIN) or "심장" in rest or "심뇌" in sname
+    if brain and heart:
+        return False
+    own = set(DISEASE.findall(name))
+    if not own or own & cov:
+        return False
+    # 담보 병명의 바로 아래 병명이 표에 있는 대로 모두 적혀 있으면 한정이 아니다(뇌졸중 담보의 '뇌출혈 및 뇌경색증'). 바로 아래 병명이
+    # 하나뿐인 관계(뇌혈관질환 ⊃ 뇌졸중)는 표가 그 병명의 전부가 아니라서 보지 않는다
+    if any(len(DISEASE_TREE.get(c, ())) >= 2 and set(DISEASE_TREE[c]) <= own for c in cov):
+        return False
+    below = set().union(*(_narrower(c) for c in cov)) - cov
+    return bool(own & below)
+
+
+def _non_covered_scope(name: str, rider: str, sname: str, rider_ok: bool) -> bool:
+    """비급여 치료만 주는 행인지(공백을 뗀 이름). 담보 이름에 '비급여'가 있으면 보지 않는다. 급부명을 먼저 본다: 급부명에
+    '비급여'가 있으면 한정, 급부명에 급여 표기('급여'로 시작, '(급여)')나 급여와 비급여를 모두 주는 표현이 있으면 한정이 아니고, 급부명에
+    급여, 비급여 표기가 없을 때만 특약명의 '비급여'를 본다(rider_ok: 수술, 치료, 입원, 통원, 검사 담보)."""
+    if NON_COVERED in sname:
+        return False
+    own = BOTH_PAY.sub("", name)
+    if NON_COVERED in own:
+        return True
+    # 급부명에 급여 표기가 있으면 특약명에 '비급여'가 있어도 비급여 한정이 아니다('비급여집중' 특약의 '급여특정PSMAPET검사')
+    if COVERED_ONLY.search(own) or NON_COVERED in name:
+        return False
+    return rider_ok and NON_COVERED in BOTH_PAY.sub("", rider)
+
+
+def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) -> tuple[list[str], int, float]:
+    """(한정 목록, 정도 점수, 백분율 기준). 한정은 지급 시작일, 병원 등급, 범위, 정도."""
+    rn, bn, lim = ns(rider), ns(name), ns(limit)
+    own = bn + "|" + lim
+    core = FORM_NAME.sub("", rn)
+    sid = str((std or {}).get("표준담보ID") or "")
+    sname = ns((std or {}).get("표준담보명"))
+    ctype = (std or {}).get("급부유형")
+    out: list[str] = []
+    if LATE.search(rn + "|" + own):
+        out.append("지급 시작일")
+    rider_hosp = std is None or ctype in HOSP_TYPES
+    if HOSP.search(own) or (rider_hosp and HOSP.search(core)) or (ctype == SURGERY and HOSP_FORM.search(rn)):
+        out.append("병원 등급")
+    if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
+            or _non_covered_scope(bn, rn, sname, rider_hosp)):
+        out.append("범위")
+    text = SEV_NAME.sub("", own + "|" + core)
+    sev = 0
+    if SEV2.search(text) and not SEV2.search(sname):
+        sev = 2
+    elif SEV1.search(text) and not SEV1.search(sname):
+        sev = 1
+    found = PCT.findall(text)
+    pct = max(float(x) for x in found) if found else 0.0
+    if sev or pct:
+        out.append("정도")
+    return out, sev, pct
+
+
+def hospital_tier(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) -> int:
+    """병원 등급 한정의 정도. 0: 병원 등급 한정 없음, 1: 종합병원(종합병원 이상) 한정, 2: 상급종합병원, 권역, 국립암센터,
+    암중점치료기관 한정(종합병원보다 좁음). 병원 표기를 보는 곳은 flags 의 병원 등급과 같다."""
+    rn, own = ns(rider), ns(name) + "|" + ns(limit)
+    ctype = (std or {}).get("급부유형")
+    parts = [own]
+    if std is None or ctype in HOSP_TYPES:
+        parts.append(FORM_NAME.sub("", rn))
+    if ctype == SURGERY:
+        parts += [m.group(0) for m in HOSP_FORM.finditer(rn)]
+    text = "|".join(parts)
+    if not HOSP.search(text):
+        return 0
+    return 1 if "종합병원" in text.replace("상급종합병원", "") else 2
+
+
+def _without_hospital(name: Any) -> str:
+    """급부명에서 병원 등급 표기를 뗀 이름(공백을 떼고, 질병과 재해를 함께 적은 표현은 하나로 맞춤). 병원 등급만 다른 행을 찾는 데 쓴다."""
+    return BOTH_CAUSE.sub("질병재해", HOSP_WORD.sub("", ns(name)))
+
+
+def cause(name: Any, rider: Any) -> str:
+    """재해, 질병, 미상. 질병과 재해를 함께 적은 이름('질병재해', '질병·재해', '질병 및 재해', '재해질병')은 원인을 가리지 않는
+    것으로 보아 떼고 본다(급부명에 원인이 따로 적혀 있으면 그것을 따른다)."""
+    s = BOTH_CAUSE.sub("", ns(rider) + "|" + ns(name))
+    if re.search(r"재해|상해", s):
+        return "재해"
+    if "질병" in s:
+        return "질병"
+    return "미상"
+
+
+# ---------- 종별 수술 ----------
+@dataclass(frozen=True)
+class Grade:
+    n: int                  # 이 행의 종(범위 행은 범위의 끝)
+    lo: int                 # 범위 행의 시작(한 종 행은 n)
+    span: bool              # 범위로 적은 행('1~5종 수술비')
+    family: str             # 같은 특약에서 종 표기만 다른 행의 묶음 열쇠
+
+
+def grade_of(name: Any, tid: Any = "") -> Grade | None:
+    s = ns(name)
+    ranges = [(int(a), int(b)) for a, b in GRADE_RANGE.findall(s)]
+    rest = GRADE_RANGE.sub("", s)
+    ones = [int(x) for x in GRADE_ONE.findall(rest)]
+    family = f"{tid}|{GRADE_TOKEN.sub('', s)}"
+    if ones:
+        return Grade(ones[-1], ones[-1], False, family)
+    if ranges:
+        lo, hi = ranges[-1]
+        return Grade(hi, lo, True, family)
+    return None
+
+
+def grade_rates(limit: Any) -> dict[int, float]:
+    """지급횟수제한에 적힌 종별 배율 {종: 가입금액 대비 %}."""
+    out: dict[int, float] = {}
+    for grades, pct in GRADE_RATE.findall(str(limit or "")):
+        for g in GRADE_ONE.findall(grades):
+            out[int(g)] = float(pct)
+    return out
+
+
+@dataclass
+class Choice:
+    index: int | None                       # cands 안의 "i"
+    flags: tuple[str, ...] = ()             # 대표의 한정
+    grade: str | None = None                # GRADED, TOP_UNKNOWN, None
+    factor: float = 1.0                     # 대표 금액에 곱할 배율(종별 배율이 지급횟수제한에 적힌 행)
+    by_cause: bool = False                  # 순서 2(질병 행 먼저)를 썼는지
+    unknown: list[int] = field(default_factory=list)    # 최고 종 금액을 알 수 없는 묶음의 행("i")
+
+
+def _grades(cands: list[dict[str, Any]]) -> tuple[dict[int, Grade], dict[int, float], list[int]]:
+    """(행 번호 → 종, 행 번호 → 배율, 최고 종 금액을 알 수 없는 묶음의 행 번호)."""
+    grades = {k: g for k, c in enumerate(cands) if (g := grade_of(c.get("name"), c.get("tid", ""))) is not None}
+    families: dict[str, list[int]] = {}
+    for k, g in grades.items():
+        families.setdefault(g.family, []).append(k)
+    factor: dict[int, float] = {}
+    unknown: list[int] = []
+    for members in families.values():
+        top_n = max(grades[k].n for k in members)
+        tops = [k for k in members if grades[k].n == top_n]
+        known = False
+        for k in tops:
+            c, g = cands[k], grades[k]
+            if c.get("pay") is None:
+                continue
+            if g.span and g.lo <= 1 and len(members) == 1:
+                rate = grade_rates(c.get("limit")).get(g.n)
+                if rate is None:
+                    continue
+                factor[k] = rate / 100.0
+            known = True
+        if not known:
+            unknown += members
+    return grades, factor, unknown
+
+
+# ---------- 고르기 ----------
+def rate(c: dict[str, Any]) -> float | None:
+    """지급률(%): 기준지급금액 ÷ 기준가입금액 × 100. 기준가입금액이 없거나 0이면 None."""
+    pay, base = c.get("pay"), c.get("base")
+    return pay / base * 100 if pay is not None and base else None
+
+
+def _amounts_differ_by_cause(cands: list[dict[str, Any]], info: list[tuple]) -> bool:
+    """순서 2: 질병 행의 가장 큰 금액과 재해 행의 가장 큰 금액이 다른지. 금액은 환산 금액, 질병 행과 재해 행 모두에 환산 금액이 없으면
+    지급률, 그것도 없으면 기준지급금액으로 본다(가입 한도 자료가 없는 회사에서도 순서 2를 쓴다)."""
+    measures = (lambda k, eff: eff, lambda k, eff: rate(cands[k]), lambda k, eff: cands[k].get("pay"))
+    for m in measures:
+        disease = [v for k, *_, why, eff in info if why == "질병" and (v := m(k, eff)) is not None]
+        injury = [v for k, *_, why, eff in info if why == "재해" and (v := m(k, eff)) is not None]
+        if disease and injury:
+            return max(disease) != max(injury)
+    return False
+
+
+def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Choice:
+    """cands: [{"i", "role", "val", "pay", "base", "ratio", "wait", "red", "name"} + 있으면 "rider"(원시특약명), "limit"(지급횟수제한),
+    "tid"(특약ID)]. std 는 표준담보 사전 행(없으면 급부유형을 모르는 것으로 보고 특약명의 병원 표기를 적용하고 종 규칙도 쓴다)."""
+    if not cands:
+        return Choice(None)
+    rule = rule_of(std)
+    surgery = std is None or std.get("급부유형") == SURGERY
+    grades, factor, unknown = _grades(cands) if surgery else ({}, {}, [])
+    info = []
+    tier: dict[int, int] = {}
+    for k, c in enumerate(cands):
+        f, sev, pct = flags(c.get("name"), c.get("rider"), c.get("limit"), std)
+        val = c.get("val")
+        eff = None if val is None else val * factor.get(k, 1.0)
+        info.append((k, f, sev, pct, cause(c.get("name"), c.get("rider")), eff))
+        tier[k] = hospital_tier(c.get("name"), c.get("rider"), c.get("limit"), std) if "병원 등급" in f else 0
+    # 순서 1의 병원 등급 한정 행끼리: 상급종합병원(권역 등) 한정 행은 병원 등급만 다른 종합병원 한정 행이 같은 칸에 있으면 그 행 뒤로 간다
+    # (급부명에서 병원 표기를 뗀 이름이 같은 행. 다른 급부의 종합병원 행, 예를 들어 수술입원일당 행이 입원일당 행을 대신하지 않게)
+    wide = {_without_hospital(cands[k].get("name")) for k, t in tier.items() if t == 1}
+    narrow = {k for k, t in tier.items() if t == 2}
+    if not any(_without_hospital(cands[k].get("name")) in wide for k in narrow):
+        narrow = set()
+    if rule == RULE_DISEASE:
+        by_cause = any(x[4] == "질병" for x in info) and any(x[4] == "재해" for x in info)
+    else:
+        by_cause = _amounts_differ_by_cause(cands, info)
+    # 후보에 비율 급부가 있으면 지급률(기준지급금액 ÷ 기준가입금액 × 100)로 견준다. 비율 급부와 금액 급부가 섞인 칸은 금액 급부도 지급률로
+    # 환산해 지급률끼리 견주고(지급률 숫자 100과 금액 200만 원을 같은 숫자로 견주지 않는다. 교보생명 스텐트삽입수술비: 특정스텐트삽입수술특약LH
+    # 의 100% 행이 4대중증생활습관병 특약의 200/1,000 = 20% 행보다 앞), 지급률을 구할 수 없는 행(기준가입금액이 없거나 0)은 뒤로 둔다.
+    # 후보가 모두 금액 급부이면 기준지급금액으로 견준다
+    by_rate = any(c.get("ratio") for c in cands)
+
+    def second(c: dict[str, Any]) -> tuple[int, float]:
+        pay = c.get("pay")
+        if not by_rate:
+            return 0, -(pay or 0)
+        r = rate(c)
+        return (0, -r) if r is not None else (1, 0.0)
+
+    top_of: dict[str, int] = {}
+    for g in grades.values():
+        top_of[g.family] = max(top_of.get(g.family, 0), g.n)
+
+    def key(x: tuple) -> tuple:
+        k, f, sev, pct, why, eff = x
+        c = cands[k]
+        nlim = len([n for n in f if n != "정도"]) + (1 if sev else 0)
+        g = grades.get(k)
+        # 종별 묶음에서 최고 종이 아닌 행은 같은 한정의 다른 행보다 뒤(묶음 안에서는 최고 종 행이 대표. 금액이 같거나 몰라도. 6차 검토
+        # 낮음-4). 다른 묶음이나 정액 행과는 금액으로 견준다
+        below_top = 1 if (g is not None and g.n < top_of[g.family]) else 0
+        # 병원 등급 한정 행끼리는 덜 좁은 행 먼저(종합병원 한정 행이 상급종합병원 한정 행보다 앞). 한정 없는 행은 nlim 으로 이미 앞이다
+        return (nlim, sev, pct, 1 if k in narrow else 0, 1 if (by_cause and why == "재해") else 0, 0 if c.get("role") == MAIN_ROLE else 1,
+                below_top, -(eff if eff is not None else -1.0), second(c),
+                -(c.get("wait") or 0), 0 if c.get("red") else 1, str(c.get("name")))
+
+    best = sorted(info, key=key)[0]
+    k = best[0]
+    if unknown:
+        status = TOP_UNKNOWN
+    elif k in grades:
+        status = GRADED
+    else:
+        status = None
+    return Choice(cands[k]["i"], tuple(best[1]), status, factor.get(k, 1.0), by_cause,
+                  [cands[j]["i"] for j in unknown])
+
+
+def pick(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> int | None:
+    return choose(cands, std).index
+
+
+def legacy_pick(cands: Iterable[dict[str, Any]]) -> int | None:
+    """2026-12-02 전의 대표 규칙(주급부 가운데 금액이 큰 행, 같으면 기준지급금액, 면책이 긴 행, 감액이 있는 행, 이름 순서).
+    가입 구성 예시의 지급액 묶음(combo.payouts)이 쓴다. 초기 버전 화면의 calc.js pickRep 과 규칙이 같아야 한다."""
+    cands = list(cands)
+    if not cands:
+        return None
+    pool = [c for c in cands if c.get("role") == MAIN_ROLE] or cands
+    by_rate = any(c.get("ratio") for c in pool)
+
+    def second(c: dict[str, Any]) -> float:
+        pay = c.get("pay")
+        if not by_rate:
+            return pay or 0
+        return pay / c["base"] if pay is not None and c.get("base") else 0
+
+    best = sorted(pool, key=lambda c: (-(c["val"] if c.get("val") is not None else -1.0), -second(c),
+                                       -(c.get("wait") or 0), 0 if c.get("red") else 1, str(c.get("name"))))[0]
+    return best["i"]

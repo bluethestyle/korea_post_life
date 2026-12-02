@@ -731,7 +731,7 @@ def analyze_pair(data: Data, base: str, peers: Iterable[str], relations: Relatio
     compare.peers가 고른 짝이 아닌 종형과 견줄 때 쓴다(영업 인사이트의 고객군 지도에서 칸마다 열린 종형끼리 견줄 때).
     hold는 종형별 보유(Holding)를 여러 번 부를 때 다시 만들지 않게 넘기는 저장소다.
     """
-    relations = load_relations() if relations is None else relations
+    relations = load_relations(within=data.std) if relations is None else relations
     hold = {} if hold is None else hold
     peers = [p for p in peers if p != base]
     for vid in [base] + peers:
@@ -745,7 +745,7 @@ def analyze(data: Data, relations: Relations | None = None, base_ids: Iterable[s
 
     relations를 주지 않으면 data/seed/표준담보_관계.jsonl을 읽는다. base_ids를 주면 그 기준 종형만 본다.
     """
-    relations = load_relations() if relations is None else relations
+    relations = load_relations(within=data.std) if relations is None else relations
     vids, bases = base_variants(data)
     if base_ids is not None:
         wanted = set(base_ids)

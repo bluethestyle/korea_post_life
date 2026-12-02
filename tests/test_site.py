@@ -16,6 +16,7 @@ import pytest
 
 from postlife.schema import TABS
 from postlife.site import build, combo, compare, eligibility, overview, pack, revision, worklog
+from postlife.site.rep import legacy_pick
 from postlife.site.model import BASIS_COLUMN, FORM_TEXT, RATIO_BASIS, Cond, Data, is_ratio, load, pay_rate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1209,7 +1210,9 @@ def test_calc_js의_대표_고르기는_Python과_같다():
     done = subprocess.run([NODE, "-e", PICK_HARNESS, str(CALC_JS)], input=json.dumps(pools, ensure_ascii=False),
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout) == [compare.pick_rep(p) for p in pools]
+    # calc.js 의 pickRep 은 가입 구성 예시(combo.payouts)의 대표 규칙(rep.legacy_pick)과 같다. 담보 비교표의 대표 규칙
+    # (compare.pick_rep)은 2026-12-02 사전 확장 6차 순서로 바뀌었다(tests/test_site_rep.py)
+    assert json.loads(done.stdout) == [legacy_pick(p) for p in pools]
     data = Data(mixed_ratio_tables(500))
     models = {SF: combo.variant_model(data, SF, data.conds())}
     assert_same_as_python(models, {bid: data.benefit_view(bid) for bid in data.benefits}, cases_for(models, data.conds(), seed=9))

@@ -103,8 +103,10 @@ def test_existing_rows_are_not_asked_again_and_reviewed_rows_survive():
 
 def test_options_come_from_the_dictionary_and_thresholds_from_the_sheet():
     options = M.criteria(DICTIONARY + [{"표준담보명": "안 쓰는 담보", "보장대분류": "x", "보장중분류": "y", "급부유형": "진단", "사용여부": False}])
-    # 사전 87개 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
-    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 87
+    # 사전 416개(2026-12-02 사전 확장) 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
+    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 416
+    # 해당없음 설명은 이제 사전에 담보가 있는 사망, 장해, 골절, 검사를 들지 않는다
+    assert options[M.NONE] == M.NONE_TEXT and "사망" not in M.NONE_TEXT.replace("플러스사망보험금", "")
     assert "심혈관질환 진단비" not in options and "뇌·심장질환 주요치료비" in options
     t = M.thresholds_from([{"기준키": "담보매핑_자동확정", "기준분류": "판정구간", "수치값": 0.8}])
     assert t == {"담보매핑_자동확정": 0.8, "담보매핑_대상외": 0.9}
@@ -121,6 +123,43 @@ def test_rule_sentences_name_only_dictionary_entries_in_use():
     family = {"유사암", "소액암·유사암"}
     assert [q for q in quoted if q not in used and q not in family] == []
     assert all(any(f in name for name in used) for f in family)
+
+
+def test_rules_no_longer_send_expanded_kinds_to_none():
+    """2026-12-02 사전 확장: 전에 해당없음으로 보내던 급부(중환자 특수처치, 검사, 특정시술, 4기 암, 자궁적출, 두 번째 뇌출혈)는 새 담보를
+    고르고, 뇌와 심장을 함께 다루는 특약의 두 문장은 뇌와 심장을 함께 주는 급부로 좁혔다(확장안 6차 9절)."""
+    gone = ["에크모, 인공호흡기, 저체온요법, 지속적신대체요법처럼 중환자 특수처치에 주는 급부는 해당없음",
+            "4기 암이나 원격전이 암으로 진단될 때만 주는 진단비는 부위 묶음으로 나뉘어 있어도 해당없음",
+            "자궁적출수술에 주는 급부는 해당없음", "뇌출혈이나 뇌졸중이면 해당없음",
+            "뇌·심장 특약 안에서 혈전제거술 밖의 수술이나 중환자실 치료를 연간 정액으로 주는 급부는",
+            "관혈수술비와 비관혈수술비로 나뉜 뇌·심장 수술 특약은"]
+    assert [g for g in gone if g in M.RULES] == []
+    for name in ("에크모 치료비", "4기암 진단비", "여성생식기암 자궁적출수술비", "두 번째 뇌출혈 진단비", "상해사망보험금",
+                 "상해 후유장해 보험금(지급률형)", "골절 진단비", "영상 검사비(CT, MRI, PET)", "항암방사선·약물치료비(치료당)"):
+        assert f"'{name}'" in M.RULES
+    assert "'상해 종별 수술비" not in M.RULES and "'질병 종별 수술비" not in M.RULES
+    # 이름에 치료당이 있는 항암약물치료는 연간 1회 한도여도 치료당 담보(실무자 답 2026-12-02)
+    assert "연간 1회 한도여도 '항암방사선·약물치료비(치료당)'" in M.RULES
+
+
+def test_choice_tables_split_by_major_with_definitions():
+    """두 모델에게 줄 선택지 표: 대분류별로 나누고(14개, 화면 순서), 정의 시드의 정의를 붙인다. 쓰지 않는 담보는 넣지 않는다."""
+    from postlife.validate import DICTIONARY_GROUPS
+    tables = M.choice_tables(DICTIONARY)
+    assert list(tables) == list(DICTIONARY_GROUPS)
+    rows = M.choice_rows(DICTIONARY)
+    assert len(rows) == 415 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
+    body = "".join(tables.values())
+    assert body.count("\n| STD_") == 415
+    for r in rows:
+        assert f"| {r['표준담보ID']} | {r['표준담보명']} |" in tables[r["보장대분류"]]
+    # 새 담보는 정의가 있고, 정의가 없는 기존 담보는 빈칸이다
+    by = {r["표준담보ID"]: r for r in rows}
+    assert by["STD_CA_DX_STAGE4"]["정의"].startswith("4기 암이나 원격전이 암")
+    assert by["STD_CA_DX_GENERAL"]["정의"] == ""
+    assert "| 장해보장 | 15 |" in M.choice_index(DICTIONARY)
+    # 정의 시드를 넘기면 그것을 쓴다
+    assert M.choice_rows(DICTIONARY[:1], {DICTIONARY[0]["표준담보ID"]: {"정의": "시험 정의"}})[0]["정의"] == "시험 정의"
 
 
 def test_prune_drops_rows_of_vanished_benefits_but_keeps_reviewed_ones():
@@ -239,7 +278,7 @@ def test_plan_counts_questions_and_calls_without_asking():
     variants, riders, benefits, existing = state_world()
     p = M.plan(riders, benefits, DICTIONARY, existing, M.Remap(match="1인실|응급실"))
     assert p["처음 묻는 급부"] == 1 and p["다시 묻는 급부"] == {"대기": 2, "대상외": 1, "자동확정": 1}
-    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 87
+    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 416
     assert p["호출당 입력 글자 최대"] >= p["호출당 입력 글자 평균"] > 0
     g = FakeGemini()
     M.run(g, variants, riders, benefits, DICTIONARY, existing, NOW, remap=M.Remap(match="1인실|응급실"))

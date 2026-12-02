@@ -50,8 +50,10 @@ COMPARE = [
     "STD_HT_DX_AMI", "STD_HT_DX_IHD", "STD_HT_SURG",
     "STD_CM_HOSP_DISEASE", "STD_CM_HOSP_CAREGIVER", "STD_CM_SURG_GRADE", "STD_CM_SURG_INJURY",
 ]
-GROUPS = ["암보장", "뇌혈관보장", "심장보장", "뇌심장보장", "공통보장"]
-TYPES = ["진단", "수술", "치료", "입원", "통원"]
+# 대분류와 급부유형의 차례. 2026-12-02 사전 확장에서 대분류 14개(compare.GROUP_ORDER), 급부유형 10개로 넓혔다. D.groups, D.types 에는
+# 사전(사용하는 담보)에 있는 값만 이 차례로 싣는다(사전이 87개일 때는 앞의 다섯씩이라 전과 같다)
+GROUPS = list(C.GROUP_ORDER)
+TYPES = ["진단", "수술", "치료", "입원", "통원", "검사", "장해", "사망", "생활자금", "비용"]
 SIBLINGS = 3          # 담보 칸마다 싣는 급부 수(대표 급부들 + 나머지에서 앞의 것)
 TOP = 5               # 시사점 카드마다 초점까지 열 수 있게 자료를 싣는 담보 수
 
@@ -159,8 +161,8 @@ def export(d: Data) -> dict[str, Any]:
     LINEUP = pick_lineup(d, codes)
     vids = [v for vs in LINEUP.values() for v in vs if v]
     stds = [s for s, r in d.std.items() if r.get("사용여부", True)]
-    stds.sort(key=lambda s: (GROUPS.index(d.std[s]["보장대분류"]) if d.std[s]["보장대분류"] in GROUPS else 9,
-                             TYPES.index(d.std[s]["급부유형"]) if d.std[s]["급부유형"] in TYPES else 9, s))
+    stds.sort(key=lambda s: (GROUPS.index(d.std[s]["보장대분류"]) if d.std[s]["보장대분류"] in GROUPS else len(GROUPS),
+                             TYPES.index(d.std[s]["급부유형"]) if d.std[s]["급부유형"] in TYPES else len(TYPES), s))
     lost = [s for s in COMPARE if s not in stds]
     if lost:
         raise ValueError(f"사용하는 표준담보에 COMPARE 담보가 없다: {lost}")
@@ -196,8 +198,12 @@ def export(d: Data) -> dict[str, Any]:
         alt = any(i != core["rep"] and i not in blocked and
                   (x["wait"] < rep["wait"] or C.compare_reduction(x["red"], rep["red"]) == "+")
                   for i, x in enumerate(xs))
-        return {"p": "o", "rep": rep["id"], "val": core["val"], "capPend": bool(core.get("capPend")),
-                "pend": d.verdict_pending(rep), "wait": rep["wait"], "red": rep["red"], "alt": alt}
+        out = {"p": "o", "rep": rep["id"], "val": core["val"], "capPend": bool(core.get("capPend")),
+               "pend": d.verdict_pending(rep), "wait": rep["wait"], "red": rep["red"], "alt": alt}
+        if core.get("grade"):
+            # 수술 담보의 종별 표시(rep.GRADED, rep.TOP_UNKNOWN. 2026-12-02 추가). 최고 종 금액을 알 수 없으면 val 이 null 이다
+            out["g"] = core["grade"]
+        return out
 
     # ---------- 조건마다 계산 ----------
     conds: dict[str, int] = {}
@@ -287,7 +293,9 @@ def export(d: Data) -> dict[str, Any]:
         "orgs": [{"code": c, "name": d.org_name(c), "short": SHORT.get(c) or d.org_name(c), "업권": d.org_sector(c)}
                  for c in codes],
         "lineup": LINEUP, "defaultGrade": DEFAULT_GRADE,
-        "bands": bands, "stds": stds, "std": std_out, "groups": GROUPS, "types": TYPES,
+        "bands": bands, "stds": stds, "std": std_out,
+        "groups": [g for g in GROUPS if any(d.std[s]["보장대분류"] == g for s in stds)],
+        "types": [t for t in TYPES if any(d.std[s]["급부유형"] == t for s in stds)],
         "compare": COMPARE, "pool": pool_list,
         "variants": variants, "riders": riders, "benefits": benefits, "cells": cellsout,
         "conds": conds, "payloads": [json.loads(p) for p in payloads],
