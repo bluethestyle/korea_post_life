@@ -129,11 +129,13 @@
     evBackList: '목록으로',
     evBackTalk: `${TERM.talk}로`,
     evMoreBtn: '아래 내용 더 보기',
-    evShHint: '드래그 조절',
-    evShPeek: '요약',
-    evShSplit: '분할',
-    evShFull: '전체',
-    evShAria: '상세 패널 높이',
+    evShCueUp: '위로 스와이프해 상세 펼치기',
+    evShCueDownGraph: '아래로 스와이프해 그래프 보기',
+    evShCueDownChart: '아래로 스와이프해 차트 보기',
+    evShBtnUp: '80% 펼치기',
+    evShBtnDown: '접기',
+    evShDockMore: '위로 스와이프해 전체 내용 보기 (80%)',
+    evShAria: '상세 패널 크기 전환',
     zlSecTitle: '섹션 이동',
     footNoticeHead: '유의사항.',
     footDisclaimer: '상품요약서와 사업방법서 등 공시 문서를 기준으로 산출했으며, 판매 시책, 수수료, 손해율, 실제 인수 심사 결과는 다루지 않습니다.',
@@ -3338,16 +3340,20 @@
     }
   }
 
-  // ---------- 상세 패널(.z-right) 상태 및 모바일 분할 시트 ----------
-  const EV = { open: false, snap: 'split', visH: 0, maxH: 0, userSnap: null };
+  // ---------- 상세 패널(.z-right) 상태 및 모바일 80% 스와이프 확장 시트 ----------
+  const EV = { open: false, snap: 'dock', visH: 0, maxH: 0, userSnap: null };
   let overlaySavedY = null;
   let overlayPinY = null;
   let inOverlayRestore = false;
   let selGlideToken = 0;
 
+  function normalizeSheetSnap(s) {
+    return (s === 'expand' || s === 'full') ? 'expand' : 'dock';
+  }
+
   function isOverlayScrollLocked() {
     const dm = $('#data-modal');
-    return !!((dm && !dm.hidden) || (EV.open && mode() === 'sheet' && EV.snap === 'full'));
+    return !!(dm && !dm.hidden);
   }
 
   function getMobileStickyBottom() {
@@ -3364,41 +3370,45 @@
     const vh = (window.visualViewport && window.visualViewport.height) || innerHeight || 780;
     const hd = $('#head');
     const headH = hd ? Math.max(22, Math.min(36, hd.offsetHeight || 24)) : 24;
-    const maxH = Math.max(260, Math.round(vh - headH));
-    const peekH = Math.min(maxH - 88, Math.round(Math.max(162, Math.min(204, vh * 0.235))));
-    let splitH;
+    const maxH = Math.max(280, Math.round(vh - headH));
+    const expandH = Math.min(maxH, Math.max(280, Math.round(vh * 0.80)));
+    let dockH;
     if (st.tab === 'graph') {
       const stickyB = getMobileStickyBottom();
       const grNet = $('#gr-net');
       const grH = grNet ? grNet.offsetHeight : 0;
       if (grH > 0 && grH <= vh * 0.56) {
-        splitH = Math.round(Math.max(242, Math.min(430, vh - stickyB - grH - 10)));
+        dockH = Math.round(Math.max(236, Math.min(410, vh - stickyB - grH - 10)));
       } else {
-        splitH = Math.round(Math.max(248, Math.min(360, vh * 0.36)));
+        dockH = Math.round(Math.max(244, Math.min(350, vh * 0.35)));
       }
-    } else if (st.tab === 'insight') {
-      splitH = Math.round(Math.max(330, Math.min(490, vh * 0.57)));
     } else {
-      splitH = Math.round(Math.max(300, Math.min(450, vh * 0.50)));
+      dockH = Math.round(Math.max(264, Math.min(390, vh * 0.38)));
     }
-    splitH = Math.max(peekH + 44, Math.min(maxH - 44, splitH));
-    return { vh, maxH, peek: peekH, split: splitH, full: maxH };
+    dockH = Math.min(expandH - 80, dockH);
+    return { vh, maxH, dock: dockH, expand: expandH };
   }
 
   function syncSnapButtons(snap) {
+    const valid = normalizeSheetSnap(snap);
     const zr = $('#z-right');
-    if (zr) zr.dataset.snap = snap;
-    if (EV.open && mode() === 'sheet') document.body.dataset.evSnap = snap;
+    if (zr) zr.dataset.snap = valid;
+    if (EV.open && mode() === 'sheet') document.body.dataset.evSnap = valid;
     else delete document.body.dataset.evSnap;
-    $$('#ev-sheet-snaps [data-ev-snap]').forEach(btn => {
-      const on = btn.dataset.evSnap === snap;
-      btn.classList.toggle('is-on', on);
-      btn.setAttribute('aria-pressed', String(on));
-    });
+    const bar = $('#ev-sheet-bar');
+    if (bar) bar.setAttribute('aria-expanded', String(valid === 'expand'));
+    const hint = $('#ev-sheet-hint');
+    if (hint) {
+      hint.textContent = valid === 'expand'
+        ? cp(st.tab === 'graph' ? 'evShCueDownGraph' : 'evShCueDownChart')
+        : cp('evShCueUp');
+    }
+    const cta = $('#ev-snap-cta');
+    if (cta) cta.textContent = valid === 'expand' ? cp('evShBtnDown') : cp('evShBtnUp');
   }
 
   function applySheetSnap(snap, o = {}) {
-    const valid = (snap === 'peek' || snap === 'full') ? snap : 'split';
+    const valid = normalizeSheetSnap(snap);
     const zr = $('#z-right');
     if (mode() !== 'sheet') {
       EV.snap = valid;
@@ -3409,6 +3419,7 @@
       }
       delete document.body.dataset.evSnap;
       sheetPad();
+      syncRightScrollCue();
       return;
     }
     const h = computeSheetHeights();
@@ -3419,14 +3430,15 @@
     EV.maxH = h.maxH;
     if (o.byUser) EV.userSnap = valid;
 
-    if (EV.open && valid === 'full') {
-      if (overlaySavedY === null) overlaySavedY = window.scrollY;
-      overlayPinY = window.scrollY;
-    } else if ($('#data-modal')?.hidden !== false) {
+    if ($('#data-modal')?.hidden !== false) {
       overlaySavedY = null;
       overlayPinY = null;
     }
 
+    if (valid === 'dock') {
+      const eb = $('#ev-body');
+      if (eb) eb.scrollTop = 0;
+    }
     syncSnapButtons(valid);
     sheetPad();
     if (!zr) return;
@@ -3442,9 +3454,10 @@
 
     const dist = Math.abs(nextVisH - prevVisH);
     const { dur: rawDur, easing } = panelTiming(nextVisH > prevVisH, dist);
-    const dur = Math.max(170, Math.min(280, rawDur || 220));
+    const dur = Math.max(190, Math.min(300, rawDur || 240));
     if (nextVisH > prevVisH) {
       zr.style.setProperty('--sh-h', nextVisH + 'px');
+      syncRightScrollCue();
       const anim = (zr._snapAnim = zr.animate([
         { transform: `translate3d(0,${nextVisH - prevVisH}px,0)` },
         { transform: 'translate3d(0,0,0)' },
@@ -3470,7 +3483,7 @@
   }
 
   function frameMobileGraphAboveSheet(o = {}) {
-    if (st.tab !== 'graph' || mode() !== 'sheet' || !EV.open || EV.snap === 'full' || o.fromUnderList) return;
+    if (st.tab !== 'graph' || mode() !== 'sheet' || !EV.open || EV.snap === 'expand' || o.fromUnderList) return;
     const grNet = $('#gr-net');
     if (!grNet) return;
     const vh = (window.visualViewport && window.visualViewport.height) || innerHeight || 780;
@@ -3559,6 +3572,19 @@
   function syncRightScrollCue() {
     const body = $('#ev-body'), more = $('#zr-more');
     if (!body || !more) return;
+    if (mode() === 'sheet' && EV.open && EV.snap === 'dock') {
+      const over = body.scrollHeight - body.clientHeight > 6;
+      if (over && more.dataset.mode !== 'dock') {
+        more.dataset.mode = 'dock';
+        more.innerHTML = `<span>${esc(cp('evShDockMore'))}</span> <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 7.8L6 4.2l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+      }
+      more.hidden = !over;
+      return;
+    }
+    if (more.dataset.mode !== 'scroll') {
+      more.dataset.mode = 'scroll';
+      more.innerHTML = `<span>${esc(cp('evMoreBtn'))}</span> ${IC.chevD}`;
+    }
     const over = body.scrollHeight - body.clientHeight > 6 && body.scrollTop + body.clientHeight < body.scrollHeight - 6;
     more.hidden = !over;
   }
@@ -4121,20 +4147,29 @@
   }
   function openEv(savedY, o = {}) {
     if (mode() !== 'sheet') return;
-    const targetSnap = o.snap || EV.userSnap || 'split';
+    const wasOpen = EV.open;
+    const targetSnap = normalizeSheetSnap(o.snap || EV.userSnap || 'dock');
     if (!EV.open) { EV.open = true; document.body.classList.add('ev-open'); }
     applySheetSnap(targetSnap, { animate: false });
+    const zr = $('#z-right');
+    if (!wasOpen && o.animate !== false && motionOn() && zr && typeof zr.animate === 'function') {
+      const token = ++evAnimToken;
+      if (zr._evAnim) zr._evAnim.cancel();
+      const { dur, easing } = panelTiming(true);
+      if (dur > 0) {
+        const anim = (zr._evAnim = zr.animate([
+          { transform: 'translate3d(0,28px,0)', opacity: 0 },
+          { transform: 'translate3d(0,0,0)', opacity: 1 },
+        ], { duration: dur, easing }));
+        anim.onfinish = () => {
+          if (token === evAnimToken) zr._evAnim = null;
+        };
+      }
+    }
     const eb = $('#ev-body');
     if (eb) eb.scrollTop = 0;
     syncRightScrollCue();
-    if (EV.snap === 'full') {
-      if (overlaySavedY === null) overlaySavedY = savedY != null ? savedY : window.scrollY;
-      inOverlayRestore = true;
-      window.scrollTo(0, overlaySavedY);
-      overlayPinY = window.scrollY;
-      requestAnimationFrame(() => { inOverlayRestore = false; });
-    }
-    if (st.tab === 'graph' && EV.snap !== 'full') {
+    if (st.tab === 'graph' && EV.snap !== 'expand') {
       frameMobileGraphAboveSheet(o);
     }
   }
@@ -4171,7 +4206,7 @@
     restoreOverlayScroll();
   }
   function sheetPad() {
-    const padPx = (EV.open && mode() === 'sheet' && EV.snap !== 'full') ? (Math.max(0, EV.visH) + 14) : 0;
+    const padPx = (EV.open && mode() === 'sheet' && EV.snap === 'dock') ? (Math.max(0, EV.visH) + 14) : 0;
     document.documentElement.style.setProperty('--sheet-h', padPx + 'px');
   }
 
@@ -4249,8 +4284,8 @@
       if (spec) {
         setEvPicked(spec, animate);
         if (mode() === 'sheet') {
-          if (!EV.open) openEv(null, { animate: false });
-          else applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false });
+          if (!EV.open) openEv(null, { animate: animate === true });
+          else applySheetSnap(EV.userSnap || EV.snap || 'dock', { animate: false });
         }
       } else {
         delete st.sel[id];
@@ -4290,7 +4325,7 @@
       try { hit.focus({ preventScroll: true }); } catch (e) { /* */ }
     }
     if (curAimEl && el) refreshAimReticle();
-    if (el && mode() === 'sheet' && EV.open && EV.snap !== 'full' && o.reveal !== false) {
+    if (el && mode() === 'sheet' && EV.open && EV.snap !== 'expand' && o.reveal !== false) {
       if (motionOn() && o.animate !== false) setTimeout(() => reveal(el), 60);
       else reveal(el);
     }
@@ -4704,7 +4739,7 @@
     const r = el.getBoundingClientRect();
     const top = mode() === 'sheet' ? (getMobileStickyBottom() + 8) : 36;
     const zr = $('#z-right');
-    const visSheetH = (EV.open && mode() === 'sheet' && EV.snap !== 'full') ? (EV.visH || (zr ? zr.offsetHeight : 0)) : 0;
+    const visSheetH = (EV.open && mode() === 'sheet' && EV.snap !== 'expand') ? (EV.visH || (zr ? zr.offsetHeight : 0)) : 0;
     const bottom = innerHeight - visSheetH - 12;
     let delta = 0;
     if (r.top < top) delta = r.top - top;
@@ -5400,6 +5435,11 @@
       if (e.cancelable) e.preventDefault();
       return;
     }
+    if (root.id === 'z-right' && mode() === 'sheet' && EV.open && EV.snap === 'dock' && dy > 16 && Math.abs(dy) >= Math.abs(dx)) {
+      applySheetSnap('expand', { animate: true, byUser: true });
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
 
     let scrollerY = null, scrollerX = null;
     let outerY = false, outerX = false;
@@ -5540,16 +5580,15 @@
     if (mc) { e.stopPropagation(); closeModal(true); return; }
     const hc = e.target.closest('[data-help-close]');
     if (hc) { e.stopPropagation(); closeHelp(true); return; }
-    const sb = e.target.closest('[data-ev-snap]');
+    const sb = e.target.closest('#ev-sheet-bar');
     if (sb) {
       e.stopPropagation();
-      const nextSnap = sb.dataset.evSnap;
-      const prevSnap = EV.snap;
-      if (nextSnap && mode() === 'sheet' && EV.open) {
+      if (mode() === 'sheet' && EV.open) {
         const zr = $('#z-right');
         if (zr && zr.offsetHeight > 0) EV.visH = zr.offsetHeight;
-        applySheetSnap(nextSnap, { animate: prevSnap !== nextSnap, byUser: true });
-        if (st.tab === 'graph' && nextSnap !== 'full') frameMobileGraphAboveSheet({ animate: true });
+        const nextSnap = EV.snap === 'expand' ? 'dock' : 'expand';
+        applySheetSnap(nextSnap, { animate: true, byUser: true });
+        if (st.tab === 'graph' && nextSnap === 'dock') frameMobileGraphAboveSheet({ animate: true });
       }
       return;
     }
@@ -5871,96 +5910,64 @@
     if (!zr || zr._sheetDragBound) return;
     zr._sheetDragBound = true;
     let drag = null;
+    let touchPull = null;
 
-    zr.addEventListener('pointerdown', e => {
-      if (mode() !== 'sheet' || !EV.open) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+    document.addEventListener('click', e => {
+      if (!EV.open || mode() !== 'sheet' || EV.snap !== 'expand') return;
+      if (performance.now() < suppressClickUntil) return;
       const t = elFromTarget(e.target);
-      if (!t || !t.closest('#ev-sheet-bar, .ev-top')) return;
-      if (t.closest('button, a[href], summary, [data-help], [role="button"]')) return;
-      const heights = computeSheetHeights();
-      const startVisH = zr.offsetHeight || EV.visH || heights[EV.snap] || heights.split;
-      drag = {
-        id: e.pointerId,
-        startY: e.clientY,
-        lastY: e.clientY,
-        startT: performance.now(),
-        lastT: performance.now(),
-        vy: 0,
-        startVisH,
-        heights,
-        active: false,
-      };
-    });
+      if (!t || t.closest('#z-right, #head, #data-modal, #help-pop')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (zr.offsetHeight > 0) EV.visH = zr.offsetHeight;
+      applySheetSnap('dock', { animate: true, byUser: true });
+      if (st.tab === 'graph') frameMobileGraphAboveSheet({ animate: true });
+    }, true);
 
-    zr.addEventListener('pointermove', e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const now = performance.now();
-      const dy = e.clientY - drag.startY;
-      const dt = Math.max(4, now - drag.lastT);
-      const instVy = (e.clientY - drag.lastY) / dt;
-      drag.vy = drag.active ? (drag.vy * 0.45 + instVy * 0.55) : instVy;
-      drag.lastY = e.clientY;
-      drag.lastT = now;
-
-      if (!drag.active) {
-        if (Math.abs(dy) < 6) return;
-        drag.active = true;
-        if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
-        if (zr._evAnim) { zr._evAnim.cancel(); zr._evAnim = null; }
-        zr.classList.add('is-dragging');
-        zr.style.setProperty('--sh-h', drag.heights.maxH + 'px');
-        try { zr.setPointerCapture(drag.id); } catch (err) { /* */ }
-      }
-      if (e.cancelable) e.preventDefault();
-      const rawH = drag.startVisH - dy;
-      const clampedH = rawH > drag.heights.maxH
-        ? drag.heights.maxH
-        : Math.max(36, rawH);
-      const offsetY = drag.heights.maxH - clampedH;
-      zr.style.transform = `translate3d(0,${offsetY.toFixed(1)}px,0)`;
-    });
-
-    const finishDrag = e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const stDrag = drag;
-      drag = null;
-      if (!stDrag.active) return;
-      try { if (zr.hasPointerCapture(stDrag.id)) zr.releasePointerCapture(stDrag.id); } catch (err) { /* */ }
+    const settleSheetGesture = (stDrag, clientY, canceled) => {
       zr.classList.remove('is-dragging');
-      suppressClickUntil = performance.now() + 90;
+      suppressClickUntil = performance.now() + 120;
 
-      const dy = e.clientY - stDrag.startY;
-      const endH = Math.max(36, Math.min(stDrag.heights.maxH, stDrag.startVisH - dy));
-      const { peek, split, full, maxH } = stDrag.heights;
+      const dy = clientY - stDrag.startY;
+      const { dock, expand, maxH } = stDrag.heights;
+      const rawH = stDrag.startVisH - dy;
+      const endH = rawH > expand
+        ? Math.min(maxH, expand + (rawH - expand) * 0.2)
+        : Math.max(36, rawH);
       const vy = stDrag.vy;
 
-      if (e.type !== 'pointercancel' && (endH < peek - 54 || (endH < peek - 20 && vy > 0.55) || (stDrag.startVisH <= peek + 24 && vy > 0.85 && dy > 26))) {
+      if (!canceled && stDrag.fromSnap === 'dock' && (dy > 52 || (dy > 22 && vy > 0.45))) {
+        zr.style.setProperty('--sh-h', Math.round(endH) + 'px');
+        zr.style.transform = '';
+        unselect({ restoreFocus: false });
+        return;
+      }
+      if (!canceled && stDrag.fromSnap === 'expand' && endH < dock - 68 && vy > 0.65) {
         zr.style.setProperty('--sh-h', Math.round(endH) + 'px');
         zr.style.transform = '';
         unselect({ restoreFocus: false });
         return;
       }
 
-      const projH = endH - vy * 135;
-      const cands = [['peek', peek], ['split', split], ['full', full]];
-      let bestSnap = EV.snap || 'split';
-      let bestDist = Infinity;
-      for (const [nm, ch] of cands) {
-        const d = Math.abs(ch - projH);
-        if (d < bestDist) { bestDist = d; bestSnap = nm; }
+      let bestSnap = stDrag.fromSnap;
+      if (!canceled) {
+        if (stDrag.fromSnap === 'dock') {
+          if (dy < -24 || vy < -0.22 || endH >= (dock + expand) * 0.5) bestSnap = 'expand';
+          else bestSnap = 'dock';
+        } else {
+          if (dy > 32 || vy > 0.22 || endH <= (dock + expand) * 0.55) bestSnap = 'dock';
+          else bestSnap = 'expand';
+        }
       }
+
       const targetH = stDrag.heights[bestSnap];
       EV.snap = bestSnap;
       EV.visH = targetH;
       EV.maxH = maxH;
       EV.userSnap = bestSnap;
-      if (bestSnap === 'full') {
-        if (overlaySavedY === null) overlaySavedY = window.scrollY;
-        overlayPinY = window.scrollY;
-      } else if ($('#data-modal')?.hidden !== false) {
-        overlaySavedY = null;
-        overlayPinY = null;
+      if (bestSnap === 'dock') {
+        const eb = $('#ev-body');
+        if (eb) eb.scrollTop = 0;
       }
       syncSnapButtons(bestSnap);
       sheetPad();
@@ -5972,25 +5979,158 @@
         const anim = (zr._snapAnim = zr.animate([
           { transform: `translate3d(0,${fromOff.toFixed(1)}px,0)` },
           { transform: `translate3d(0,${toOff.toFixed(1)}px,0)` },
-        ], { duration: 195, easing }));
+        ], { duration: 225, easing }));
         zr.style.transform = '';
         anim.onfinish = () => {
           if (zr._snapAnim !== anim) return;
           zr._snapAnim = null;
           zr.style.setProperty('--sh-h', targetH + 'px');
           syncRightScrollCue();
-          if (st.tab === 'graph' && bestSnap !== 'full') frameMobileGraphAboveSheet({ animate: true });
+          if (st.tab === 'graph' && bestSnap === 'dock') frameMobileGraphAboveSheet({ animate: true });
         };
       } else {
         zr.style.transform = '';
         zr.style.setProperty('--sh-h', targetH + 'px');
         syncRightScrollCue();
-        if (st.tab === 'graph' && bestSnap !== 'full') frameMobileGraphAboveSheet({ animate: false });
+        if (st.tab === 'graph' && bestSnap === 'dock') frameMobileGraphAboveSheet({ animate: false });
       }
     };
 
-    zr.addEventListener('pointerup', finishDrag);
-    zr.addEventListener('pointercancel', finishDrag);
+    zr.addEventListener('pointerdown', e => {
+      if (mode() !== 'sheet' || !EV.open) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const t = elFromTarget(e.target);
+      if (!t) return;
+      const inHeader = !!t.closest('#ev-sheet-bar, .ev-top');
+      if (EV.snap === 'expand' && !inHeader) {
+        if (e.pointerType !== 'mouse') return;
+        const eb = $('#ev-body');
+        if (!eb || eb.scrollTop > 2) return;
+        if (t.closest('button, a[href], summary, [data-help], [role="button"]')) return;
+      }
+      const heights = computeSheetHeights();
+      const fromSnap = normalizeSheetSnap(EV.snap);
+      const startVisH = zr.offsetHeight || EV.visH || heights[fromSnap];
+      drag = {
+        id: e.pointerId,
+        fromSnap,
+        inHeader,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastY: e.clientY,
+        lastT: performance.now(),
+        vy: 0,
+        startVisH,
+        heights,
+        active: false,
+      };
+    });
+
+    zr.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const now = performance.now();
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const dt = Math.max(4, now - drag.lastT);
+      const instVy = (e.clientY - drag.lastY) / dt;
+      drag.vy = drag.active ? (drag.vy * 0.45 + instVy * 0.55) : instVy;
+      drag.lastY = e.clientY;
+      drag.lastT = now;
+
+      if (!drag.active) {
+        if (Math.abs(dy) < 7) return;
+        if (Math.abs(dx) > Math.abs(dy) * 0.92) { drag = null; return; }
+        if (drag.fromSnap === 'expand' && !drag.inHeader && dy < 0) { drag = null; return; }
+        drag.active = true;
+        if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+        if (zr._evAnim) { zr._evAnim.cancel(); zr._evAnim = null; }
+        zr.classList.add('is-dragging');
+        zr.style.setProperty('--sh-h', drag.heights.maxH + 'px');
+        try { zr.setPointerCapture(drag.id); } catch (err) { /* */ }
+      }
+      if (e.cancelable) e.preventDefault();
+      const { expand, maxH } = drag.heights;
+      const rawH = drag.startVisH - dy;
+      const clampedH = rawH > expand
+        ? Math.min(maxH, expand + (rawH - expand) * 0.2)
+        : Math.max(36, rawH);
+      const offsetY = maxH - clampedH;
+      zr.style.transform = `translate3d(0,${offsetY.toFixed(1)}px,0)`;
+    });
+
+    const finishPointerDrag = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const stDrag = drag;
+      drag = null;
+      if (!stDrag.active) return;
+      try { if (zr.hasPointerCapture(stDrag.id)) zr.releasePointerCapture(stDrag.id); } catch (err) { /* */ }
+      settleSheetGesture(stDrag, e.clientY, e.type === 'pointercancel');
+    };
+
+    zr.addEventListener('pointerup', finishPointerDrag);
+    zr.addEventListener('pointercancel', finishPointerDrag);
+
+    zr.addEventListener('touchstart', e => {
+      if (mode() !== 'sheet' || !EV.open || EV.snap !== 'expand') { touchPull = null; return; }
+      if (!e.touches || e.touches.length !== 1) { touchPull = null; return; }
+      const t = elFromTarget(e.target);
+      if (!t || t.closest('#ev-sheet-bar, .ev-top')) { touchPull = null; return; }
+      const eb = $('#ev-body');
+      if (!eb || !eb.contains(t) || eb.scrollTop > 2) { touchPull = null; return; }
+      const tc = e.touches[0];
+      const heights = computeSheetHeights();
+      touchPull = {
+        fromSnap: 'expand',
+        startX: tc.clientX,
+        startY: tc.clientY,
+        lastY: tc.clientY,
+        lastT: performance.now(),
+        vy: 0,
+        startVisH: zr.offsetHeight || EV.visH || heights.expand,
+        heights,
+        active: false,
+      };
+    }, { passive: true });
+
+    zr.addEventListener('touchmove', e => {
+      if (!touchPull || !e.touches || e.touches.length !== 1) return;
+      const tc = e.touches[0];
+      const now = performance.now();
+      const dx = tc.clientX - touchPull.startX;
+      const dy = tc.clientY - touchPull.startY;
+      const dt = Math.max(4, now - touchPull.lastT);
+      const instVy = (tc.clientY - touchPull.lastY) / dt;
+      touchPull.vy = touchPull.active ? (touchPull.vy * 0.45 + instVy * 0.55) : instVy;
+      touchPull.lastY = tc.clientY;
+      touchPull.lastT = now;
+
+      if (!touchPull.active) {
+        const eb = $('#ev-body');
+        if (dy < -5 || Math.abs(dx) > Math.abs(dy) * 0.9 || (eb && eb.scrollTop > 2)) { touchPull = null; return; }
+        if (dy < 8) return;
+        touchPull.active = true;
+        if (zr._snapAnim) { zr._snapAnim.cancel(); zr._snapAnim = null; }
+        if (zr._evAnim) { zr._evAnim.cancel(); zr._evAnim = null; }
+        zr.classList.add('is-dragging');
+        zr.style.setProperty('--sh-h', touchPull.heights.maxH + 'px');
+      }
+      if (e.cancelable) e.preventDefault();
+      const { expand, maxH } = touchPull.heights;
+      const rawH = touchPull.startVisH - (dy - 8);
+      const clampedH = Math.max(36, Math.min(expand, rawH));
+      const offsetY = maxH - clampedH;
+      zr.style.transform = `translate3d(0,${offsetY.toFixed(1)}px,0)`;
+    }, { passive: false });
+
+    const finishTouchPull = e => {
+      if (!touchPull) return;
+      const stPull = touchPull;
+      touchPull = null;
+      if (!stPull.active) return;
+      settleSheetGesture(stPull, stPull.lastY, e.type === 'touchcancel');
+    };
+    zr.addEventListener('touchend', finishTouchPull, { passive: true });
+    zr.addEventListener('touchcancel', finishTouchPull, { passive: true });
   }
 
   // ---------- 시작 ----------
@@ -6017,11 +6157,9 @@
     if ($('#z-right')) $('#z-right').setAttribute('aria-label', cp('evAria'));
     if ($('#ev-pnm-t')) $('#ev-pnm-t').textContent = cp('evPanelName');
     if ($('#ev-x')) $('#ev-x').setAttribute('aria-label', cp('evCloseAria'));
-    if ($('#ev-sheet-hint')) $('#ev-sheet-hint').textContent = cp('evShHint');
-    if ($('#ev-sheet-snaps')) $('#ev-sheet-snaps').setAttribute('aria-label', cp('evShAria'));
-    if ($('#ev-snap-peek')) $('#ev-snap-peek').textContent = cp('evShPeek');
-    if ($('#ev-snap-split')) $('#ev-snap-split').textContent = cp('evShSplit');
-    if ($('#ev-snap-full')) $('#ev-snap-full').textContent = cp('evShFull');
+    if ($('#ev-sheet-bar')) $('#ev-sheet-bar').setAttribute('aria-label', cp('evShAria'));
+    if ($('#ev-sheet-hint')) $('#ev-sheet-hint').textContent = cp('evShCueUp');
+    if ($('#ev-snap-cta')) $('#ev-snap-cta').textContent = cp('evShBtnUp');
     if ($('#dm-x')) $('#dm-x').setAttribute('aria-label', cp('legendCloseAria'));
     if ($('#dm-x-t')) $('#dm-x-t').textContent = cp('modalCloseBtn');
     if ($('#zr-more')) $('#zr-more').innerHTML = `<span>${esc(cp('evMoreBtn'))}</span> ${IC.chevD}`;
@@ -6062,7 +6200,15 @@
       evBody.addEventListener('toggle', () => setTimeout(syncRightScrollCue, 20), true);
     }
     if (zrMore && evBody) {
-      zrMore.addEventListener('click', () => evBody.scrollBy({ top: 180, behavior: motionOn() ? 'smooth' : 'auto' }));
+      zrMore.addEventListener('click', () => {
+        if (mode() === 'sheet' && EV.open && EV.snap === 'dock') {
+          const zr = $('#z-right');
+          if (zr && zr.offsetHeight > 0) EV.visH = zr.offsetHeight;
+          applySheetSnap('expand', { animate: true, byUser: true });
+          return;
+        }
+        evBody.scrollBy({ top: 220, behavior: motionOn() ? 'smooth' : 'auto' });
+      });
     }
 
     let rz = 0, lastMode = mode();
@@ -6077,12 +6223,12 @@
         if (m !== lastMode) {
           if (m !== 'sheet') {
             hideEv();
-            applySheetSnap(EV.snap || 'split', { animate: false });
+            applySheetSnap(EV.snap || 'dock', { animate: false });
           }
           lastMode = m;
           if (st.tab !== 'brief' && st.sel[st.tab] != null) applySelectionState(false);
         } else if (m === 'sheet' && EV.open) {
-          applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false });
+          applySheetSnap(EV.userSnap || EV.snap || 'dock', { animate: false });
         }
         syncActMenu();
         syncEvBackBtn();
@@ -6115,8 +6261,12 @@
       close: () => unselect(),
       def: () => showUnselectedEv(),
       legend: legendHTML,
-      snap: (next, byUser = true) => next ? applySheetSnap(next, { animate: true, byUser }) : ({ open: EV.open, snap: EV.snap, visH: EV.visH, maxH: EV.maxH }),
-      sync: () => { if (EV.open && mode() === 'sheet') applySheetSnap(EV.userSnap || EV.snap || 'split', { animate: false }); },
+      snap: (next, byUser = true) => {
+        if (next) return applySheetSnap(next, { animate: true, byUser });
+        const h = computeSheetHeights();
+        return { open: EV.open, snap: EV.snap, visH: EV.visH, dockH: h.dock, expandH: h.expand, maxH: h.maxH, ratio: +(EV.visH / Math.max(1, h.vh)).toFixed(3) };
+      },
+      sync: () => { if (EV.open && mode() === 'sheet') applySheetSnap(EV.userSnap || EV.snap || 'dock', { animate: false }); },
     },
     ui: UI, txt: TXT, mode, motionOn, motionRich, motionScale,
     cellOf, cellCounts, gateFlowRows, coverStageStacks, scopedPairs, firstSentence,
