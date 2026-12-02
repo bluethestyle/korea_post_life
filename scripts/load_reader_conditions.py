@@ -260,8 +260,8 @@ class Summaries:
         self.kinds = L.kinds_of(targets)
         self.read: dict[str, tuple[list[RR.PieceView], dict[int, str]] | None] = {}
 
-    def mains(self, v: variants.Variant) -> list[dict[str, Any]] | None:
-        """그 종형의 주계약 특약 행 목록(reader_rows.build_rows가 만드는 특약 행 가운데 담보구분이 주계약인 행). 요약서가 없으면 None."""
+    def _load(self, v: variants.Variant) -> tuple[list[RR.PieceView], dict[int, str]] | None:
+        """그 종형의 요약서 추출 단위와 쪽 글자. 같은 요약서는 한 번만 읽는다. 요약서가 없으면 None."""
         if not (v.summary and v.summary.get("해시")):
             return None
         key = v.summary["해시"]
@@ -273,9 +273,22 @@ class Summaries:
         if key not in self.read:
             pdf = self.docs / f"{v.summary['저장이름']}.pdf"
             self.read[key] = L.read_pieces(pdf, self.layout) if pdf.exists() else None
-        if self.read[key] is None:
+        return self.read[key]
+
+    def local_pages(self, v: variants.Variant) -> dict[int, str]:
+        """로컬 추출 단위 폴더(--pieces)의 요약서 쪽 글자. 금액 숫자가 이미지인 요약서는 PDF 글자에 숫자가 없어, 쪽 그림을 읽어
+        복원한 이 글자로 가입 한도를 대조한다. --pieces가 없으면 빈 값(다른 회사는 PDF 글자만 쓴다)."""
+        if self.pieces_dir is None:
+            return {}
+        got = self._load(v)
+        return dict(got[1]) if got else {}
+
+    def mains(self, v: variants.Variant) -> list[dict[str, Any]] | None:
+        """그 종형의 주계약 특약 행 목록(reader_rows.build_rows가 만드는 특약 행 가운데 담보구분이 주계약인 행). 요약서가 없으면 None."""
+        got = self._load(v)
+        if got is None:
             return None
-        pieces, pages = self.read[key]
+        pieces, pages = got
         name = v.row["종형명"]
         mine, _, _ = L.variant_pieces(pieces, name, self.layout, self.kinds.get((v.row["공시상품코드"], name)))
         settings = self.product[(v.row["공시상품코드"], name)]
@@ -376,7 +389,8 @@ def prepare(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, va
             continue
         summary_pages = {x["쪽"] for x in value.get("한도") or [] if x.get("문서") == "상품요약서"}
         if summary_pages and v.summary:
-            pages["상품요약서"] = pages_of(summary_cache, v.summary["저장이름"], summary_pages)
+            restored = {n: t for n, t in summaries.local_pages(v).items() if n in summary_pages}
+            pages["상품요약서"] = {**pages_of(summary_cache, v.summary["저장이름"], summary_pages - set(restored)), **restored}
         found_problems, marks = RC.machine_checks(value, pages, line.get("쪽범위"))
         marks += RC.title_marks(value, v.row["종형명"])
         if found_problems:

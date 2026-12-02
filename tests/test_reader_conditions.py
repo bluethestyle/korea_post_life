@@ -143,6 +143,14 @@ def test_lower_age_written_as_a_range_is_found_on_the_page():
     assert not RC._age_in(15, "2015~2070세")
 
 
+def test_upper_age_from_a_restriction_sentence_is_found_on_the_page():
+    # "50세이상 가입자의 경우 80세만기 5년납에 한하여 가입가능"이면 그 밖의 줄의 최고나이는 49세다. 49세라는 글자는 쪽에 없다
+    text = "가입나이 만15~60세 주) 50세이상 가입자의 경우 80세만기 5년납에 한하여 가입가능"
+    assert not RC._age_in(49, text) and RC._age_cap_in(49, text)
+    assert not RC._age_cap_in(48, text) and not RC._age_cap_in(50, text)
+    assert not RC._age_cap_in(49, "150세이상") and not RC._age_cap_in(49, "50세 미만")
+
+
 def test_machine_checks_mark_pages_and_impossible_ages():
     t = reading()["표"][0]
     t["줄"] = [line("80세만기", "20년납", 0, 70, page=5), line("80세만기", "30년납", 61, 60, page=5)]
