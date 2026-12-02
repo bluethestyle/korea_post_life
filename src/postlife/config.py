@@ -77,7 +77,8 @@ SITE_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
 # proto_src/console4 의 자료, proto_src/graph/graph.json)는 이 목록의 회사만 싣는다(site/orgs.py 가 사본을 읽는 자리에서 거른다).
 # 차례는 분석 화면의 회사 차례(d.json 의 orgs, 비교 요약지에 담는 타사를 고르는 차례)다. 우체국이 처음이다.
 # 화면이 새 회사를 받을 준비가 되면 여기에 더한다. 시험용으로 다른 회사를 실어 보려면 화면 자료를 만드는 명령에 --orgs 를 준다.
-SCREEN_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
+# 2026-12-02: 8개사 화면 보완(PR 18)을 머지한 뒤 초기 적재 다섯 회사(메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 더했다.
+SCREEN_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "SAMSUNGLIFE", "KBLIFE", "KYOBO", "HYUNDAI")
 
 # 분석 화면 자료(cover.json)에 같은 보장금액 기준 월 보험료(같은보장금액보험료)를 실을지. 2026-12-02 실무자 의견("보험료 비교는 빼고
 # 보장금액으로 비교")으로 끈다. 계산(src/postlife/site/premium.py)과 적재 경로(scripts/load_premiums.py)는 보관한다
