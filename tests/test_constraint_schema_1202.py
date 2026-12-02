@@ -307,16 +307,23 @@ def test_rider_cap_knows_not_offered_and_sum_link(book):
 
 # ---------------------------------------------------------------- 호환: 새 열이 없는 사본, 행 패키지, 시트
 
-def widened_copy(tmp_path: Path) -> Path:
-    """실제 사본의 임시 사본에 새 열(빈 값)을 더한 것: 시트에 열을 넣고 주간 마감을 돌린 뒤의 꼴."""
+def other_shape_copy(tmp_path: Path) -> Path:
+    """실제 사본의 임시 사본을 새 열에 대해 반대 상태로 만든다. 사본에 새 열이 있으면(시트에 열을 넣고 주간 마감을 실행한 뒤)
+    열을 뺀 예전 사본을, 없으면 빈 값으로 더한 사본을 만든다. 탭마다 모든 행이 같은 상태여야 한다."""
     out = tmp_path / "snap"
     shutil.copytree(SNAPSHOT, out)
     for tab, col in NEW_COLUMNS.items():
         path = out / f"{tab}.jsonl"
         lines = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
-        assert lines and all(col not in x for x in lines), f"{tab}: 사본에 이미 {col} 열이 있다(이 시험의 전제가 바뀜)"
-        path.write_text("".join(json.dumps({**x, col: None}, ensure_ascii=False, sort_keys=True) + "\n" for x in lines),
-                        encoding="utf-8")
+        has = {col in x for x in lines}
+        assert lines and len(has) == 1, f"{tab}: {col} 열이 있는 행과 없는 행이 섞여 있다"
+        if has == {True}:
+            if any(x[col] is not None for x in lines):      # 값이 들어온 뒤에는 열이 없는 사본과 결과가 달라도 된다
+                pytest.skip(f"{tab}.{col}에 값이 있어 열이 없는 사본과 비교하지 않는다")
+            lines = [{k: v for k, v in x.items() if k != col} for x in lines]
+        else:
+            lines = [{**x, col: None} for x in lines]
+        path.write_text("".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines), encoding="utf-8")
     return out
 
 
@@ -324,7 +331,7 @@ def widened_copy(tmp_path: Path) -> Path:
 def test_screen_data_is_the_same_with_and_without_the_new_columns(tmp_path):
     from postlife.site import build, console4
     src = ROOT / "proto_src" / "console4"
-    before, after = load(SNAPSHOT), load(widened_copy(tmp_path))
+    before, after = load(SNAPSHOT), load(other_shape_copy(tmp_path))
     assert console4.export_texts(before, src) == console4.export_texts(after, src)
     dump = lambda d: json.dumps(build.payload(d), ensure_ascii=False, sort_keys=True)  # noqa: E731
     assert dump(before) == dump(after)
