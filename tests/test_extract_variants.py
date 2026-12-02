@@ -27,8 +27,10 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     # 수집 결과에 없는 상품은 만들지 않는다(INDEX에 없는 간편건강보험 2504 두 종, 더간편건강보험 2504 네 종, 하나로OK보험 2609 여덟 종)
     # 더간편건강보험은 보장형마다 상품 항목이 나뉘어 [암보장형] 두 종 다음에 [2대질병보장형] 두 종이 온다
     # 하나로OK보험은 주계약 보험기간(종신, 90세와 100세만기)과 환급유형(표준형, 50%지급형)마다 상품 항목이 나뉜다
+    # 상해와 재해 상품(2026-12-02 등록: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)도 INDEX에 없다
     assert [p[:7] for p in problems] == ["P500109", "P500110", "P610196", "P610198", "P610197", "P610199",
-                                         "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089"]
+                                         "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089",
+                                         "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062"]
     rows = [v.row for v in variants]
     assert check_rows("sys_상품종형", rows) == {}
     assert len({r["종형ID"] for r in rows}) == 6
@@ -37,6 +39,38 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     assert (first["고지입원수술년수"], first["고지수술포함여부"], first["고지중대질병수"]) == (1, False, 6)
     groups = VV.by_summary(variants)
     assert sorted(len(g) for g in groups) == [1, 1, 4]              # 2606의 네 종은 요약서 하나를 함께 쓴다
+
+
+INJURY_CODES = ("P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062")
+
+
+def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
+    """상해와 재해 상품 여덟 종형(2026-12-02 등록)은 종형계보키가 서로, 그리고 기존 종형과 겹치지 않는다.
+
+    나르미안전의 두 종과 어깨동무의 세 종은 심사유형, 간편고지약칭, 갱신유형, 환급유형이 같아 모상품ID를 종마다 나눴다.
+    새 종형ID는 스냅샷의 종형ID와 겹치지 않고, 기존 종형의 종형ID는 스냅샷에 그대로 있다. 상품명은 지어낸 것이다.
+    """
+    codes = {v["공시상품코드"] for p in TARGETS["상품"] for v in p["종형"]}
+    index = [entry(c, f"무배당 가나보험 2504 {c}", "상품요약서", f"h{c}", "2025-04-03") for c in codes]
+    variants, problems = VV.build(TARGETS, index)
+    assert problems == []
+    rows = {v.row["공시상품코드"]: v.row for v in variants}
+    new = [rows[c] for c in INJURY_CODES]
+    assert check_rows("sys_상품종형", new) == {}
+    assert {r["심사유형"] for r in new} == {"일반심사"} and {r["간편고지약칭"] for r in new} == {"일반"}
+    assert [r["비교역할구분"] for r in new].count("관문전용") == 1 and rows["P500105"]["비교역할구분"] == "관문전용"
+    keys = [r["종형계보키"] for r in new]
+    assert len(set(keys)) == 8 and not set(keys) & {r["종형계보키"] for c, r in rows.items() if c not in INJURY_CODES}
+    snapshot = [json.loads(line) for line in
+                (ROOT / "data/snapshot/sys_상품종형.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    by_id = {r["종형ID"]: r for r in snapshot}
+    for r in new:
+        had = by_id.get(r["종형ID"])
+        # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
+        assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
+    assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
+    old = [rows[c] for c in codes if c not in INJURY_CODES]
+    assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
 def test_hanarook_eight_variants_get_separate_lineage_keys():

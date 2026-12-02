@@ -16,6 +16,12 @@ from typing import Any
 from .. import ids
 
 DOC_HASH = {"상품요약서": "요약서해시", "사업방법서": "사업방법서해시", "약관": "약관별표해시"}
+# 상품 항목의 "추출방식". "이중 추출"이면 그 상품의 종형은 두 모델의 검증 결과 파일로 적재한다(scripts/load_reader_product.py,
+# load_reader_conditions.py). 제미나이 배치(job.run)는 이 표시가 있는 상품을 건너뛴다. 시트 행에는 들어가지 않는다
+# (종형ID, 종형계보키, 종형 행의 값은 이 표시와 상관없다). 초기 적재 회사(메리츠화재 등)처럼 상품 전체가 이중 추출인 대상 설정은
+# 표시를 적지 않는다. 표시가 하나도 없으면 두 길 모두 대상 설정을 그대로 쓴다.
+EXTRACTION_KEY = "추출방식"
+DUAL = "이중 추출"
 # 종형마다 사업방법서의 고지 질문에서 읽어 설정에 적는 열. 시트의 기존 행은 scripts/sync_variant_attrs.py가 이 열만 맞춘다
 OPTIONAL = ("고지최근소견개월", "고지입원수술년수", "고지중대질병년수", "고지수술포함여부", "고지중대질병수",
             "고지중대질병목록", "고지소견범위")
@@ -82,6 +88,43 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]]) -> tuple[list[Va
             out.append(Variant(row, found.get("상품요약서"), product.get("갱신형특약주기년"), found.get("사업방법서"),
                                tuple(v.get("추출대상특약") or ())))
     return out, problems
+
+
+def is_dual(product: dict[str, Any]) -> bool:
+    """상품 항목에 "추출방식": "이중 추출" 표시가 있는가. 다른 값이 적혀 있으면 ValueError(오타로 길이 바뀌지 않게)."""
+    mark = product.get(EXTRACTION_KEY)
+    if mark not in (None, DUAL):
+        raise ValueError(f"{product.get('모상품ID')}: {EXTRACTION_KEY}는 '{DUAL}'만 적을 수 있습니다: {mark!r}")
+    return mark == DUAL
+
+
+def has_dual(targets: dict[str, Any]) -> bool:
+    return any(is_dual(p) for p in targets["상품"])
+
+
+def for_dual(targets: dict[str, Any]) -> dict[str, Any]:
+    """이중 추출 적재가 다룰 대상 설정. 표시가 있는 상품이 하나라도 있으면 그 상품만 남기고(우체국: 기존 제미나이 배치 종형은
+    빠진다), 없으면 그대로 돌려준다(초기 적재 회사는 상품 전체가 이중 추출이다). 남은 상품 항목은 고치지 않는다."""
+    if not has_dual(targets):
+        return targets
+    return {**targets, "상품": [p for p in targets["상품"] if is_dual(p)]}
+
+
+def for_batch(targets: dict[str, Any]) -> dict[str, Any]:
+    """제미나이 배치(job.run)가 다룰 대상 설정: 이중 추출 표시가 없는 상품. 표시가 없으면 그대로 돌려준다."""
+    if not has_dual(targets):
+        return targets
+    return {**targets, "상품": [p for p in targets["상품"] if not is_dual(p)]}
+
+
+def codes_of(targets: dict[str, Any]) -> set[str]:
+    return {v["공시상품코드"] for p in targets["상품"] for v in p["종형"]}
+
+
+def variant_ids(targets: dict[str, Any]) -> set[str]:
+    """대상 설정의 종형ID(build가 만드는 행과 같은 규칙). 공시 수집 결과 없이 만든다."""
+    org = targets["기관코드"]
+    return {ids.variant_id(org, v["공시상품코드"], v["종형명"]) for p in targets["상품"] for v in p["종형"]}
 
 
 def asked(v: dict[str, Any]) -> dict[str, Any]:

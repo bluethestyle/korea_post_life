@@ -203,6 +203,26 @@ Antigravity가 이어받을 수 있는 일은 `docs/gemini_requests/20_이어받
 ### 우체국
 
 - 가입조건 추출을 고칠 때는 실제 추출을 되돌려 돌리는 재현으로 행이 그대로인지 확인합니다(로컬 자료 꾸러미의 `replay/`).
+- 상해와 재해 상품(2026-12-02 등록, 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)과 이후 넣는 우체국 상품은 이중 추출 경로로 적재합니다. `data/targets/epost.json`의 상품 항목에 `"추출방식": "이중 추출"`을 적은 상품이 대상이고, 제미나이 배치(`extract_product.py`, `org=epost`이고 `rows_in`을 끈 실행)는 이 상품을 건너뜁니다. 이중 추출 경로는 표시가 있는 상품만 다루므로 기존 20개 종형(관문전용 포함)은 패키지에 들어가지 않고, 읽을 때도 표시 없는 종형의 행이 있으면 멈춥니다. 표시는 종형 행의 값과 종형ID, 종형계보키를 바꾸지 않습니다.
+- 표 읽기(`extract/tables.py`, `blocks.py`)가 우체국 급부 표(머리행 "지 급 액")를 읽지 못하고, 금액 숫자가 이미지인 요약서(나르미안전, 만원의행복, 어깨동무)는 쪽 이미지를 읽어 글자를 복원해야 해서, 추출 단위를 PDF에서 다시 만들지 않고 로컬에서 만든 파일을 받습니다(`--pieces <폴더>`에 `<공시상품코드>_pieces.json`과 `<공시상품코드>_pagetext.json`). 추출 단위의 `출처`에 요약서 해시(sha256 앞 16자리)를 적어 두면 공시 수집 결과의 요약서와 해시로 대조하고, 없으면 저장이름으로 대조합니다. 검증 결과 파일의 조각지문은 이 추출 단위와 대조합니다.
+- 절차
+  1. 문서 받기: `fetch_disclosure.py --org epost --dual`이 표시가 있는 상품만 공시상품코드로 골라 받습니다(이름으로 고르면 어깨동무연금보험까지 걸리고, 에버리치상해보험과 만원의행복보험은 이름에 "우체국"이 없음). 요청 사이에 1.5초 쉽니다. `--dual`이 없는 우체국 수집(Actions의 제미나이 배치)은 그대로입니다.
+  2. 추출 단위 만들기: 시범 스크립트 `local/backfill/epost_injury/pilot/src/make_pieces.py`(에버리치)처럼 요약서 표를 급부표조각/1 형식으로 쓰고, 이미지 금액은 쪽 이미지를 읽어 복원합니다. 배치 나누기와 두 모델 추출은 다른 회사와 같습니다(`split_pieces.py`, `compare_readers.py`).
+  3. 검증 결과 파일: `data/crosscheck/epost_<공시상품코드>_benefits_2reader.jsonl`, 가입조건은 `data/crosscheck/epost_main_conditions_2reader.jsonl`. 커밋 전에 원문 구절이 없는지 확인합니다(이름과 30자 이하 대상 낱말을 뺀 글자를 요약서, 사업방법서 쪽 글자와 12자 토막으로 비교).
+  4. 패키지 만들기와 모의 실행, 적재는 아래 명령. 가입조건 패키지가 아직 없으면 Actions의 `parts`에 `급부`만 줍니다.
+
+```bash
+python scripts/fetch_disclosure.py --org epost --dual --out local/backfill/epost_injury/docs
+python scripts/load_reader_product.py --docs local/backfill/epost_injury/docs --org epost --targets data/targets/epost.json \
+    --pieces local/backfill/epost_injury/pieces --rows-out data/backfill_rows/epost_benefits.json
+python scripts/load_reader_conditions.py --docs local/backfill/epost_injury/docs --org epost --targets data/targets/epost.json \
+    --pieces local/backfill/epost_injury/pieces --rows-out data/backfill_rows/epost_conditions.json
+python scripts/load_reader_product.py --rows-in data/backfill_rows/epost_benefits.json --org epost --targets data/targets/epost.json --snapshot data/snapshot
+gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=epost' \
+    -F 'inputs[rows_in]=true' -f 'inputs[parts]=급부' -F 'inputs[dry_run]=true'
+```
+
+- 이중 추출 경로는 세부보장이 둘 이상인 추출 단위의 급부를 모두 급부역할 "대등복합"으로 씁니다(`reader_rows.py`, 에버리치 주계약 9행이 모두 대등복합). 제미나이 배치로 적재한 기존 우체국 주계약은 "주급부" 14행과 "부수급부" 6행입니다. 이 값은 대표 급부 고르기(`site/compare.py`의 `pick_rep`: 주급부가 있으면 그 안에서만 고름)와 표시 순서(`site/model.py`의 `ROLE_ORDER`, `site/lineup.py`, 관계 그래프의 "주급부 먼저")에만 쓰이고, 매핑과 비교 결과 부호 계산의 다른 단계는 읽지 않습니다. 같은 종형 안에서 대등복합 행과 단일 세부보장 특약의 주급부 행이 한 표준담보에 함께 매핑되면 금액이 더 커도 대등복합 행은 대표가 되지 않습니다.
 
 ### 삼성생명, KB라이프생명, 교보생명, 현대해상, 메리츠화재 (행 패키지로 적재)
 

@@ -57,6 +57,14 @@ benefits_2reader.jsonl, 꼴은 data/crosscheck/README.md)에 둔다. 이 스크�
       --rows-out data/backfill_rows/samsunglife_benefits.json                                   # 로컬: 패키지 만들기(쓰지 않음)
   python scripts/load_reader_product.py --rows-in data/backfill_rows/samsunglife_benefits.json --org samsunglife \
       --targets data/targets/samsunglife.json --result r.json                                   # Actions: 패키지로 시트에 쓰기
+
+우체국(--org epost)은 대상 설정의 상품 항목에 "추출방식": "이중 추출"이 있는 상품(상해와 재해 상품부터)만 이 길로 쓴다
+(variants.for_dual). 제미나이 배치로 적재한 기존 종형은 관문전용이라도 행을 만들지 않고, 패키지를 읽을 때도 그 종형의 행이 있으면
+멈춘다(outside_dual). 표 읽기가 우체국 요약서를 읽지 못하므로 추출 단위는 로컬에서 만든 파일을 받는다(--pieces, local_pieces).
+문서 폴더는 fetch_disclosure.py --org epost --dual의 결과다.
+
+  python scripts/load_reader_product.py --docs <문서 폴더> --org epost --targets data/targets/epost.json \
+      --pieces <추출 단위 폴더> --rows-out data/backfill_rows/epost_benefits.json                 # 로컬: 패키지 만들기
 """
 from __future__ import annotations
 
@@ -104,6 +112,17 @@ NO_YEARS = "갱신주기년이 없는 갱신형 특약"
 # 요약서 급부 표의 꼴. 손해보험사 표(tables.py)와 생명보험사 특약별 작은 표(blocks.py)
 Layout = tables.Layout | blocks.LifeLayout
 LAYOUTS: dict[str, Layout] = {**tables.LAYOUTS, **blocks.LAYOUTS}
+# 표 읽기(tables.py, blocks.py)가 요약서 형식을 모르는 회사. PDF에서 추출 단위를 다시 만들지 않고, 로컬에서 만든 추출 단위
+# 파일(--pieces 폴더의 <공시상품코드>_pieces.json과 <공시상품코드>_pagetext.json)로 행을 만든다. 우체국은 급부 표의 머리행이
+# "지 급 액"이고, 금액 숫자가 이미지로 들어간 요약서(나르미안전, 만원의행복, 어깨동무)는 쪽 이미지를 읽어 복원한 글자로
+# 추출 단위를 만든다. 이 Layout은 형 구간 이름(common)과 면책기간 표(wait_table)의 기본값으로만 쓴다
+PIECES_ONLY: dict[str, Layout] = {"epost": tables.Layout("epost")}
+ORGS = sorted({**LAYOUTS, **PIECES_ONLY})
+PIECES_SUFFIX, PAGES_SUFFIX = "_pieces.json", "_pagetext.json"
+
+
+def layout_of(org: str) -> Layout:
+    return LAYOUTS[org] if org in LAYOUTS else PIECES_ONLY[org]
 
 
 def common_of(layout: Layout) -> str:
@@ -195,6 +214,39 @@ def read_pieces(pdf: Path, layout: Layout) -> tuple[list[RR.PieceView], dict[int
     data = tables.riders_to_json(riders, {"문서": pdf.stem, "쪽": [found.first_page, found.last_page]},
                                  tables.table_notes(read, layout))
     return RR.load_pieces(data), pages
+
+
+def local_pieces(folder: Path, codes: Sequence[str],
+                 summary: Mapping[str, Any]) -> tuple[list[RR.PieceView], dict[int, str]] | str:
+    """로컬에서 만든 추출 단위(급부표조각/1)와 쪽 글자. 돌려줄 수 없으면 그 사유(글).
+
+    codes는 그 요약서를 쓰는 공시상품코드들이다. <코드>_pieces.json이 있는 코드의 파일을 쓰고, 둘 이상이면 내용이 같아야 한다.
+    추출 단위의 출처가 공시 수집 결과의 그 요약서여야 한다: 출처에 해시가 있으면 요약서 해시(앞 16자리나 sha256)와, 없으면
+    출처의 문서 이름이 요약서의 저장이름과 같아야 한다. 쪽 글자(<코드>_pagetext.json, {"쪽 번호": 글자})는 면책근거쪽 대조와
+    원문 구절 열(지급횟수제한, 감액예외)에 쓴다. 값 파일의 조각 지문은 이 추출 단위와 대조한다(check_values)."""
+    found = [c for c in dict.fromkeys(codes) if (folder / f"{c}{PIECES_SUFFIX}").exists()]
+    if not found:
+        return f"추출 단위 파일({', '.join(f'{c}{PIECES_SUFFIX}' for c in dict.fromkeys(codes))})이 추출 단위 폴더에 없음"
+    data = {c: json.loads((folder / f"{c}{PIECES_SUFFIX}").read_text(encoding="utf-8")) for c in found}
+    code = found[0]
+    if any(d != data[code] for d in data.values()):
+        return f"같은 요약서를 쓰는 코드의 추출 단위 파일이 서로 다름: {', '.join(found)}"
+    source = data[code].get("출처") or {}
+    if source.get("해시"):
+        same = source["해시"] in (summary.get("해시"), summary.get("sha256"))
+    else:
+        same = source.get("문서") == summary.get("저장이름")
+    if not same:
+        return (f"추출 단위({code}{PIECES_SUFFIX})의 출처 문서({source.get('문서')})가 공시 수집 결과의 요약서"
+                f"({summary.get('저장이름')})와 다름")
+    pages_file = folder / f"{code}{PAGES_SUFFIX}"
+    if not pages_file.exists():
+        return f"쪽 글자 파일({code}{PAGES_SUFFIX})이 추출 단위 폴더에 없음"
+    pages = {int(k): v for k, v in json.loads(pages_file.read_text(encoding="utf-8")).items()}
+    try:
+        return RR.load_pieces(data[code]), pages
+    except (KeyError, TypeError, ValueError) as e:
+        return f"추출 단위({code}{PIECES_SUFFIX})를 읽지 못함: {type(e).__name__} {e}"[:300]
 
 
 def with_wait_table(pdf: Path, pages: dict[int, str], pieces: Sequence[RR.PieceView], layout: Layout) -> dict[int, str]:
@@ -297,7 +349,7 @@ def check_values(group: Group, lines: Sequence[Mapping[str, Any]], clash: set[st
 
 def load(store: SheetStore, targets: dict[str, Any], index: list[dict[str, Any]], docs: Path,
          values: Mapping[str, Path], now: datetime, dry_run: bool = False, only: Sequence[str] | None = None,
-         layout: Layout = tables.MERITZ) -> Loaded:
+         layout: Layout = tables.MERITZ, pieces_dir: Path | None = None) -> Loaded:
     """values: {공시상품코드: 값 파일}. 같은 요약서를 쓰는 종형들은 그 가운데 값 파일이 있는 코드의 값 파일을 모두 이어 쓴다
     (merged_lines. 메리츠화재는 요약서마다 값 파일이 하나, KB라이프생명은 형마다 하나).
 
@@ -309,14 +361,19 @@ def load(store: SheetStore, targets: dict[str, Any], index: list[dict[str, Any]]
     문서로 행을 만드는 단계(build)와 시트에 맞춰 쓰는 단계(finish)로 나뉜다. 행 패키지(--rows-out)는 build의 결과이고,
     패키지로 쓰는 길(--rows-in)은 build 대신 패키지를 읽어 같은 finish를 거친다.
     """
-    return finish(store, build(targets, index, docs, values, only, layout), now, dry_run)
+    return finish(store, build(targets, index, docs, values, only, layout, pieces_dir), now, dry_run)
 
 
 def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, values: Mapping[str, Path],
-          only: Sequence[str] | None = None, layout: Layout = tables.MERITZ) -> Loaded:
+          only: Sequence[str] | None = None, layout: Layout = tables.MERITZ, pieces_dir: Path | None = None) -> Loaded:
     """문서와 값 파일로 행을 만든다. 시트를 읽지 않고 실행 시각을 쓰지 않는다(같은 입력이면 같은 행).
-    가입 한도 잇기, 형식 검사, 작업 기록, 시트 쓰기는 finish가 한다."""
+    가입 한도 잇기, 형식 검사, 작업 기록, 시트 쓰기는 finish가 한다.
+
+    대상 설정에 "추출방식": "이중 추출" 표시가 있는 상품이 있으면 그 상품의 종형만 다룬다(variants.for_dual. 우체국은 제미나이
+    배치로 적재한 기존 종형이 빠지고, 표시가 없으면 관문전용 종형이라도 종형 행을 다시 쓰지 않는다).
+    pieces_dir를 주면 요약서 PDF에서 표를 다시 읽지 않고 그 폴더의 추출 단위 파일을 쓴다(local_pieces)."""
     report = Loaded()
+    targets = variants.for_dual(targets)
     found, problems = variants.build(targets, index)
     report.notes += problems
     if only:
@@ -347,13 +404,20 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
         if code is None:
             report.notes.append(f"{', '.join(codes)}: 값 파일이 없어 급부를 쓰지 않음")
             continue
-        pdf = docs / f"{first.summary['저장이름']}.pdf"
-        if not pdf.exists():
-            report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 급부를 쓰지 않음")
-            continue
         group = Group(code, group_variants)
-        group.pieces, pages = read_pieces(pdf, layout)
-        pages = with_wait_table(pdf, pages, group.pieces, layout)
+        if pieces_dir is not None:
+            got = local_pieces(pieces_dir, list(dict.fromkeys(codes + same_file)), first.summary)
+            if isinstance(got, str):
+                report.notes.append(f"{', '.join(codes)}: {got}. 급부를 쓰지 않음")
+                continue
+            group.pieces, pages = got
+        else:
+            pdf = docs / f"{first.summary['저장이름']}.pdf"
+            if not pdf.exists():
+                report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 급부를 쓰지 않음")
+                continue
+            group.pieces, pages = read_pieces(pdf, layout)
+            pages = with_wait_table(pdf, pages, group.pieces, layout)
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
         cut: list[str] = []
@@ -648,8 +712,25 @@ def read_package(path: Path, org: str, targets: Path, root: Path = ROOT) -> Load
     expected = [p for p in default_values(org, [{"상품코드": c} for c in codes], root / "data" / "crosscheck").values()
                 if p.exists()]
     report = from_package(P.read(path, P.BENEFITS, org, targets, root, expected))
+    data = json.loads(Path(targets).read_text(encoding="utf-8"))
+    outside = outside_dual(data, {r.get("종형ID") for t in ("sys_상품종형", "sys_특약") for r in report.rows[t]}
+                           | report.done | report.gate_done)
+    riders = {r.get("특약ID") for r in report.rows["sys_특약"]}
+    stray = sorted({str(b.get("급부ID")) for b in report.rows["sys_급부"] if b.get("특약ID") not in riders}
+                   ) if variants.has_dual(data) else []
+    if outside or stray:
+        raise P.PackageError(f"행 패키지에 이중 추출 대상이 아닌 종형의 행이 있음: 종형 {outside}, 특약이 패키지에 없는 급부 "
+                             f"{stray[:5]}")
     report.package = str(path)
     return report
+
+
+def outside_dual(targets: Mapping[str, Any], variant_ids: set[Any]) -> list[str]:
+    """대상 설정에 이중 추출 표시가 있을 때(우체국), 표시가 있는 상품의 종형이 아닌 종형ID. 표시가 없으면 빈 목록이다.
+    제미나이 배치로 적재한 종형의 행을 패키지로 다시 쓰지 않게 읽을 때 막는다."""
+    if not variants.has_dual(dict(targets)):
+        return []
+    return sorted(str(v) for v in variant_ids - variants.variant_ids(variants.for_dual(dict(targets))))
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
@@ -658,8 +739,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--targets", type=Path, default=TARGETS)
     p.add_argument("--values", action="append", default=[], metavar="코드=경로",
                    help="공시상품코드의 값 파일. 비우면 data/crosscheck/<회사>_<코드>_benefits_2reader.jsonl")
-    p.add_argument("--org", default=tables.MERITZ.name, choices=sorted(LAYOUTS),
-                   help="요약서 급부 표의 꼴(회사). 값 파일 이름의 앞머리이기도 하다")
+    p.add_argument("--org", default=tables.MERITZ.name, choices=ORGS,
+                   help="요약서 급부 표의 꼴(회사). 값 파일 이름의 앞머리이기도 하다. epost는 --pieces로만 행을 만든다")
+    p.add_argument("--pieces", type=Path, metavar="폴더",
+                   help="요약서 PDF에서 표를 다시 읽지 않고 이 폴더의 추출 단위(<공시상품코드>_pieces.json)와 쪽 글자"
+                        "(<공시상품코드>_pagetext.json)를 쓴다. --org epost는 꼭 준다")
     p.add_argument("--only", action="extend", nargs="+", help="이 공시상품코드의 종형만 처리")
     p.add_argument("--dry-run", action="store_true", help="시트에 쓰지 않는다")
     p.add_argument("--snapshot", type=Path, help="시트 대신 이 사본 폴더를 읽는다. 시트에 쓰지 않는다")
@@ -670,13 +754,24 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rows-in", type=Path, metavar="패키지",
                    help="문서 없이 이 행 패키지의 행을 검증해 쓴다(--docs, --only, --values와 함께 쓰지 않는다)")
     args = p.parse_args(argv)
-    if args.rows_in and (args.docs or args.only or args.values or args.rows_out):
-        p.error("--rows-in은 --docs, --only, --values, --rows-out과 함께 쓰지 않습니다")
+    if args.rows_in and (args.docs or args.only or args.values or args.rows_out or args.pieces):
+        p.error("--rows-in은 --docs, --only, --values, --rows-out, --pieces와 함께 쓰지 않습니다")
     if not args.rows_in and not args.docs:
         p.error("--docs나 --rows-in이 필요합니다")
     if args.rows_out and args.only:
         p.error("행 패키지는 회사 전체를 담습니다. --rows-out은 --only와 함께 쓰지 않습니다")
+    if args.docs and args.org in PIECES_ONLY and not args.pieces:
+        p.error(f"--org {args.org}는 요약서 표를 PDF에서 읽지 못합니다. 추출 단위 폴더(--pieces)를 주세요")
     return args
+
+
+def scoped_index(targets: Mapping[str, Any], index: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """대상 설정에 이중 추출 표시가 있으면(우체국) 공시 수집 결과에서 표시가 있는 상품의 코드만 남긴다. 행 패키지의 문서 목록과
+    --rows-in이 찾는 값 파일 묶음이 그 코드로만 정해진다. 표시가 없는 대상 설정(초기 적재 회사)은 그대로 둔다."""
+    if not variants.has_dual(targets):
+        return index
+    scope = variants.codes_of(variants.for_dual(targets))
+    return [e for e in index if e.get("상품코드") in scope]
 
 
 def default_values(org: str, index: list[dict[str, Any]], folder: Path = CROSSCHECK) -> dict[str, Path]:
@@ -709,12 +804,13 @@ def main(argv: list[str] | None = None) -> int:
         built.notes.insert(0, f"행 패키지 {args.rows_in}에서 읽음(문서를 받지 않음)")
     else:
         targets = json.loads(args.targets.read_text(encoding="utf-8"))
-        index = json.loads((args.docs / "index.json").read_text(encoding="utf-8"))
+        index = scoped_index(targets, json.loads((args.docs / "index.json").read_text(encoding="utf-8")))
         values = default_values(args.org, index)
         for item in args.values:
             code, _, path = item.partition("=")
             values[code] = Path(path)
-        built = build(targets, index, args.docs, values, only=args.only, layout=LAYOUTS[args.org])
+        built = build(targets, index, args.docs, values, only=args.only, layout=layout_of(args.org),
+                      pieces_dir=args.pieces)
         if args.rows_out:
             try:
                 package = package_of(built, args.org, args.targets, [p for p in values.values() if p.exists()], index)

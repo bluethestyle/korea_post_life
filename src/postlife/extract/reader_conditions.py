@@ -373,7 +373,8 @@ def _flat(text: str) -> str:
 
 
 def _age_in(age: int, text: str) -> bool:
-    return re.search(rf"(?<!\d){age}세", _flat(text)) is not None
+    """나이 숫자가 쪽 글자에 있는가. "N세"로 적은 것과, 범위로 이어 적어 "세"가 뒤 숫자에만 붙은 것("만15~70세"의 15)을 본다."""
+    return re.search(rf"(?<!\d){age}(?:세|[~∼〜-]\d{{1,3}}세)", _flat(text)) is not None
 
 
 def _years(term: str, pay: str, ref: str) -> int | None:

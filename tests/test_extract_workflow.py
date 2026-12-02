@@ -44,7 +44,7 @@ def test_workflow_parses_and_reader_orgs_are_consistent():
     assert rows_in_orgs(script) == readers
     assert readers <= set(org_options())
     for org in readers:
-        assert org in L.LAYOUTS                      # 두 적재 스크립트의 --org 선택지
+        assert org in L.ORGS                         # 두 적재 스크립트의 --org 선택지
         assert (ROOT / "data" / "targets" / f"{org}.json").exists()
 
 
@@ -52,3 +52,14 @@ def test_reader_branch_runs_both_loaders_with_the_org_targets():
     script = run_script()
     assert 'scripts/load_reader_product.py "${benefits_src[@]}" --org "$INPUT_ORG" --targets "data/targets/$INPUT_ORG.json"' in script
     assert 'scripts/load_reader_conditions.py "${conditions_src[@]}" --org "$INPUT_ORG" --targets "data/targets/$INPUT_ORG.json"' in script
+
+
+def test_epost_takes_the_reader_branch_only_with_rows_in():
+    """우체국은 rows_in을 켰을 때만 두 모델 경로(행 패키지)이고, 끄면 지금까지와 같은 제미나이 배치(extract_product.py)다.
+    두 모델 경로의 epost는 표 읽기 형식이 없어 추출 단위 폴더로만 패키지를 만든다(L.PIECES_ONLY)."""
+    script = run_script()
+    line = next(x for x in script.splitlines() if x.strip().startswith("elif") and "meritz" in x)
+    assert '{ [ "$INPUT_ORG" = "epost" ] && [ "$INPUT_ROWS_IN" = "true" ]; }' in line
+    assert 'python scripts/extract_product.py --docs out --targets "data/targets/$INPUT_ORG.json"' in script
+    assert "epost" in L.PIECES_ONLY and "epost" not in L.LAYOUTS
+

@@ -102,9 +102,11 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
     급부만 다시 뽑거나 가입조건을 뽑지 못했으면, 시트에 있던 같은 특약의 가입 한도를 새 특약 행이 이어받는다.
     관문전용 종형은 "관문" 부분에서만 처리한다(_run_gate). "급부"와 "가입조건" 부분은 관문전용 종형을 보지 않는다.
     MAIN_PART는 관문전용이 아닌 종형 가운데 이번에 "가입조건" 부분이 처리하지 않은 종형의 주계약 가입조건만 뽑는다(_run_main).
+    대상 설정의 상품 항목에 "추출방식": "이중 추출"이 있는 상품은 보지 않는다(variants.for_batch).
     """
     report = Report()
-    found, problems = variants.build(targets, index)
+    # 이중 추출 표시가 있는 상품(우체국 상해와 재해 상품)은 두 모델의 검증 결과 파일로 적재한다. 배치는 보지 않는다
+    found, problems = variants.build(variants.for_batch(targets), index)
     report.notes += problems
     if only:
         found = [v for v in found if v.row["공시상품코드"] in only]
