@@ -322,3 +322,108 @@ def test_main_reads_renamed_columns_and_reports_new_cover_apart_from_typos(monke
     twice = write_opinions(tmp_path, lines + renamed([opinion("K009", "가나진단비", "일반암 진단비", M.NONE)]), "twice")
     with pytest.raises(ValueError):
         S.load_opinions(twice, ("opus", "sonnet"))
+
+
+# ---------- 확신이 낮은 확정 후보를 대기로 두는 옵션 (--hold-low-confidence) ----------
+def with_confidence(no, benefit, a, b, conf_a, conf_b):
+    line = opinion(no, benefit, a, b)
+    line["claude확신"], line["gemini확신"] = conf_a, conf_b
+    return line
+
+
+CONFIDENCE_OPINIONS = [
+    with_confidence("L001", "가나진단비", "일반암 진단비", "일반암 진단비", "높음", "높음"),     # 둘 다 높음: 확정
+    with_confidence("L002", "다라진단비", "일반암 진단비", "일반암 진단비", "높음", "중간"),     # 중간: 확정
+    with_confidence("L003", "마바사망보험금", "일반암 진단비", "일반암 진단비", "낮음", "높음"),  # 앞 판독만 낮음: 보류
+    with_confidence("L004", "사아입원비", "질병 입원일당", "질병 입원일당", "중간", "낮음"),      # 뒤 판독만 낮음: 보류
+    with_confidence("L005", "자차수술비", "질병 수술비", "질병 수술비", "낮음", "낮음"),          # 둘 다 낮음: 보류
+    with_confidence("L006", "카타통원비", M.NONE, M.NONE, "낮음", "낮음"),                        # 해당없음 일치: 대상외 그대로
+]
+
+
+def test_hold_low_confidence_is_off_by_default_and_changes_nothing():
+    variants, riders, benefits = scope(*world())
+    ops = keyed(CONFIDENCE_OPINIONS)
+    default = M.cross_check(variants, riders, benefits, DICTIONARY, [], ops, NOW)
+    off = M.cross_check(variants, riders, benefits, DICTIONARY, [], ops, NOW, hold_low_confidence=False)
+    assert (off.rows, off.logs, off.stats, off.by_standard, off.waiting) == \
+           (default.rows, default.logs, default.stats, default.by_standard, default.waiting)
+    assert "확신 낮아 보류" not in default.stats
+    got = {n: r["검토상태"] for n, r in by_name(default.rows).items()}
+    assert got == {"가나진단비(1년감액)": "자동확정", "다라진단비": "자동확정", "마바사망보험금": "자동확정",
+                   "사아입원비": "자동확정", "자차수술비": "자동확정", "카타통원비": "대상외"}
+
+
+def test_hold_low_confidence_keeps_only_agreed_candidates_with_low_confidence_waiting():
+    variants, riders, benefits = scope(*world())
+    r = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(CONFIDENCE_OPINIONS), NOW,
+                      hold_low_confidence=True)
+    assert check_rows("hum_담보매핑", r.rows) == {} and check_rows("sys_작업로그", r.logs) == {}
+    got = {n: (row["검토상태"], row["추천표준담보ID"], row["확정표준담보ID"]) for n, row in by_name(r.rows).items()}
+    assert got == {
+        "가나진단비(1년감액)": ("자동확정", STD["일반암 진단비"], STD["일반암 진단비"]),
+        "다라진단비": ("자동확정", STD["일반암 진단비"], STD["일반암 진단비"]),             # 중간은 보류하지 않는다
+        "마바사망보험금": ("대기", STD["일반암 진단비"], None),                               # 추천은 일치한 담보로 남는다
+        "사아입원비": ("대기", STD["질병 입원일당"], None),
+        "자차수술비": ("대기", STD["질병 수술비"], None),
+        "카타통원비": ("대상외", None, None),                                                  # 해당없음 일치는 확신과 상관없다
+    }
+    assert all(row["매핑확률"] is None and row["담당자메모"] is None for row in r.rows)
+    # 종형 둘이라 급부 행은 묶음마다 둘
+    assert r.stats["자동확정"] == 4 and r.stats["대기"] == 6 and r.stats["대상외"] == 2 and r.stats["확신 낮아 보류"] == 6
+    assert r.by_standard == {"일반암 진단비": 4} and len(r.waiting) == 3
+    assert all("두 판독의 의견은 같으나 확신이 낮아 담당자 검토 대기" in w for w in r.waiting)
+    assert any("(Claude 확신 낮음, 제미나이 확신 높음)" in w for w in r.waiting)
+    assert any("(Claude 확신 중간, 제미나이 확신 낮음)" in w for w in r.waiting)
+    steps = [(l["작업단계"], l["결과"]) for l in r.logs]
+    assert steps.count(("판정", "통과")) == 3 and steps.count(("판정", "보류")) == 3      # 확정 둘과 대상외, 보류 셋
+    assert steps.count(("사람검토이관", "보류")) == 3
+
+
+def test_hold_low_confidence_leaves_disagreement_new_and_unknown_as_before():
+    variants, riders, benefits = scope(*world())
+    lines = [with_confidence("M001", "가나진단비", "일반암 진단비", "유사암 진단비(통합)", "낮음", "낮음"),   # 불일치: 대기(지금과 같다)
+             with_confidence("M002", "다라진단비", "신규", "신규", "낮음", "낮음"),                          # 신규: 확정하지 않는다
+             with_confidence("M003", "마바사망보험금", "모름", "모름", "낮음", "낮음"),
+             with_confidence("M004", "사아입원비", "질병 입원일당", "모름", "낮음", "높음")]               # 한쪽만 담보: 대기
+    ops = keyed(lines)
+    off = M.cross_check(variants, riders, benefits, DICTIONARY, [], ops, NOW)
+    on = M.cross_check(variants, riders, benefits, DICTIONARY, [], ops, NOW, hold_low_confidence=True)
+    assert on.rows == off.rows and on.waiting == off.waiting and on.logs == off.logs
+    assert on.stats["확신 낮아 보류"] == 0 and on.stats["자동확정"] == 0
+    assert any("두 판독의 의견이 달라" in w for w in on.waiting)
+
+
+def test_hold_low_confidence_ignores_confidence_columns_with_other_values_and_renamed_readers():
+    variants, riders, benefits = scope(*world())
+    # 기존 시험 자료의 gemini확신은 "보통"이다. 낮음이 아니면 보류하지 않는다
+    on = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(OPINIONS), NOW, hold_low_confidence=True)
+    base = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(OPINIONS), NOW)
+    assert on.rows == base.rows and on.stats["확신 낮아 보류"] == 0
+    # 확신 열이 아예 없는 줄은 낮지 않은 것으로 본다
+    bare = [{k: v for k, v in l.items() if not k.endswith("확신")} for l in CONFIDENCE_OPINIONS]
+    on = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(bare), NOW, hold_low_confidence=True)
+    assert on.stats["확신 낮아 보류"] == 0 and on.stats["자동확정"] == 10
+    # 판독 열 이름을 바꾸면 "<열 이름>확신"을 읽는다
+    r = M.cross_check(variants, riders, benefits, DICTIONARY, [], keyed(renamed(CONFIDENCE_OPINIONS)), NOW,
+                      readers=("opus", "sonnet"), hold_low_confidence=True)
+    assert r.stats["확신 낮아 보류"] == 6
+    assert any("(opus 확신 낮음, sonnet 확신 높음)" in w for w in r.waiting)
+
+
+def test_main_hold_low_confidence_flag(monkeypatch, tmp_path, capsys):
+    backend, _ = sheet(monkeypatch)
+    path = write_opinions(tmp_path, CONFIDENCE_OPINIONS, "conf")
+    assert S.parse(["--opinion", "x", "--products", "A"]).hold_low_confidence is False
+    assert S.parse(["--opinion", "x", "--products", "A", "--hold-low-confidence"]).hold_low_confidence is True
+    off, on = tmp_path / "off.json", tmp_path / "on.json"
+    assert S.main(["--opinion", str(path), "--products", "GANA_A", "--dry-run", "--result", str(off)]) == 0
+    out_off = capsys.readouterr().out
+    assert S.main(["--opinion", str(path), "--products", "GANA_A", "--dry-run", "--hold-low-confidence",
+                   "--result", str(on)]) == 0
+    out_on = capsys.readouterr().out
+    assert "확신 낮은 확정 후보는 대기로 둠" in out_on and "확신 낮은" not in out_off
+    b_off, b_on = (json.loads(p.read_text(encoding="utf-8")) for p in (off, on))
+    assert b_off["stats"]["자동확정"] == 10 and b_off["stats"]["대기"] == 0
+    assert b_on["stats"]["자동확정"] == 4 and b_on["stats"]["대기"] == 6 and b_on["stats"]["대상외"] == 2
+    assert read(backend, "hum_담보매핑") == []

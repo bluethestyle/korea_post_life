@@ -498,6 +498,7 @@ def run(gemini: Any, variants: list[dict[str, Any]], riders: list[dict[str, Any]
 CROSS_CHECK = "교차 확인"          # 이 길로 넣은 줄의 작업 로그 호출모델. 판정 모델을 부르지 않는다
 READERS = ("claude", "gemini")     # 의견 파일의 두 판독 열 이름(기본). 앞의 열이 대기 줄 추천에서 먼저다
 READER_LABELS = {"claude": "Claude", "gemini": "제미나이"}    # 작업 로그에 적는 판독 이름. 없으면 열 이름 그대로
+LOW_CONFIDENCE = "낮음"             # 의견 파일의 확신 열("<판독>확신")에서 확신이 낮다는 값
 # 의견 파일을 만든 정규식과 같다. 앞 표시는 이름 맨 앞에 이어 붙은 대괄호 묶음만, 감액 표시는 이름 안 어디에 있든 모두 뗀다
 _KIND_MARKS = re.compile(r"^(?:\[[^\[\]]*\])+\s*")
 _KIND_REDUCTION = re.compile(r"\s*\(\s*(?:1년\s*50%|1년\s*감액|180일\s*감액)\s*\)")
@@ -533,7 +534,7 @@ def _same_mapping_row(old: dict[str, Any], new: dict[str, Any]) -> bool:
 def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], benefits: list[dict[str, Any]],
                 dictionary: list[dict[str, Any]], existing: list[dict[str, Any]],
                 opinions: dict[tuple[str, str], dict[str, Any]], now: datetime,
-                readers: tuple[str, str] = READERS) -> CrossCheck:
+                readers: tuple[str, str] = READERS, hold_low_confidence: bool = False) -> CrossCheck:
     """두 판독의 의견으로 매핑 행을 만든다. 판정 모델을 부르지 않는다.
 
     benefits: 이번에 다룰 상품의 급부만 넘긴다. existing: 지금 hum_담보매핑 전체.
@@ -549,6 +550,9 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
     - 담당자가 정한 행과 검토상태가 배치 값 밖인 행(protected)은 건드리지 않는다. 쓰기는 merge와 upsert로 한다.
     - 지금 행과 담당자메모 밖의 열이 모두 같은 줄은 내지 않는다. 두 번 돌려도 시트가 바뀌지 않고 작업 로그도 늘지 않는다.
     매핑확률은 비운다. 작업 로그는 run과 같은 꼴(판정, 사람검토이관)로 남기고 호출모델에 CROSS_CHECK를 적는다.
+    - hold_low_confidence(기본 꺼짐): 켜면 두 의견이 같은 표준담보명이어도 한쪽이라도 확신 열("<판독>확신")이 "낮음"이면
+      자동확정하지 않고 대기로 둔다. 추천은 일치한 담보로 남기고 확정표준담보ID는 비운다. 둘 다 해당없음이라 대상외인 줄은
+      확신이 낮아도 그대로 대상외다. 꺼져 있으면 확신 열을 읽지 않고 출력도 이전과 같다(stats에 "확신 낮아 보류" 키도 없다).
     stats의 자동확정, 대상외, 대기는 지금 행과 같아 쓰지 않는 줄까지 센 판정 결과다.
     """
     by_name = {d["표준담보명"]: d for d in dictionary if in_use(d)}     # criteria가 선택지를 고르는 조건과 같다
@@ -560,7 +564,10 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
 
     reader_a, reader_b = (READER_LABELS.get(side, side) for side in readers)
     views: dict[tuple[str, str], tuple[str | None, str | None]] = {}
+    low: set[tuple[str, str]] = set()           # 한쪽이라도 확신이 낮은 묶음
     for key, line in opinions.items():
+        if any(str(line.get(f"{side}확신") or "").strip() == LOW_CONFIDENCE for side in readers):
+            low.add(key)
         pair = []
         for side in readers:
             name = str(line.get(side) or "").strip()
@@ -581,10 +588,13 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
     by_standard = Counter()
     for key, members in groups.items():
         claude, gemini = views.get(key, (None, None))
+        held_low = False
         if claude is None and gemini is None:
             state = None                                   # 쓸 의견이 없다
         elif claude == gemini:
             state = "대상외" if claude == NONE else "자동확정"
+            if state == "자동확정" and hold_low_confidence and key in low:
+                state, held_low = "대기", True             # 의견은 같으나 확신이 낮아 보류
         else:
             state = "대기"
         recommend = next((n for n in (claude, gemini) if n and n != NONE), None) if state != "대상외" else None
@@ -612,6 +622,8 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
                 "검토상태": row_state, "담당자메모": None,
             }
             count[row_state] += 1
+            if held_low:
+                count["확신 낮아 보류"] += 1
             if row_state == "자동확정":
                 by_standard[chosen["표준담보명"]] += 1
             if old is not None and _same_mapping_row(old, row):
@@ -630,6 +642,11 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
             continue
         if state is None:
             why = f"교차 확인 의견이 없어 담당자 검토 대기: {label}"
+        elif held_low:
+            lines = opinions[key]
+            why = (f"두 판독의 의견은 같으나 확신이 낮아 담당자 검토 대기: {label} → {claude} "
+                   f"({reader_a} 확신 {lines.get(readers[0] + '확신') or '없음'}, "
+                   f"{reader_b} 확신 {lines.get(readers[1] + '확신') or '없음'})")
         else:
             why = f"두 판독의 의견이 달라 담당자 검토 대기: {label} ({reader_a} {claude or '없음'}, {reader_b} {gemini or '없음'})"
         log.add("판정", first["급부ID"], "보류", why[:300], model=CROSS_CHECK, column="추천표준담보ID")
@@ -645,6 +662,8 @@ def cross_check(variants: list[dict[str, Any]], riders: list[dict[str, Any]], be
                  "의견 없음": count["의견 없음"], "의견 없음(기존 줄 둠)": count["의견 없음(기존 줄 둠)"],
                  "보호되어 건너뜀": count["보호되어 건너뜀"], "쓸 줄": len(out.rows), "지금과 같은 줄": count["지금과 같은 줄"],
                  "의견 줄": len(opinions), "사전에 없는 의견": len(out.unknown), "쓰이지 않은 의견 줄": len(out.unused)}
+    if hold_low_confidence:
+        out.stats["확신 낮아 보류"] = count["확신 낮아 보류"]
     return out
 
 

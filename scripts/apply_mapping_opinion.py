@@ -7,13 +7,13 @@
       --products EPOST HANWHALIFE SAMSUNGFIRE --readers opus sonnet --dry-run     # 판독 열 이름이 다른 파일
 
 기존 상품의 초기 적재에 쓴다(2026-11-20 결정, docs/planning.md 4절). 두 의견이 같은 표준담보명이면 자동확정, 둘 다
-해당없음이면 대상외, 다르면 대기다. 매핑확률은 비우고 작업 로그의 호출모델에 "교차 확인"을 적는다. 판정 규칙은
+해당없음이면 대상외, 다르면 대기다(--hold-low-confidence를 주면 두 의견이 같아도 한쪽 확신이 "낮음"인 확정 후보는 대기로 둔다). 매핑확률은 비우고 작업 로그의 호출모델에 "교차 확인"을 적는다. 판정 규칙은
 src/postlife/extract/mapping.py의 cross_check에 있다.
 
 --products: 고를 상품의 모상품ID, 공시상품코드, 기관코드. 여럿이면 공백이나 쉼표로 나눈다. 종형의 세 열 가운데 하나라도
 맞으면 그 종형의 급부를 다룬다. 어느 종형에도 맞지 않는 값이 있으면 오타로 보고 멈춘다.
 의견 파일은 줄마다 {"번호", "특약", "급부", "claude", "claude확신", "gemini", "gemini확신"}이다. 특약과 급부는
-mapping.kind_name으로 만든 묶음 이름이고, 확신은 읽기만 하고 판정에 쓰지 않는다. 다른 열이 더 있어도 읽지 않는다.
+mapping.kind_name으로 만든 묶음 이름이고, 확신은 --hold-low-confidence를 줄 때만 판정에 쓴다("<판독 열>확신" 열). 다른 열이 더 있어도 읽지 않는다.
 --readers: 두 판독의 열 이름(기본 claude gemini). 두 판독이 모두 Claude 쪽인 파일은 --readers opus sonnet처럼 준다.
 앞의 열이 대기 줄의 추천에서 먼저다. 판정 규칙은 열 이름과 상관없이 같다.
 판독 열의 값 "신규"(새 담보가 필요함)와 "모름"은 사전에 없는 이름이라 확정하지 않는다. 한쪽만 그렇게 적으면 대기,
@@ -61,6 +61,9 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                    help="고를 상품의 모상품ID, 공시상품코드, 기관코드 (여럿이면 공백이나 쉼표로 나눈다)")
     p.add_argument("--readers", nargs="+", default=list(mapping.READERS),
                    help="두 판독의 열 이름 (기본 claude gemini. 공백이나 쉼표로 나눈다. 앞의 열이 대기 줄 추천에서 먼저다)")
+    p.add_argument("--hold-low-confidence", action="store_true",
+                   help="두 의견이 같아도 한쪽이라도 확신 열이 '낮음'이면 자동확정하지 않고 대기로 둔다 (기본 꺼짐. "
+                        "둘 다 해당없음인 대상외 줄은 그대로)")
     p.add_argument("--dry-run", action="store_true", help="시트에 쓰지 않는다")
     p.add_argument("--snapshot", type=Path, help="시트 대신 이 사본 폴더를 읽는다. 시트에 쓰지 않는다")
     p.add_argument("--result", type=Path)
@@ -153,9 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     benefits = [b for b in data["sys_급부"] if b["특약ID"] in rider_ids]
 
     result = mapping.cross_check(variants, riders, benefits, data["hum_표준담보사전"], data["hum_담보매핑"],
-                                 opinions, datetime.now(KST), readers=args.readers)
+                                 opinions, datetime.now(KST), readers=args.readers,
+                                 hold_low_confidence=args.hold_low_confidence)
     text = (f"고른 종형 {len(variants)}개 ({', '.join(sorted({v['모상품ID'] for v in variants}))}), "
-            f"급부 {len(benefits)}개, 의견 파일 {args.opinion} (판독 열 {', '.join(args.readers)})\n"
+            f"급부 {len(benefits)}개, 의견 파일 {args.opinion} (판독 열 {', '.join(args.readers)})"
+            + (", 확신 낮은 확정 후보는 대기로 둠" if args.hold_low_confidence else "") + "\n"
             f"교차 확인 결과: {json.dumps(result.stats, ensure_ascii=False)}\n"
             f"표준담보별 자동확정: {json.dumps(result.by_standard, ensure_ascii=False)}\n")
     held = [u for u in result.unknown if u["이름"] in HOLD]

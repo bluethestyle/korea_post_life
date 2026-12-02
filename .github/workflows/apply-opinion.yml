@@ -17,6 +17,10 @@ on:
         description: "두 판독의 열 이름 (공백이나 쉼표로. 예: opus sonnet). 앞의 열이 대기 줄 추천에서 먼저다"
         type: string
         default: "claude gemini"
+      hold_low_confidence:
+        description: "두 의견이 같아도 한쪽 확신이 '낮음'이면 자동확정하지 않고 대기로 둔다"
+        type: boolean
+        default: false
       dry_run:
         description: "시트에 쓰지 않고 결과만 본다"
         type: boolean
@@ -39,6 +43,7 @@ jobs:
       INPUT_OPINION: ${{ inputs.opinion }}
       INPUT_PRODUCTS: ${{ inputs.products }}
       INPUT_READERS: ${{ inputs.readers }}
+      INPUT_HOLD_LOW_CONFIDENCE: ${{ inputs.hold_low_confidence }}
       INPUT_DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +56,7 @@ jobs:
         run: |
           args=()
           if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$INPUT_HOLD_LOW_CONFIDENCE" = "true" ]; then args+=(--hold-low-confidence); fi
           # 값이 '-'로 시작해도 값으로 읽히게 '='로 붙여 넘긴다. 공백과 쉼표는 스크립트가 나눈다
           python scripts/apply_mapping_opinion.py --opinion="$INPUT_OPINION" --products="$INPUT_PRODUCTS" \
             --readers="${INPUT_READERS:-claude gemini}" --result result/mapping_opinion.json "${args[@]}"
