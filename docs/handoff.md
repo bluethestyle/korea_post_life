@@ -253,6 +253,34 @@ python scripts/load_reader_product.py --rows-in data/backfill_rows/samsunglife_b
 gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=samsunglife' -F 'inputs[rows_in]=true'
 ```
 
+### 타사 특약 가입조건과 결합 제약 (이중 추출, 2026-12-02)
+
+- 같은 보장금액 기준 비교를 타사까지 하려고 사업방법서의 특약 가입나이 표와 특약 사이의 가입 조건을 이중 추출로 적재합니다. 판독 지시문은 `docs/backfill_rider_conditions_guide.md`, 도구는 `scripts/compare_rider_conditions.py`(일감 만들기, 판독 검사, 대조, 값 파일 내보내기)와 `scripts/load_rider_conditions.py`(행 패키지 만들기와 적재)입니다. 원문 PDF, 쪽 글자, 일감, 판독, 판정 파일은 `local/backfill/conditions_<날짜>/`에 두고, 저장소에는 값 파일(`data/crosscheck/<회사>_<상품>_rider_{conditions,constraints}_2reader.jsonl`), 이름 별칭 파일(`..._rider_name_aliases.json`), 행 패키지(`data/backfill_rows/<회사>_rider_conditions.json`)만 둡니다.
+- 첫 상품은 삼성화재 새로고침 7종(ZPB357050) 간편고지 다섯 종형입니다. 일감 15개 391줄(가입나이 272, 결합제약 119)을 판정해 가입조건 4,520행(종형마다 904), 결합 제약 610행(선행가입 345, 배타선택 130, 의무부가 90, 합산연동 30, 가입불가 15), 금액 열 채움 0을 만들었습니다. 행으로 담지 않은 항목(기간동일, 기간연동, 세부보장 단위 조건, 시트에 없는 이름, 개인당 합산 한도)은 패키지의 `보류`에 있습니다. 11쪽 끝 칸과 12쪽 첫 칸은 한 칸이 쪽을 넘어 이어진 것으로 판정했습니다(메인 세션이 PDF를 직접 확인: 12쪽 첫 칸의 이름이 위쪽에 붙어 있고 두 기간 줄의 높이가 같으며, 주석 4가 두 칸의 특약 15개를 모두 10년 또는 5년 가입으로 적음). 그래서 이 15개 특약은 10년과 5년 두 줄입니다. 표에 보이는 줄만 쓴 판정은 로컬의 `.표그대로.json`에 남겨 두었습니다.
+- 쓰는 범위는 패키지에 든 종형의 특약 가입조건 행(특약ID가 있는 행), 결합 제약 행, 금액 열뿐입니다. 주계약 가입조건 행, 급부, 다른 종형은 건드리지 않습니다. 이 경로가 쓴 결합 제약 행은 근거문구가 "사업방법서 N쪽 <번호>"로 시작하고, 이 표시가 없는 기존 결합 제약 행이 그 종형에 있으면 쓰지 않고 멈춥니다(`--replace`는 로컬에서 확인한 뒤에만). 주계약 가입조건 재추출(`job._run_main`)도 그 종형의 특약 가입조건 행을 그대로 둡니다.
+- 값 파일이나 별칭 파일을 고치면 패키지를 다시 만들어 함께 커밋합니다(`tests/test_rider_conditions.py`가 어긋남을 잡습니다). 시트의 종형 사업방법서해시가 바뀌면(문서 개정) 적재가 멈추므로 다시 판독합니다.
+
+```bash
+W=local/backfill/conditions_1202     # 쪽 글자: $W/text/<기관>_<코드>_사업방법서.json ({"pages": {"1": "...", ...}})
+# 1. 일감 만들기: 계획 파일(사업방법서, 종형, 가입나이 표 쪽묶음, 결합 제약 항목 쪽. 꼴은 make_tasks 설명)
+python scripts/compare_rider_conditions.py task $W/plan.json --out $W/pilot
+# 2. 판독자 둘(opus, sonnet, 추론 강도 medium)이 지시문대로 $W/pilot/answers/<일감>.<판독자>.json을 쓰고 스스로 검사
+python scripts/compare_rider_conditions.py check $W/pilot/<일감>.task.json $W/pilot/answers/<일감>.opus.json --pages <쪽 글자>
+# 3. 대조(판정 파일 없이) → 판정필요 줄을 PDF로 보고 판정 파일을 써서 다시 대조
+python scripts/compare_rider_conditions.py compare $W/pilot/<일감>.task.json --answers $W/pilot/answers --pages <쪽 글자> \
+    --crosscheck data/crosscheck/<대조 자료>.jsonl [--judgments $W/pilot/values/<일감>.judgments.json] --out $W/pilot/values/<일감>.final.jsonl
+# 4. 저장소 값 파일로 내보내기(판정이 끝나지 않았거나 원문 구절로 보이는 글자가 있으면 쓰지 않음)
+python scripts/compare_rider_conditions.py export --tasks $W/pilot --values $W/pilot/values --pattern 'SF_REFRESH7_*' --pages <쪽 글자> \
+    --conditions data/crosscheck/samsungfire_refresh7_rider_conditions_2reader.jsonl \
+    --constraints data/crosscheck/samsungfire_refresh7_rider_constraints_2reader.jsonl
+# 5. 행 패키지 만들기(사본의 특약 목록으로 이름을 잇는다. 시트에 쓰지 않음)와 사본으로 모의 실행
+python scripts/load_rider_conditions.py --org samsungfire --values --snapshot data/snapshot --rows-out data/backfill_rows/samsungfire_rider_conditions.json
+python scripts/load_rider_conditions.py --org samsungfire --rows-in data/backfill_rows/samsungfire_rider_conditions.json --snapshot data/snapshot
+# 6. Actions: 커밋하고 푸시한 뒤 모의 실행, 이어서 적재. 끝나면 주간 마감 자료를 갱신해 기존 행이 그대로인지 본다
+gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=samsungfire' \
+    -f 'inputs[parts]=특약가입조건' -F 'inputs[dry_run]=true'
+```
+
 ## 6. 제미나이와 나눠 한 방식
 
 잘 통한 방식만 적습니다. 요청문 틀은 `docs/gemini_requests/`, 받은 결과는 `data/crosscheck/`.

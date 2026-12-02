@@ -12,6 +12,7 @@
 
 "주계약가입조건" 부분(MAIN_PART. 기본 parts에는 들지 않는다)은 시트에 종형 행과 특약 행이 이미 있는 종형(삼성화재. 급부는 표 규칙으로
 적재한다)의 주계약 가입나이와 가입한도만 뽑아 sys_가입조건만 바꾼다(_run_main). 종형, 특약, 급부, 결합제약 탭은 건드리지 않는다.
+그 종형의 특약 가입조건 행(특약ID가 있는 행. 타사는 scripts/load_rider_conditions.py가 쓴다)은 그대로 둔다.
 """
 from __future__ import annotations
 
@@ -275,9 +276,12 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
                                                   if r["종형ID"] in report.gate_conditions_done]},
                                    report.gate_conditions_done, only=["sys_가입조건"])
         if report.main_done:
-            # 주계약 가입조건만 바꾼다. 가입조건 행이 나오지 않은 종형은 시트에 있던 가입조건을 그대로 둔다
-            store.replace_variants({"sys_가입조건": [r for r in report.rows["sys_가입조건"] if r["종형ID"] in report.main_done]},
-                                   report.main_done, only=["sys_가입조건"])
+            # 주계약 가입조건만 바꾼다. 가입조건 행이 나오지 않은 종형은 시트에 있던 가입조건을 그대로 둔다.
+            # 그 종형의 특약 가입조건 행(특약ID가 있는 행. 타사는 scripts/load_rider_conditions.py가 쓴다)은 그대로 다시 넣는다
+            kept = [r for r in store.read(["sys_가입조건"])["sys_가입조건"]
+                    if r["종형ID"] in report.main_done and r.get("특약ID")]
+            store.replace_variants({"sys_가입조건": [r for r in report.rows["sys_가입조건"] if r["종형ID"] in report.main_done]
+                                    + kept}, report.main_done, only=["sys_가입조건"])
         store.append("sys_작업로그", report.logs)
     except Exception as e:  # noqa: BLE001  뽑은 결과는 호출한 쪽이 파일로 남길 수 있게 돌려준다
         report.write_error = f"{type(e).__name__}: {str(e)[:300]}"

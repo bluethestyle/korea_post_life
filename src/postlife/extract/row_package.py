@@ -28,7 +28,9 @@ from typing import Any, Iterable, Mapping, Sequence
 FORMAT = "postlife.backfill_rows/1"
 FOLDER = Path("data") / "backfill_rows"
 BENEFITS, CONDITIONS = "급부", "가입조건"
-SUFFIX = {BENEFITS: "benefits", CONDITIONS: "conditions"}
+# 타사 특약 가입조건과 결합 제약(scripts/load_rider_conditions.py, 2026-12-02 추가). 대상 설정 대신 값 파일과 시트의 종형으로 행을 만든다
+RIDER_CONDITIONS = "특약가입조건"
+SUFFIX = {BENEFITS: "benefits", CONDITIONS: "conditions", RIDER_CONDITIONS: "rider_conditions"}
 
 
 class PackageError(Exception):
@@ -59,12 +61,13 @@ def documents(index: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda e: (str(e["상품코드"]), str(e["문서"]), str(e["저장이름"])))
 
 
-def header(kind: str, org: str, targets: Path, value_files: Sequence[Path], index: Iterable[Mapping[str, Any]],
+def header(kind: str, org: str, targets: Path | None, value_files: Sequence[Path], index: Iterable[Mapping[str, Any]],
            root: Path) -> dict[str, Any]:
+    """targets가 None이면 대상설정을 적지 않는다(특약가입조건 패키지. 읽을 때도 targets=None으로 읽는다)."""
     files = sorted({repo_path(p, root) for p in value_files})
     return {
         "형식": FORMAT, "종류": kind, "회사": org,
-        "대상설정": {"경로": repo_path(targets, root), "sha256": sha256_of(targets)},
+        "대상설정": None if targets is None else {"경로": repo_path(targets, root), "sha256": sha256_of(targets)},
         "값파일": [{"경로": f, "sha256": sha256_of(Path(root) / f)} for f in files],
         "문서": documents(index),
     }
@@ -86,12 +89,12 @@ def write(path: Path, package: Mapping[str, Any]) -> None:
     path.write_text(dumps(package), encoding="utf-8")
 
 
-def read(path: Path, kind: str, org: str, targets: Path, root: Path,
+def read(path: Path, kind: str, org: str, targets: Path | None, root: Path,
          expected_values: Iterable[Path] | None = None) -> dict[str, Any]:
     """패키지를 읽고 체크아웃된 저장소와 맞춰 본다. 맞지 않으면 PackageError.
 
     - 형식, 종류, 회사가 같아야 한다.
-    - 대상 설정(targets)의 sha256이 패키지의 값과 같아야 한다.
+    - 대상 설정(targets)의 sha256이 패키지의 값과 같아야 한다. targets가 None이면 패키지에도 대상설정이 없어야 한다.
     - 패키지에 적힌 값 파일이 저장소에 있고 sha256이 같아야 한다.
     - expected_values(지금 저장소에서 그 회사가 쓸 값 파일 가운데 있는 것)를 주면, 패키지에 적힌 값 파일과 같은 묶음이어야 한다
       (패키지를 만든 뒤 값 파일이 새로 생긴 경우를 잡는다).
@@ -110,9 +113,12 @@ def read(path: Path, kind: str, org: str, targets: Path, root: Path,
     if package.get("회사") != org:
         raise PackageError(f"행 패키지의 회사가 '{package.get('회사')}'임(--org {org})")
     want = package.get("대상설정") or {}
-    if not Path(targets).exists():
+    if targets is None:
+        if package.get("대상설정") is not None:
+            raise PackageError("행 패키지에 대상설정이 있는데 대상 설정 없이 읽으려 함")
+    elif not Path(targets).exists():
         raise PackageError(f"대상 설정이 없음: {targets}")
-    if sha256_of(targets) != want.get("sha256"):
+    elif sha256_of(targets) != want.get("sha256"):
         raise PackageError(f"대상 설정({repo_path(targets, root)})의 sha256이 패키지를 만들 때({want.get('경로')})와 다름. "
                            "로컬에서 패키지를 다시 만들어야 함")
     recorded = set()

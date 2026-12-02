@@ -319,6 +319,22 @@ def test_main_part_writes_only_main_conditions_and_leaves_other_rows_alone():
     assert sorted(r["조건행ID"] for r in store.read()["sys_가입조건"]) == sorted(r["조건행ID"] for r in rows)
 
 
+def test_main_part_keeps_the_rider_condition_rows_of_the_variant():
+    """특약 가입조건 행(특약ID가 있는 행. 타사는 scripts/load_rider_conditions.py가 쓴다)은 주계약 가입조건을 다시 뽑아도 남는다."""
+    store = sheet_store()
+    tid = ids.rider_id(R8, "다라 사망")
+    rider_row = {"조건행ID": ids.condition_id(R8, "20년", "전기납", tid, "", "15-80"), "종형ID": R8, "특약ID": tid,
+                 "보험기간구분": "20년", "납입기간구분": "전기납", "성별": None, "최저가입나이": 15, "최고가입나이": 80,
+                 "구간최대가입금액만원": None}
+    store.write_tab("sys_가입조건", store.read(["sys_가입조건"])["sys_가입조건"] + [rider_row])
+    report = job.run(Fake(), store, TARGETS, INDEX, TEXTS.get, NOW, read_thresholds=False, parts=(job.MAIN_PART,))
+    assert report.written and R8 in report.main_done
+    rows = store.read(["sys_가입조건"])["sys_가입조건"]
+    assert rider_row in rows
+    assert not any(r["조건행ID"].endswith("_Cstale") for r in rows)          # 낡은 주계약 행은 전처럼 걷어낸다
+    assert any(r["종형ID"] == R8 and not r["특약ID"] for r in rows)
+
+
 def test_dry_run_and_main_part_is_not_a_default_part():
     store = sheet_store()
     before = store.read()
