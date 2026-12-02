@@ -296,7 +296,8 @@ def test_a_bad_condition_row_in_a_package_is_left_out_like_the_document_path(con
 COMMITTED = {"samsunglife": {"종형": 6, "특약": 153, "급부": 600, "가입조건": 36},
              "kblife": {"종형": 3, "특약": 212, "급부": 366, "가입조건": 24},
              "kyobo": {"종형": 7, "특약": 446, "급부": 927, "가입조건": 84},
-             "hyundai": {"종형": 21, "특약": 784, "급부": 1794, "가입조건": 315}}
+             "hyundai": {"종형": 21, "특약": 784, "급부": 1794, "가입조건": 315},
+             "meritz": {"종형": 15, "특약": 893, "급부": 1521, "가입조건": 102}}
 
 
 @pytest.mark.parametrize("org", sorted(COMMITTED))
