@@ -678,8 +678,9 @@ def test_최대_가입_금액을_모르면_비율_급부는_지급률로_견주�
     # 비율 급부의 기준지급금액(지급률 100)과 금액 급부의 기준지급금액(500만원)은 단위가 달라 바로 견주지 않는다
     assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 100, 100, True)]) == 1    # 50% 대 100%
     assert compare.pick_rep([ratio_cand(0, 500, 1000, True), ratio_cand(1, 100, 100, True)]) == 1     # 비율 급부끼리도 지급률로
-    # 금액 급부끼리는 지금처럼 기준지급금액으로 견주고, 최대 가입 금액을 알면 그 금액이 먼저다
-    assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 300, 100, False)]) == 0
+    # 금액 급부끼리도 지급률로 견준다(2026-12-03 대표 급부 5차 보완 A1: 300/100 = 300%가 500/1,000 = 50%보다 앞. 그 전에는 기준지급금액
+    # 500이 앞이었다). 최대 가입 금액을 알면 그 금액이 먼저다
+    assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 300, 100, False)]) == 1
     assert compare.pick_rep([ratio_cand(0, 500, 1000, False, val=2000), ratio_cand(1, 100, 100, True, val=1000)]) == 0
 
 

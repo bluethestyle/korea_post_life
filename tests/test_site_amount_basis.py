@@ -121,7 +121,12 @@ def test_form_benefit_falls_back_or_reports_reason(book):
     assert not r["계산"] and r["사유"] == ["금액 하나로 맞출 수 없는 급부(차등지급)"]
     book.ben(a, SID2, 100, 50, role="부수급부", basis="가입금액비율")
     r2 = book.amount(P, SID2)
-    assert r2["계산"] and r2["지급액"] == 500 and SB.NOTE_ALT_REP in r2["알림"]
+    # 2026-12-03 대표 급부 5차 보완(A9): 기준지급금액이 없는 차등지급 주급부 행보다 금액 급부가 대표라 바로 계산한다(대신 계산했다는 알림 없음)
+    assert r2["계산"] and r2["지급액"] == 500 and SB.NOTE_ALT_REP not in r2["알림"]
+    # 금액 급부가 한정 행(상급종합병원)이면 차등지급 행이 대표로 남고, 금액은 같은 담보의 금액 급부로 계산한다
+    book.t["sys_급부"][-1]["원시급부명"] = "상급종합병원 수술비"
+    r3 = book.amount(P, SID2)
+    assert r3["계산"] and r3["지급액"] == 500 and SB.NOTE_ALT_REP in r3["알림"]
 
 
 def test_sentence_lists_orgs_and_notes(book):

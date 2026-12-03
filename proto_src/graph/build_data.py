@@ -14,7 +14,8 @@
   (2026-12-02 사전 확장처럼 시드에 담보를 먼저 더하고 시트에는 나중에 올릴 때, 매핑 행이 없는 새 담보 노드를 싣지 않게 한다)
 - data/seed/표준담보_관계.jsonl (표준담보 사이의 넓고 좁은 관계. ID 로 엣지를 만든다. 위 이유로 시드 사전에는 있고 스냅샷 사전에는
   아직 없는 담보의 관계는 건너뛴다)
-- data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다)
+- data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다). 2026-12-03 시드에 옮긴 2행(종별 수술비 ⊃ 질병
+  수술비, 상해 수술비)의 확신 값은 data/proposals/표준담보_관계_이동후.jsonl 에서 붙인다
 싣는 종형: 화면에 올린 회사의 종형 전부(2026-11-23까지는 세 회사의 간편 종형 하나와 일반 종형 하나씩, 여섯만 실었다).
 차례는 화면의 종형 차례(site/model.py 의 Data.variant_order)다. 급부가 없는 관문전용 종형은 종형 노드와 판매 엣지만 싣는다.
 요약(summary): 종형마다 가진 표준담보와 보장분야별 수, 표준담보마다 가진 종형, 표준담보로 이어지지 못한 급부 수, 기준 종형과
@@ -62,6 +63,7 @@ SNAP = ROOT / 'data/snapshot'
 STD = ROOT / 'data/seed/hum_표준담보사전.jsonl'
 REL_SEED = ROOT / 'data/seed/표준담보_관계.jsonl'
 REL = ROOT / 'data/proposals/표준담보_관계_두판독.jsonl'
+REL_MOVED = ROOT / 'data/proposals/표준담보_관계_이동후.jsonl'
 OUT_DEFAULT = HERE / 'graph.json'
 
 # 노드 종류와 엣지 종류의 안쪽 이름. 이 파일 안에서는 이 이름을 키로 쓰고, graph.json 의 kinds, ekinds 에는 자료 이름
@@ -198,7 +200,7 @@ def relation_rows(std_by_id: dict[str, dict], pending: set[str] = frozenset()) -
     시드의 ID 가 사전(사용여부 참)에 없거나 같은 (관계, 넓은담보, 좁은담보)의 이중 추출 행이 없으면 빌드를 멈춘다.
     pending(시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보. 화면 범위로 빠진 담보도 여기에 든다)이 낀 관계는 건너뛴다.
     시드 행의 검사(ID 가 사전이나 pending 에 있는지, 확신 값이 있는지)는 건너뛰는 행에도 한다(화면 범위와 상관없이 시드를 본다)."""
-    conf = {(r['관계'], r['넓은담보'], r['좁은담보']): r for r in jl(REL)}
+    conf = {(r['관계'], r['넓은담보'], r['좁은담보']): r for path in (REL, REL_MOVED) if path.exists() for r in jl(path)}
     out = []
     for r in jl(REL_SEED):
         missing = [r[k] for k in ('넓은담보ID', '좁은담보ID') if r.get(k) not in std_by_id and r.get(k) not in pending]
@@ -206,7 +208,8 @@ def relation_rows(std_by_id: dict[str, dict], pending: set[str] = frozenset()) -
             raise GraphDataError(f'담보 관계 시드의 표준담보ID 가 사전(사용여부 참)에 없다: {missing} ({r})')
         c = conf.get((r['관계'], r['넓은담보'], r['좁은담보']))
         if c is None:
-            raise GraphDataError(f'담보 관계 시드 행의 확신 값을 {REL.relative_to(ROOT)} 에서 찾지 못했다: {r}')
+            raise GraphDataError(f'담보 관계 시드 행의 확신 값을 {REL.relative_to(ROOT)}, {REL_MOVED.relative_to(ROOT)} 에서 찾지 '
+                                 f'못했다: {r}')
         if any(r.get(k) in pending for k in ('넓은담보ID', '좁은담보ID')):
             continue
         out.append({**r, '확신_gemini': c.get('확신_gemini'), '확신_claude': c.get('확신_claude')})
