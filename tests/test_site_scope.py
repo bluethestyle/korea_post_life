@@ -332,22 +332,24 @@ def screen_tables(snap: Path = SNAPSHOT) -> dict[str, list[dict]]:
 
 
 @REAL
-def test_scope_only_drops_dictionary_rows_without_benefits_on_the_current_snapshot():
-    """지금 스냅샷의 사전(87행)은 대분류와 급부유형이 모두 화면 범위 안이라, 거르기는 급부가 없는 담보만 사전에서 뺀다."""
+def test_scope_drops_only_out_of_scope_rows_and_rows_without_benefits_on_the_current_snapshot():
+    """지금 스냅샷에서 거르기는 범위 밖 담보와 급부가 없는 담보만 사전에서 빼고, 범위 밖 담보를 가리키던 매핑 행만 대상외로 바꾼다.
+    스냅샷의 사전이 87행이든 416행이든, 매핑을 새 담보로 옮기기 전이든 뒤든 성립한다(2026-12-03 사전을 시트에 올린 뒤 고침)."""
     tables = screen_tables()
-    assert SC.out_of_scope(tables) == set() and SC.moved_benefits(tables) == set()
-    bare = SC.without_benefits(tables)
+    scope = SC.parse(None)
+    gone, moved, bare = SC.out_of_scope(tables), SC.moved_benefits(tables), SC.without_benefits(tables)
+    assert gone == {r["표준담보ID"] for r in tables["hum_표준담보사전"] if not scope.has(r)} and not bare & gone
     out = SC.filter_tables(tables)
-    assert [r for r in tables["hum_표준담보사전"] if r["표준담보ID"] not in bare] == out["hum_표준담보사전"]
-    assert all(out[t] == tables[t] for t in tables if t != "hum_표준담보사전")
-    # 빠진 담보에는 확정 급부도 대기 추천 급부도 없고, 남은 담보에는 하나 이상 있다
+    assert [r for r in tables["hum_표준담보사전"] if r["표준담보ID"] not in bare | gone] == out["hum_표준담보사전"]
+    assert len(out["hum_담보매핑"]) == len(tables["hum_담보매핑"])
+    assert {m["급부ID"] for m, n in zip(tables["hum_담보매핑"], out["hum_담보매핑"]) if m != n} == moved
+    assert all(n["검토상태"] == SC.EXCLUDED for n in out["hum_담보매핑"] if n["급부ID"] in moved)
+    assert all(out[t] == tables[t] for t in tables if t not in ("hum_표준담보사전", "hum_담보매핑"))
+    # 빠진 담보(급부 없음)에는 확정 급부도 대기 추천 급부도 없고, 남은 담보에는 하나 이상 있다
     benefits = {b["급부ID"] for b in tables["sys_급부"]}
     linked = {m["확정표준담보ID"] if m["검토상태"] in SC.CONFIRMED else m["추천표준담보ID"]
               for m in tables["hum_담보매핑"] if m["급부ID"] in benefits and m["검토상태"] in (*SC.CONFIRMED, SC.WAITING)}
     assert not bare & linked and {r["표준담보ID"] for r in out["hum_표준담보사전"]} <= linked
-    if json.loads((SNAPSHOT / "meta.json").read_text(encoding="utf-8")).get("snapshot_at") == committed_time():
-        # 2026-12-02 주간 마감 자료: 상급종합병원 통원일당(매핑 없음)과 사용하지 않는 심혈관질환 진단비
-        assert bare == {"STD_CM_OUT_TERTIARY", "STD_HT_DX_CARDIO"}
 
 
 @REAL
