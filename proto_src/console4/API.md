@@ -36,7 +36,7 @@ python scripts/export_app_data.py --orgs all --out out/console4_all
 python proto_src/console4/build.py out/console4_all.html --src out/console4_all
 ```
 
-화면에 올릴 회사: 시트와 스냅샷(`data/snapshot`)에는 회사가 하나씩 더 들어오지만(주마다 자동 커밋), 화면 자료는 `src/postlife/config.py`의 `SCREEN_ORGS`(지금 `EPOST`, `HANWHALIFE`, `SAMSUNGFIRE`)에 든 회사만 싣는다. `SCREEN_ORGS`의 차례가 화면의 회사 차례(`D.orgs`, 비교 요약지의 기본 타사를 고르는 차례)다. 발표 사실 자료(`scripts/export_presentation_facts.py`)가 "화면에 올린 회사"로 세는 회사는 따로 둔 `SITE_ORGS`(덱 수치를 고정한 세 회사, 2026-11-26)이고, 화면 자료에 그 밖의 회사가 있어도 사실 자료의 예(암 수술비 예 따위)는 `SITE_ORGS` 회사의 칸만 읽는다(2026-12-02 분리). 사본을 읽는 자리(`src/postlife/site/orgs.py`의 `filter_tables`, `site/model.py`의 `load`)에서 목록 밖 회사의 종형, 특약, 급부, 가입조건, 결합 제약, 보험료, 매핑 행과 그 행을 가리키는 작업 로그 줄을 뺀다. 표준담보 사전, 기준값, 시장 소식은 거르지 않는다. 그래서 사본에 새 회사가 들어와도 커밋된 자료와 시험은 그대로다. 네 번째 회사를 화면에서 시험하려면 `scripts/export_app_data.py`, `scripts/build_site.py`, `proto_src/graph/build_data.py`에 `--orgs all`(사본의 모든 회사)이나 `--orgs EPOST,HANWHALIFE,SAMSUNGFIRE,MERITZ`(고른 회사)를 주고 출력은 `out/` 아래에 쓴다. 기본과 다른 묶음은 커밋되는 자리(`proto_src/console4`, `site/`, `proto_src/graph/graph.json`)에 쓰지 않고 멈춘다. 화면이 새 회사를 받을 준비가 되면 `SCREEN_ORGS`에 더하고 자료를 다시 만든다(`SITE_ORGS`는 바꾸지 않는다). 가상 자료 도구(`scripts/dev/build_console4_synthetic.py`)는 늘 모든 회사를 싣는다.
+화면에 올릴 회사: 시트와 스냅샷(`data/snapshot`)에는 회사가 하나씩 더 들어오지만(주마다 자동 커밋), 화면 자료는 `src/postlife/config.py`의 `SCREEN_ORGS`(지금 `EPOST`, `HANWHALIFE`, `SAMSUNGFIRE`, `MERITZ`, `SAMSUNGLIFE`, `KBLIFE`, `KYOBO`, `HYUNDAI`의 8개사. 2026-12-02 초기 적재 다섯 회사를 더했다)에 든 회사만 싣는다. `SCREEN_ORGS`의 차례가 화면의 회사 차례(`D.orgs`, 비교 요약지의 기본 타사를 고르는 차례)다. 발표 사실 자료(`scripts/export_presentation_facts.py`)가 "화면에 올린 회사"로 세는 회사는 따로 둔 `SITE_ORGS`(덱 수치를 고정한 세 회사, 2026-11-26)이고, 화면 자료에 그 밖의 회사가 있어도 사실 자료의 예(암 수술비 예 따위)는 `SITE_ORGS` 회사의 칸만 읽는다(2026-12-02 분리). 사본을 읽는 자리(`src/postlife/site/orgs.py`의 `filter_tables`, `site/model.py`의 `load`)에서 목록 밖 회사의 종형, 특약, 급부, 가입조건, 결합 제약, 보험료, 매핑 행과 그 행을 가리키는 작업 로그 줄을 뺀다. 표준담보 사전, 기준값, 시장 소식은 거르지 않는다. 그래서 사본에 새 회사가 들어와도 커밋된 자료와 시험은 그대로다. 목록 밖 회사(사본에 새로 들어온 회사)를 화면에서 시험하거나 일부 회사만 실어 보려면 `scripts/export_app_data.py`, `scripts/build_site.py`, `proto_src/graph/build_data.py`에 `--orgs all`(사본의 모든 회사)이나 `--orgs EPOST,HANWHALIFE,SAMSUNGFIRE`(고른 회사)를 주고 출력은 `out/` 아래에 쓴다. 기본과 다른 묶음은 커밋되는 자리(`proto_src/console4`, `site/`, `proto_src/graph/graph.json`)에 쓰지 않고 멈춘다. 화면이 새 회사를 받을 준비가 되면 `SCREEN_ORGS`에 더하고 자료를 다시 만든다(`SITE_ORGS`는 바꾸지 않는다). 가상 자료 도구(`scripts/dev/build_console4_synthetic.py`)는 늘 모든 회사를 싣는다.
 
 가상 자료 화면(`out/console4_synthetic.html`)은 회사 수에 매이지 않는 화면을 시험하는 자료다. 회사 이름은 "가상생명 01", "가상화재 01" 따위이고 기관코드는 `SYNLIFE01`, `SYNFIRE01` 따위다. 한화생명과 삼성화재의 행을 본떠 회사마다 특약과 급부 일부를 빼고, 간편 종형의 고지 유형(입원수술 기간의 범위, 0년 유형 유무, 수술 포함 여부, 중대질병 수, 소견 범위), 면책과 감액, 가입나이를 사본에 있는 값 안에서 바꿨다. 값은 실제 회사 자료가 아니다. 맨 위 고지 줄의 고지 글 앞과 창 제목에 "가상 자료(화면 배치 시험용, 실제 회사 자료 아님)"가 붙는다(`build.py --banner`. 이 글은 어느 폭에서나 다 보이고, 380px 처럼 좁으면 고지 글 쪽이 줄임표로 줄어든다). out/ 은 저장소에 커밋하지 않고, 이 화면을 site/ 아래에 두지 않는다(공개 배포되면 안 된다). `build.py --src 폴더`는 원본과 자료를 그 폴더에서 읽어 합친다(글꼴은 저장소에서 읽는다).
 
@@ -754,8 +754,39 @@ const rowLabel = r => label(r['종류']) + r['이름'].slice(r['종류'].length)
 | `CV.같은보장금액칸[i]`, `CV.가입금액기준보장칸[i]` | `사유` | 계산하지 못한 사유에 둘을 더했습니다: "최고 종 금액을 알 수 없음", "금액 비교를 하지 않는 담보(분할지급)"(실손보상, 차등지급도 같은 꼴) |
 | 같은 곳 | `알림` | "종별 차등(최고 종 기준)"을 더했습니다(대표가 종별 급부일 때). 지급횟수제한에 최고 종 배율이 적힌 급부(삼성화재 '1~8종 수술비'의 "8종 : 가입금액의 500%")는 기준지급금액에 그 배율을 곱해 계산하고, `기준지급`도 곱한 값입니다 |
 | `D.payloads[i].rep[종형ID][표준담보ID]` | 둘째 값(금액) | 꼴은 그대로입니다(`[대표 급부ID, 금액, 한도 검수 대기, 다른 줄]`). 종별 급부의 최고 종 금액을 알 수 없는 칸은 금액이 null 이고, 최고 종 배율을 곱한 칸은 곱한 금액입니다. 종별 표시 글은 D 에 싣지 않았습니다(목록의 꼴을 바꾸지 않으려고) |
-| `D.groups`, `D.types` | 값 | 사전에 있는 값만 화면 순서로 싣습니다(대분류 14개, 급부유형 10개 가운데). 사전이 87행인 지금은 전과 같은 다섯씩입니다 |
+| `D.groups`, `D.types` | 값 | 사전에 있는 값만 화면 순서로 싣습니다(대분류 14개, 급부유형 10개 가운데). 사전이 87행인 지금은 전과 같은 다섯씩입니다. 사전이 넓어져도 화면에 싣는 범위(아래 "화면에 싣는 범위" 절)를 넓히기 전에는 다섯씩입니다 |
 
 - 3개사 자료(`종별 표시`): "종별 차등(최고 종 기준)" (종형, 담보) 16건, "최고 종 금액을 알 수 없음" 5건(삼성화재 종별 수술비. '1~5종 수술비'가 총 5개 세부보장이라 최고 종 금액을 모름). 모든 회사 자료: 20건, 11건.
 - 화면 쪽에 넘길 것(Antigravity): 칸의 `g` 표시(지급 형태 근처에 "종별 차등(최고 종 기준)", 금액 자리에 "최고 종 금액을 알 수 없음"), `금액비교제외` 담보의 칸 표시(금액 대신 지급 형태 이름), 대분류 14개의 표시 순서(`compare.GROUP_ORDER`. 사전을 시트에 올린 뒤 자료에 나옵니다).
 - 규약 테스트: 대표 급부 순서와 종별, 금액 비교 제외는 `tests/test_site_rep.py`.
+
+## 화면에 싣는 범위 (2026-12-02 추가)
+
+표준담보 사전은 416행(보장대분류 14개, 급부유형 10개)으로 넓어지지만, 지금 화면 코드는 대분류 다섯(암보장, 뇌혈관보장, 심장보장, 뇌심장보장, 공통보장)과 급부유형 다섯(진단, 수술, 치료, 입원, 통원)을 전제로 합니다(관계 그래프의 대분류 필터와 허브, 담보 비교의 급부유형 막대 줄, 치료 단계표). 그래서 시트와 주간 마감 자료에 사전과 매핑이 먼저 들어와도, 화면 자료에는 `src/postlife/config.py`의 `SCREEN_GROUPS`(보장대분류)와 `SCREEN_TYPES`(급부유형)에 모두 드는 표준담보만 싣습니다. 화면에 올릴 회사(`SCREEN_ORGS`)와 같은 방식입니다.
+
+- 거르는 자리: 스냅샷을 읽은 직후, 회사 거르기와 같은 자리입니다(`src/postlife/site/scope.py`의 `filter_tables`. `site/model.py`의 `load`와 `proto_src/graph/build_data.py`의 `build`가 부른다). 그래서 분석 화면 자료(`scripts/export_app_data.py`), 관계 그래프 자료, 초기 버전 화면(`scripts/build_site.py`)이 같은 범위를 씁니다.
+- 급부가 없는 담보(2026-12-02 추가): 범위 안이라도 화면에 올린 회사의 급부 가운데 그 담보에 확정(자동확정, 승인, 수정)으로 매핑됐거나 대기 추천으로 이어진 급부가 하나도 없는 담보는 화면 범위 밖으로 봅니다. 사전에서 빠지고 그 담보가 낀 담보 관계도 싣지 않습니다(`scope.py`의 `without_benefits`). 사전을 시트에서 먼저 넓혀도 매핑이 아직 없는 새 담보가 관계 그래프의 급부 없는 노드나 빈 선택지로 나오지 않게 해서, 사전을 올리는 것만으로는 화면 자료가 달라지지 않게 합니다. `--scope all`은 이 규칙도 쓰지 않습니다.
+- 범위 밖 담보: 사전에서 빠집니다. `D.stds`, `D.std`, `D.groups`, `D.types`, `S.표준담보`, `CV`의 담보 행, 관계 그래프의 표준담보 노드와 보장 대분류 노드에 나오지 않습니다. 범위 밖 담보가 낀 담보 관계(포함, 통합)도 싣지 않습니다.
+- 범위 밖 담보에 매핑된 급부: 매핑 행을 검토상태 "대상외"로 바꿔(확정과 추천의 담보ID는 비움) 지금의 대상외 급부와 똑같이 "비교 대상이 아닌 급부"로 다룹니다. 매핑 검수 대기로 세지 않고, 미매핑(매핑 없음, 사전밖)으로도 세지 않습니다. 관계 그래프에서는 해당 엣지가 없고 급부 노드의 `매핑상태`와 요약의 `미연결사유`가 "대상외"(화면 이름 "매핑 대상 외")입니다. 급부 행 자체와 그 값의 검수 기록은 그대로라서, 값 검수가 걸린 급부는 지금의 대상외 급부와 같은 방식으로 표시됩니다.
+- 지금 자료: 주간 마감 자료의 사전(87행)은 대분류와 급부유형이 모두 범위 안이고, 급부가 없는 담보 둘(`STD_CM_OUT_TERTIARY` 상급종합병원 통원일당, 사용하지 않는 `STD_HT_DX_CARDIO` 심혈관질환 진단비)이 빠집니다.
+- 사전만 416행이 되면(매핑은 그대로): 새 담보는 매핑이 없어 모두 빠지므로 화면 자료는 지금 자료와 바이트까지 같습니다(`tests/test_site_scope.py`가 확인한다).
+- 화면 범위를 넓히는 방법: 화면 코드가 새 대분류나 급부유형을 받을 준비가 되면 `SCREEN_GROUPS`, `SCREEN_TYPES`에 더하고 화면 자료를 다시 만듭니다.
+
+넓힌 화면을 미리 만들어 보기(커밋하지 않는 폴더에 씁니다):
+
+```bash
+# 1. 미리보기 스냅샷(저장소 밖). 사전을 시드 416행으로 바꾸고, --mapping 을 주면 제안 파일의 급부를 자동확정과 그 표준담보로
+#    바꾼다(매핑 행이 없는 급부는 행을 새로 만든다. 실제 반영 도구와 같다)
+python scripts/dev/make_preview_snapshot.py /tmp/preview/snap --mapping data/proposals/담보매핑_6차행선지.jsonl
+# 2. 이 폴더를 복사한 작업 폴더에 자료를 내보내고 합친다. --scope all 은 사전의 모든 담보(넓힌 화면), 주지 않으면 화면 범위만
+cp -r proto_src/console4 /tmp/preview/console4
+python scripts/export_app_data.py --snapshot /tmp/preview/snap --out /tmp/preview/console4 --scope all
+python proto_src/graph/build_data.py /tmp/preview/console4/graph.json --snapshot /tmp/preview/snap --scope all
+python proto_src/console4/build.py /tmp/preview/console4.html --src /tmp/preview/console4
+python scripts/build_site.py --snapshot /tmp/preview/snap --out /tmp/preview/v1.html --scope all
+```
+
+- `--scope`는 `screen`(기본, `SCREEN_GROUPS`와 `SCREEN_TYPES`)과 `all`(거르지 않음) 둘입니다. 기본과 다른 범위는 커밋되는 자리(`proto_src/console4`, `site/`, `proto_src/graph/graph.json`)에 쓰지 않고 멈춥니다(`--orgs`와 같은 규칙).
+- 미리보기 스냅샷 도구는 시드의 정수 값 실수(1000.0)를 시트에서 읽은 스냅샷처럼 정수(1000)로 적고, 자료 시각(`snapshot_at`)은 원본 그대로 둡니다. 바꾼 내용은 그 폴더의 `PREVIEW.json`에 있습니다. 제안을 반영한 매핑 행은 실제 반영 도구(`scripts/apply_mapping_opinion.py`)가 두 의견이 같은 급부에 쓰는 행과 같은 꼴입니다(검토상태 자동확정, 확정과 추천의 담보ID가 그 담보, 매핑확률은 비움). 매핑 행이 없는 급부(6차 제안에서는 36건)는 반영 도구처럼 매핑 행을 새로 만들고, `--skip-missing`을 주면 건너뜁니다. `--state`로 반영할 검토상태(자동확정, 승인, 수정)를 바꿀 수 있지만, `D`의 비교 자료(`lineup.py`)는 자동확정 매핑만 읽으므로 승인이나 수정으로 반영한 미리보기에서는 `D.riders`와 `D.benefits`가 비어 보입니다.
+- 매핑 제안 파일(`data/proposals/담보매핑_6차행선지.jsonl`)은 넓힌 화면을 미리 만들어 보는 제안 자료이고 시트의 매핑이 아닙니다(`data/proposals/README.md`).
+- 규약 테스트: `tests/test_site_scope.py`.

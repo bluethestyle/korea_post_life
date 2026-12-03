@@ -176,6 +176,8 @@ PURPOSE_BASIS = (
 TAB_BRIEF, TAB_MARKET, TAB_GATE, TAB_COMPARE, TAB_INSIGHT = "브리핑", "고객군과 시장", "가입 관문", "담보 비교", "영업 인사이트"
 TABS = (TAB_BRIEF, TAB_MARKET, TAB_GATE, TAB_COMPARE, TAB_INSIGHT)
 SCOPE_ALL, SCOPE_BASE = "전체 고객군", "기준 종형"
+# 치료 단계표의 열. 화면 범위의 급부유형(Data.screen_types, site/scope.py 의 screen_types)을 따르고, Data 를 직접 만들어 범위를
+# 모를 때만 이 다섯을 쓴다(journey_types)
 JOURNEY_TYPES = ("진단", "수술", "치료", "입원", "통원")
 NOTICE = "공모전 시연용 화면이며 영업 자료가 아닙니다"
 # 브리핑 (가), (나)의 구역 이름(용어 대조표 10, 11)
@@ -2592,13 +2594,20 @@ def _majors(data: Data) -> list[str]:
     return [m for m in C.GROUP_ORDER if m in present] + [m for m in present if m not in C.GROUP_ORDER]
 
 
+def journey_types(data: Data) -> tuple[str, ...]:
+    """치료 단계표의 열: 화면 범위의 급부유형(기본 범위는 다섯, --scope all 은 열 가지). 범위를 모르면 JOURNEY_TYPES."""
+    return tuple(data.screen_types) if data.screen_types else JOURNEY_TYPES
+
+
 def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dict | None = None,
             relations: Relations | None = None, ctx: _Ctx | None = None) -> dict[str, Any]:
-    """치료 여정 격자(합의안 5번). 행은 보장 대분류(비교표 차례), 열은 급부유형 다섯(JOURNEY_TYPES), 칸은 표준담보 보유 수다.
+    """치료 여정 격자(합의안 5번). 행은 보장 대분류(비교표 차례), 열은 화면 범위의 급부유형(journey_types. 기본 범위는 다섯),
+    칸은 표준담보 보유 수다.
 
     보유는 insights.Holding.has(확정 매핑된 급부가 있는 표준담보)를 쓴다. 매핑 대기 급부만 있는 담보는 세지 않는다.
     종형은 기준 종형과 맞붙는 종형(peers. 없으면 compare.peers의 짝)이다. 종형마다 열 합계(합계)와 전체 수를 내고,
-    다섯 밖의 급부유형은 칸에 넣지 않고 기타로 센다. 담보는 칸마다 표준담보ID 목록이다.
+    열 밖의 급부유형은 칸에 넣지 않고 기타로 센다(화면 범위로 거른 사전이면 모든 담보가 열 안이라 기타는 0이다). 담보는 칸마다
+    표준담보ID 목록이다.
     """
     ctx = _ctx(data, analysis, relations, ctx)
     ctx.check_base(base)
@@ -2608,23 +2617,24 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     if scope is not None:
         majors = [m for m in majors if m in scope]
     order = ctx.order
+    cols = journey_types(data)
     rows = []
     for vid in [base] + peers:
         held = sorted((s for s in ctx.holding(vid).has if s in data.std and data.std[s]["보장대분류"] in majors),
                       key=lambda s: (order.get(s, len(order)), s))
-        sids = {m: {t: [] for t in JOURNEY_TYPES} for m in majors}
+        sids = {m: {t: [] for t in cols} for m in majors}
         other = []
         for sid in held:
             s = data.std[sid]
-            if s.get("급부유형") in JOURNEY_TYPES:
+            if s.get("급부유형") in cols:
                 sids[s["보장대분류"]][s["급부유형"]].append(sid)
             else:
                 other.append(sid)
-        cells = {m: {t: len(sids[m][t]) for t in JOURNEY_TYPES} for m in majors}
+        cells = {m: {t: len(sids[m][t]) for t in cols} for m in majors}
         rows.append({"종형ID": vid, "이름": _peer_name(data, vid), "칸": cells, "담보": sids,
-                     "합계": {t: sum(cells[m][t] for m in majors) for t in JOURNEY_TYPES},
+                     "합계": {t: sum(cells[m][t] for m in majors) for t in cols},
                      "전체": len(held), "기타": len(other)})
-    return {"행": majors, "열": list(JOURNEY_TYPES), "종형": rows}
+    return {"행": majors, "열": list(cols), "종형": rows}
 
 
 # ---------- 한도 표 ----------
@@ -3034,7 +3044,7 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
                    note: tuple[list[str], dict[str, Any]] | None = None) -> dict[str, Any]:
     """(라) 담보 포지션. 첫 문장은 견준 쌍(공통 담보 쌍에서 검토 대기를 뺀 것)과 우열을 단정하지 않은 비교 두 종류(조건이 다른
     특약 함께 판매 단정보류수, 지급 형태 다름 지급형태다름수)를 잇고, 둘째 문장은 기준 종형과 맞붙는 상대 종형의 보유 수(치료 여정
-    격자의 줄마다 전체. 확정 급부 기준이고, 기준 종형의 다섯 급부유형 밖은 기타로 덧붙인다)다. mine은 기준 종형의 종형명이다.
+    격자의 줄마다 전체. 확정 급부 기준이고, 기준 종형의 격자 열(화면 범위의 급부유형) 밖은 기타로 덧붙인다)다. mine은 기준 종형의 종형명이다.
     note는 비교 범위 안내(scope_note의 틀 목록과 값)이고, 있으면 그 문장들을 첫 문장 앞에 둔다."""
     s = pts["범위"]
     row = grid["종형"][0]
@@ -3042,10 +3052,11 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
     compared = s["비교쌍"] - s["뺀비교쌍"]
     held_back = sum(1 for c in cautions if c["종류"] == CAUTION_OTHER)
     pay = sum(1 for c in cautions if c["종류"] == CAUTION_PAY)
-    split = [f"{t} {held[t]}" for t in JOURNEY_TYPES] + ([f"기타 {row['기타']}"] if row.get("기타") else [])
+    cols = grid.get("열", JOURNEY_TYPES)
+    split = [f"{t} {held[t]}" for t in cols] + ([f"기타 {row['기타']}"] if row.get("기타") else [])
     others = [{"종형ID": r.get("종형ID"), "이름": r.get("이름"), "보유수": r["전체"]} for r in grid["종형"][1:]]
     values = {"우리종형": mine, "공통담보쌍": s["비교쌍"], "견준쌍": compared, "뺀비교쌍": s["뺀비교쌍"],
-              **{f"{t}수": held[t] for t in JOURNEY_TYPES}, "기타수": row.get("기타", 0), "보유수": row["전체"],
+              **{f"{t}수": held[t] for t in cols}, "기타수": row.get("기타", 0), "보유수": row["전체"],
               "보유나눔": ", ".join(split), "단정보류수": held_back, "지급형태다름수": pay, "상대보유": others,
               "상대보유나눔": ", ".join(render("라_상대보유", {"상대": r["이름"], "보유수": r["보유수"]}) for r in others)}
     # 상대가 넷 이상이면 상대마다의 보유 수(상대보유나눔) 대신 범위와 중앙값을 적는다(맞붙는 상대 종형은 회사마다 하나다)

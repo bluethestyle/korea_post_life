@@ -253,7 +253,7 @@ for f in tab6.js tab6.css; do git show origin/main:proto_src/console4/$f > out/c
 python proto_src/console4/build.py out/console4_3_main.html --src out/console4_3_main
 ```
 
-담보가 약 170개인 미리보기 빌드(2절 4번). 미리보기 도구(`scripts/dev/make_preview_snapshot.py`와 매핑 제안 파일 `data/proposals/담보매핑_6차행선지.jsonl`)가 `origin/main`에 있으면 아래 명령으로 만들고, 없으면 PR 글에 그 사실을 적고 지금 자료로만 확인합니다. **(이 도구는 2026-12-03 기준으로 `main`에 올리는 중입니다. 올라온 뒤 옵션 이름이 다르면 이 문서를 고쳐 둡니다. 시작할 때 `git fetch origin` 뒤 `git cat-file -e origin/main:scripts/dev/make_preview_snapshot.py`로 있는지 확인합니다.)**
+담보가 약 170개인 미리보기 빌드(2절 4번). 미리보기 도구(`scripts/dev/make_preview_snapshot.py`와 매핑 제안 파일 `data/proposals/담보매핑_6차행선지.jsonl`)가 `origin/main`에 있으면 아래 명령으로 만들고, 없으면 PR 글에 그 사실을 적고 지금 자료로만 확인합니다. **(이 도구는 2026-12-03에 `main`에 올렸습니다. 아래 명령은 Claude 쪽 서버에서 그대로 실행해 확인했고, 기본 기준 종형의 담보가 171개인 화면(16,910,926바이트)이 만들어집니다. 브랜치에 `origin/main`을 머지한 뒤 `scripts/dev/make_preview_snapshot.py`가 없으면 머지가 덜 된 것입니다.)**
 
 ```bash
 python scripts/dev/make_preview_snapshot.py out/preview_snap --mapping data/proposals/담보매핑_6차행선지.jsonl

@@ -403,8 +403,11 @@ def test_build_stops_when_the_data_has_an_unknown_shape(tmp_path, monkeypatch):
         path = tmp_path / f"{name}.jsonl"
         path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
         monkeypatch.setattr(G, "REL_SEED", path)
-        with pytest.raises(G.GraphDataError):
-            G.build(good, ("EPOST",))
+        # 관계 시드 검사는 화면 범위와 상관없이 한다. 기본 범위에서는 가상 표에 급부가 없는 담보(seed[0] 의 두 담보)가 사전에서
+        # 빠지지만(site/scope.py 의 without_benefits), 건너뛰는 관계 행도 검사한다
+        for span in (None, "all"):
+            with pytest.raises(G.GraphDataError):
+                G.build(good, ("EPOST",), span)
 
 
 @pytest.fixture(scope="module")
