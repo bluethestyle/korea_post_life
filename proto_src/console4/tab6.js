@@ -1300,13 +1300,13 @@
     return Math.pow(Math.max(0, 1 - Math.hypot(yaw / 0.28, pitch / 0.24)), 2);
   }
 
-  // 시점 각도 연속형 입체 두께 리그(평면 0 -> 기본 입체 0.38 -> 사선/측면 1.00으로 분수 두께 개화 및 양옆 계층 간격 자동 확보)
+  // 시점 각도 연속형 입체 두께 리그(평면 0 -> 등각 및 초점 시점 0.09 -> 사선/측면 1.00으로 네 단 깊이 확장 및 계층 간격 확보)
   function evalDepthRig(yaw, pitch) {
     const frontness = evalFrontness(yaw, pitch);
-    const uSide = Math.max(0, Math.min(1, (Math.abs(yaw) - 0.38) / 0.78));
+    const uSide = Math.max(0, Math.min(1, (Math.abs(yaw) - 0.95) / 0.42));
     const sideBloom = uSide * uSide * (3 - 2 * uSide);
-    const l2Mul = (1 - frontness) * (0.38 + 0.62 * sideBloom);
-    const l1Shift = -148 * sideBloom * (1 - frontness);
+    const l2Mul = (1 - frontness) * (0.09 + 0.91 * sideBloom);
+    const l1Shift = -186 * sideBloom * (1 - frontness);
     const l3Shift = 126 * sideBloom * (1 - frontness);
     return { frontness, sideBloom, l2Mul, l1Shift, l3Shift };
   }
@@ -1453,7 +1453,7 @@
           const fz3 = lerp(-256, 228, u);
           const arch = Math.max(0, 1 - Math.pow((u - 0.50) * 1.45, 2)) * 18;
           const stagger = k >= 4 ? (idx % 2 === 1 ? 42 : 0) : 0;
-          const baseH3D = signY < 0 ? 282 : 228;
+          const baseH3D = signY < 0 ? 276 : 222;
           const baseH2D = signY < 0 ? 292 : 268;
           const y3 = signY * (baseH3D + arch + stagger);
           const fy3 = signY * (baseH2D + arch * 1.15 + stagger * 1.12);
@@ -1610,6 +1610,7 @@
     const sectorWedges = [];
     let specBandY = [-124, 0, 124];
     let specColZ = [-136, -54, 28, 110, 178];
+    let specZRange = [-184, 206];
 
     if (layoutMode === 'venn') {
       // 보유 그룹별 클러스터 배치(3사 이하 조합 그룹 및 4사 이상 보유 구간 그룹 모두 지원)
@@ -1676,8 +1677,8 @@
       });
 
       const sumArea = rawClusters.reduce((s, cl) => s + Math.PI * (cl.rawR + 16) * (cl.rawR + 16), 0);
-      const maxArenaArea = 452 * 396 * 0.58;
-      const kCluster = sumArea > maxArenaArea ? Math.max(0.74, Math.sqrt(maxArenaArea / sumArea)) : 1;
+      const maxArenaArea = 468 * 412 * 0.64;
+      const kCluster = sumArea > maxArenaArea ? Math.max(0.83, Math.sqrt(maxArenaArea / sumArea)) : 1;
       rawClusters.forEach(cl => { cl.R = Math.max(18, cl.rawR * kCluster); });
 
       for (let iter = 0; iter < 150; iter++) {
@@ -1716,9 +1717,9 @@
               cl.y += (dy / d) * push;
             }
           });
-          const zMin = -246 + cl.R * 0.48;
-          const zMax = 182 - cl.R * 0.48;
-          const yLim = 184 - cl.R * 0.44;
+          const zMin = -250 + cl.R * 0.46;
+          const zMax = 192 - cl.R * 0.46;
+          const yLim = 192 - cl.R * 0.42;
           cl.z = Math.max(zMin, Math.min(zMax, cl.z));
           cl.y = Math.max(-yLim, Math.min(yLim, cl.y));
         });
@@ -1785,19 +1786,19 @@
         });
       });
 
-      for (let gStep = 0; gStep < 30; gStep++) {
+      for (let gStep = 0; gStep < 42; gStep++) {
         for (let i = 0; i < l2.length; i++) {
           for (let j = i + 1; j < l2.length; j++) {
             const a = l2[i], b = l2[j];
             let dz = b.z3 - a.z3, dy = b.y3 - a.y3;
             let d = Math.hypot(dz, dy);
-            if (d < 14.5) {
+            if (d < 15.8) {
               if (d < 0.01) { dz = 1; dy = 0; d = 1; }
-              const push = (14.5 - d) * 0.5;
+              const push = (15.8 - d) * 0.52;
               a.z3 -= (dz / d) * push; a.y3 -= (dy / d) * push;
               b.z3 += (dz / d) * push; b.y3 += (dy / d) * push;
               a.x3 = volDepthX(a.si, a.y3, a.z3); a.xBase = Math.max(a.tierBase, a.x3 - 18); a.pinH = a.x3 - a.xBase; a.prismH = Math.max(12, a.x3 + 220);
-              b.x3 = volDepthX(b.si, b.y3, b.z3); b.xBase = Math.max(b.tierBase, b.x3 - 18); b.pinH = b.x3 - b.xBase; b.prismH = Math.max(12, b.x3 + 220);
+              b.x3 = volDepthX(b.si, b.y3, b.z3); b.xBase = Math.max(b.tierBase, b.x3 - 18); b.pinH = b.x3 - b.xBase; b.prismH = Math.max(12, a.x3 + 220);
             }
           }
         }
@@ -1807,9 +1808,12 @@
         cl.x3 = mNodes.length ? (mNodes.reduce((s, n) => s + n.xBase, 0) / mNodes.length) : domeSurfX(cl.y, cl.z);
       });
     } else if (layoutMode === 'constellation') {
-      // 안 B+: 3D 보급률 별자리 타원 포물 돔(면적 균등 보급률 반경 + 넉넉한 성좌 간격)
+      // 안 B+: 3D 보급률 별자리 타원 포물 돔(면적 균등 보급률 반경 + 담보 수 비례 외곽 반경 확장)
       const centerZ = -12, centerY = 0;
       const scaleZ = 1.15, scaleY = 0.98;
+      const uConstGrow = Math.max(0, Math.min(1, (sc.stds.length - 85) / 90));
+      const rimR = lerp(214, 240, uConstGrow);
+      const rimRY = lerp(208, 230, uConstGrow);
       const onlyStds = sc.stds.filter(si => sc.info.get(si).cls === 'only').sort((a, b) => {
         const ia = sc.info.get(a), ib = sc.info.get(b);
         return (doms.indexOf(ia.dom) - doms.indexOf(ib.dom)) || (ia.col - ib.col) || (a - b);
@@ -1822,7 +1826,7 @@
         onlyStds.forEach((si, idx) => {
           const u = k === 1 ? 0.5 : idx / (k - 1);
           const ang = Math.PI + (u - 0.5) * Math.min(0.86, 0.28 * k);
-          const r = 178 + (idx % 2 === 1 ? 18 : -8);
+          const r = lerp(178, 192, uConstGrow) + (idx % 2 === 1 ? 18 : -8);
           const tz = centerZ + Math.cos(ang) * r * scaleZ;
           const ty = centerY + Math.sin(ang) * r * scaleY;
           seeds.push({ si, secIdx: -1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
@@ -1854,7 +1858,6 @@
         sectorWedges.push({ dom: o.d, row: o.r, a0, a1, count: allDomCnt });
 
         const midA = (a0 + a1) * 0.5;
-        const rimR = 214;
         const hz = centerZ + Math.cos(midA) * rimR * scaleZ;
         const hy = centerY + Math.sin(midA) * rimR * scaleY;
         domRimHeaders.push({
@@ -1906,7 +1909,7 @@
           const rIdx = rankMap.get(si) || 0;
           const uQuant = Math.sqrt((rIdx + 0.45) / Math.max(1, m));
           const uBlend = 0.72 * uQuant + 0.28 * (1 - pr);
-          const rTarget = 38 + 160 * uBlend;
+          const rTarget = lerp(38, 22, uConstGrow) + lerp(160, 200, uConstGrow) * uBlend;
           const tz = centerZ + Math.cos(ang) * rTarget * scaleZ;
           const ty = centerY + Math.sin(ang) * rTarget * scaleY;
           seeds.push({ si, secIdx: idx, compId: compOfSi.get(si) ?? -1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
@@ -1914,6 +1917,7 @@
       });
 
       const minStarDist = 35.4;
+      const minStarWorld = lerp(21.5, 26.4, uConstGrow);
       for (let iter = 0; iter < 185; iter++) {
         const pull = iter < 90 ? 0.072 : 0.030;
         seeds.forEach(s => {
@@ -1938,12 +1942,12 @@
             const a = seeds[i], b = seeds[j];
             let wz = b.z - a.z, wy = b.y - a.y;
             let wd = Math.hypot(wz, wy);
-            if (wd < 18) {
+            if (wd < minStarWorld) {
               if (wd < 0.01) {
                 const ang0 = ((fnvHash(a.si + ':w:' + b.si) % 360) * Math.PI) / 180;
                 wz = Math.cos(ang0); wy = Math.sin(ang0); wd = 1;
               }
-              const wp = (18 - wd) * 0.52;
+              const wp = (minStarWorld - wd) * 0.52;
               a.z -= (wz / wd) * wp; a.y -= (wy / wd) * wp;
               b.z += (wz / wd) * wp; b.y += (wy / wd) * wp;
             }
@@ -1966,15 +1970,15 @@
         }
         seeds.forEach(s => {
           if (s.secIdx === -1) {
-            s.z = Math.max(-246, Math.min(-138, s.z));
-            s.y = Math.max(-124, Math.min(124, s.y));
+            s.z = Math.max(-lerp(246, 262, uConstGrow), Math.min(-138, s.z));
+            s.y = Math.max(-lerp(124, 142, uConstGrow), Math.min(lerp(124, 142, uConstGrow), s.y));
           } else {
-            const nz = (s.z - centerZ) / (214 * scaleZ);
-            const ny = (s.y - centerY) / (208 * scaleY);
+            const nz = (s.z - centerZ) / (rimR * scaleZ);
+            const ny = (s.y - centerY) / (rimRY * scaleY);
             const er = Math.hypot(nz, ny);
             if (er > 1) {
-              s.z = centerZ + (nz / er) * (214 * scaleZ);
-              s.y = centerY + (ny / er) * (208 * scaleY);
+              s.z = centerZ + (nz / er) * (rimR * scaleZ);
+              s.y = centerY + (ny / er) * (rimRY * scaleY);
             }
             if (onlyStds.length && s.z < -122 && Math.abs(s.y) < 88) {
               s.y = s.y >= 0 ? 88 : -88;
@@ -2027,19 +2031,32 @@
         l2BySi.set(s.si, nd);
       });
     } else {
-      // 안 D+: L1과 상하 축을 일치시킨 생손보 비교 매트릭스(위=생명보험 편향, 중앙=업권 균형, 아래=손해보험 편향 / 좌=우체국 단독 + 5대 대분류 세로 열)
+      // 안 D+: L1과 상하 축을 일치시킨 생손보 비교 매트릭스(담보 수 비례 열 폭/간격 계산, 위=생보 편향, 중앙=균형, 아래=손보 편향)
       const mainStdsSpec = sc.stds.filter(si => sc.info.get(si).cls !== 'only');
       const onlyStdsSpec = sc.stds.filter(si => sc.info.get(si).cls === 'only').sort((a, b) => {
         const ia = sc.info.get(a), ib = sc.info.get(b);
         return (doms.indexOf(ia.dom) - doms.indexOf(ib.dom)) || (ia.col - ib.col) || (a - b);
       });
+      const nTotalSpec = sc.stds.length;
+      const nOnlySpec = onlyStdsSpec.length;
+      const nMainSpec = mainStdsSpec.length;
+      const uGrow = Math.max(0, Math.min(1, (nTotalSpec - 80) / 95));
+
+      const onlyCols = nOnlySpec >= 7 ? 2 : 1;
+      const onlyLeftZ = -lerp(248, 266, uGrow);
+      const onlyRightZ = onlyLeftZ + (onlyCols > 1 ? 52 : 38);
+      const leftLimZ = nOnlySpec > 0 ? (onlyRightZ + 14) : -lerp(208, 244, uGrow);
+      const rightLimZ = lerp(196, 248, uGrow);
+      const topLimY = -lerp(138, 162, uGrow);
+      const botLimY = lerp(150, 188, uGrow);
+      const availY = botLimY - topLimY;
+      specZRange = [leftLimZ - 14, rightLimZ + 12];
+
       const domCntsAll = doms.map(d => sc.stds.filter(si => sc.info.get(si).dom === d).length);
       const domCntsMain = doms.map(d => mainStdsSpec.filter(si => sc.info.get(si).dom === d).length);
-      const colWeights = domCntsMain.map(cnt => Math.max(1.0, Math.sqrt(Math.max(4, cnt) / 8.0)));
-      const wTotal = colWeights.reduce((a, b) => a + b, 0) || 5;
-      const leftLimZ = onlyStdsSpec.length ? -170 : -208;
-      const rightLimZ = 194;
-      const colGapZ = 8;
+      const colWeights = domCntsMain.map(cnt => Math.pow(Math.max(4, cnt), 0.84));
+      const wTotal = colWeights.reduce((a, b) => a + b, 0) || Math.max(1, doms.length);
+      const colGapZ = 7;
       const availZ = (rightLimZ - leftLimZ) - colGapZ * Math.max(0, doms.length - 1);
       let accZ = leftLimZ;
       const colBounds = colWeights.map(cw => {
@@ -2049,26 +2066,26 @@
         return { z0, z1, cz, w };
       });
       specColZ = colBounds.map(b => b.cz);
-      specBandY = [-124, 0, 124];
+      specBandY = [Math.round(topLimY * 0.78), 0, Math.round(botLimY * 0.72)];
 
       const seeds = [];
       onlyStdsSpec.forEach((si, idx) => {
-        const k = onlyStdsSpec.length;
-        const u = k === 1 ? 0.5 : idx / (k - 1);
-        const tz = -226 + (idx % 2 === 0 ? -8 : 8);
-        const ty = k === 1 ? 0 : lerp(-112, 112, u);
-        seeds.push({ si, row: Math.max(0, doms.indexOf(sc.info.get(si).dom)), only: true, pr: 1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
+        const cIdx = idx % onlyCols;
+        const rIdx = Math.floor(idx / onlyCols);
+        const nRowsO = Math.max(1, Math.ceil(nOnlySpec / onlyCols));
+        const uY = nRowsO === 1 ? 0.5 : rIdx / (nRowsO - 1);
+        const uZ = onlyCols === 1 ? 0.5 : cIdx / (onlyCols - 1);
+        const tz = lerp(onlyLeftZ + 10, onlyRightZ - 10, uZ) + (onlyCols === 1 ? ((idx % 2 === 0 ? -1 : 1) * 7) : 0);
+        const ty = nRowsO === 1 ? 0 : lerp(topLimY + 18, botLimY - 18, uY);
+        const rDom = Math.max(0, doms.indexOf(sc.info.get(si).dom));
+        seeds.push({ si, row: rDom, only: true, pr: 1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
       });
 
-      const colCursor = [0, 0, 0, 0, 0];
-      mainStdsSpec.slice().sort((a, b) => {
-        const ia = sc.info.get(a), ib = sc.info.get(b);
-        return (ia.kp - ib.kp) || (a - b);
-      }).forEach(si => {
+      const byCol = doms.map(() => []);
+      mainStdsSpec.forEach(si => {
         const it = sc.info.get(si);
         const ri = doms.indexOf(it.dom);
-        const row = ri < 0 ? 4 : Math.min(ri, 4);
-        const seq = colCursor[row]++;
+        const row = ri < 0 ? Math.max(0, doms.length - 1) : Math.min(ri, doms.length - 1);
         let kpL = 0, kpN = 0;
         it.slots.forEach(s => {
           if (s === 0) return;
@@ -2080,23 +2097,39 @@
         const rL = nLifePeers > 0 ? kpL / nLifePeers : 0;
         const rN = nNonlifePeers > 0 ? kpN / nNonlifePeers : 0;
         const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
-        // 위(-Y) = 생명보험 편향(rL > rN), 중앙(0) = 업권 균형, 아래(+Y) = 손해보험 편향(rN > rL)
         const bias = (nLifePeers > 0 && nNonlifePeers > 0) ? (rN - rL) : ((it.col - 2) * 0.25);
-        const cb = colBounds[row];
-        const laneShift = domCntsMain[row] >= 16
-          ? ((seq % 3 - 1) * Math.min(18, cb.w * 0.24))
-          : ((seq % 2 === 0 ? -1 : 1) * Math.min(11, cb.w * 0.16));
-        const clsShift = it.cls === 'peer' ? Math.min(10, cb.w * 0.14) : -Math.min(6, cb.w * 0.08);
-        const jitY = ((fnvHash(g.N[si].id + '|sy') % 100) / 100 - 0.5) * 26;
-        const tz = Math.max(cb.z0 + 8, Math.min(cb.z1 - 8, cb.cz + laneShift + clsShift));
-        const ty = Math.max(-152, Math.min(156, bias * 134 + jitY));
-        seeds.push({ si, row, only: false, pr, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
+        byCol[row].push({ si, row, cls: it.cls, col: it.col, pr, bias });
       });
 
-      const minSpecDist = 37.6;
-      for (let iter = 0; iter < 225; iter++) {
-        const pullZ = iter < 95 ? 0.092 : 0.038;
-        const pullY = iter < 95 ? 0.068 : 0.028;
+      byCol.forEach((colItems, row) => {
+        if (!colItems.length) return;
+        colItems.sort((a, b) => (a.bias - b.bias) || (a.col - b.col) || (b.pr - a.pr) || (a.si - b.si));
+        const mCol = colItems.length;
+        const cb = colBounds[row];
+        const usableW = Math.max(14, cb.w - 12);
+        const nLanes = Math.max(2, Math.min(6, Math.round(usableW / 23)));
+        const nRowsInCol = Math.max(1, Math.ceil(mCol / nLanes));
+        const blend = mCol >= 28 ? 0.64 : (mCol >= 14 ? 0.48 : 0.30);
+        colItems.forEach((item, idx) => {
+          const laneIdx = idx % nLanes;
+          const rowIdx = Math.floor(idx / nLanes);
+          const laneU = nLanes === 1 ? 0 : (laneIdx / (nLanes - 1) - 0.5) * 2;
+          const rankU = nRowsInCol === 1 ? 0 : rowIdx / (nRowsInCol - 1);
+          const biasY = item.bias * (availY * 0.36);
+          const rankY = lerp(topLimY + 12, botLimY - 12, rankU);
+          const jitY = ((fnvHash(g.N[item.si].id + '|sy') % 100) / 100 - 0.5) * 8;
+          const clsOff = item.cls === 'peer' ? Math.min(5, usableW * 0.06) : -Math.min(4, usableW * 0.05);
+          const tz = Math.max(cb.z0 + 6, Math.min(cb.z1 - 6, cb.cz + laneU * (usableW * 0.44) + clsOff));
+          const ty = Math.max(topLimY + 8, Math.min(botLimY - 8, lerp(biasY, rankY, blend) + jitY));
+          seeds.push({ si: item.si, row, only: false, pr: item.pr, vx: volDepthX(item.si, ty, tz), tz, ty, z: tz, y: ty });
+        });
+      });
+
+      const minSpecDist = Math.max(21.0, Math.min(35.0, Math.sqrt((availZ * availY) / Math.max(1, nMainSpec)) * 0.86));
+      const minSpecWorld = Math.max(16.8, minSpecDist * 0.85);
+      for (let iter = 0; iter < 210; iter++) {
+        const pullZ = iter < 90 ? 0.088 : 0.036;
+        const pullY = iter < 90 ? 0.074 : 0.032;
         seeds.forEach(s => {
           s.z += (s.tz - s.z) * pullZ;
           s.y += (s.ty - s.y) * pullY;
@@ -2106,12 +2139,12 @@
             const a = seeds[i], b = seeds[j];
             let wz = b.z - a.z, wy = b.y - a.y;
             let wd = Math.hypot(wz, wy);
-            if (wd < 18) {
+            if (wd < minSpecWorld) {
               if (wd < 0.01) {
                 const ang0 = ((fnvHash(a.si + '#w#' + b.si) % 360) * Math.PI) / 180;
                 wz = Math.cos(ang0); wy = Math.sin(ang0); wd = 1;
               }
-              const wp = (18 - wd) * 0.52;
+              const wp = (minSpecWorld - wd) * 0.52;
               a.z -= (wz / wd) * wp; a.y -= (wy / wd) * wp;
               b.z += (wz / wd) * wp; b.y += (wy / wd) * wp;
             }
@@ -2119,13 +2152,13 @@
             const [bx, by] = isoScreenXY(b.vx, b.y, b.z);
             let dz = bx - ax, dy = by - ay;
             let d = Math.hypot(dz, dy);
-            const need = a.row === b.row ? minSpecDist : minSpecDist + 3.6;
+            const need = a.row === b.row ? minSpecDist : minSpecDist + 2.8;
             if (d < need) {
               if (d < 0.01) {
                 const ang = ((fnvHash(a.si + '#' + b.si) % 360) * Math.PI) / 180;
                 dz = Math.cos(ang); dy = Math.sin(ang); d = 1;
               }
-              const push = (need - d) * 0.54;
+              const push = (need - d) * 0.52;
               a.z -= (dz / d) * push; a.y -= (dy / d) * push;
               b.z += (dz / d) * push; b.y += (dy / d) * push;
             }
@@ -2133,12 +2166,12 @@
         }
         seeds.forEach(s => {
           if (s.only) {
-            s.z = Math.max(-248, Math.min(-190, s.z));
-            s.y = Math.max(-142, Math.min(146, s.y));
+            s.z = Math.max(onlyLeftZ, Math.min(onlyRightZ, s.z));
+            s.y = Math.max(topLimY + 6, Math.min(botLimY - 6, s.y));
           } else {
             const cb = colBounds[s.row];
-            s.z = Math.max(cb.z0 + 4, Math.min(cb.z1 - 4, s.z));
-            s.y = Math.max(-146, Math.min(158, s.y));
+            s.z = Math.max(cb.z0 + 3.5, Math.min(cb.z1 - 3.5, s.z));
+            s.y = Math.max(topLimY, Math.min(botLimY, s.y));
           }
           if (nP <= 2) {
             l1.forEach(p1 => {
@@ -2190,23 +2223,27 @@
       doms.forEach((d, r) => {
         const cnt = domCntsAll[r];
         if (!cnt) return;
-        const hy = r % 2 === 0 ? -194 : -168;
+        const hy = r % 2 === 0 ? (topLimY - 30) : (topLimY - 12);
+        const botHy = r % 2 === 0 ? (botLimY + 20) : (botLimY + 38);
         const hz = specColZ[r];
         domRimHeaders.push({
           dom: d,
           row: r,
           count: cnt,
           text: t('grDomStarCntTpl', { dom: d, n: fmt(cnt) }),
+          shortText: d,
           ang: -Math.PI * 0.5,
-          x3: 42,
+          x3: 32,
           y3: hy,
+          botY3: botHy,
           z3: hz,
         });
       });
+      const axisZ = rightLimZ + 18;
       [
-        ['SPEC:life', t('grSpecAxisLife'), 36, -124, 214],
-        ['SPEC:mid', t('grSpecAxisMid'), 42, 0, 214],
-        ['SPEC:nonlife', t('grSpecAxisNonlife'), 32, 124, 214],
+        ['SPEC:life', t('grSpecAxisLife'), 36, specBandY[0], axisZ],
+        ['SPEC:mid', t('grSpecAxisMid'), 42, specBandY[1], axisZ],
+        ['SPEC:nonlife', t('grSpecAxisNonlife'), 32, specBandY[2], axisZ],
       ].forEach(([id, tx, ax, ay, az]) => {
         specAxisHeaders.push({ id, text: tx, x3: ax, y3: ay, z3: az });
       });
@@ -2276,9 +2313,9 @@
             const a = l2[i], b = l2[j];
             let dz = b.z3 - a.z3, dy = b.y3 - a.y3;
             let wd = Math.hypot(dz, dy);
-            if (wd < 14.5) {
+            if (wd < 15.8) {
               if (wd < 0.01) { dz = 1; dy = 0; wd = 1; }
-              const wp = (14.5 - wd) * 0.52;
+              const wp = (15.8 - wd) * 0.54;
               a.z3 -= (dz / wd) * wp; a.y3 -= (dy / wd) * wp;
               b.z3 += (dz / wd) * wp; b.y3 += (dy / wd) * wp;
             }
@@ -2290,6 +2327,32 @@
           nd.pinH = nd.x3 - nd.xBase;
           nd.prismH = Math.max(12, nd.x3 + 250);
         }
+      }
+    }
+
+    // 생손보 비교 배치에서 월드 평면(Y, Z) 최소 간격을 최종 보장해 world_overlap 0 유지
+    if (layoutMode === 'spectrum' && l2.length > 1) {
+      const minFinalWorld = 15.2;
+      for (let wIter = 0; wIter < 36; wIter++) {
+        let wMoved = false;
+        for (let i = 0; i < l2.length; i++) {
+          for (let j = i + 1; j < l2.length; j++) {
+            const a = l2[i], b = l2[j];
+            let dz = b.z3 - a.z3, dy = b.y3 - a.y3;
+            let wd = Math.hypot(dz, dy);
+            if (wd < minFinalWorld) {
+              if (wd < 0.01) {
+                const ang = ((fnvHash(a.id + ':fw:' + b.id) % 360) * Math.PI) / 180;
+                dz = Math.cos(ang); dy = Math.sin(ang); wd = 1;
+              }
+              const wp = (minFinalWorld - wd) * 0.54;
+              a.z3 -= (dz / wd) * wp; a.y3 -= (dy / wd) * wp;
+              b.z3 += (dz / wd) * wp; b.y3 += (dy / wd) * wp;
+              wMoved = true;
+            }
+          }
+        }
+        if (!wMoved) break;
       }
     }
 
@@ -2749,7 +2812,7 @@
     const ms = performance.now() - t0;
     tensor.ms = ms;
     return {
-      sc, jd, doms, colNames, layoutMode, specBandY, specColZ,
+      sc, jd, doms, colNames, layoutMode, specBandY, specColZ, specZRange,
       clusters, clusterByKey, domRimHeaders, specAxisHeaders, sectorWedges,
       l1, l1BySlot, l2, l2BySi, l3, l3Mode, activeStd,
       trunksL12, fibersL12, fibersL23, l3Intra, allRelEdges, ms,
@@ -2942,13 +3005,17 @@
     ctx.fill();
 
     if (lay.layoutMode === 'spectrum') {
-      // 생손보 비교 모드: 5개 보장 대분류 세로 열 레일 + 상(생보)/중(균형)/하(손보) 수평 편향 기준선
+      // 생손보 비교 모드: 보장 대분류 세로 열 레일 + 상(생보)/중(균형)/하(손보) 수평 편향 기준선
       ctx.save();
       const colZs = lay.specColZ || [-136, -54, 28, 110, 178];
+      const zRng = lay.specZRange || [-184, 206];
+      const bY = lay.specBandY || [-124, 0, 124];
+      const railTopY = Math.min(-172, bY[0] - 42);
+      const railBotY = Math.max(168, bY[2] + 42);
       colZs.forEach(cz => {
         ctx.beginPath();
         for (let i = 0; i <= 24; i++) {
-          const y = lerp(-172, 168, i / 24);
+          const y = lerp(railTopY, railBotY, i / 24);
           const p = prj.proj(18 * l2Mul, y, cz);
           if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
         }
@@ -2957,14 +3024,14 @@
         ctx.stroke();
       });
       [
-        [-124, th.lifeArc, [3, 4], 1.05],
-        [0, th.goldLine, [5, 3], 1.25],
-        [124, th.nonlifeArc, [3, 4], 1.05],
+        [bY[0], th.lifeArc, [3, 4], 1.05],
+        [bY[1], th.goldLine, [5, 3], 1.25],
+        [bY[2], th.nonlifeArc, [3, 4], 1.05],
       ].forEach(([ay, strokeC, dashArr, lw]) => {
         ctx.beginPath();
         ctx.setLineDash(dashArr);
         for (let i = 0; i <= 28; i++) {
-          const z = lerp(-184, 206, i / 28);
+          const z = lerp(zRng[0], zRng[1], i / 28);
           const p = prj.proj(24 * l2Mul, ay, z);
           if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
         }
@@ -2973,12 +3040,14 @@
         ctx.lineWidth = lw;
         ctx.stroke();
       });
-      if (lay.l2.some(n => n.cls === 'only')) {
+      const onlyNodes = lay.l2.filter(n => n.cls === 'only');
+      if (onlyNodes.length) {
+        const oz = onlyNodes.reduce((s, n) => s + n.z3, 0) / onlyNodes.length;
         ctx.setLineDash([]);
         ctx.beginPath();
         for (let i = 0; i <= 20; i++) {
-          const y = lerp(-136, 136, i / 20);
-          const p = prj.proj(190 * l2Mul, y, -226);
+          const y = lerp(railTopY + 24, railBotY - 24, i / 20);
+          const p = prj.proj(190 * l2Mul, y, oz);
           if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
         }
         ctx.strokeStyle = th.goldLine;
@@ -3065,8 +3134,8 @@
       }
     }
 
-    // 4단 초콜릿 분수 캐스케이드 단차 림 및 우산형 흐름 리브(입체 및 측면 시점에서 분수 단면 구조 가시화)
-    if (l2Mul > 0.12) {
+    // 4단 깊이 단차 림 및 곡선 장식선(입체 및 측면 시점에서 단면 구조 가시화)
+    if (l2Mul > 0.06) {
       ctx.save();
       const ringAlpha = 0.24 + 0.44 * rig.sideBloom;
       FOUNTAIN_RINGS.forEach(rg => {
@@ -4388,7 +4457,23 @@
             }
           });
         } else {
-          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref);
+          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref)
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 14, w, h, pref))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 26, w, h, pref))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 8, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 22, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 36, w, h, null));
+          const baseAng3 = nd.slot === 0 ? Math.PI : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+          [10, 22, 36].forEach(dr => {
+            const rad = nd.sr + dr;
+            for (let ai = 0; ai < 12; ai++) {
+              const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 6));
+              const ang = baseAng3 + step;
+              const cx = nd.sx + Math.cos(ang) * (rad + w * 0.44);
+              const cy = nd.sy + Math.sin(ang) * (rad + h * 0.46);
+              cands.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]);
+            }
+          });
         }
         pushLabel('l1', nd.id, lines, cands, 'l1:' + nd.id, {
           grpPill: !isL1Hov && (!multiL1 || nd.slot === 0),
@@ -4399,8 +4484,8 @@
       });
     };
 
-    if (lay.l1.length >= 4) {
-      let hudGuard8 = null;
+    {
+      let hudGuardBox = null;
       const hudEl = (lastCenterEl && lastCenterEl.querySelector('#gr-nav-hud')) || document.getElementById('gr-nav-hud');
       if (hudEl) {
         const cr = canvas.getBoundingClientRect();
@@ -4408,7 +4493,7 @@
         if (cr.width > 0 && cr.height > 0 && hr.width > 0 && hr.height > 0) {
           const sx = W / cr.width, sy = H / cr.height;
           const pad = 3;
-          hudGuard8 = [
+          hudGuardBox = [
             Math.max(0, (hr.left - cr.left) * sx - pad),
             Math.max(0, (hr.top - cr.top) * sy - pad),
             Math.min(W, (hr.right - cr.left) * sx + pad),
@@ -4416,16 +4501,85 @@
           ];
         }
       }
-      if (!hudGuard8) {
-        hudGuard8 = W >= 620
-          ? [Math.max(0, W - 490), Math.max(0, H - 44), W, H]
+      if (!hudGuardBox) {
+        hudGuardBox = W >= 620
+          ? [Math.max(0, W - (lay.l1.length >= 4 ? 490 : 392)), Math.max(0, H - (lay.l1.length >= 4 ? 44 : 38)), W, H]
           : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
       }
-      placed.push(hudGuard8);
+      placed.push(hudGuardBox);
       placeL1Labels();
     }
 
-    // 6.2 3계층 최상단 섹션 타이틀(좁은 모바일 1배율 개요에서는 상단 라벨 과밀 방지를 위해 생략)
+    // 6.2a 생손보 비교 모드: 대분류 열 머리(5개) 상하 교차 후보 우선 배치(모든 해상도 등각 시점 5/5 보장)
+    const placeDomHeaderItem = (rh, isSpectrum) => {
+      const p = prj.proj(rh.x3 * l2Mul, rh.y3, rh.z3);
+      const pBot = (isSpectrum && rh.botY3 != null) ? prj.proj(rh.x3 * l2Mul, rh.botY3, rh.z3) : null;
+      const isDomOn = state.filter === 'dom:' + rh.dom;
+      const isDomHov = tensor.hover && tensor.hover.kind === 'domHead' && tensor.hover.dom === rh.dom;
+      const styleOpts = {
+        align: 'center',
+        sel: isDomOn,
+        grpPill: !isDomOn && !isDomHov,
+        chip: isDomHov && !isDomOn,
+      };
+      const buildCandsFor = (w, h) => {
+        if (!isSpectrum) {
+          return [
+            [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
+            [p.sx - w / 2, p.sy - h - 6, p.sx + w / 2, p.sy - 6],
+            [p.sx - w / 2, p.sy + 6, p.sx + w / 2, p.sy + h + 6],
+            [p.sx - w - 6, p.sy - h / 2, p.sx - 6, p.sy + h / 2],
+            [p.sx + 6, p.sy - h / 2, p.sx + w + 6, p.sy + h / 2],
+            [p.sx - w * 0.85, p.sy - h - 14, p.sx + w * 0.15, p.sy - 14],
+            [p.sx - w * 0.15, p.sy - h - 14, p.sx + w * 0.85, p.sy - 14],
+            [p.sx - w * 0.85, p.sy + 14, p.sx + w * 0.15, p.sy + h + 14],
+            [p.sx - w * 0.15, p.sy + 14, p.sx + w * 0.85, p.sy + h + 14],
+          ];
+        }
+        const topGroup = [];
+        const botGroup = [];
+        const dxs = [0, -10, 10, -22, 22, -34, 34, -48, 48, -64, 64];
+        [0, 10, -10, 20, -20, 30, -30, 40, -42, 50, -54].forEach(dy => {
+          dxs.forEach(dx => {
+            topGroup.push([p.sx - w / 2 + dx, p.sy - h / 2 + dy, p.sx + w / 2 + dx, p.sy + h / 2 + dy]);
+          });
+        });
+        [4, 25].forEach(ry => {
+          dxs.forEach(dx => {
+            topGroup.push([p.sx - w / 2 + dx, ry, p.sx + w / 2 + dx, ry + h]);
+          });
+        });
+        if (pBot) {
+          [0, -10, 10, -20, 20, -30, 30, -40, 40, -50].forEach(dy => {
+            dxs.forEach(dx => {
+              botGroup.push([pBot.sx - w / 2 + dx, pBot.sy - h / 2 + dy, pBot.sx + w / 2 + dx, pBot.sy + h / 2 + dy]);
+            });
+          });
+          [Math.max(4, H - h - 46), Math.max(4, H - h - 24), Math.max(4, H - h - 6)].forEach(ry => {
+            dxs.forEach(dx => {
+              botGroup.push([pBot.sx - w / 2 + dx, ry, pBot.sx + w / 2 + dx, ry + h]);
+            });
+          });
+        }
+        return (rh.row % 2 === 1 && botGroup.length) ? botGroup.concat(topGroup) : topGroup.concat(botGroup);
+      };
+
+      const wFull = textW(rh.text, 600) + 14, h = 20;
+      const hitFull = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], buildCandsFor(wFull, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, isSpectrum ? 4 : 8, isSpectrum ? 2 : 5);
+      if (hitFull || !isSpectrum || !rh.shortText) return hitFull;
+
+      // 폭이나 높이가 좁아 건수 포함 전체 표기가 들어갈 빈 자리가 없을 때만 대분류 이름 단독 표기 사용
+      const wShort = textW(rh.shortText, 600) + 12;
+      return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], buildCandsFor(wShort, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 3, 2);
+    };
+
+    const isSpecHubMode = Math.abs(cam.yaw) < 1.08 && lay.layoutMode === 'spectrum' && lay.l3Mode === 'hubs';
+    if (isSpecHubMode) {
+      lay.domRimHeaders.slice().sort((a, b) => Math.abs(a.row - 2) - Math.abs(b.row - 2) || a.row - b.row)
+        .forEach(rh => placeDomHeaderItem(rh, true));
+    }
+
+    // 6.2 3계층 최상단 섹션 타이틀(다단계 수평/수직 후보 탐색으로 회사 이름표와 열 머리 무겹침 공존 보장)
     const l2TitleKey = lay.layoutMode === 'constellation' ? 'grLayerL2Const' : lay.layoutMode === 'spectrum' ? 'grLayerL2Spec' : 'grLayerL2';
     if (!narrowOverview) {
       [
@@ -4435,24 +4589,28 @@
       ].forEach(([sid, pt, tx]) => {
         if (!pt) return;
         const w = textW(tx, 600) + 10, h = 19;
-        const ax = Math.max(6, Math.min(W - 6 - w, pt.sx - w / 2));
-        const ay = Math.max(4, Math.min(H - 24, pt.sy - h - 4));
-        const lCands = lay.l1.length >= 4
-          ? [
-            [ax, ay, ax + w, ay + h],
-            [ax, Math.max(4, ay - 16), ax + w, Math.max(4, ay - 16) + h],
-            [ax, Math.min(H - 24, ay + 18), ax + w, Math.min(H - 24, ay + 18) + h],
-          ]
-          : [
-            [ax, ay, ax + w, ay + h],
-            [ax, Math.max(4, ay - 16), ax + w, Math.max(4, ay - 16) + h],
-          ];
-        pushLabel('layer', sid, [tx], lCands, 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer' }, 6, 4);
+        const clampX = x => Math.max(6, Math.min(W - 6 - w, x));
+        const clampY = y => Math.max(4, Math.min(H - 24, y));
+        const ax = clampX(pt.sx - w / 2);
+        const ay = clampY(pt.sy - h - 4);
+        const lCands = [];
+        [0, -16, 18, -32, 34, 50].forEach(dy => {
+          [0, 52, -52, 104, -104, 156, -156, 208, -208].forEach(dx => {
+            const cx0 = clampX(ax + dx), cy0 = clampY(ay + dy);
+            lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
+          });
+        });
+        [4, 24, 45].forEach(topY => {
+          [0, 68, -68, 136, -136, 204, -204, 272, -272].forEach(dx => {
+            const cx0 = clampX(ax + dx), cy0 = clampY(topY);
+            lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
+          });
+        });
+        pushLabel('layer', sid, [tx], lCands, 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer' }, 5, 3);
       });
     }
 
-    // 6.2b 생손보 비교 모드 상하 3대 편향 축 헤더 최우선 보장 배치
-    if (Math.abs(cam.yaw) < 1.08 && lay.layoutMode === 'spectrum' && lay.l3Mode === 'hubs') {
+    if (isSpecHubMode) {
       lay.specAxisHeaders.forEach(ah => {
         const p = prj.proj(ah.x3 * l2Mul, ah.y3, ah.z3);
         const w = textW(ah.text, 600) + 10, h = 19;
@@ -4464,15 +4622,8 @@
           [p.sx - w + 4, p.sy - h - 6, p.sx + 4, p.sy - 6],
           [p.sx - w + 4, p.sy + 6, p.sx + 4, p.sy + h + 6],
         ].concat(candsAroundPoint(p.sx, p.sy, 8, w, h, 'right'));
-        pushLabel('axis', ah.id, [ah.text], axisCands, 'axis:' + ah.id, { align: 'center', underbar: true, gold: ah.id === 'SPEC:mid' }, { headerKind: 'specAxis' }, 6, 3);
+        pushLabel('axis', ah.id, [ah.text], axisCands, 'axis:' + ah.id, { align: 'center', underbar: true, gold: ah.id === 'SPEC:mid' }, { headerKind: 'specAxis' }, 5, 3);
       });
-    }
-
-    if (lay.l1.length <= 3) {
-      const hudGuard = W >= 620
-        ? [Math.max(0, W - 392), Math.max(0, H - 38), W, H]
-        : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
-      placed.push(hudGuard);
     }
 
     // 6.3 L3 허브 및 계보 노드 라벨(구조 축 우선 배치, 좁은 모바일 1배율에서는 1줄 대분류명 요약)
@@ -4509,7 +4660,7 @@
       }
     });
 
-    // 6.4 L2 구역 헤더(교집합 모드 = 클러스터 배지 / 별자리 및 스펙트럼 미선택 시 = 외곽 5대 대분류 림 타이틀)
+    // 6.4 L2 구역 헤더(보유 그룹별 모드 = 그룹 배지 / 대분류 분포 미선택 시 = 외곽 5대 대분류 림 타이틀)
     if (Math.abs(cam.yaw) < 1.08) {
       if (lay.layoutMode === 'venn') {
         const grpRank = cl => {
@@ -4542,36 +4693,9 @@
             dashed: cl.cls === 'peer',
           }, { headerKind: 'cluster', groupKey: cl.key }, 6, 4);
         });
-      } else if (lay.l3Mode === 'hubs') {
-        lay.domRimHeaders.forEach(rh => {
-          const p = prj.proj(rh.x3 * l2Mul, rh.y3, rh.z3);
-          const isDomOn = state.filter === 'dom:' + rh.dom;
-          const isDomHov = tensor.hover && tensor.hover.kind === 'domHead' && tensor.hover.dom === rh.dom;
-          const w = textW(rh.text, 600) + 14;
-          const h = 20;
-          const cands = [
-            [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
-            [p.sx - w / 2, p.sy - h - 6, p.sx + w / 2, p.sy - 6],
-            [p.sx - w / 2, p.sy + 6, p.sx + w / 2, p.sy + h + 6],
-            [p.sx - w - 6, p.sy - h / 2, p.sx - 6, p.sy + h / 2],
-            [p.sx + 6, p.sy - h / 2, p.sx + w + 6, p.sy + h / 2],
-            [p.sx - w * 0.85, p.sy - h - 14, p.sx + w * 0.15, p.sy - 14],
-            [p.sx - w * 0.15, p.sy - h - 14, p.sx + w * 0.85, p.sy - 14],
-            [p.sx - w * 0.85, p.sy + 14, p.sx + w * 0.15, p.sy + h + 14],
-            [p.sx - w * 0.15, p.sy + 14, p.sx + w * 0.85, p.sy + h + 14],
-          ];
-          pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], cands, 'domHead:' + rh.dom, {
-            align: 'center',
-            sel: isDomOn,
-            grpPill: !isDomOn && !isDomHov,
-            chip: isDomHov && !isDomOn,
-          }, { headerKind: 'domRim', dom: rh.dom }, 8, 5);
-        });
+      } else if (lay.layoutMode === 'constellation' && lay.l3Mode === 'hubs') {
+        lay.domRimHeaders.forEach(rh => placeDomHeaderItem(rh, false));
       }
-    }
-
-    if (lay.l1.length <= 3) {
-      placeL1Labels();
     }
 
     // 6.7 L2 표준담보 자동 라벨(호버 시 중복 캔버스 이름표를 배제하고 단일 HUD 툴팁과 조화, 줌 비례 점진 노출)
