@@ -687,5 +687,8 @@ def test_real_snapshot_examples():
     for sid in ("STD_CA_SURG", "STD_CM_HOSP_CAREGIVER", "STD_CM_HOSP_NURSING_SVC"):
         assert "체증" not in h.rep(sid)["name"], sid
     assert "소액암" not in I.Holding(data, "MERITZ_6AFMG_32c659").rep("STD_CA_DX_INTEGRATED")["name"]
-    # 사전이 87행인 지금 스냅샷에는 금액 비교 제외 담보가 없다
-    assert [s for s in data.std.values() if REP.no_amount_form(s)] == []
+    # 금액 비교 제외 담보가 화면에 있으면(사전을 416행으로 넓히고 매핑을 옮긴 뒤) 그 담보의 대표 칸에는 금액이 없다
+    for sid in [k for k, s in data.std.items() if REP.no_amount_form(s)]:
+        for vid in ("HANWHALIFE_2597_aeb54c", "SAMSUNGFIRE_ZPB357050_a9cfb1", "MERITZ_6AFMG_32c659"):
+            core = I.Holding(data, vid).core(sid)
+            assert core.get("val") is None, (sid, vid)

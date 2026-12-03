@@ -461,8 +461,7 @@ def test_dictionary_only_preview_keeps_five_groups_and_types(preview_a):
 @REAL
 def test_dictionary_only_preview_makes_the_same_screen_data(preview_a, now):
     """사전만 416행으로 올려도(매핑은 그대로) 화면 자료는 지금과 바이트까지 같다: 새 담보는 매핑이 없어 급부가 없는 담보로 빠진다."""
-    raw = screen_tables(preview_a["snap"])
-    assert len(SC.without_benefits(raw)) > 100
+    # (스냅샷의 사전이 이미 416행이면 미리보기 스냅샷은 지금 스냅샷과 같은 내용이다. 2026-12-03 사전을 시트에 올린 뒤)
     diff = [n for n in C4.FILES if preview_a["texts"][n] != now["texts"][n]]
     assert not diff, f"사전만 올린 스냅샷의 {diff} 가 지금 화면 자료와 다르다"
     assert preview_a["graph"] == now["graph"]
