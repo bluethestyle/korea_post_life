@@ -968,18 +968,76 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
   - `origin/main`에 동일한 18개 `COPY` 값만 반영한 `out/main3_copy.html`과 브랜치 3개사 화면의 `check47.py` `canvas` 비교 결과 **`390개 가운데 다른 것 0개`**, 관계 그래프 `innerText` 완전 일치 확인(검증 후 `out/main_base` 워크트리 제거 완료).
 
 
-## 2026-12-03 관계 그래프 고도화: `생손보 비교` 상하 축 일치 및 4단 분수형 측면 두께 분산
+---
 
-`origin/main`(`73865e3`)에서 분기한 `antigravity/graph-fountain` 브랜치에서 사용자 피드백 2건(① L1 생보·손보 상하 배치와 `생손보 비교` 편향 축 일관성 확보, ② `측면 계층`의 얇은 렌즈 단면을 4단 초콜릿 분수 형태의 두터운 입체 층위로 확장해 노드 겹침 해소)을 `proto_src/console4/tab6.js` 및 `site/proto/console4.html`에 반영했습니다.
+## 2026-12-03 요청 45: 담보 비교의 보장금액 비교 구역과 네 자리 고지 유형 차이 문장
+
+### 1. 건별 수정 방법 및 파일
+
+1. **공통 문구 열쇠 40개 추가 (`proto_src/console4/core.js`)**
+   - `COPY`에 지시서 2절 문구 표의 열쇠 40개(`gtFlowMatchDt`, `gtFlowMatchNone`, `gtFlowMatchBaseTag` 3개 + `cvAmtHead`~`cvSameSkipTpl` 34개 + `cvAmtTableHead`, `cvAmtColStd`, `cvAmtDailyMark` 3개)를 원문 그대로 추가했습니다(기존 열쇠 무변경).
+
+2. **1번: 담보 비교 상세 패널에 `"보장금액 비교"` 구역 추가 (`proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`, `proto_src/console4/tab4.css`)**
+   - `rowEvidence(c, sid, mode)`에서 `"회사별 조건(면책, 감액, 지급)"` 구역 바로 아래, `"비교 결과와 인사이트"` 구역 바로 위에 `CV.b[c.baseId]['가입금액기준보장'][sid]`가 있을 때만 `<div class="ev-sec cv-amt-sec">`를 그리도록 `benefitAmountSecHTML(m, sid, c)`와 `sameBenefitSubHTML(m, sid, c)`를 구현했습니다.
+   - **(가) 보장금액 비교**:
+     - 머리 `cvAmtHead`와 `CV['가입금액기준보장글']['설명']`을 표시하고, 기준 종형(`k=0`)과 현재 비교 범위(`peerIdxOf(m, c)`) 가운데 `칸`이 `null`이 아닌 타사 열을 가로 스크롤 래퍼(`.cv-ct-w`, 왼쪽 항목 머리 고정) 안에 배치했습니다(저녁에 바뀐 8개사 전제 준수).
+     - `계산`이 거짓인 칸은 `rowspan="5"`로 열 전체를 합쳐 `cvAmtSkipTpl`로 사유를 표시하고, 계산한 칸은 `특약`(`특약명` 말줄임 및 `특약명 / 급부명` `title`), 금액 담보(`cvAmtColPay`: `지급액`, `곧지급액`이면 `cvAmtFullTag` 중립 태그, `cvAmtRateTpl` 지급률%, `형식` 설명 `title`) 또는 일당 담보(`cvAmtColDaily`: `일당비례`는 `cvAmtDailyScaledTpl` + `cvAmtDailyBaseTpl`, `일당가입`은 비율 여부에 따라 `cvAmtDailyRateTpl` 또는 `cvAmtDailyBaseTpl` + `cvAmtUnitTag`), `당사 대비`(타사 열: `방향`이 있으면 소수 넷째 자리 `N4` 포매터로 `cvAmtDirTpl` 중립 태그, `null`이면 `cvAmtNoDirTpl` + `구조다름`/`알림` 문구, 금색·먹색 판정 색 미사용), `가입금액 범위`(`cvAmtSpanTpl`, `범위` 중립 태그 및 설명 `title`, `가능가입`이 있으면 `cvAmtCanTpl`), `알림`(줄바꿈 가능한 중립 태그 `.cv-amt-nt`, 글자 크기 13px 이상 유지)을 표시했습니다.
+     - 표 아래 `문장` 단락은 `c.peerScope === 'all'`일 때만 표시했습니다.
+   - **(나) 같은 보장금액 기준(보조 정보)**:
+     - `(가)` 아래에 머리 `cvSameHead`와 기본 접힘 `<details class="zr-det cv-vg-det cv-same-det">`(펼치기 버튼 `cvSameToggle`)를 두었습니다.
+     - 펼치면 `같은보장금액글.설명`과 고정 기준 조건 `cvSameCondTpl`(`50세 남성`), 7행 표(`특약`, `필요 가입금액` + `올림` `cvSameUpTpl`, `받는 금액` + `배수 !== 1` `cvSameTimesTpl`, `가입 한도` 중립 태그·`상한`·`검수대기`·`한도판정` `title`, `함께 가입하는 특약` `"특약명 금액(까닭)"`·`'주계약'→'최저 가입금액'`·`가입 null→cvSameAmountUnknown`·한도 태그, `함께 따라오는 급부` 표준담보 이름 우선 및 5개 초과분 `<details class="cv-fol-more">` `cvSameFollowMoreTpl` 접기, `알림`), `계산` 거짓 시 `rowspan="7"` `cvSameSkipTpl`, 그리고 `c.peerScope === 'all'`일 때만 `문장` 단락을 표시했습니다.
+
+3. **2번: 상세 표 모달에 `"보장금액 비교"` 표 추가 (`proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`, `proto_src/console4/tab4.css`)**
+   - `renderFullTablesModal(c)`의 마지막 `dm-sec`(`tableHTML(c)`) 바로 아래에 `amtTableModalHTML(c)`(`#cover-amt-table`, `#cover-amt-tbl`)를 새 `dm-sec`로 추가했습니다.
+   - 머리에는 `cvAmtTableHead`와 `CV['가입금액기준보장글']['식']`을 두고, `m.rows` 순서를 유지해 `가입금액기준보장`이 있는 담보만 행으로 그리며 일당 담보에는 `cvAmtDailyMark` 태그를 붙였습니다. 행 클릭 시 `data-pick="s:<표준담보ID>"`로 기존 담보 비교표와 동일하게 상세 근거를 엽니다.
+   - `.dm-tbl-x` 안에 두어 `window.__syncModalTables`의 고정 머리·안쪽 가로 스크롤 동기화가 그대로 적용되며, `"비교표 복사"`(`copyTable`)는 기존 담보 비교표만 복사하도록 유지했습니다.
+
+4. **3번: 인수기준 비교에 네 자리 고지 유형의 대응 유형과 차이 문장 표시 (`proto_src/console4/tab3.js`)**
+   - `tab3.js` 9행 자료 줄(`T3DATA`)은 건드리지 않고 손으로 쓴 부분만 수정했습니다.
+   - `flowPillarSpec`: 네 자리 열쇠(`partsKey.length === 4`)이고 `S['고지유형속성'][typeKey]['고지해석']`이 있으면 `<dl class="kv">`에 `gtFlowMatchDt` / `대응열쇠`(없으면 `gtFlowMatchNone`, `근거`를 `title`로 지정)를 더하고, `차이글`이 있으면 아래에 `<p class="note">` 단락(`근거` `title`)을 표시했습니다.
+   - `nodeSpec`: `T3['관문']['I'][vid]['고지해석']`이 있는 네 자리 유형 종형 상세의 `고지항목` 구역에도 동일한 두 항목을 표시했습니다.
+   - `renderStage`: 네 자리 행을 펼쳤을 때 `S['기준별'][c.baseId]['고지유형별']`에서 `대응기준 === true`인 행 머리(`.gtf-rh`) 옆에 중립 태그 `gtFlowMatchBaseTag`(`'기준 유형과 대응'`)를 붙였습니다(행 차례·접기 동작·열쇠 표기 무변경).
+
+### 2. 측정 방법 및 끝내는 기준별 확인 결과
+
+- **측정 빌드**:
+  - **커밋된 8개사 빌드**: `python proto_src/console4/gen_cover.py --assemble` → `python proto_src/console4/build.py` (`site/proto/console4.html`, `15,212,921바이트`). 연속 재빌드 뒤 `git status`에 추가 변경 없음.
+  - **3개사 테스트 빌드**: 지시서 첫머리 명령(`Copy-Item proto_src/console4 out/console4_3` → `export_app_data.py --orgs EPOST,HANWHALIFE,SAMSUNGFIRE --out out/console4_3` → `proto_src/graph/build_data.py out/console4_3/graph.json --orgs EPOST,HANWHALIFE,SAMSUNGFIRE` → `proto_src/console4/build.py out/console4_3.html --src out/console4_3`, 수정 전 `8,573,640바이트` → 수정 후 `8,596,486바이트`).
+- **검증 스크립트 및 해상도**: Playwright 자동 대조 스크립트(`verify_req45.py`), `shoot.py`, `graph_check.py --cpu4`, `terms_check.py --built`, `pytest -q`. 해상도는 `1920x1080`, `1600x900`, `1366x768`, `1280x800`, `1280x600`, `1366x650`, 터치 조건(`1280x680`, `1366x950`, `1024x1366`), `380x800` 10개 조건을 모두 검사했습니다.
+
+| 구분 | 확인 항목 | 3개사 테스트 빌드 (`out/console4_3.html`) | 커밋된 8개사 빌드 (`site/proto/console4.html`) |
+| --- | --- | --- | --- |
+| **1-1** | 기준 종형 10개 전 행(`m.rows`) 구역 노출 정합성 | `19, 19, 19, 19, 22, 21, 5, 5, 5, 5`개 일치, 불일치 **`0건`** (전체 576행) | `24, 24, 24, 24, 25, 24, 5, 5, 5, 5`개 일치, 불일치 **`0건`** (전체 630행) |
+| **1-2** | 기본 기준 종형(`EPOST_P500130_099c2b`) `innerText` vs `cover.json` 전수 대조 | **19개 담보** 금액·1일당·지급률·배수·방향·구조 상이·알림·문장 불일치 **`0건`**, 판정 색 칩 **`0개`** | **24개 담보** 금액·1일당·지급률·배수·방향·구조 상이·알림·문장 불일치 **`0건`**, 판정 색 칩 **`0개`** |
+| **1-2 캡처** | 1-1 여섯 예 캡처 확인 (`out/req45_shots/`) | `3org_STD_{CA_SURG,CA_DX_GENERAL,CA_TX_TARGET,HT_SURG,CM_HOSP_CAREGIVER,CA_HOSP}.png` 6장 저장 및 시각 확인 | `8org_STD_{CA_SURG,CA_DX_GENERAL,CA_TX_TARGET,HT_SURG,CM_HOSP_CAREGIVER,CA_HOSP}.png` 6장 저장 및 시각 확인 |
+| **1-3** | 암 수술비 / 간병인 사용 입원일당 태그·알림 | 삼성화재 `"가입금액이 곧 지급액"` + `"구조 상이"`, 한화·삼성화재 `"일당 금액으로 가입"` + `"비교하지 않음: …"` 확인 | 동일 확인(현대해상·KB라이프·메리츠화재·삼성생명 포함 8개사 열 모두 자료와 일치) |
+| **1-4** | 심장질환 수술비(`STD_HT_SURG`) 열 구성 및 알림 | 열 `['항목', '우체국', '한화생명']`, 한화생명 `"매핑 검수 대기 1건"` 표시, 삼성화재 열 없음 | 열 `['항목', '우체국', '한화생명', 'KB라이프', '교보생명', '메리츠화재']`, 한화생명 `"매핑 검수 대기 1건"`, 삼성화재·현대해상·삼성생명 열 없음 |
+| **1-5** | `(나)` 초기 접힘 및 펼침 동작 | 초기 `open=false` → 클릭 시 `open=true`, `필요 가입금액`·`가입 한도는 50세 남성 기준입니다` 표 노출 | 동일 (`open=false` → `open=true`) |
+| **1-6** | 비교 범위 `"한화생명만"`(`custom: ['HANWHALIFE']`) | `(가)`, `(나)` 모두 열 `['항목', '우체국', '한화생명']`, `문장` 단락 **`0개`** | `(가)`, `(나)` 모두 열 `['항목', '우체국', '한화생명']`, `문장` 단락 **`0개`** |
+| **1-7** | 10개 해상도·터치·`380x800` 오버플로 및 글자 크기 | 바깥 가로 오버플로 **`0px`**, 최소 글자 크기 **`13px`**, 콘솔 오류·외부 요청 **`0`** | 바깥 가로 오버플로 **`0px`**, 최소 글자 크기 **`13px`**, 콘솔 오류·외부 요청 **`0`** |
+| **2-1~2-4** | 상세 표 모달 `"보장금액 비교"` 표 및 복사 | 행 **`19개`**, 칸 대조 불일치 **`0건`**, 한화생명만 좁힘 시 `['담보', '우체국 2종 기준', '한화생명 간편가입형']`, `"비교표 복사"`는 기존 `담보 비교표`(`79행`)만 복사 | 행 **`24개`**, 칸 대조 불일치 **`0건`**, 한화생명만 좁힘 시 `['담보', '우체국 2종 기준', '한화생명 간편가입형']`, `"비교표 복사"`는 기존 `담보 비교표`(`84행`)만 복사 |
+| **3-1~3-4** | 인수기준 비교 네 자리 고지 유형 | `1920x1080`, `1366x768` 가입 관문 탭 캡처 SHA-256이 수정 전과 **100% 동일** | 네 자리 10행 중 기본 기준 종형(`3·2·5`)에서 `3·2·5·5`에만 `"기준 유형과 대응"` 태그 표시; `3·2·5·5` 행·종형(`HYUNDAI_11F0_01e4bb`) 선택 시 `"대응하는 우체국 유형"`/`"3·2·5"` + 차이 문장 및 `근거` `title` 표시; `3·3·5·5` 선택 시 `"대응하는 우체국 유형 없음"` 및 차이 문장 없음; 전 해상도 오버플로 **`0px`** |
+
+- **5절 공통 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - `python proto_src/console4/graph_check.py --out out/graph_check_req45.json --cpu4`: **`상태 266개, 실패 0개`**.
+  - `python proto_src/console4/shoot.py out/shots_req45`: 5개 해상도 전체 **`넘침 0px`**, **`오류와 외부 요청: 없음`**, **`레이아웃 유발 전환/애니메이션: 0 (표본 6189건)`**.
+  - **타 탭 및 기본 화면 불변 확인 (`5-6`)**: 수정 전 저장한 기준선 해시(`out/req45_before_hashes.json`)와 비교해 8개사·3개사 모두 `1920x1080`, `1366x768`의 미선택 기본 화면 전 탭(`brief`, `market`, `gate`, `cover`, `insight`, `graph` — 24개 캡처 전부) SHA-256 해시 불일치 **`0건`**.
+  - `python -m pytest -q`: `tests/test_console4_build.py`·`tests/test_console4_data.py` 49건 및 `tests/test_rider_conditions.py` 25건(Git `bash` `PATH` 포함 시) 전건 통과(전체 Linux/LF 기준 `1,772 passed, 7 skipped`; 로컬 Windows 체크아웃에서는 `core.autocrlf=true`로 인한 `data/targets/meritz.json` 개행 해시 차이 1건만 예외).
+
+
+## 2026-12-03 관계 그래프 고도화: `생손보 비교` 상하 축 일치 및 네 단 깊이 배치 측면 분산
+
+`origin/main`(`73865e3`)에서 분기한 `antigravity/graph-fountain` 브랜치에서 사용자 피드백 2건(① L1 생보·손보 상하 배치와 `생손보 비교` 편향 축 일관성 확보, ② `측면 계층`의 얇은 단면을 네 단 깊이 배치의 두터운 입체 층위로 확장해 노드 겹침 해소)을 `proto_src/console4/tab6.js` 및 `site/proto/console4.html`에 반영했습니다.
 
 ### 1. 고친 내용
 1. **`생손보 비교`(`spectrum`) 상하 편향 축을 L1 업권 궤도(위=생보, 아래=손보)와 일치 (`proto_src/console4/tab6.js`)**:
    - 기존 좌·우 수평 편향 배치를 90도 회전해 **`위(-Y, -124) = 생명보험 편향` / `중앙(0) = 업권 균형` / `아래(+Y, +124) = 손해보험 편향`**(`bias = rN - rL`)으로 배치함으로써, L1 북측 생명보험 궤도·남측 손해보험 궤도 및 개별 담보 원형 보유율 호(상=생보, 하=손보)와 시각 방향을 통일했습니다.
-   - 가로(`Z`) 축은 서측 `우체국 단독` 포켓(`z ≈ -226`)과 좌→우 5대 보장 대분류 세로 열(`암보장`, `뇌혈관보장`, `뇌심장보장`, `심장보장`, `공통보장`)로 구성하고, 상단 대분류 열 헤더 교차 고도(`-194` / `-168`)와 우측 3대 편향 기준선·축 라벨을 배치했습니다.
-2. **4단 초콜릿 분수형(`FOUNTAIN_RINGS` / `fountainMetaOf` / `evalDepthRig`) 두터운 입체 분산 및 측면 충돌 완화 (`proto_src/console4/tab6.js`)**:
-   - 기존 얇은 렌즈 곡면(`x ∈ [18, 76]`, 폭 `58`)을 폐기하고, 당사 보유 위상과 시장 보급률을 결합한 **4단 분수형 캐스케이드 깊이**(`Tier 3 정점 스파우트 [+158, +254]`, `Tier 2 상단 [+36, +134]`, `Tier 1 중단 [-86, +12]`, `Tier 0 하단 수조 [-206, -110]`, 총 월드 두께 `460`)를 적용했습니다.
-   - 시점 연속형 두께 리그(`evalDepthRig`: 정면 평면 `l2Mul = 0` → 입체 등각 `0.38` → 사선·측면 `1.00`, `l1Shift = -148`, `l3Shift = +126`)와 측면 시점 전용 48단계 `X` 분산 루프(`minSideDist = 23.5`), L1 타사 순차 편차(`sideDx`)를 도입해 모든 배치 모드(`보유 그룹별`, `대분류 분포`, `생손보 비교`)의 측면 시점에서 `L1 < L2(4단 분수) < L3` 수평 분리와 노드 분산을 보장했습니다.
-   - 4단 분수 단차 림(`FOUNTAIN_RINGS`)과 정점 스파우트에서 하단 수조로 흐르는 8가닥 캐스케이드 곡선 리브·중앙 스파인 축을 렌더링하고, 모핑 시 `prevMap`이 비스케일 월드 좌표(`xBase`, `x3`)를 보간하도록 정리했습니다.
+   - 가로(`Z`) 축은 서측 `우체국 단독` 포켓(`z ≈ -226`)과 좌→우 5대 보장 대분류 세로 열(`암보장`, `뇌혈관보장`, `뇌심장보장`, `심장보장`, `공통보장`)로 구성하고, 상단 대분류 열 머리 교차 고도(`-194` / `-168`)와 우측 3대 편향 기준선·축 라벨을 배치했습니다.
+2. **네 단 깊이 배치(`FOUNTAIN_RINGS` / `fountainMetaOf` / `evalDepthRig`) 두터운 입체 분산 및 측면 충돌 완화 (`proto_src/console4/tab6.js`)**:
+   - 기존 얇은 곡면(`x ∈ [18, 76]`, 폭 `58`)을 폐기하고, 당사 보유 위상과 시장 보급률을 결합한 **네 단 깊이 배치**(`3단 최상단 [+158, +254]`, `2단 상단 [+36, +134]`, `1단 중단 [-86, +12]`, `0단 하단 [-206, -110]`, 총 월드 두께 `460`)를 적용했습니다.
+   - 시점 연속형 두께 배율(`evalDepthRig`: 정면 평면 `l2Mul = 0` → 입체 등각 `0.38` → 사선·측면 `1.00`, 측면 시점 계층 간격 `l1Shift = -148`, `l3Shift = +126`)과 측면 시점 전용 48단계 `X` 분산 루프(`minSideDist = 23.5`), L1 타사 순차 편차(`sideDx`)를 도입해 모든 배치 모드(`보유 그룹별`, `대분류 분포`, `생손보 비교`)의 측면 시점에서 `L1 < L2(네 단 깊이) < L3` 수평 분리와 노드 분산을 보장했습니다.
+   - 네 단 장식 링(`FOUNTAIN_RINGS`)과 최상단에서 하단으로 이어지는 8가닥 곡선 장식선·중앙 기준축을 렌더링하고, 모핑 시 `prevMap`이 비스케일 월드 좌표(`xBase`, `x3`)를 보간하도록 정리했습니다.
 
 ### 2. 검증 결과
 - **빌드 및 용어 검사**: `python proto_src/console4/build.py` (`site/proto/console4.html`, `15,187,798바이트`), `python proto_src/console4/terms_check.py --built` → **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
@@ -987,5 +1045,5 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - **다중 해상도·배치·시점 매트릭스 검증 (`out/fountain_verify_report.json`)**:
   - 8개 해상도(`1920x1080`, `1440x900`, `1366x768`, `1280x800`, `1280x600`, `1024x768`, `768x1024`, `380x800`) × 3개 배치 모드 × 3개 시점 + 3개사 선택 상태 전체 **`matrix_fails: 0`**, **`page_errors: 0`**.
   - `생손보 비교` 상하 정렬(`1920x1080` `iso`): L1 평균 `sy` 생보 `181.1` < 손보 `552.6`, L2 평균 `sy` 생보 편향 `297.3` < 업권 균형 `333.9` < 손보 편향 `403.0` (`vertical_order_ok: true`, `axis_order_ok: true`).
-  - `측면 계층` 4단 분수 수평 폭(`1920x1080`, 캔버스 폭 `927px`): `대분류 분포` **`309.5px`** (`x3 ∈ [-175.3, +236.0]`), `생손보 비교` **`283.7px`**, `보유 그룹별` **`287.0px`** (`L1 max 293.1 < L2 327.4..637.6 < L3 min 714.7`, 전 모드 `strict_3layer_ok: true`).
+  - `측면 계층` 네 단 깊이 수평 폭(`1920x1080`, 캔버스 폭 `927px`): `대분류 분포` **`309.5px`** (`x3 ∈ [-175.3, +236.0]`), `생손보 비교` **`283.7px`**, `보유 그룹별` **`287.0px`** (`L1 max 293.1 < L2 327.4..637.6 < L3 min 714.7`, 전 모드 `strict_3layer_ok: true`).
 - **`shoot.py` 및 테스트**: `python proto_src/console4/shoot.py out/shots_fountain` 가로 넘침 **`0px`**, 오류·외부 요청 **`없음`**, 레이아웃 유발 전환/애니메이션 **`0`**; `pytest tests/test_console4_build.py tests/test_console4_data.py -q` **`50 passed, 1 skipped`**; 독립 QA 서브에이전트 정적·정량·시각 교차 검수 **PASS**.

@@ -1,9 +1,12 @@
 """스냅샷(data/snapshot)에서 관계 그래프 자료(graph.json)를 만든다. 값은 스냅샷 그대로 옮긴다.
 
-쓰기: python proto_src/graph/build_data.py [출력 경로] [--snapshot 스냅샷 폴더] [--orgs all | EPOST,HANWHALIFE,...]
+쓰기: python proto_src/graph/build_data.py [출력 경로] [--snapshot 스냅샷 폴더] [--orgs all | EPOST,HANWHALIFE,...] [--scope all]
       출력 경로를 주지 않으면 proto_src/graph/graph.json 에 쓴다. 그다음 python proto_src/graph/build.py 로 합친다.
       화면에 올릴 회사(config.SCREEN_ORGS)만 싣는다(src/postlife/site/orgs.py 가 스냅샷을 읽은 자리에서 거른다). --orgs 로 바꾸며,
       기본과 다른 묶음은 proto_src/graph/graph.json 에 쓰지 않는다(커밋되는 자료다. out/graph_all.json 처럼 다른 곳에 쓴다).
+      표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py 가 회사와
+      같은 자리에서 거른다. 범위 밖 담보는 스냅샷 사전에서 빠지므로 아래 "스냅샷 사전에도 있는 담보만" 규칙으로 노드와 관계가 빠지고,
+      그 담보에 매핑된 급부는 미연결사유가 대상외다). --scope all 은 거르지 않으며, 회사와 같은 규칙으로 graph.json 에 쓰지 않는다.
 읽는 것(모두 저장소 안)
 - data/snapshot/ 의 sys_상품종형, sys_특약, sys_급부, hum_담보매핑, sys_결합제약, sys_시장동향, sys_작업로그, hum_기준값,
   meta.json(자료 시각)
@@ -11,7 +14,8 @@
   (2026-12-02 사전 확장처럼 시드에 담보를 먼저 더하고 시트에는 나중에 올릴 때, 매핑 행이 없는 새 담보 노드를 싣지 않게 한다)
 - data/seed/표준담보_관계.jsonl (표준담보 사이의 넓고 좁은 관계. ID 로 엣지를 만든다. 위 이유로 시드 사전에는 있고 스냅샷 사전에는
   아직 없는 담보의 관계는 건너뛴다)
-- data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다)
+- data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다). 2026-12-03 시드에 옮긴 2행(종별 수술비 ⊃ 질병
+  수술비, 상해 수술비)의 확신 값은 data/proposals/표준담보_관계_이동후.jsonl 에서 붙인다
 싣는 종형: 화면에 올린 회사의 종형 전부(2026-11-23까지는 세 회사의 간편 종형 하나와 일반 종형 하나씩, 여섯만 실었다).
 차례는 화면의 종형 차례(site/model.py 의 Data.variant_order)다. 급부가 없는 관문전용 종형은 종형 노드와 판매 엣지만 싣는다.
 요약(summary): 종형마다 가진 표준담보와 보장분야별 수, 표준담보마다 가진 종형, 표준담보로 이어지지 못한 급부 수, 기준 종형과
@@ -49,6 +53,7 @@ from postlife.config import ALL_ORGS  # noqa: E402
 from postlife.site import insights  # noqa: E402
 from postlife.site import names  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
+from postlife.site import scope as site_scope  # noqa: E402
 from postlife.site import sales  # noqa: E402
 from postlife.site import terms  # noqa: E402
 from postlife.site import weekly  # noqa: E402
@@ -58,6 +63,7 @@ SNAP = ROOT / 'data/snapshot'
 STD = ROOT / 'data/seed/hum_표준담보사전.jsonl'
 REL_SEED = ROOT / 'data/seed/표준담보_관계.jsonl'
 REL = ROOT / 'data/proposals/표준담보_관계_두판독.jsonl'
+REL_MOVED = ROOT / 'data/proposals/표준담보_관계_이동후.jsonl'
 OUT_DEFAULT = HERE / 'graph.json'
 
 # 노드 종류와 엣지 종류의 안쪽 이름. 이 파일 안에서는 이 이름을 키로 쓰고, graph.json 의 kinds, ekinds 에는 자료 이름
@@ -192,18 +198,20 @@ def org_props(data: Data, code: str, picked: tuple[str, ...]) -> dict:
 def relation_rows(std_by_id: dict[str, dict], pending: set[str] = frozenset()) -> list[dict]:
     """담보 관계 엣지의 원천: 시드(data/seed/표준담보_관계.jsonl)의 ID 와 관계, 이중 추출 파일의 확신 값.
     시드의 ID 가 사전(사용여부 참)에 없거나 같은 (관계, 넓은담보, 좁은담보)의 이중 추출 행이 없으면 빌드를 멈춘다.
-    pending(시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보)이 낀 관계는 건너뛴다."""
-    conf = {(r['관계'], r['넓은담보'], r['좁은담보']): r for r in jl(REL)}
+    pending(시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보. 화면 범위로 빠진 담보도 여기에 든다)이 낀 관계는 건너뛴다.
+    시드 행의 검사(ID 가 사전이나 pending 에 있는지, 확신 값이 있는지)는 건너뛰는 행에도 한다(화면 범위와 상관없이 시드를 본다)."""
+    conf = {(r['관계'], r['넓은담보'], r['좁은담보']): r for path in (REL, REL_MOVED) if path.exists() for r in jl(path)}
     out = []
     for r in jl(REL_SEED):
-        if any(r.get(k) in pending for k in ('넓은담보ID', '좁은담보ID')):
-            continue
-        missing = [r[k] for k in ('넓은담보ID', '좁은담보ID') if r.get(k) not in std_by_id]
+        missing = [r[k] for k in ('넓은담보ID', '좁은담보ID') if r.get(k) not in std_by_id and r.get(k) not in pending]
         if missing:
             raise GraphDataError(f'담보 관계 시드의 표준담보ID 가 사전(사용여부 참)에 없다: {missing} ({r})')
         c = conf.get((r['관계'], r['넓은담보'], r['좁은담보']))
         if c is None:
-            raise GraphDataError(f'담보 관계 시드 행의 확신 값을 {REL.relative_to(ROOT)} 에서 찾지 못했다: {r}')
+            raise GraphDataError(f'담보 관계 시드 행의 확신 값을 {REL.relative_to(ROOT)}, {REL_MOVED.relative_to(ROOT)} 에서 찾지 '
+                                 f'못했다: {r}')
+        if any(r.get(k) in pending for k in ('넓은담보ID', '좁은담보ID')):
+            continue
         out.append({**r, '확신_gemini': c.get('확신_gemini'), '확신_claude': c.get('확신_claude')})
     return out
 
@@ -281,10 +289,10 @@ def rider_lineages(nl: list[dict], idx: dict[str, int], riders: dict[str, dict],
     return out
 
 
-def build(snap_dir: Path = SNAP, orgs=None) -> tuple[dict, dict, list]:
+def build(snap_dir: Path = SNAP, orgs=None, scope=None) -> tuple[dict, dict, list]:
     snap_dir = Path(snap_dir)
     picked = site_orgs.parse(orgs)
-    snap = site_orgs.filter_tables(read_snapshot(snap_dir), picked)
+    snap = site_scope.filter_tables(site_orgs.filter_tables(read_snapshot(snap_dir), picked), scope)
     meta = json.loads((snap_dir / 'meta.json').read_text(encoding='utf-8'))
     data = Data(snap, meta)              # 화면 자료(sales.json)와 같은 모델. 종형 차례와 맞붙는 종형을 여기서 얻는다
     std = [r for r in jl(STD) if r.get('사용여부')]
@@ -507,9 +515,11 @@ def main() -> int:
     ap.add_argument('out', nargs='?', type=Path, default=OUT_DEFAULT, help='출력 경로(기본 proto_src/graph/graph.json)')
     ap.add_argument('--snapshot', type=Path, default=SNAP, help='스냅샷 폴더(기본 data/snapshot)')
     site_orgs.add_argument(ap)
+    site_scope.add_argument(ap)
     args = ap.parse_args()
     try:
         picked = site_orgs.parse(args.orgs)
+        span = site_scope.parse(args.scope)
     except ValueError as e:
         ap.error(str(e))
     out_path = args.out
@@ -517,8 +527,12 @@ def main() -> int:
         print(f'기본과 다른 회사 묶음({site_orgs.describe(picked)})의 자료는 {OUT_DEFAULT} 에 쓰지 않는다(커밋되는 자료다). '
               '출력 경로를 out/graph_test.json 처럼 따로 준다')
         return 1
+    if not site_scope.is_default(span) and out_path.resolve() == OUT_DEFAULT.resolve():
+        print(f'기본과 다른 화면 범위({site_scope.describe(span)})의 자료는 {OUT_DEFAULT} 에 쓰지 않는다(커밋되는 자료다). '
+              '출력 경로를 out/graph_test.json 처럼 따로 준다')
+        return 1
     try:
-        out, nodes, edges = build(args.snapshot, picked)
+        out, nodes, edges = build(args.snapshot, picked, span)
     except GraphDataError as e:
         print('오류:', e)
         print('graph.json 을 쓰지 않았다.')
@@ -527,6 +541,7 @@ def main() -> int:
     out_path.write_text(s, encoding='utf-8')
     summary = out['summary']
     print('화면에 올린 회사:', site_orgs.describe(picked))
+    print('화면에 싣는 범위:', site_scope.describe(span))
     print(out_path, 'bytes', len(s.encode('utf-8')), '(요약', len(dumps(summary).encode('utf-8')), 'bytes)')
     print('nodes', len(nodes), dict(Counter(n['k'] for n in nodes.values())))
     print('edges', len(edges), dict(Counter(e['k'] for e in edges)))

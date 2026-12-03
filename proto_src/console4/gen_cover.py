@@ -48,7 +48,7 @@ def main() -> int:
     S = json.loads(SALES.read_text(encoding='utf-8'))
     data = load(ROOT / 'data/snapshot')
     try:
-        cover = C4.build_cover(data, S, load_relations())
+        cover = C4.build_cover(data, S, load_relations(within=data.std))   # 관계는 자료의 사전(화면 범위) 안에서만
         text = C4.cover_text(cover)
     except ValueError as e:
         print(e)

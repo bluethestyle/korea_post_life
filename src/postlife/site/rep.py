@@ -1,17 +1,19 @@
 """대표 급부를 고르는 순서와 종별 수술비의 최고 종 금액, 금액 비교에서 빼는 담보.
 
 한 종형의 한 표준담보에 급부가 여럿이면 그 가운데 하나를 대표로 골라 비교한다(compare.pick_rep). 순서는 표준담보 사전 확장안
-6차 12.2절(2026-12-02 사용자 결정. local/backfill/dictionary_1202/확장안_v6.md, 참조 구현 tools_v6/rep_v6.py)이다.
+6차 12.2절(2026-12-02 사용자 결정. local/backfill/dictionary_1202/확장안_v6.md, 참조 구현 tools_v6/rep_v6.py)이다. 2026-12-03 에
+5차 보완(아래 "5차 보완" 절, 규칙 A1~A9 와 담보별 대표규칙 B)을 더했다.
 
 순서
 1. 지급 조건의 한정이 없는 행을 먼저. 한정이 적은 행 먼저, 정도 기준은 낮은 행 먼저(아래 "한정"). 병원 등급 한정 행끼리는
-   덜 좁은 행 먼저: 상급종합병원(권역, 국립암센터, 암중점치료기관) 한정 행은 병원 등급만 다른 종합병원 한정 행(급부명에서 병원 표기를
-   뗀 이름이 같은 행)이 같은 칸에 있으면 그 행 뒤로 간다(2026-12-02 3차 보완, 삼성화재 뇌혈관질환 주요치료비)
+   덜 좁은 행 먼저: 상급종합병원(권역, 국립암센터, 암중점치료기관) 한정 행은 종합병원 한정 행이 같은 (종형, 담보)에 있으면 그 행 뒤로 간다
+   (2026-12-02 3차 보완, 삼성화재 뇌혈관질환 주요치료비. 3차 보완은 병원 등급만 다른 행, 곧 급부명에서 병원 표기를 뗀 이름이 같은 행이
+   있을 때만 보냈으나 5차 보완 A8 에서 이름 대조를 뺐다). 그다음 수술 담보에서는 치료비 특약의 행을 뒤로(5차 보완 A2)
 2. 금액이 원인별로 다르면(질병 행의 가장 큰 금액과 재해 행의 가장 큰 금액이 다르면) 질병 행을 먼저. 금액은 환산 금액이고, 질병 행과
    재해 행 모두에 환산 금액이 없으면(가입 한도 자료가 없는 회사) 지급률(기준지급금액 ÷ 기준가입금액), 그것도 없으면 기준지급금액으로
    본다(3차 보완). 질병과 재해를 함께 적은 이름은 원인을 가리지 않는다(cause). 담보별 대표규칙이 질병우선이면 금액이 같아도 질병 행을 먼저,
    재해우선이면(창상봉합술 치료비, 2026-12-02 4차 보완) 금액과 관계없이 재해 행을 먼저
-3. 주급부를 먼저
+3. 주급부를 먼저. 그 앞에서 기준지급금액이 없는 행(차등지급 따위)을 있는 행 뒤로 보낸다(주급부여도. 5차 보완 A9)
 4. 수술 담보의 종별 묶음(아래 "종별 수술")에서는 최고 종 행을 먼저. 묶음 안의 낮은 종 행은 금액이 같거나 몰라도 뒤로 간다
    (참조 구현은 금액이 없을 때만 종 숫자를 봤으나, 금액이 같은 종별 행에서도 최고 종 행을 고르게 고쳤다. 6차 검토 낮음-4).
    다른 묶음이나 정액 행과는 5의 금액으로 견준다(종 숫자로 정액 행보다 앞세우지 않는다)
@@ -21,11 +23,12 @@
    숫자 100과 금액 200만 원을 같은 숫자로 견주었다), 면책기간이 큰 행, 감액이 있는 행, 체증형이 아닌 행(급부명이나 특약명에 '체증'이
    있는 행을 뒤로. 담보 이름에 '체증'이 있으면 보지 않음. 4차 보완: 삼성화재 '(체증형,수술시30%)암 수술비'가 '(' 때문에 이름 순서로
    앞서던 것. 한정으로 넣으면 다른 한정 행과 같은 순위가 되어 6차 행선지의 메리츠화재 암 주요치료비가 비급여 한정 행으로 가므로 이름 순서
-   바로 앞에 둔다), 이름 순서
+   바로 앞에 둔다), 제외 표현이 적은 행(5차 보완 A6), 지급 일수 한도가 긴 행(5차 보완 A7), 이름 순서. 5차 보완 A1 부터는 후보가 모두
+   금액 급부여도 기준지급금액 대신 지급률로 먼저 비교하고, 지급률이 같으면 기준지급금액이 큰 행이다
 휴일과 평일처럼 지급사유가 겹치지 않게 나뉜 행은 '휴일'을 한정으로 보아 평일(기본 조건) 행이 대표가 된다.
 
 한정(원시특약명, 원시급부명, 지급횟수제한을 공백을 뗀 뒤 본다)
-- 지급 시작일: 'N일째', 'N일초과', 'N일이상입원', '(N일이상', 입원일수 구간 '(N-M일)' (N ≥ 2)
+- 지급 시작일: 'N일째', 'N일초과', 'N일이상입원', '(N일이상', ', N일이상'(5차 보완 A4), 입원일수 구간 '(N-M일)' (N ≥ 2)
 - 병원 등급: 상급종합병원, 종합병원, 권역, 국립암센터, 암중점치료기관. 원시급부명과 지급횟수제한에서 본다. 원시특약명에서는
   질병군과 형태 이름(…중증생활습관병, 중증난치질환, …수술보장형)을 뗀 뒤 수술, 치료, 입원, 통원, 검사 담보에만 적용한다(사망, 진단,
   장해 급부에는 특약명의 병원 표기를 적용하지 않는다). 다만 '상급종합병원수술보장형'처럼 형태 이름 안의 병원 표기는 수술 담보의
@@ -53,7 +56,33 @@
   주는 표현은 한정이 아니다. 급부명을 먼저 본다(3차 보완): 급부명에 '비급여'가 있으면 한정, 급부명이 '급여'로 시작하거나 '(급여)' 표기가
   있으면 특약명에 '비급여'가 있어도 한정이 아니고, 급부명에 급여, 비급여 표기가 없을 때만 특약명의 '비급여'를 본다. 특약명은 병원 등급처럼
   수술, 치료, 입원, 통원, 검사 담보에만 본다
+- 범위(5차 보완 A3): 원시급부명의 특정재해, 특정뇌동맥, N대중대질환, 여성생식기, 고액치료비, 선별급여(SCOPE_MORE). 담보 이름에 같은
+  표현이 있으면 보지 않는다
+- 범위(요양병원, 5차 보완 A5): 원시급부명이나 원시특약명에 '요양병원'이 있고 그 뒤에(괄호, 쉼표, 빗금을 넘지 않고) '제외'가 오지 않는 행
+  ('요양병원 제외', '요양병원입원 제외', '요양병원및의원제외'는 한정이 아님). 담보 이름에 '요양병원'이 있으면 보지 않는다
 - 지급 횟수(최초 1회, 연간 1회, 1회당), 갱신형, 간편고지는 한정으로 보지 않는다
+
+5차 보완(2026-12-03. 표준담보 매핑을 새 사전으로 옮긴 뒤 화면 8개사의 (회사, 담보) 대표 검토에서 나온 안. 규칙 이름은 REVISION5)
+- A1 지급률: 환산 금액이 같거나 없으면 후보가 모두 금액 급부여도 지급률(기준지급금액 ÷ 기준가입금액)로 먼저 비교하고, 지급률이 같으면
+  기준지급금액이 큰 행. 지급률을 구할 수 없는 행은 뒤로(한화생명 통합치료 특약 2,500/10,000 행이 전용 특약 100/100 행보다 앞서던 것)
+- A2 치료비 특약: 수술 담보(급부유형 수술)에서 특약 이름에 '치료'가 있고 '수술'이 없는 특약(암주요치료비, 재해통합치료 따위)의 행을
+  순서 1의 병원 등급 다음에서 뒤로. 같은 (종형, 담보)의 행이 모두 그런 특약이면 보지 않는다(현대해상 암 수술비, 소액암·유사암 수술비)
+- A3 범위 한정 표현, A4 지급 시작일 ', N일이상', A5 요양병원 한정: 위 "한정"
+- A6 제외 표현: 원시급부명과 원시특약명의 제외 표현(경증, N대, 특정, 백내장, 대장용종, 죽상경화증, 치아파절, 치아탈구, 전립선암 뒤에
+  '제외')의 수가 적은 행을 이름 순서 바로 앞에서 먼저(KB라이프 '질병수술(백내장, 대장용종 및 경증질환제외)'보다 '질병수술특약').
+  암 이름을 빼는 표현('전립선암 제외')은 원시급부명에서만 센다. 교보생명 소액암 특약 이름의 '(전립선암, 초기유방암, 대장점막내암 제외)'는
+  다른 급부(갑상선암 따위)의 범위와 관계가 없다(2차 검토에서 갑상선암 진단비 대표가 '특정갑상선암' 급부로 바뀌던 것을 고쳤다)
+- A7 지급 일수 한도: 'N일한도'(원시급부명, 원시특약명, 지급횟수제한)가 긴 행을 A6 다음, 이름 순서 바로 앞에서 먼저(KB라이프 질병
+  입원일당의 10일한도 행보다 180일한도 행)
+- A8 병원 등급: 위 순서 1
+- A9 금액 없는 행: 위 순서 3. 지금 자료에서 기준지급금액이 없는 확정 급부는 모두 지급기준구분이 차등지급, 실손보상, 현물급부다(메리츠화재 간병인 사용 입원일당의 금액 없는 주급부 행보다 금액 있는 간병인지원 질병 행)
+- B 담보별 대표규칙: 간병인 사용, 간호·간병통합서비스, 1인실, 2~3인실, 중환자실 입원일당에 질병우선(data/seed/표준담보_정의.jsonl).
+  원인별 금액이 같아 이름 순서로 상해 행이 대표가 되던 것
+- 규칙은 하나씩 넣어 8개사 화면의 (종형, 담보) 2,168건을 앞뒤로 비교했고, 묶음으로 157건의 대표가 바뀐다. 단독으로 넣으면 나빠지는
+  안이 있어(A1 만 넣으면 한화생명 상해 수술비가 통합치료 특약 행으로, A8 만 넣으면 메리츠화재 1인실 입원일당이 수술입원일당 행으로)
+  묶음으로만 쓴다. OFF 에 규칙 이름을 넣으면 그 규칙을 끈다(비교 스크립트와 확인용)
+- 초기 버전 화면(site/v1)도 분석 화면과 같은 규칙으로 만든다(2~4차 보완 때와 같다). before_revision5 는 5차 보완 앞뒤를 비교하는
+  스크립트와 테스트에만 쓴다
 
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
 - 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
@@ -75,6 +104,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -89,13 +119,51 @@ TOP_UNKNOWN = "최고 종 금액을 알 수 없음"
 RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP, RULE_INJURY = "기본", "질병우선", "최저기준", "최고종", "재해우선"
 RULES = (RULE_DEFAULT, RULE_DISEASE, RULE_LOWEST, RULE_TOP, RULE_INJURY)
 
+# 5차 보완(2026-12-03)의 규칙. 모듈 설명의 "5차 보완" 절과 번호가 같다
+REVISION5 = {
+    "A1": "환산 금액이 같거나 없으면 지급률, 지급률이 같으면 기준지급금액",
+    "A2": "수술 담보에서 치료비 특약(이름에 '치료'만 있고 '수술'이 없음)의 행을 뒤로",
+    "A3": "범위 한정 표현 추가(특정재해, 특정뇌동맥, N대중대질환, 여성생식기, 고액치료비, 선별급여)",
+    "A4": "지급 시작일 표현 ', N일이상' 추가",
+    "A5": "요양병원 한정 추가('요양병원 제외'는 한정이 아님)",
+    "A6": "제외 표현이 적은 행을 이름 순서 바로 앞에서 먼저",
+    "A7": "지급 일수 한도가 긴 행을 먼저",
+    "A8": "상급종합병원 한정 행은 같은 (종형, 담보)에 종합병원 한정 행이 있으면 이름 대조 없이 뒤로",
+    "A9": "기준지급금액이 없는 행을 있는 행 뒤로",
+    "B": "간병인 사용, 간호·간병통합서비스, 1인실, 2~3인실, 중환자실 입원일당에 담보별 대표규칙 질병우선",
+}
+# 5차 보완 B 로 표준담보_정의.jsonl 에 질병우선 행을 더한 담보. B 를 끄면(OFF, before_revision5) 이 담보는 기본 규칙으로 본다(비교용)
+REVISION5_DISEASE_FIRST = frozenset({"STD_CM_HOSP_CAREGIVER", "STD_CM_HOSP_NURSING_SVC", "STD_CM_HOSP_PRIVATE",
+                                     "STD_CM_HOSP_SEMIPRIVATE", "STD_CM_HOSP_ICU"})
+# 끈 5차 보완 규칙(REVISION5 의 열쇠). 화면 자료(분석 화면, 관계 그래프, 초기 버전 화면)는 빈 채로 만든다. 규칙마다 바뀌는 대표를 세는
+# 비교 스크립트와 규칙을 끄면 실패하는지 보는 테스트에만 쓴다
+OFF: set[str] = set()
+
+
+def _on(code: str) -> bool:
+    return code not in OFF
+
+
+@contextmanager
+def before_revision5():
+    """with 블록 안에서 5차 보완 규칙(A1~A9, B)을 모두 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION5)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
 NO_AMOUNT_OTHER_FORM = "차등지급"
-EXCLUDED_TEXT = ("금액 비교를 하지 않는 담보입니다(생활자금과 비용 유형, 종류나 등급마다 금액이 다른 급부를 모은 담보). 보유 여부는 "
-                 "그대로 보고 금액과 감액은 비교하지 않습니다. 급부의 금액은 근거에 그대로 보입니다.")
+EXCLUDED_TEXT = ("금액 비교를 하지 않는 담보입니다(생활자금과 비용 유형, 종류나 등급마다 금액이 다른 급부로 구성된 담보). 보유 여부는 "
+                 "그대로 보고 금액과 감액은 비교하지 않습니다. 급부의 금액은 근거에 그대로 표시합니다.")
 
+# 지급 시작일. ', N일이상'은 5차 보완(A4)에서 더했다(KB라이프 간병인 특약처럼 괄호 안의 둘째 조건으로 적은 시작일)
 LATE = re.compile(r"([2-9]|\d{2,})일(째|초과|이상입원)|\(([2-9]|\d{2,})-\d+일|\(([2-9]|\d{2,})일이상")
+LATE_COMMA = re.compile(r",([2-9]|\d{2,})일이상")
 HOSP = re.compile(r"상급종합병원|종합병원|권역|국립암센터|암중점치료기관")
 HOSP_WORD = re.compile(r"상급종합병원|종합병원(이상)?|권역|국립암센터|암중점치료기관")
 HOSP_FORM = re.compile(r"(상급종합병원|종합병원)[가-힣]*수술보장형")
@@ -110,6 +178,25 @@ OTHER_SCOPE = re.compile(r"치아파절제외|휴일")
 # 치료 방법 한정: 세기조절 방사선치료만 주는 행은 방사선치료 전체를 다루는 담보에서 범위 한정이다(담보 이름에 그 말이 있으면 보지 않는다.
 # 예: 항암 세기조절방사선치료비). 양성자, 중입자는 담보 이름과 얽혀 있어 넣지 않는다
 METHOD_SCOPE = re.compile(r"세기조절")
+# 범위 한정 표현(5차 보완 A3). 원시급부명에서 보고, 담보 이름에 같은 표현이 있으면 보지 않는다. 특정재해(교보생명 상해 수술비의
+# '특정재해 급여수술'), 특정뇌동맥(뇌혈관질환 수술비의 '특정뇌동맥질환혈관색전수술'), N대중대질환(현대해상 응급실내원 진료비의
+# '11대중대질환'), 여성생식기(교보생명 소액암 수술비의 '여성생식기제자리암'), 고액치료비, 선별급여
+SCOPE_MORE = re.compile(r"특정재해|특정뇌동맥|\d+대중대질환|여성생식기|고액치료비|선별급여")
+# 요양병원 한정(5차 보완 A5). '요양병원 제외', '요양병원입원 제외'처럼 뒤에(괄호, 쉼표, 빗금을 넘지 않고) '제외'가 오면 한정이 아니다.
+# 원시급부명과 원시특약명에서 보고, 담보 이름에 '요양병원'이 있으면 보지 않는다
+NURSING_HOME = re.compile(r"요양병원(?![^()|/,]*?제외)")
+# 제외 표현(5차 보완 A6): 경증, N대, 특정 질환이나 백내장, 대장용종, 죽상경화증, 치아파절, 치아탈구, 전립선암을 빼는 표현. 원시급부명과
+# 원시특약명에서 그 수를 세어 적은 행을 이름 순서 바로 앞에서 앞세운다(한화생명 '(10대특정질환제외)', 현대해상 '(7대및경증질병제외)').
+# 암 이름을 빼는 표현(전립선암 제외, EXCLUSION_CANCER)은 원시급부명에서만 센다. 교보생명 소액암 특약처럼 암 종류마다 급부를 나눈 특약의
+# 이름에 적힌 '(전립선암, 초기유방암, 대장점막내암 제외)'는 그 특약에 그 암의 급부가 없다는 뜻이고, 갑상선암, 경계성종양 같은 다른 급부의
+# 범위와는 관계가 없다(5차 보완 2차 검토: 교보생명 갑상선암 진단비 대표가 '갑상선암 진단보험금'에서 범위가 좁은 소액암진단특약의
+# '특정갑상선암 진단보험금'으로 바뀌던 것)
+EXCLUSION = re.compile(r"(경증|\d+대|특정|백내장|대장용종|죽상경화증|치아파절|치아탈구|전립선암)[^()|]*?제외")
+EXCLUSION_CANCER = frozenset({"전립선암"})
+# 지급 일수 한도(5차 보완 A7): 'N일한도'. 원시급부명, 원시특약명, 지급횟수제한에서 가장 긴 한도를 본다(KB라이프 '10일한도'와 '180일한도')
+DAY_LIMIT = re.compile(r"(\d+)일한도")
+# 수술 담보에서 뒤로 보내는 치료비 특약(5차 보완 A2): 특약 이름에 '치료'가 있고 '수술'이 없는 특약(암주요치료비, 재해통합치료 따위)
+TREATMENT = "치료"
 SMALL_IDS = re.compile(r"SMALL|PSEUDO|THYROID|SKIN|CA_DX_SITE|BREAST_EARLY|PROSTATE")
 # 암 종류 한정(일부 암만 주는 행): N대 특정암, 특정소화기암, 간담췌암, 개별 암 이름, 전이암(4차 보완. '전이포함', '원격전이포함'처럼
 # 전이암을 포함한다는 표현은 '전이암'이 아니라 맞지 않는다). 소액암 계열(SMALL)은 따로 본다
@@ -163,7 +250,10 @@ def ns(text: Any) -> str:
 def rule_of(std: dict[str, Any] | None) -> str:
     if not std:
         return RULE_DEFAULT
-    return (notes().get(std.get("표준담보ID")) or {}).get("대표규칙") or RULE_DEFAULT
+    sid = std.get("표준담보ID")
+    if sid in REVISION5_DISEASE_FIRST and not _on("B"):
+        return RULE_DEFAULT
+    return (notes().get(sid) or {}).get("대표규칙") or RULE_DEFAULT
 
 
 def amount_compared(std: dict[str, Any] | None) -> bool:
@@ -279,14 +369,16 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
     sname = ns((std or {}).get("표준담보명"))
     ctype = (std or {}).get("급부유형")
     out: list[str] = []
-    if LATE.search(rn + "|" + own):
+    if LATE.search(rn + "|" + own) or (_on("A4") and LATE_COMMA.search(rn + "|" + own)):
         out.append("지급 시작일")
     rider_hosp = std is None or ctype in HOSP_TYPES
     if HOSP.search(own) or (rider_hosp and HOSP.search(core)) or (ctype == SURGERY and HOSP_FORM.search(rn)):
         out.append("병원 등급")
     method = bool(METHOD_SCOPE.search(rn + "|" + bn)) and not METHOD_SCOPE.search(sname)
+    more = _on("A3") and bool(SCOPE_MORE.search(bn)) and not SCOPE_MORE.search(sname)
+    nursing = _on("A5") and bool(NURSING_HOME.search(bn + "|" + rn)) and "요양병원" not in sname
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
-            or _non_covered_scope(bn, rn, sname, rider_hosp) or method):
+            or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0
@@ -437,12 +529,33 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         eff = None if val is None else val * factor.get(k, 1.0)
         info.append((k, f, sev, pct, cause(c.get("name"), c.get("rider")), eff))
         tier[k] = hospital_tier(c.get("name"), c.get("rider"), c.get("limit"), std) if "병원 등급" in f else 0
-    # 순서 1의 병원 등급 한정 행끼리: 상급종합병원(권역 등) 한정 행은 병원 등급만 다른 종합병원 한정 행이 같은 칸에 있으면 그 행 뒤로 간다
-    # (급부명에서 병원 표기를 뗀 이름이 같은 행. 다른 급부의 종합병원 행, 예를 들어 수술입원일당 행이 입원일당 행을 대신하지 않게)
+    # 순서 1의 병원 등급 한정 행끼리: 상급종합병원(권역 등) 한정 행은 같은 (종형, 담보)에 종합병원 한정 행이 있으면 그 행 뒤로 간다. 3차 보완은 병원
+    # 등급만 다른 행(급부명에서 병원 표기를 뗀 이름이 같은 행)이 있을 때만 보냈으나, 5차 보완(A8)에서 이름 대조를 뺐다(한화생명, 메리츠화재
+    # 1인실 입원일당처럼 원인이나 일수 표기가 달라 이름이 맞지 않던 것). 다른 급부의 종합병원 행(수술입원일당 따위)이 앞서는 것은 질병우선,
+    # 기준지급금액이 없는 행 뒤로(A9) 같은 다른 순서가 막는다
     wide = {_without_hospital(cands[k].get("name")) for k, t in tier.items() if t == 1}
     narrow = {k for k, t in tier.items() if t == 2}
-    if not any(_without_hospital(cands[k].get("name")) in wide for k in narrow):
+    if _on("A8"):
+        if not wide:
+            narrow = set()
+    elif not any(_without_hospital(cands[k].get("name")) in wide for k in narrow):
         narrow = set()
+    # 수술 담보에서 치료비 특약의 행을 뒤로(5차 보완 A2. 현대해상 암 수술비의 '암주요치료비' 특약 수술 행, 한화생명 상해 수술비의
+    # '재해통합치료' 특약 행). 같은 (종형, 담보)의 행이 모두 치료비 특약이면 보지 않는다
+    treatment: set[int] = set()
+    if _on("A2") and (std or {}).get("급부유형") == SURGERY:
+        treatment = {k for k, c in enumerate(cands) if TREATMENT in ns(c.get("rider")) and SURGERY not in ns(c.get("rider"))}
+        if len(treatment) == len(cands):
+            treatment = set()
+    # 기준지급금액이 없는 행을 있는 행 뒤로(5차 보완 A9. 주급부여도 금액 없는 행이 대표가 되지 않게). 같은 (종형, 담보)의 행이 모두 없으면 보지 않는다.
+    # 지금 자료에서 기준지급금액이 없는 확정 급부는 모두 지급기준구분이 차등지급, 실손보상, 현물급부인 급부다. 그런 행보다 같은 담보의 금액
+    # 급부를 대표로 하고, 금액 급부가 한정 따위로 뒤에 있을 때만 그 행이 대표가 되어 금액은 같은 담보의 금액 급부로 계산한다
+    # (same_benefit.NOTE_ALT_REP)
+    no_pay: set[int] = set()
+    if _on("A9"):
+        no_pay = {k for k, c in enumerate(cands) if c.get("pay") is None}
+        if len(no_pay) == len(cands):
+            no_pay = set()
     # 순서 2에서 뒤로 보내는 원인: 기본과 질병우선은 재해 행, 재해우선은 질병 행
     late_cause = "질병" if rule == RULE_INJURY else "재해"
     if rule in (RULE_DISEASE, RULE_INJURY):
@@ -452,15 +565,35 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
     # 후보에 비율 급부가 있으면 지급률(기준지급금액 ÷ 기준가입금액 × 100)로 견준다. 비율 급부와 금액 급부가 섞인 칸은 금액 급부도 지급률로
     # 환산해 지급률끼리 견주고(지급률 숫자 100과 금액 200만 원을 같은 숫자로 견주지 않는다. 교보생명 스텐트삽입수술비: 특정스텐트삽입수술특약LH
     # 의 100% 행이 4대중증생활습관병 특약의 200/1,000 = 20% 행보다 앞), 지급률을 구할 수 없는 행(기준가입금액이 없거나 0)은 뒤로 둔다.
-    # 후보가 모두 금액 급부이면 기준지급금액으로 견준다
+    # 후보가 모두 금액 급부이면 기준지급금액으로 비교한다.
+    # 5차 보완(A1): 후보가 모두 금액 급부여도 지급률로 먼저 비교하고 지급률이 같으면 기준지급금액으로 비교한다(환산 금액이 같거나 없는 건.
+    # 한화생명 뇌·심장질환 혈전제거술 치료비에서 통합치료 특약의 500/5,000 = 10% 행이 전용 특약의 100/100 = 100% 행보다 앞서던 것)
     by_rate = any(c.get("ratio") for c in cands)
 
-    def second(c: dict[str, Any]) -> tuple[int, float]:
+    def second(c: dict[str, Any]) -> tuple[int, float, float]:
         pay = c.get("pay")
+        if _on("A1"):
+            r = rate(c)
+            return (0, -r, -(pay or 0)) if r is not None else (1, 0.0, -(pay or 0))
         if not by_rate:
-            return 0, -(pay or 0)
+            return 0, -(pay or 0), 0.0
         r = rate(c)
-        return (0, -r) if r is not None else (1, 0.0)
+        return (0, -r, 0.0) if r is not None else (1, 0.0, 0.0)
+
+    def exclusions(c: dict[str, Any]) -> int:
+        """제외 표현의 수(5차 보완 A6). 적은 행이 앞(KB라이프 '질병수술(백내장, 대장용종 및 경증질환제외)'보다 '질병수술특약').
+        원시특약명에서는 암 이름을 빼는 표현(EXCLUSION_CANCER)을 세지 않는다(교보생명 소액암 특약의 '(전립선암, …제외)')."""
+        if not _on("A6"):
+            return 0
+        return (len(EXCLUSION.findall(ns(c.get("name"))))
+                + sum(1 for m in EXCLUSION.finditer(ns(c.get("rider"))) if m.group(1) not in EXCLUSION_CANCER))
+
+    def day_limit(c: dict[str, Any]) -> int:
+        """가장 긴 지급 일수 한도의 음수(5차 보완 A7). 한도가 긴 행이 앞이고, 한도 표기가 없는 행은 0."""
+        if not _on("A7"):
+            return 0
+        found = DAY_LIMIT.findall(ns(c.get("name")) + "|" + ns(c.get("rider")) + "|" + ns(c.get("limit")))
+        return -max(int(x) for x in found) if found else 0
 
     # 체증형 행(급부명이나 특약명에 '체증')은 이름 순서 앞에서 체증형이 아닌 행 뒤로 둔다(4차 보완. 삼성화재 '(체증형,수술시30%)암 수술비'가
     # '(' 때문에 이름 순서로 앞서던 것). 담보 이름에 '체증'이 있으면 보지 않는다
@@ -481,9 +614,11 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         # 낮음-4). 다른 묶음이나 정액 행과는 금액으로 견준다
         below_top = 1 if (g is not None and g.n < top_of[g.family]) else 0
         # 병원 등급 한정 행끼리는 덜 좁은 행 먼저(종합병원 한정 행이 상급종합병원 한정 행보다 앞). 한정 없는 행은 nlim 으로 이미 앞이다
-        return (nlim, sev, pct, 1 if k in narrow else 0, 1 if (by_cause and why == late_cause) else 0, 0 if c.get("role") == MAIN_ROLE else 1,
+        return (nlim, sev, pct, 1 if k in narrow else 0, 1 if k in treatment else 0, 1 if (by_cause and why == late_cause) else 0,
+                1 if k in no_pay else 0, 0 if c.get("role") == MAIN_ROLE else 1,
                 below_top, -(eff if eff is not None else -1.0), second(c),
-                -(c.get("wait") or 0), 0 if c.get("red") else 1, 1 if k in step_up else 0, str(c.get("name")))
+                -(c.get("wait") or 0), 0 if c.get("red") else 1, 1 if k in step_up else 0, exclusions(c), day_limit(c),
+                str(c.get("name")))
 
     best = sorted(info, key=key)[0]
     k = best[0]

@@ -4,7 +4,9 @@
 - 급부의 표준담보: hum_담보매핑의 확정표준담보ID (검토상태가 자동확정·승인·수정인 행만)
 - 검토 대기 표시: sys_작업로그에서 작업단계가 "사람검토이관"인 행의 대상행ID
 - 나이·성별 조건 구간과 그 구간의 가입 한도
-load는 화면에 올릴 회사(config.SCREEN_ORGS)의 행만 남긴다(site/orgs.py). Data를 직접 만들면 거르지 않는다.
+load는 화면에 올릴 회사(config.SCREEN_ORGS)의 행만 남기고(site/orgs.py), 화면에 싣는 범위(config.SCREEN_GROUPS,
+config.SCREEN_TYPES) 밖의 표준담보를 사전에서 빼며 그 담보에 매핑된 급부를 대상외로 다룬다(site/scope.py). Data를 직접 만들면
+거르지 않는다.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from typing import Any, Iterable
 
 from .. import config
 from . import orgs as site_orgs
+from . import scope as site_scope
 from ..extract import rerun as R
 from ..snapshot import read_snapshot
 from ..validate import NO_AMOUNT_BASES
@@ -23,6 +26,7 @@ HOME_ORG = "EPOST"                       # 이 앱의 관점이 되는 기관
 CONFIRMED_STATES = {"자동확정", "승인", "수정"}
 WAITING_STATE = "대기"
 EXCLUDED_STATE = "대상외"
+assert set(site_scope.CONFIRMED) == CONFIRMED_STATES and (site_scope.WAITING, site_scope.EXCLUDED) == (WAITING_STATE, EXCLUDED_STATE)
 REVIEW_STEP = "사람검토이관"
 JUDGE_STEPS = {"판정", REVIEW_STEP}
 # 우열 판정에 쓰는 열. 이 열이 검토 대기면 판정을 미룬다.
@@ -100,6 +104,10 @@ def pay_rate(pay: float | None, base: float | None) -> float | None:
 
 
 class Data:
+    # 화면 범위의 급부유형(site/scope.py 의 screen_types). load 가 정하고, 치료 단계표의 열(sales.journey)이 쓴다. Data 를 직접
+    # 만들면 None 이고 그때 치료 단계표는 sales.JOURNEY_TYPES(지금 화면 범위와 같은 다섯)를 쓴다
+    screen_types: tuple[str, ...] | None = None
+
     def __init__(self, tables: dict[str, list[dict[str, Any]]], meta: dict[str, Any] | None = None):
         self.tables = {name: list(rows) for name, rows in tables.items()}
         self.meta = meta or {}
@@ -418,11 +426,16 @@ def link_ceiling(rule: dict, base_amount: float | None) -> float | None:
     return None if base_amount is None else base_amount * float(number)
 
 
-def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None) -> Data:
-    """사본을 읽어 화면에 올릴 회사의 행만 남긴다(site/orgs.py). orgs 를 주지 않으면 config.SCREEN_ORGS, "all" 이면 모든 회사."""
+def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None, scope: Any = None) -> Data:
+    """사본을 읽어 화면에 올릴 회사의 행만 남기고(site/orgs.py), 화면에 싣는 범위 밖의 표준담보를 거른다(site/scope.py).
+    orgs 를 주지 않으면 config.SCREEN_ORGS, "all" 이면 모든 회사. scope 를 주지 않으면 config 의 화면 범위, "all" 이면 사전 전부."""
     snapshot_dir = Path(snapshot_dir)
     meta_path = snapshot_dir / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     picked = site_orgs.parse(orgs)
-    tables = site_orgs.filter_tables(read_snapshot(snapshot_dir), picked)
-    return Data(tables, site_orgs.filter_meta(meta, tables) if picked != site_orgs.ALL else meta)
+    span = site_scope.parse(scope)
+    tables = site_scope.filter_tables(site_orgs.filter_tables(read_snapshot(snapshot_dir), picked), span)
+    meta = site_orgs.filter_meta(meta, tables) if picked != site_orgs.ALL else meta
+    data = Data(tables, site_scope.filter_meta(meta, tables) if span != site_scope.ALL else meta)
+    data.screen_types = site_scope.screen_types(span)
+    return data

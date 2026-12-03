@@ -678,8 +678,9 @@ def test_최대_가입_금액을_모르면_비율_급부는_지급률로_견주�
     # 비율 급부의 기준지급금액(지급률 100)과 금액 급부의 기준지급금액(500만원)은 단위가 달라 바로 견주지 않는다
     assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 100, 100, True)]) == 1    # 50% 대 100%
     assert compare.pick_rep([ratio_cand(0, 500, 1000, True), ratio_cand(1, 100, 100, True)]) == 1     # 비율 급부끼리도 지급률로
-    # 금액 급부끼리는 지금처럼 기준지급금액으로 견주고, 최대 가입 금액을 알면 그 금액이 먼저다
-    assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 300, 100, False)]) == 0
+    # 금액 급부끼리도 지급률로 견준다(2026-12-03 대표 급부 5차 보완 A1: 300/100 = 300%가 500/1,000 = 50%보다 앞. 그 전에는 기준지급금액
+    # 500이 앞이었다). 최대 가입 금액을 알면 그 금액이 먼저다
+    assert compare.pick_rep([ratio_cand(0, 500, 1000, False), ratio_cand(1, 300, 100, False)]) == 1
     assert compare.pick_rep([ratio_cand(0, 500, 1000, False, val=2000), ratio_cand(1, 100, 100, True, val=1000)]) == 0
 
 
@@ -1052,7 +1053,10 @@ def test_실제_자료에서_가입_한도가_없는_종형(built, real):
     for vid, gap in gaps.items():
         assert gap["riders"] == len(real.riders_of[vid]) and 0 <= gap["noMax"] <= gap["riders"]
     for vid in payload["s3"]["variants"]:
-        if vid in gaps and gaps[vid]["noMax"] == gaps[vid]["riders"]:
+        # 특약 탭에 최대가입금액이 없어도 가입조건 탭(sys_가입조건)에서 가입 한도가 나오는 종형이 있다(2026-12-02 이중 추출로
+        # 적재한 우체국 상해 상품의 주계약). 그런 종형은 칸에 금액이 생기므로 빼고 본다
+        capless = all(real.rider_cap(t, c).amount is None for t in real.riders_of.get(vid, []) for c in real.conds())
+        if vid in gaps and gaps[vid]["noMax"] == gaps[vid]["riders"] and capless:
             # 한도가 하나도 없는 종형: 어느 칸에도 최대 가입 기준 금액이 없고, 화면 4는 기준 가입금액을 넣어 둔다
             for r in payload["s3"]["rows"]:
                 cell = r["cells"].get(vid)
@@ -1081,6 +1085,7 @@ def test_실제_자료의_지급기준구분(built, real):
 
 def test_실제_자료의_칸_값은_환산식과_같다(built, real):
     _, _, payload = built
+    from postlife.site import rep as REP
     conds = real.conds()
     checked = 0
     for r in payload["s3"]["rows"]:
@@ -1094,8 +1099,13 @@ def test_실제_자료의_칸_값은_환산식과_같다(built, real):
                 if cap.amount is None:        # 가입 한도가 공시 문서에 없는 특약(한화생명): 최대 가입 기준 금액을 만들지 않는다
                     assert st["vals"][st["rep"]] is None
                     continue
+                if b["기준지급금액만원"] is None or not b["기준가입금액만원"] or REP.no_amount_form(real.std.get(r["id"])):
+                    # 금액 하나로 담기지 않는 급부(차등지급 등)와 금액 비교를 하지 않는 담보의 급부는 환산하지 않는다
+                    assert st["vals"][st["rep"]] is None
+                    continue
                 assert st["vals"][st["rep"]] == pytest.approx(b["기준지급금액만원"] / b["기준가입금액만원"] * cap.amount)
-                assert cap.amount <= real.riders[b["특약ID"]]["최대가입금액만원"]
+                top = real.riders[b["특약ID"]]["최대가입금액만원"]      # 가입 한도가 가입조건 탭에서만 나오는 특약은 비어 있다
+                assert top is None or cap.amount <= top
                 checked += 1
     assert checked > 50
 

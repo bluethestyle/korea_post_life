@@ -123,16 +123,18 @@ def read_payload(html: str) -> dict[str, Any]:
 
 
 def build_site(snapshot_dir: Path, out_path: Path, previous_dir: Path | None = None,
-               commentary_path: Path | None = None, orgs: str | Iterable[str] | None = None) -> dict[str, Any]:
+               commentary_path: Path | None = None, orgs: str | Iterable[str] | None = None,
+               scope: Any = None) -> dict[str, Any]:
     """previous_dir를 주면 지난주 사본과 견줘 화면 1에 대표 조건의 우열 변화를 싣는다. 해설 글에서 버린 글은 warnings에 남긴다.
 
-    orgs는 화면에 올릴 회사다(site/orgs.py). 주지 않으면 config.SCREEN_ORGS이고, 지난주 사본도 같은 회사로 거른다."""
-    data = load(snapshot_dir, orgs)
+    orgs는 화면에 올릴 회사다(site/orgs.py). 주지 않으면 config.SCREEN_ORGS이고, 지난주 사본도 같은 회사로 거른다.
+    scope는 화면에 싣는 표준담보의 범위다(site/scope.py). 주지 않으면 config의 화면 범위이고, 지난주 사본도 같은 범위로 거른다."""
+    data = load(snapshot_dir, orgs, scope)
     previous = None
     if previous_dir is not None:
         if not Path(previous_dir).is_dir():
             raise FileNotFoundError(f"지난주 사본 폴더가 없습니다: {previous_dir}")
-        previous = load(previous_dir, orgs)
+        previous = load(previous_dir, orgs, scope)
     texts, warnings = commentary.load(commentary_path)
     html = render(data, previous, texts)
     out_path = Path(out_path)
