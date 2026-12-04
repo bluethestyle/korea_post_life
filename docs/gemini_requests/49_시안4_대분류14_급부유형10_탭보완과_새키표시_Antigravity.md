@@ -4,7 +4,7 @@
 
 ## 사람이 할 일
 
-요청 50(PR 20번 `antigravity/graph-fountain` 보완)이 끝나 PR 20번이 `main`에 머지된 뒤 Antigravity에 이 지시를 넣습니다. 이 문서는 관계 그래프 파일(`tab6.js`, `tab6.css`)을 고치지 않으므로 PR 20번과 내용이 겹치지 않지만, 같은 `tab4.css`를 고치므로 차례를 지킵니다.
+PR 20번(`antigravity/graph-fountain`)이 2026-12-04에 `main`에 머지됐으므로(`39e320f`) 이제 Antigravity에 이 지시를 넣습니다. 이 문서는 관계 그래프 파일(`tab6.js`, `tab6.css`)을 고치지 않으므로 PR 20번과 내용이 겹치지 않지만, 같은 `tab4.css`를 고치므로 차례를 지킵니다.
 
 > `git fetch origin` 뒤 `git switch -c antigravity/dict-scope-tabs origin/main` 으로 브랜치를 만들고 `docs/gemini_requests/49_시안4_대분류14_급부유형10_탭보완과_새키표시_Antigravity.md` 를 읽어 3절의 번호 차례대로 고친 다음 main 으로 가는 PR 을 연다. 한도가 다하면 거기까지 푸시하고 기록한다.
 
@@ -18,7 +18,7 @@
 2. `origin/main`에서 브랜치 `antigravity/dict-scope-tabs`를 만듭니다. `main`에 직접 푸시하지 않습니다.
 3. 끝나면 `main`으로 가는 PR을 엽니다. 작업 중에 `origin/main`이 바뀌면 리베이스가 아니라 머지로 받습니다. `tab4.js`와 `site/proto/console4.html`은 손으로 합치지 않고 다시 만듭니다(6절 1번).
 4. 한도가 다하면 그때까지 고친 것을 커밋해 푸시하고, PR 글과 `docs/antigravity_log.md`에 어디까지 했는지와 남은 번호를 적습니다.
-5. 이 문서의 행 번호는 `main` 커밋 `22e62be` 기준입니다. PR 20번 머지로 `tab4.css`의 뒤쪽 행이 바뀌었을 수 있으니 함수 이름과 선택자로 찾습니다.
+5. 이 문서의 행 번호는 `main` 커밋 `22e62be` 기준입니다. PR 20번 머지(`39e320f`)로 `tab4.css`는 396행 한 행이 바뀌고 412행 뒤에 세 행이 늘었습니다(413행부터는 이 문서의 번호에 3을 더한 자리). 함수 이름과 선택자로 찾습니다.
 
 ## 1. 배경과 읽을 자료
 
@@ -158,7 +158,7 @@ python proto_src/console4/build.py out/console4_wide.html --src out/console4_wid
 
 ### 2번. 상세 표 모달의 급부유형별 담보 현황 그리드(지금 제목 "치료 단계별 담보 현황")
 
-- **자리**: `tab4.src.js` 1692행 `journeyHTML`, 2224행 `copyJourney`, `tab4.css` 154~155행(`.cvj-w`, `.cvj`), 466행(인쇄).
+- **자리**: `tab4.src.js` 1692행 `journeyHTML`, 2224행 `copyJourney`, `tab4.css` 154~155행(`.cvj-w`, `.cvj`), 466행(인쇄. PR 20번 머지 뒤에는 469행).
 - **현상**: 넓힌 범위에서 그리드 열은 7인데 머리 셀이 12라 머리가 두 행으로 나뉘고, 대분류 이름 셀이 일곱째 열에 놓이는 등 모든 행이 열과 어긋납니다. 표 복사는 머리 13셀, 기타 행 8셀입니다.
 - **보일 것(값)**:
   1. 열 수 N은 `치료여정.열`의 길이입니다. 그리드는 `minmax(156px,1.1fr) repeat(N,minmax(108px,1fr)) minmax(112px,1fr)`, 최소 폭은 N이 5 이하이면 지금 값 860px, N이 5보다 크면 `156 + 108N + 112 + 4(N + 1)`px(N = 10이면 1,392px)입니다. N은 CSS 변수(예: `--cvj-n`)로 넘깁니다.
