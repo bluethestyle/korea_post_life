@@ -1330,3 +1330,23 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - **테스트 (`5-4.5`)**: `pytest tests/test_console4_build.py tests/test_console4_data.py tests/test_rider_conditions.py -q` → **`75 passed, 1 skipped`** (전체 스위트 `1,850 passed, 8 skipped`; 로컬 Windows `core.autocrlf=true` 환경의 `data/targets/meritz.json` 개행 바이트 해시 검사 1건만 예외).
 - **관계 그래프 밖 5개 탭 동일성 (`5-4.6`)**: `1920x1080`과 `1366x768` 기본 상태에서 `brief`, `market`, `gate`, `cover`, `insight` 5개 탭의 DOM 문구 및 캡처 SHA-256이 머지한 `origin/main`과 **100% 일치** (`diffs: []`, 담보 비교 탭 보장금액 비교 표 고정 열 배경만 6번 수정 반영).
 - **독립 QA 교차 검수**: 정적 규칙, 커밋·파일 분리, 수치 기준(`check50.py`), 가로 400px 스크롤 캡처 4장 시각 검수 **PASS**.
+
+## 2026-12-04 관계 그래프 시장 동향 펼침 모션
+
+- 사용자 지시(2026-12-04): "그래프 화면에서 시장동향도 펼쳐지는 모션 있어야되는거 아닌가". 요청 49가 `tab6.js`, `tab6.css`를 고치지 않게 정해 두었으므로 `origin/main`(`35b6265`)에서 딴 브랜치 `antigravity/graph-news-motion`으로 따로 냅니다.
+- 고친 파일: `proto_src/console4/tab6.js`, `proto_src/console4/tab6.css`, 빌드 산출물 `site/proto/console4.html`.
+
+### 무엇을 바꿨나
+
+- 지금은 종형 구성(`#gr-vt-svg`)만 열 때 가운데에서 바깥으로 펼쳐지고(`is-bloom`), 시장 동향(`#gr-mk-svg`)은 펼침 모션 없이 한 번에 나타났습니다.
+- `renderAltView`가 두 화면 모두에 `is-bloom`을 붙이고(모션 끔이면 붙이지 않음), `openAlt`가 시장 동향을 열 때도 펼침을 요청합니다. 위쪽 화면 전환 단추는 이미 펼침을 요청하고 있었습니다. 동향 필터 변경은 확대 배율이 처음으로 돌아가지 않게 지금처럼 펼침 없이 다시 그립니다.
+- `mkSVG`: 노드 바깥 `<g class="gr-v" transform="translate(x y)">`는 그대로 두고(점검 도구가 읽는 좌표 그대로), 안쪽 도형을 `<g class="gr-v-in">`으로 감싸 출발점(`--gr-bx`, `--gr-by`)을 줍니다. 동향 분류는 가운데 쪽(0.62), 시장 동향은 자기 분류 허브 쪽(0.72), 회사는 가운데 쪽(0.24)으로 당긴 자리에서 제자리로 나옵니다. 가운데에서 퍼지는 금색 타원 한 줄(`.gr-mk-wave`, `aria-hidden`)을 더하고, 발표선(`.gr-me`, 실선)에 `pathLength="1"`을 줍니다.
+- 차례(약 0.6초): 동향 분류(0ms) -> 분류 묶음선(70ms, 점선이라 그리기 대신 서서히 나타남) -> 시장 동향(110ms) -> 발표선(190ms, 시장 동향 쪽에서 회사 쪽으로 그려짐) -> 회사(250ms) -> 이름표(340ms). 차분한 모션은 180ms에 지연 0, 퍼지는 타원 숨김. 모션 끔은 애니메이션 없음.
+- 쓰는 속성은 `transform`, `opacity`, `stroke-dashoffset`뿐이고 `Math.random`, 새 색, 새 글자 크기는 없습니다(금색 선은 종형 구성의 퍼지는 원과 같은 `--gold-line`).
+
+### 확인
+
+- `python proto_src/console4/build.py`, `python proto_src/console4/terms_check.py --built`: 원본 검사 console4 0건, graph 0건, 빌드 HTML 0건.
+- 1920x1080에서 시장 동향을 열 때: `is-bloom` 약 690ms 유지 뒤 해제(종형 구성 약 700ms와 같음), 애니메이션이 쓰는 속성 `transform`, `opacity`, `strokeDashoffset`. 노드 20개 모두 `translate(x y)` 좌표가 그대로이고 안쪽 `.gr-v-in` 20개, 발표선 7개에 `pathLength`. 모션 끔에서는 `is-bloom`이 붙지 않고 진행 중인 애니메이션 0. 콘솔 오류 0.
+- `python proto_src/console4/graph_check.py`: 상태 280개, 실패 1개(`alt`: `variant|EPOST_P500129_8dba92:org_code`, `variant|HANWHALIFE_2597_3c2dbb:crossings>80`, `cover:org_code`). `main`과 같음.
+- `python proto_src/console4/shoot.py`: 오류와 외부 요청 없음, 레이아웃을 바꾸는 전환과 애니메이션 0(표본 6,698건).

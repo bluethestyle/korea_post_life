@@ -7857,7 +7857,7 @@
         break;
       }
     });
-    return { kind: 'mk', W, H, Hs: H, scroll: false, nodes, edges, cedges, labels, orgs: d.orgs, news: dots.map(x => x.ni), cats: d.cats, ms: performance.now() - t0 };
+    return { kind: 'mk', W, H, Hs: H, scroll: false, nodes, edges, cedges, labels, orgs: d.orgs, news: dots.map(x => x.ni), cats: d.cats, ctr: [cx, cy], rad: [rx, ry], catPos: new Map(d.cats.map(k => [k, [pos.get('c' + k).x, pos.get('c' + k).y]])), ms: performance.now() - t0 };
   }
 
   function mkNewsTip(g, ni) {
@@ -7869,25 +7869,30 @@
 
   function mkSVG(g, c, lay) {
     const W = lay.W, H = lay.Hs, asc = textAsc();
-    const parts = [`<defs>${lbMask('gr-mk-lbm', W, H, lay.labels.map(lb => lb.box))}</defs>`, '<g class="gr-l-edges" mask="url(#gr-mk-lbm)">'];
+    const [mcx, mcy] = lay.ctr || [W / 2, H / 2];
+    const [mrx, mry] = lay.rad || [W / 3, H / 3];
+    // 펼침 모션의 출발점: 동향 분류는 가운데, 시장 동향은 자기 분류 허브, 회사는 가운데 쪽으로 당긴 자리에서 제자리로 나온다
+    const pullTo = (nd, tx, ty, k) => `--gr-bx:${f1((tx - nd.x) * k)}px;--gr-by:${f1((ty - nd.y) * k)}px`;
+    const parts = [`<defs>${lbMask('gr-mk-lbm', W, H, lay.labels.map(lb => lb.box))}</defs>`, `<g class="gr-mk-fx" aria-hidden="true"><ellipse class="gr-mk-wave" cx="${f1(mcx)}" cy="${f1(mcy)}" rx="${f1(mrx)}" ry="${f1(mry)}" style="transform-origin:${f1(mcx)}px ${f1(mcy)}px"/></g>`, '<g class="gr-l-edges" mask="url(#gr-mk-lbm)">'];
     lay.cedges.forEach(e => parts.push(`<path class="gr-e gr-mc" data-gr-ekind="${esc(t('grMkCatEdge'))}" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(e.t)}" d="M${f1(e.p0[0])},${f1(e.p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(e.p3[0])},${f1(e.p3[1])}"/>`));
-    lay.edges.forEach(e => parts.push(`<path class="gr-e gr-me" data-gr-ekind="발표" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(g.N[e.t].id)}" data-gr-e="${e.e}" d="M${f1(e.p0[0])},${f1(e.p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(e.p3[0])},${f1(e.p3[1])}" data-tip-title="${esc(g.ekindLabels[EK['발표']])}"/>`));
+    lay.edges.forEach(e => parts.push(`<path class="gr-e gr-me" pathLength="1" data-gr-ekind="발표" data-gr-s="${esc(g.N[e.s].id)}" data-gr-t="${esc(g.N[e.t].id)}" data-gr-e="${e.e}" d="M${f1(e.p0[0])},${f1(e.p0[1])} C${f1(e.c1[0])},${f1(e.c1[1])} ${f1(e.c2[0])},${f1(e.c2[1])} ${f1(e.p3[0])},${f1(e.p3[1])}" data-tip-title="${esc(g.ekindLabels[EK['발표']])}"/>`));
     parts.push('</g><g class="gr-l-ghost" aria-hidden="true"></g><g class="gr-l-nodes">');
     lay.nodes.forEach(nd => {
       if (nd.kind === 'c') {
         const s2 = MK_RC * 0.7071;
-        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(App.label(nd.cat))}" data-gr-fk="mkc:${esc(nd.cat)}" data-gr-mkc="${esc(nd.cat)}" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g>`);
+        parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(App.label(nd.cat))}" data-gr-fk="mkc:${esc(nd.cat)}" data-gr-mkc="${esc(nd.cat)}" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><g class="gr-v-in" style="${pullTo(nd, mcx, mcy, 0.62)}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g></g>`);
         return;
       }
       const n = g.N[nd.ni];
       if (nd.kind === 'o') {
         const sub = [n.p['기관구분'] ? App.label(n.p['기관구분']) : '', n.p['업권'] ? App.label(n.p['업권']) : '', nd.cmp && n.o !== 'EPOST' ? t('grCmpPeer') : '', t('grNewsCntTpl', { n: fmt(nd.cnt) })].filter(Boolean).join(' / ');
-        parts.push(`<g class="gr-v gr-mk-o${n.o === 'EPOST' ? ' is-ours' : ''}${nd.cmp ? ' is-cmp' : ''}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(orgLabel(n.o))}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="회사" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-gr-cmp="${nd.cmp ? 1 : 0}" data-aim="circle" data-tip-title="${esc(orgLabel(n.o))}" data-tip-sub="${esc(sub)}"><circle class="gr-v-c" r="${nd.r}"/></g>`);
+        parts.push(`<g class="gr-v gr-mk-o${n.o === 'EPOST' ? ' is-ours' : ''}${nd.cmp ? ' is-cmp' : ''}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(orgLabel(n.o))}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="회사" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-gr-cmp="${nd.cmp ? 1 : 0}" data-aim="circle" data-tip-title="${esc(orgLabel(n.o))}" data-tip-sub="${esc(sub)}"><g class="gr-v-in" style="${pullTo(nd, mcx, mcy, 0.24)}"><circle class="gr-v-c" r="${nd.r}"/></g></g>`);
       } else {
         const p = n.p;
         const below = p['선별상태'] === 'below';
         const title = String(p['핵심요약'] || n.l);
-        parts.push(`<g class="gr-v gr-mk-n${below ? ' is-below' : ''}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(title)}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="시장 동향" data-gr-r="${nd.r}" data-gr-org="${esc(g.N[nd.org].id)}" data-gr-cat="${esc(nd.cat)}" data-gr-state="${esc(p['선별상태'] || '')}" data-aim="circle" data-tip-title="${esc(title)}" data-tip-sub="${esc(mkNewsTip(g, nd.ni))}"><circle class="gr-v-c" r="${nd.r}"/></g>`);
+        const hub = (lay.catPos && lay.catPos.get(nd.cat)) || [mcx, mcy];
+        parts.push(`<g class="gr-v gr-mk-n${below ? ' is-below' : ''}" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(title)}" data-gr-fk="v:${esc(n.id)}" data-gr-id="${esc(n.id)}" data-gr-idx="${nd.ni}" data-gr-kind="시장 동향" data-gr-r="${nd.r}" data-gr-org="${esc(g.N[nd.org].id)}" data-gr-cat="${esc(nd.cat)}" data-gr-state="${esc(p['선별상태'] || '')}" data-aim="circle" data-tip-title="${esc(title)}" data-tip-sub="${esc(mkNewsTip(g, nd.ni))}"><g class="gr-v-in" style="${pullTo(nd, hub[0], hub[1], 0.72)}"><circle class="gr-v-c" r="${nd.r}"/></g></g>`);
       }
     });
     parts.push('</g><g class="gr-l-labels">');
@@ -8141,7 +8146,7 @@
     syncAltCam(svg);
     bindAltSvgEvents(svg);
     const motionMode = document.documentElement.dataset.motion || 'on';
-    if (animate && state.preset === 'variant' && motionMode !== 'off') {
+    if (animate && motionMode !== 'off') {
       svg.classList.add('is-bloom');
       clearTimeout(alt.bloomT);
       alt.bloomT = setTimeout(() => {
@@ -8331,7 +8336,7 @@
     state.selEdge = null;
     state.selCat = null;
     if (lastLeftEl) renderLeftZone(lastLeftEl);
-    rerenderGraph(preset === 'variant' || fromNet);
+    rerenderGraph(true);
     if (App.state.sel.graph != null) App.unselect({ push: false, restoreFocus: false, animate: false });
     if (target != null) App.select('n:' + g.N[target].id, { animate: true, focus: false });
     else App.unselect({ push: false, restoreFocus: false });
