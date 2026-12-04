@@ -35,6 +35,9 @@
 
 /* 고른 단계 구간을 감싸며 미끄러지는 2px 먹색 꺾쇠(양 끝 7px + 아랫변 2px) */
 .cv-ov-brk{position:absolute;left:0;bottom:0;height:8px;pointer-events:none;z-index:2;transform-origin:left bottom}
+.cv-ov-strip:is(.is-two-rows,.is-grid-multi) > .cv-ov-brk{top:0;bottom:auto}
+.cv-ov-strip.is-two-rows .cv-ov-segs{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+.cv-ov-row{display:inline-flex;align-items:flex-end;gap:14px;max-width:100%}
 .cv-ov-brk[hidden]{display:none!important}
 .cv-ov-brk .b-l,.cv-ov-brk .b-r{position:absolute;left:0;bottom:0;width:2px;height:7px;background:var(--axis)}
 .cv-ov-brk .b-b{position:absolute;left:0;bottom:0;width:100px;height:2px;background:var(--axis);transform-origin:left center}
@@ -152,11 +155,26 @@
 .cv-modal-root,.cv-modal-root .dm-sec,.cv-modal-root .panel,.gt-modal-root,.gt-modal-root .dm-sec,.gt-modal-root .panel{min-width:0;max-width:100%}
 .cv-modal-root .cv-ref{margin:0 0 14px;padding:8px 14px;font:400 14px/1.6 var(--f-body);color:var(--ink-0);background:var(--panel-lo);box-shadow:inset 3px 0 0 var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cvj-w{position:relative;overflow-x:auto;padding:2px 18px 16px}
-:is(.cv-modal-root,#print-root) .cvj{display:grid;grid-template-columns:minmax(156px,1.1fr) repeat(5,minmax(108px,1fr)) minmax(112px,1fr);gap:4px;min-width:860px}
+#data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x){margin:0 18px;padding:2px 0 16px}
+:is(.cv-modal-root,#print-root) .cvj{display:grid;grid-template-columns:minmax(156px,1.1fr) repeat(var(--cvj-n,5),minmax(108px,1fr)) minmax(112px,1fr);gap:4px;min-width:var(--cvj-minw,860px)}
+:is(.cv-modal-root,#print-root) .cvj-zero-det{grid-column:1 / -1;border-top:1px solid var(--line-2)}
+:is(.cv-modal-root,#print-root) .cvj-zero-det > summary{padding:7px 12px}
+:is(.cv-modal-root,#print-root) .cvj-zero-sum{position:sticky;left:0;display:inline-flex;align-items:center;gap:8px;font:600 13px/1.35 var(--f-ko);color:var(--ink-1)}
+:is(.cv-modal-root,#print-root) .cvj-zero-grid{display:grid;grid-template-columns:minmax(156px,1.1fr) repeat(var(--cvj-n,5),minmax(108px,1fr)) minmax(112px,1fr);gap:4px;padding-top:4px}
+#data-modal .cvj-zero-det:not([open]) > .cvj-zero-grid{display:none}
 :is(.cv-modal-root,#print-root) .cvj-h{padding:6px 10px 4px;font:600 13px/1.3 var(--f-ko);color:var(--ink-2);white-space:nowrap}
 :is(.cv-modal-root,#print-root) .cvj-h.cvj-t{color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cvj-g{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 12px;background:rgba(255,255,255,.18);box-shadow:inset 3px 0 0 var(--ink-0)}
 :is(.cv-modal-root,#print-root) .cvj-g.cvj-tt{box-shadow:inset 3px 0 0 var(--gold-line);background:transparent}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-g{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;overflow:hidden}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-l{text-align:left}
+#data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) :is(.cvj-c0,.cvj-g,.cvj-g.cvj-tt){position:sticky;left:0;z-index:3;background:var(--cv-sticky-bg)}
+#data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) .cvj-c0{box-shadow:1px 0 0 var(--line),0 4px 0 var(--cv-sticky-bg)}
+#data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) .cvj-g{box-shadow:inset 3px 0 0 var(--ink-0),1px 0 0 var(--line),0 4px 0 var(--cv-sticky-bg)}
+#data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) .cvj-g.cvj-tt{box-shadow:inset 3px 0 0 var(--gold-line),1px 0 0 var(--line)}
+#data-modal .cvj-w.has-more-l .cvj-c0{box-shadow:6px 0 12px -4px rgba(21,29,36,.28),0 4px 0 var(--cv-sticky-bg);border-right:1px solid var(--line-2)}
+#data-modal .cvj-w.has-more-l .cvj-g{box-shadow:inset 3px 0 0 var(--ink-0),6px 0 12px -4px rgba(21,29,36,.28),0 4px 0 var(--cv-sticky-bg);border-right:1px solid var(--line-2)}
+#data-modal .cvj-w.has-more-l .cvj-g.cvj-tt{box-shadow:inset 3px 0 0 var(--gold-line),6px 0 12px -4px rgba(21,29,36,.28);border-right:1px solid var(--line-2)}
 :is(.cv-modal-root,#print-root) .cvj-n{font:600 15px/1.3 var(--f-ko);color:var(--ink-0);word-break:keep-all}
 :is(.cv-modal-root,#print-root) .cvj-ls{display:flex;flex-direction:column;gap:3px;flex:none}
 :is(.cv-modal-root,#print-root) .cvj-l{display:block;height:15px;font:400 13px/15px var(--f-body);color:var(--ink-1);text-align:right;white-space:nowrap}
@@ -318,7 +336,9 @@
 }
 @media (max-width:719px) and (max-aspect-ratio:9999/10000){
   .cv-ov-strip{width:100%;padding-bottom:3px}
+  .cv-ov-strip.is-grid-multi{padding-bottom:6px}
   .cv-ov-segs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;width:100%}
+  .cv-ov-strip.is-grid-multi .cv-ov-segs{row-gap:8px}
   .cv-ov-seg{padding:5px 4px;align-items:center;text-align:center}
   .cv-ov-sh{flex-direction:column;gap:2px}
   .cv-ov-ticks{display:none}
@@ -466,7 +486,9 @@
 
 @media print{
   #print-root .cvj-w,#print-root .cv-tw,#print-root .cv-pd-t{overflow:visible;margin:0;padding:0}
-  #print-root .cvj{min-width:0;grid-template-columns:110px repeat(6,minmax(0,1fr))}
+  #print-root .cvj,#print-root .cvj-zero-grid{min-width:0;grid-template-columns:110px repeat(calc(var(--cvj-n,5) + 1),minmax(0,1fr))}
+  #print-root .cvj-zero-det{border:0;margin:0}
+  #print-root .cvj-zero-det > summary{display:none!important}
   #print-root .cvj-c{min-height:0;padding:4px 6px;background:#fff!important;box-shadow:inset 0 0 0 1px #ccc}
   #print-root .cvj-ch,#print-root .cv-ch,#print-root .lrow-chev,#print-root .cv-tools{display:none!important}
   #print-root .cv-t{min-width:0;font-size:10.5px}

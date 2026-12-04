@@ -50,39 +50,51 @@ function won(m) {
 const nonMonKind = b => (b && CV && CV['지급기준'] && CV['지급기준'][String(b.i)]) || null;
 const nonMonWhy = kind => (kind && CV && CV['지급기준글'] && CV['지급기준글'][kind]) || '';
 const nonMonCopy = key => (CV && CV['금액없음글'] && CV['금액없음글'][key]) || '';
+const noAmtKindOf = sid => (sid && CV && CV['금액비교제외'] && CV['금액비교제외'][sid]) || null;
+const effNonMonKind = (b, sid) => nonMonKind(b) || noAmtKindOf(sid);
+const GRADE_MAX = '종별 차등(최고 종 기준)';
+const GRADE_UNK = '최고 종 금액을 알 수 없음';
 const rateOf = b => (b.base ? b.pay * 100 / b.base : b.pay);
-const payText = b => {
+const payText = (b, cell, sid) => {
   if (!b) return '없음';
+  const rowNoAmt = noAmtKindOf(sid);
+  if (rowNoAmt) return rowNoAmt;
+  if (cell && cell.g === GRADE_UNK) return cell.g;
   const nm = nonMonKind(b);
   if (nm) return nm;
   return b.pay == null ? '자료 없음' : b.ratio ? `가입금액의 ${N(rateOf(b))}%` : won(b.pay);
 };
-const baseText = b => {
+const baseText = (b, sid) => {
   if (!b) return '없음';
-  if (nonMonKind(b)) return nonMonCopy('기준') || '금액 하나로 적을 수 없는 급부';
+  if (effNonMonKind(b, sid)) return nonMonCopy('기준') || '금액 하나로 적을 수 없는 급부';
   return b.ratio ? '가입금액 대비 비율로 적힌 급부' : b.base != null ? `기준 가입금액 ${won(b.base)}일 때` : '기준 가입금액 자료 없음';
 };
 const waitText = w => `${N(w || 0)}일`;
 const monthsText = m => (m % 12 === 0 ? `${m / 12}년` : `${m}개월`);
-const redText = (red, b) => {
-  if (b && nonMonKind(b)) return nonMonCopy('감액') || '원문 확인';
+const redText = (red, b, sid) => {
+  if (b && effNonMonKind(b, sid)) return nonMonCopy('감액') || '원문 확인';
   return red && red.length ? red.map(([m, r]) => t('cvRedWithinTpl', { period: monthsText(m), rate: N(Math.round(r * 1000) / 10) })).join(', ') : '감액 없음';
 };
-const redShort = (red, b) => {
-  if (b && nonMonKind(b)) return nonMonCopy('감액') || '원문 확인';
+const redShort = (red, b, sid) => {
+  if (b && effNonMonKind(b, sid)) return nonMonCopy('감액') || '원문 확인';
   return red && red.length ? red.map(([m, r]) => `${monthsText(m)} ${N(Math.round(r * 1000) / 10)}%`).join(', ') : '없음';
 };
 const tagsStr = b => {
   if (!b || !b.tags) return '';
   return Array.isArray(b.tags) ? b.tags.join(', ') : String(b.tags);
 };
-const formText = (b, hasAnyNonMon) => {
+const formText = (b, hasAnyNonMon, sid) => {
   if (!b) return null;
-  const nm = nonMonKind(b);
+  const nm = effNonMonKind(b, sid);
   if (nm) return nm;
   const ts = tagsStr(b);
   if (hasAnyNonMon) return ts ? `정액 지급(${ts})` : '정액 지급';
   return ts || '문구 없음';
+};
+const formHTML = (b, cell, hasAnyNonMon, sid) => {
+  const ft = formText(b, hasAnyNonMon, sid);
+  if (ft == null) return '';
+  return esc(ft) + (cell && cell.g === GRADE_MAX ? ' ' + ui.tag(cell.g) : '');
 };
 const has = c => !!(c && c.i && c.i.length);
 const repOf = c => (has(c) ? ben(c.r != null ? c.r : c.i[0]) : null);
@@ -439,29 +451,37 @@ function measureZoomLayout(hostEl, stRows, domOrder) {
 
 function positionOvBracket(stageEl, animate, preMetric) {
   if (!stageEl) return;
+  const strip = stageEl.querySelector('#cv-ov-strip');
   const wrap = stageEl.querySelector('#cv-ov-segs');
   const brk = stageEl.querySelector('#cv-ov-brk');
   const activeSeg = wrap && wrap.querySelector('.cv-ov-seg.is-on');
   if (!wrap || !brk || (!activeSeg && !preMetric)) return;
+  const multiRow = !!(strip && (strip.classList.contains('is-two-rows') || strip.classList.contains('is-grid-multi')));
+  const yOff = strip && strip.classList.contains('is-grid-multi') ? 5 : 3;
   const x = preMetric ? preMetric.x : activeSeg.offsetLeft;
+  const y = multiRow ? (preMetric && preMetric.y != null ? preMetric.y : (activeSeg.offsetTop + activeSeg.offsetHeight - yOff)) : 0;
   const w = preMetric ? preMetric.w : Math.max(16, activeSeg.offsetWidth);
   const bl = brk.querySelector('.b-b');
   const br = brk.querySelector('.b-r');
   const prevX = brk._lastX;
+  const prevY = brk._lastY || 0;
   const prevW = brk._lastW;
   brk.hidden = false;
-  brk.style.transform = `translate3d(${x}px,0,0)`;
+  brk.style.transform = multiRow ? `translate3d(${x}px,${y}px,0)` : `translate3d(${x}px,0,0)`;
   if (bl) bl.style.transform = `scaleX(${(w / 100).toFixed(4)})`;
   if (br) br.style.transform = `translate3d(${Math.max(0, w - 2)}px,0,0)`;
-  if (animate && App.motionOn() && prevX != null && prevW != null && (Math.abs(prevX - x) > 1 || Math.abs(prevW - w) > 1)) {
+  if (animate && App.motionOn() && prevX != null && prevW != null && (Math.abs(prevX - x) > 1 || Math.abs(prevY - y) > 1 || Math.abs(prevW - w) > 1)) {
     const dur = Math.max(100, Math.round(320 * App.motionScale()));
     const ease = 'cubic-bezier(0.65, 0, 0.35, 1)';
     if (brk._anim) brk._anim.cancel();
-    brk._anim = brk.animate([{ transform: `translate3d(${prevX}px,0,0)` }, { transform: `translate3d(${x}px,0,0)` }], { duration: dur, easing: ease });
+    const fromT = multiRow ? `translate3d(${prevX}px,${prevY}px,0)` : `translate3d(${prevX}px,0,0)`;
+    const toT = multiRow ? `translate3d(${x}px,${y}px,0)` : `translate3d(${x}px,0,0)`;
+    brk._anim = brk.animate([{ transform: fromT }, { transform: toT }], { duration: dur, easing: ease });
     if (bl && bl.animate) bl.animate([{ transform: `scaleX(${(prevW / 100).toFixed(4)})` }, { transform: `scaleX(${(w / 100).toFixed(4)})` }], { duration: dur, easing: ease });
     if (br && br.animate) br.animate([{ transform: `translate3d(${Math.max(0, prevW - 2)}px,0,0)` }, { transform: `translate3d(${Math.max(0, w - 2)}px,0,0)` }], { duration: dur, easing: ease });
   }
   brk._lastX = x;
+  brk._lastY = y;
   brk._lastW = w;
 }
 
@@ -787,8 +807,14 @@ function switchCoverStep(nextStep, opts = {}) {
   const zoomBox = stageEl.querySelector('#cv-zoom-box');
   if (!zoomBox) return;
 
+  const stripEl = stageEl.querySelector('#cv-ov-strip');
   const nextSegEl = stageEl.querySelector(`.cv-ov-seg[data-cv-step="${CSS.escape(nextStep)}"]`);
-  const preSegMetric = nextSegEl ? { x: nextSegEl.offsetLeft, w: Math.max(16, nextSegEl.offsetWidth) } : null;
+  const yOff = stripEl && stripEl.classList.contains('is-grid-multi') ? 5 : 3;
+  const preSegMetric = nextSegEl ? {
+    x: nextSegEl.offsetLeft,
+    y: nextSegEl.offsetTop + nextSegEl.offsetHeight - yOff,
+    w: Math.max(16, nextSegEl.offsetWidth),
+  } : null;
   const oldPlot = zoomBox.querySelector('#cv-plot-area');
   const prePlotRect = oldPlot ? oldPlot.getBoundingClientRect() : null;
   const canSink = opts.animate !== false && App.motionOn() && prevStep && prevStep !== nextStep;
@@ -929,7 +955,7 @@ function renderStage(center, c) {
       return `<span class="cv-tick${pass ? '' : ' is-filtered-out'}" data-cv-tick="${esc(r.sid)}" data-cv-step-of="${esc(stNm)}" data-stack-n="${rm.stackN}" data-layers="${layerVec}" style="width:${tickW}px;--th:${tk.h}px">${tk.html}<i class="cv-tk-sel"></i></span>`;
     }).join('');
 
-    return `<button type="button" class="cv-ov-seg${on ? ' is-on' : ''}" style="--seg-n:${Math.max(4, totCnt)}" data-cv-step="${esc(stNm)}" aria-pressed="${on}" aria-label="${esc(`${stNm} 단계 보기 (${oursCnt}/${totCnt})`)}">
+    return `<button type="button" class="cv-ov-seg${on ? ' is-on' : ''}" style="--seg-n:${Math.max(4, totCnt)}" data-cv-step="${esc(stNm)}" aria-pressed="${on}" aria-label="${esc(t('cvOvSegAriaTpl', { type: stNm, ours: oursCnt, total: totCnt }))}">
       <span class="cv-ov-sh">
         <span class="cv-ov-ring">${ui.miniRingSVG(oursCnt, Math.max(1, totCnt), '')}</span>
         <span class="cv-ov-nm">${esc(stNm)}</span>
@@ -980,8 +1006,179 @@ function renderStage(center, c) {
   </div>`;
 
   const stageEl = center.querySelector('#cv-pillar-stage');
+  fitOvStripLayout(stageEl, STEPS, m, B, c, totPeerOrgs, tickW);
   syncCoverSelectionAndFilter(stageEl);
   requestAnimationFrame(() => { positionOvBracket(stageEl, false); scrollSelectedBarIntoCenter(); });
+}
+
+function measureOvStripDefects(wrap, strip, topEl) {
+  const segs = Array.from(wrap.querySelectorAll('.cv-ov-seg'));
+  const box = e => e.getBoundingClientRect();
+  const ov = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  let spill = 0, cut = 0, tickOut = 0, textOv = 0;
+  segs.forEach((g, i) => {
+    const gb = box(g);
+    g.querySelectorAll('.cv-ov-nm,.cv-ov-cnt').forEach(e => {
+      const r = box(e);
+      if (r.right > gb.right + 0.5 || r.left < gb.left - 0.5) spill++;
+      let vis = [r.left, r.right];
+      for (let p = e.parentElement; p; p = p.parentElement) {
+        if (getComputedStyle(p).overflowX !== 'visible') {
+          const q = box(p);
+          vis = [Math.max(vis[0], q.left), Math.min(vis[1], q.right)];
+        }
+      }
+      cut += Math.max(0, Math.round(r.right - vis[1])) + Math.max(0, Math.round(vis[0] - r.left));
+    });
+    g.querySelectorAll('.cv-tick').forEach(tk => {
+      const r = box(tk);
+      if (r.width > 0 && (r.right > gb.right + 0.5 || r.left < gb.left - 0.5)) tickOut++;
+    });
+    segs.slice(i + 1).forEach(h => g.querySelectorAll('.cv-ov-nm,.cv-ov-cnt,.cv-ov-ring').forEach(a => h.querySelectorAll('.cv-ov-nm,.cv-ov-cnt,.cv-ov-ring').forEach(b => {
+      if (ov(box(a), box(b))) textOv++;
+    })));
+  });
+  const outTop = (strip && topEl && box(strip).right > box(topEl).right + 0.5) ? 1 : 0;
+  return spill + cut + tickOut + textOv + outTop;
+}
+
+function fitOvStripLayout(stageEl, steps, m, B, c, totPeerOrgs, initTickW) {
+  if (!stageEl) return;
+  const topEl = stageEl.querySelector('.cv-ov-top');
+  const strip = stageEl.querySelector('#cv-ov-strip');
+  const wrap = stageEl.querySelector('#cv-ov-segs');
+  if (!topEl || !strip || !wrap) return;
+  const segs = Array.from(wrap.querySelectorAll('.cv-ov-seg'));
+  if (!segs.length) return;
+  const isPortraitGrid = typeof matchMedia === 'function' && matchMedia('(max-width:719px) and (max-aspect-ratio:9999/10000)').matches;
+  if (isPortraitGrid) {
+    if (segs.length > 5) strip.classList.add('is-grid-multi');
+    return;
+  }
+  if (measureOvStripDefects(wrap, strip, topEl) === 0) return;
+
+  const availW = Math.floor(topEl.clientWidth);
+  if (availW <= 0) return;
+  const defGap = innerWidth >= 1600 ? 3 : innerWidth >= 1000 ? 2 : 1;
+  const baseSegGap = innerWidth >= 1000 ? 14 : 5;
+  const tickMaxH = innerWidth < 700 ? 22 : 28;
+
+  const prevWrapMaxW = wrap.style.maxWidth;
+  wrap.style.maxWidth = 'none';
+  const padX = [];
+  const headW = [];
+  const stRowsByIdx = steps.map(stNm => m.rows.filter(r => r.type === stNm));
+  segs.forEach((seg, idx) => {
+    seg.style.flex = '0 0 auto';
+    seg.style.width = 'auto';
+    seg.style.minWidth = '0';
+    const cs = getComputedStyle(seg);
+    const px = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    padX[idx] = px;
+    const sh = seg.querySelector('.cv-ov-sh');
+    headW[idx] = Math.ceil((sh ? Math.max(sh.scrollWidth, sh.getBoundingClientRect().width) : 28) + px + 1);
+  });
+  wrap.style.maxWidth = prevWrapMaxW;
+
+  const cands = [[initTickW, defGap]];
+  if (initTickW > 3) cands.push([3, 1]);
+  if (initTickW > 2) cands.push([2, 1]);
+
+  const calcRow = (idxs, tw, tg, padOverride) => idxs.map(idx => {
+    const px = padOverride != null ? padOverride * 2 : padX[idx];
+    const hw = headW[idx] - padX[idx] + px;
+    const cnt = stRowsByIdx[idx].length;
+    const twSum = cnt > 0 ? (cnt * tw + Math.max(0, cnt - 1) * tg + px + 1) : 0;
+    return Math.ceil(Math.max(hw, twSum));
+  });
+
+  const pickPlan = (idxs, allowTightGap) => {
+    for (let ci = 0; ci < cands.length; ci++) {
+      const [tw, tg] = cands[ci];
+      const reqW = calcRow(idxs, tw, tg, null);
+      const sumW = reqW.reduce((a, b) => a + b, 0);
+      if (sumW + baseSegGap * Math.max(0, idxs.length - 1) <= availW) {
+        return { tw, tg, segGap: baseSegGap, padEach: null, reqW, fits: true };
+      }
+      if (allowTightGap && ci === cands.length - 1) {
+        if (sumW + 6 * Math.max(0, idxs.length - 1) <= availW) {
+          const g = Math.min(baseSegGap, Math.max(6, Math.floor((availW - sumW) / Math.max(1, idxs.length - 1))));
+          return { tw, tg, segGap: g, padEach: null, reqW, fits: true };
+        }
+        const reqTight = calcRow(idxs, tw, tg, 2);
+        const sumTight = reqTight.reduce((a, b) => a + b, 0);
+        if (sumTight + 4 * Math.max(0, idxs.length - 1) <= availW) {
+          const g = Math.min(baseSegGap, Math.max(4, Math.floor((availW - sumTight) / Math.max(1, idxs.length - 1))));
+          return { tw, tg, segGap: g, padEach: 2, reqW: reqTight, fits: true };
+        }
+      }
+    }
+    const [tw, tg] = cands[cands.length - 1];
+    const padEach = allowTightGap ? 2 : null;
+    const reqW = calcRow(idxs, tw, tg, padEach);
+    const sumW = reqW.reduce((a, b) => a + b, 0);
+    const g = allowTightGap ? Math.max(4, Math.min(baseSegGap, Math.floor((availW - sumW) / Math.max(1, idxs.length - 1)))) : baseSegGap;
+    return { tw, tg, segGap: g, padEach, reqW, fits: false };
+  };
+
+  const applyRow = (idxs, plan) => {
+    idxs.forEach((segIdx, pos) => {
+      const seg = segs[segIdx];
+      const w = plan.reqW[pos];
+      if (plan.padEach != null) {
+        seg.style.paddingLeft = `${plan.padEach}px`;
+        seg.style.paddingRight = `${plan.padEach}px`;
+      }
+      seg.style.flex = `0 0 ${w}px`;
+      seg.style.width = `${w}px`;
+      seg.style.minWidth = `${w}px`;
+      const ticksBox = seg.querySelector('.cv-ov-ticks');
+      if (ticksBox) {
+        ticksBox.style.gap = `${plan.tg}px`;
+        if (plan.tw !== initTickW) {
+          const stRows = stRowsByIdx[segIdx];
+          const tickEls = ticksBox.querySelectorAll('.cv-tick');
+          stRows.forEach((r, ti) => {
+            const tkEl = tickEls[ti];
+            if (!tkEl) return;
+            const rm = rowStackMetrics(r, m, B, c, totPeerOrgs);
+            const tk = stackedShapeHTML(rm, plan.tw, tickMaxH, 4);
+            tkEl.style.width = `${plan.tw}px`;
+            tkEl.style.setProperty('--th', `${tk.h}px`);
+            tkEl.innerHTML = `${tk.html}<i class="cv-tk-sel"></i>`;
+          });
+        }
+      }
+    });
+  };
+
+  const allIdxs = segs.map((_, i) => i);
+  const oneRow = pickPlan(allIdxs, false);
+  if (oneRow.fits || segs.length <= 2) {
+    wrap.style.gap = `${oneRow.segGap}px`;
+    applyRow(allIdxs, oneRow);
+    return;
+  }
+
+  const splitAt = Math.ceil(segs.length / 2);
+  const row1Idxs = allIdxs.slice(0, splitAt);
+  const row2Idxs = allIdxs.slice(splitAt);
+  const plan1 = pickPlan(row1Idxs, true);
+  const plan2 = pickPlan(row2Idxs, true);
+  applyRow(row1Idxs, plan1);
+  applyRow(row2Idxs, plan2);
+  strip.classList.add('is-two-rows');
+  const r1 = document.createElement('div');
+  r1.className = 'cv-ov-row';
+  r1.style.gap = `${plan1.segGap}px`;
+  row1Idxs.forEach(i => r1.appendChild(segs[i]));
+  const r2 = document.createElement('div');
+  r2.className = 'cv-ov-row';
+  r2.style.gap = `${plan2.segGap}px`;
+  row2Idxs.forEach(i => r2.appendChild(segs[i]));
+  wrap.innerHTML = '';
+  wrap.appendChild(r1);
+  wrap.appendChild(r2);
 }
 
 function applyCoverFiltersInPlace(stageEl) {
@@ -1179,23 +1376,25 @@ function drawRel(el, baseId, sid) {
 function condTable(m, row, c) {
   const allPIdxs = peerIdxOf(m, c);
   const B = CV && CV.b[c.baseId];
+  const sid = row.sid;
   const allColIdxs = [0].concat(allPIdxs.map(i => i + 1));
-  const hasAnyNonMon = allColIdxs.some(k => {
+  const hasAnyNonMon = !!noAmtKindOf(sid) || allColIdxs.some(k => {
     const rp = repOf(row.cells[k]);
     return !!(rp && nonMonKind(rp));
   });
   const items = [
-    ['지급', b => payText(b)],
-    ['기준 가입금액', b => baseText(b)],
+    ['지급', (b, cell) => payText(b, cell, sid)],
+    ['기준 가입금액', b => baseText(b, sid)],
     ['면책', b => waitText(b.wait)],
-    ['감액', b => redText(b.red, b)],
-    ['지급 형태', b => formText(b, hasAnyNonMon)],
+    ['감액', b => redText(b.red, b, sid)],
+    ['지급 형태', b => formText(b, hasAnyNonMon, sid)],
   ];
 
   // 상대가 넷 이상이면 우체국 + 판정기관코드 기준 판정 묶음으로 접고 누르면 회사별 줄을 펼친다
   if (allPIdxs.length >= 4) {
-    const oursHas = has(row.cells[0]);
-    const oursRep = repOf(row.cells[0]);
+    const oursCell = row.cells[0];
+    const oursHas = has(oursCell);
+    const oursRep = repOf(oursCell);
     const perCodes = (B && B['판정기관코드'] && B['판정기관코드'][row.sid]) || {};
     const pSet = new Set(c.activePeerOrgs || []);
     const scopedCodes = list => {
@@ -1225,7 +1424,10 @@ function condTable(m, row, c) {
     const summaryChips = onlyChip + buckets.map(bk => `<span class="cv-vg-chip">${ui.verdict(bk.vd, t('cvVerdictCntTpl', { nm: bk.label, n: fmt(bk.codes.length) }))}</span>`).join(' ')
       + (absentPeerOrgs.length ? ` <span class="tag">${esc(t('cvVerdictCntTpl', { nm: absentLabel, n: fmt(absentPeerOrgs.length) }))}</span>` : '');
 
-    const oursCells = items.map(([lab, f]) => `<div class="cv-ours-kv"><span>${esc(lab)}</span><b>${oursRep ? esc(f(oursRep)) : '없음'}</b></div>`).join('');
+    const oursCells = items.map(([lab, f]) => {
+      const vHTML = oursRep ? (lab === '지급 형태' ? formHTML(oursRep, oursCell, hasAnyNonMon, sid) : esc(f(oursRep, oursCell))) : '없음';
+      return `<div class="cv-ours-kv"><span>${esc(lab)}</span><b>${vHTML}</b></div>`;
+    }).join('');
 
     const mobDet = innerWidth <= 640;
     const groupsAccordion = buckets.map((bk, bIdx) => {
@@ -1242,8 +1444,8 @@ function condTable(m, row, c) {
             const emptyPay = c2 && c2.w ? `<span class="cv-na">${esc(t('cvCellWaitTpl', { w: c2.w }))}</span>` : c2 && c2.c ? `<span class="cv-na">${esc(t('cvCellCoverTpl', { kind: txt.josa(c2.c[0], '으로') }))}</span>` : '<span class="cv-na">없음</span>';
             if (mobDet) {
               const kvHTML = rp
-                ? [['지급', payText(rp)], ['면책', waitText(rp.wait)], ['감액', redText(rp.red, rp)], ['지급 형태', formText(rp, hasAnyNonMon)]]
-                  .map(([lb, val]) => `<span class="cv-ours-kv"><span>${esc(lb)}</span><b>${esc(val)}</b></span>`).join('')
+                ? [['지급', esc(payText(rp, c2, sid))], ['면책', esc(waitText(rp.wait))], ['감액', esc(redText(rp.red, rp, sid))], ['지급 형태', formHTML(rp, c2, hasAnyNonMon, sid)]]
+                  .map(([lb, valH]) => `<span class="cv-ours-kv"><span>${esc(lb)}</span><b>${valH}</b></span>`).join('')
                 : emptyPay;
               pRows.push(`<tr>
                 <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span></th>
@@ -1252,10 +1454,10 @@ function condTable(m, row, c) {
             } else {
               pRows.push(`<tr>
                 <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span></th>
-                <td>${rp ? esc(payText(rp)) : emptyPay}</td>
+                <td>${rp ? esc(payText(rp, c2, sid)) : emptyPay}</td>
                 <td>${rp ? esc(waitText(rp.wait)) : '-'}</td>
-                <td>${rp ? esc(redText(rp.red, rp)) : '-'}</td>
-                <td>${rp ? esc(formText(rp, hasAnyNonMon)) : '-'}</td>
+                <td>${rp ? esc(redText(rp.red, rp, sid)) : '-'}</td>
+                <td>${rp ? formHTML(rp, c2, hasAnyNonMon, sid) : '-'}</td>
                 <td>${chip(v)}</td>
               </tr>`);
             }
@@ -1290,6 +1492,7 @@ function condTable(m, row, c) {
   }
 
   const cols = allColIdxs.map(k => m.cols[k]);
+  const cells = allColIdxs.map(k => row.cells[k]);
   const reps = allColIdxs.map(k => repOf(row.cells[k]));
   const nonMonRedLbl = nonMonCopy('감액') || '원문 확인';
   const nonMonBaseLbl = nonMonCopy('기준') || '금액 하나로 적을 수 없는 급부';
@@ -1299,8 +1502,9 @@ function condTable(m, row, c) {
   const summaries = items.map(([lab, f]) => {
     const vals = {};
     allColIdxs.forEach(k => {
-      const rp = repOf(row.cells[k]);
-      vals[orgOf(m.cols[k])] = rp ? f(rp) : null;
+      const cCell = row.cells[k];
+      const rp = repOf(cCell);
+      vals[orgOf(m.cols[k])] = rp ? f(rp, cCell) : null;
     });
     const eqFn = hasAnyNonMon && (lab === '감액' || lab === '기준 가입금액')
       ? (a, b) => a === b && a !== nonMonRedLbl && a !== nonMonBaseLbl
@@ -1312,8 +1516,9 @@ function condTable(m, row, c) {
   if (innerWidth <= 640) {
     const mobRows = cols.map((v, k) => {
       const rp = reps[k];
+      const cCell = cells[k];
       const detail = rp
-        ? items.map(([lab, f]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${esc(f(rp))}</b></span>`).join('')
+        ? items.map(([lab, f]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${lab === '지급 형태' ? formHTML(rp, cCell, hasAnyNonMon, sid) : esc(f(rp, cCell))}</b></span>`).join('')
         : '<span class="cv-na">없음</span>';
       return `<tr><th scope="row" title="${esc(fullN(v))}">${esc(orgN(v))}</th><td><div class="cv-ours-grid">${detail}</div></td></tr>`;
     }).join('');
@@ -1326,7 +1531,7 @@ function condTable(m, row, c) {
   }
 
   const head = `<tr><th scope="col">항목</th>${cols.map(v => `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`).join('')}<th scope="col">요약</th></tr>`;
-  const body = items.map(([lab, f], idx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, k) => `<td>${reps[k] ? esc(f(reps[k])) : '<span class="cv-na">없음</span>'}</td>`).join('')}<td class="sm">${esc(summaries[idx][1])}</td></tr>`).join('');
+  const body = items.map(([lab, f], idx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, k) => `<td>${reps[k] ? (lab === '지급 형태' ? formHTML(reps[k], cells[k], hasAnyNonMon, sid) : esc(f(reps[k], cells[k]))) : '<span class="cv-na">없음</span>'}</td>`).join('')}<td class="sm">${esc(summaries[idx][1])}</td></tr>`).join('');
 
   return `<div class="cv-ct-w"><table class="cv-ct">${head}${body}</table></div><p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
 }
@@ -1617,7 +1822,10 @@ function rowEvidence(c, sid, mode) {
     : '';
   const graphJump = `<div style="margin-top:8px">${ui.btn(App.t('mkEvGraphBtn'), { sm: true, ghost: true, chev: true, attrs: `data-go="graph" data-focus="std:${esc(sid)}"` })}</div>`;
   const amtSecHTML = benefitAmountSecHTML(m, sid, c);
-  const body = `${mobNavHTML}<div class="ev-sec"><h3>회사별 조건(면책, 감액, 지급)</h3>${condTable(m, row, c)}${graphJump}</div>
+  const noAmtNote = noAmtKindOf(sid) && CV && CV['금액비교제외글']
+    ? `<p class="note cv-noamt-note">${esc(CV['금액비교제외글'])}</p>`
+    : '';
+  const body = `${mobNavHTML}<div class="ev-sec"><h3>회사별 조건(면책, 감액, 지급)</h3>${noAmtNote}${condTable(m, row, c)}${graphJump}</div>
     ${amtSecHTML}
     <div class="ev-sec"><h3>비교 결과와 인사이트</h3>${judge || `<p class="note">${esc(App.t('peerEmptyHint'))}</p>`}${pts ? `<ul class="cv-pts" style="margin-top:8px">${pts}</ul>` : ''}</div>
     <details class="zr-det"><summary><span>관계도와 근거 문서 쪽 번호 보기</span>${ui.IC.chevD}</summary><div class="zr-det-b">
@@ -1691,35 +1899,51 @@ function journeyTone(idx) {
 }
 function journeyHTML(c) {
   const { j, cols } = journeyData(c);
+  const stepsJ = j['열'] || STEPS;
+  const nSteps = stepsJ.length;
+  const minW = nSteps <= 5 ? 860 : (156 + 108 * nSteps + 112 + 4 * (nSteps + 1));
   const rowsG = j['행'];
   const compactPeers = cols.length > 4;
   const dispVals = rawVals => compactPeers ? [rawVals[0], Math.max(0, ...rawVals.slice(1))] : rawVals;
   const dispLabels = compactPeers
     ? [{ nm: orgN(cols[0]['종형ID']), title: cols[0]['이름'] }, { nm: t('cvPeerMaxTpl', { n: cols.length - 1 }), title: cols.slice(1).map(x => orgN(x['종형ID'])).join(', ') }]
     : cols.map(x => ({ nm: orgN(x['종형ID']), title: x['이름'] }));
-  const max = Math.max(1, ...cols.flatMap(x => rowsG.flatMap(g => STEPS.map(s => (x['칸'][g] || {})[s] || 0))));
-  const maxT = Math.max(1, ...cols.flatMap(x => STEPS.map(s => x['합계'][s] || 0)));
-  const rowSum = (x, g) => STEPS.reduce((a, s) => a + ((x['칸'][g] || {})[s] || 0), 0);
+  const max = Math.max(1, ...cols.flatMap(x => rowsG.flatMap(g => stepsJ.map(s => (x['칸'][g] || {})[s] || 0))));
+  const maxT = Math.max(1, ...cols.flatMap(x => stepsJ.map(s => x['합계'][s] || 0)));
+  const rowSum = (x, g) => stepsJ.reduce((a, s) => a + ((x['칸'][g] || {})[s] || 0), 0);
   const maxR = Math.max(1, ...cols.flatMap(x => rowsG.map(g => rowSum(x, g))));
   const bars = (vals, mx) => dispVals(vals).map((n, i) => `<span class="cvj-b"><span class="hbar"><i class="${journeyTone(i).bar}" style="width:100%;transform:scaleX(${(n / mx).toFixed(4)})"></i></span><b class="num">${n}</b></span>`).join('');
   const lab = dispLabels.map(d => `<span class="cvj-l" title="${esc(d.title)}">${esc(d.nm)}</span>`).join('');
-  let h = `<div class="cvj-h cvj-c0"></div>${STEPS.map(s => `<div class="cvj-h">${esc(s)}</div>`).join('')}<div class="cvj-h cvj-t">대분류 합계</div>`;
-  rowsG.forEach(g => {
-    h += `<div class="cvj-g"><span class="cvj-n">${esc(g)}</span><span class="cvj-ls">${lab}</span></div>`;
-    STEPS.forEach(s => {
+  const renderDomainRow = g => {
+    let r = `<div class="cvj-g"><span class="cvj-n">${esc(g)}</span><span class="cvj-ls">${lab}</span></div>`;
+    stepsJ.forEach(s => {
       const vals = cols.map(x => (x['칸'][g] || {})[s] || 0);
       const z0 = vals[0] === 0 && vals.slice(1).some(v => v > 0);
       const all0 = vals.every(v => v === 0);
-      h += `<button type="button" class="sq cvj-c${z0 ? ' z0' : ''}${all0 ? ' a0' : ''}" data-pick="j:${esc(g)}:${esc(s)}" aria-label="${esc(`${g} ${s}: ${dispLabels.map((d, i) => `${d.nm} ${dispVals(vals)[i]}`).join(', ')}. 담보 목록 보기`)}">
+      r += `<button type="button" class="sq cvj-c${z0 ? ' z0' : ''}${all0 ? ' a0' : ''}" data-pick="j:${esc(g)}:${esc(s)}" aria-label="${esc(`${g} ${s}: ${dispLabels.map((d, i) => `${d.nm} ${dispVals(vals)[i]}`).join(', ')}. 담보 목록 보기`)}">
         ${bars(vals, max)}<span class="cvj-ch" aria-hidden="true">${ui.IC.chevR}</span></button>`;
     });
-    h += `<div class="cvj-c cvj-t">${bars(cols.map(x => rowSum(x, g)), maxR)}</div>`;
-  });
-  h += `<div class="cvj-g cvj-tt"><span class="cvj-n">단계 합계</span><span class="cvj-ls">${lab}</span></div>`;
-  STEPS.forEach(s => { h += `<div class="cvj-c cvj-t">${bars(cols.map(x => x['합계'][s] || 0), maxT)}</div>`; });
+    r += `<div class="cvj-c cvj-t">${bars(cols.map(x => rowSum(x, g)), maxR)}</div>`;
+    return r;
+  };
+  const isZeroDomain = g => cols.every(x => stepsJ.every(s => ((x['칸'][g] || {})[s] || 0) === 0));
+  const activeRows = rowsG.filter(g => !isZeroDomain(g));
+  const zeroRows = rowsG.filter(g => isZeroDomain(g));
+  const selCover = App.state.sel.cover || '';
+  const zeroOpen = zeroRows.some(g => selCover.startsWith(`j:${g}:`));
+  let h = `<div class="cvj-h cvj-c0"></div>${stepsJ.map(s => `<div class="cvj-h">${esc(s)}</div>`).join('')}<div class="cvj-h cvj-t">대분류 합계</div>`;
+  activeRows.forEach(g => { h += renderDomainRow(g); });
+  if (zeroRows.length) {
+    h += `<details class="zr-det cvj-zero-det"${zeroOpen ? ' open' : ''}>
+      <summary><span class="cvj-zero-sum"><span>${esc(t('cvJourneyZeroRowsTpl', { n: fmt(zeroRows.length) }))}</span>${ui.IC.chevD}</span></summary>
+      <div class="cvj-zero-grid">${zeroRows.map(renderDomainRow).join('')}</div>
+    </details>`;
+  }
+  h += `<div class="cvj-g cvj-tt"><span class="cvj-n">${esc(t('cvJourneyTypeSum'))}</span><span class="cvj-ls">${lab}</span></div>`;
+  stepsJ.forEach(s => { h += `<div class="cvj-c cvj-t">${bars(cols.map(x => x['합계'][s] || 0), maxT)}</div>`; });
   h += `<div class="cvj-c cvj-t cvj-all">${dispLabels.map((d, i) => `<span class="cvj-b"><span class="cvj-l2">${esc(d.nm)}</span><b class="num">${dispVals(cols.map(x => x['전체']))[i]}</b></span>`).join('')}</div>`;
   const ours = cols[0];
-  const parts = STEPS.map(s => ({ t: s, n: ours['합계'][s] || 0 })).concat(ours['기타'] ? [{ t: '기타', n: ours['기타'] }] : []);
+  const parts = stepsJ.map(s => ({ t: s, n: ours['합계'][s] || 0 })).concat(ours['기타'] ? [{ t: '기타', n: ours['기타'] }] : []);
   let etc;
   if (cols.length <= 4) {
     etc = cols.map(x => `${orgN(x['종형ID'])} ${x['기타'] || 0}개`).join(', ');
@@ -1733,11 +1957,12 @@ function journeyHTML(c) {
       etc = restCnt > 0 ? `${nzTxt}, ${t('cvJourneyEtcRestTpl', { k: fmt(restCnt) })}` : nzTxt;
     }
   }
+  const jrStyle = nSteps > 5 ? ` style="--cvj-n:${nSteps};--cvj-minw:${minW}px"` : '';
   return `<section class="panel cv-jr" id="cover-journey" aria-labelledby="cover-journey-h">
-    <div class="panel-h"><div><span class="k">${ui.scope('base')} 보장 대분류와 치료 단계마다 표준담보를 집계합니다</span><h2 id="cover-journey-h"><span>${esc(t('cvJourneyTitle'))}</span>${ui.help('journey-grid', t('cvJourneyTitle'))}</h2></div>
+    <div class="panel-h"><div><span class="k">${ui.scope('base')} ${esc(t('cvJourneyScopeNote'))}</span><h2 id="cover-journey-h"><span>${esc(t('cvJourneyTitle'))}</span>${ui.help('journey-grid', t('cvJourneyTitle'))}</h2></div>
       <div class="r"><span class="cvj-lg">${dispLabels.map((d, i) => `<span><i class="${journeyTone(i).lg}"></i>${esc(d.nm)}</span>`).join('')}<span><i class="lgz"></i>${esc(t('cvJourneyZero'))}</span></span>
       <span class="live">${ui.btn(t('cvCopyTableBtn'), { sm: true, ghost: true, icon: 'copy', attrs: 'data-act="cv-copy-journey"' })}${ui.btn('인쇄', { sm: true, ghost: true, icon: 'print', attrs: `data-print="cover-journey" data-title="${esc(t('cvJourneyTitle'))}"` })}</span></div></div>
-    <div class="cvj-w"><div class="cvj" role="group" aria-label="${esc(t('cvJourneyTitle'))}">${h}</div></div>
+    <div class="cvj-w${nSteps > 5 ? ' is-wide-jr' : ''}"><div class="cvj${nSteps > 5 ? ' is-wide-jr' : ''}"${jrStyle} role="group" aria-label="${esc(t('cvJourneyTitle'))}">${h}</div></div>
     <div class="panel-f">${ui.eq({ total: { t: `${orgN(ours['종형ID'])} 담보`, n: ours['전체'] }, parts, tail: '개' })}
       <div class="nadd">${esc(t('cvJourneyEtcTpl', { etc }))}</div>
       <p class="note" style="margin:6px 0 0">${esc(t('cvJourneyNote'))}</p></div>
@@ -1949,7 +2174,9 @@ function compCell(row, k, vid) {
   if (has(c)) {
     const b = repOf(c);
     const extra = [c.n > 1 ? `같은 담보 급부 ${c.n}개 가운데 대표 급부` : '', c.o ? t('cvCellRepOtherTpl', { n: c.o }) : '', c.w ? t('cvCellMapWaitTpl', { w: c.w }) : ''].filter(Boolean).join(', ');
-    return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"><span class="cv-v${extra ? ' has-x' : ''}"${extra ? ` title="${esc(extra)}"` : ''}><span class="pv num">${payHTML(payText(b), !!extra)}</span><span class="wv num">${esc(waitText(b.wait))}</span><span class="rv num">${esc(redShort(b.red, b))}</span></span></td>`;
+    const gMax = c.g === GRADE_MAX ? c.g : '';
+    const titleTxt = [extra, gMax].filter(Boolean).join(', ');
+    return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"${gMax ? ` title="${esc(titleTxt)}"` : ''}><span class="cv-v${extra ? ' has-x' : ''}"${titleTxt ? ` title="${esc(titleTxt)}"` : ''}><span class="pv num">${payHTML(payText(b, c, row.sid), !!extra)}</span><span class="wv num">${esc(waitText(b.wait))}</span><span class="rv num">${esc(redShort(b.red, b, row.sid))}</span></span></td>`;
   }
   const emptyTxt = c && c.w ? t('cvCellWaitTpl', { w: c.w }) : c && c.c ? t('cvCellNoneCoverTpl', { kind: txt.josa(c.c[0], '으로') }) : '없음';
   return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"><span class="cv-x${c && c.w ? ' wait' : ''}">${esc(emptyTxt)}</span></td>`;
@@ -2077,8 +2304,19 @@ function tableHTML(c) {
   </section>`;
 }
 function syncCoverTwScroll(root) {
-  const tw = (root || document).querySelector('#cover-tw');
-  const bar = (root || document).querySelector('#cv-tw-bar');
+  const scope = root || document;
+  const jw = scope.querySelector('.cvj-w');
+  if (jw) {
+    const jOver = jw.scrollWidth - jw.clientWidth > 1;
+    jw.classList.toggle('is-scroll-x', jOver);
+    jw.classList.toggle('has-more-l', jOver && jw.scrollLeft > 2);
+    if (!jw._bound) {
+      jw._bound = true;
+      jw.addEventListener('scroll', () => jw.classList.toggle('has-more-l', jw.scrollLeft > 2), { passive: true });
+    }
+  }
+  const tw = scope.querySelector('#cover-tw');
+  const bar = scope.querySelector('#cv-tw-bar');
   if (!tw) return;
   const maxL = Math.max(0, tw.scrollWidth - tw.clientWidth);
   const hasOver = maxL > 2;
@@ -2224,11 +2462,13 @@ function refreshTable(body, c) {
 function copyJourney() {
   const c = App.ctx();
   const { j, cols } = journeyData(c);
+  const stepsJ = j['열'] || STEPS;
+  const blankSteps = stepsJ.map(() => '');
   const rows = [];
-  j['행'].forEach(g => cols.forEach(x => rows.push([g, x['이름'], ...STEPS.map(s => (x['칸'][g] || {})[s] || 0), STEPS.reduce((a, s) => a + ((x['칸'][g] || {})[s] || 0), 0)])));
-  cols.forEach(x => rows.push(['단계 합계', x['이름'], ...STEPS.map(s => x['합계'][s] || 0), x['전체'] - (x['기타'] || 0)]));
-  cols.forEach(x => rows.push(['기타(주요 단계 밖)', x['이름'], '', '', '', '', '', x['기타'] || 0]));
-  App.copyRows(['보장 대분류', '종형', ...STEPS, '합계'], rows, { title: t('cvCopyJourneyTitle') });
+  j['행'].forEach(g => cols.forEach(x => rows.push([g, x['이름'], ...stepsJ.map(s => (x['칸'][g] || {})[s] || 0), stepsJ.reduce((a, s) => a + ((x['칸'][g] || {})[s] || 0), 0)])));
+  cols.forEach(x => rows.push([t('cvJourneyTypeSum'), x['이름'], ...stepsJ.map(s => x['합계'][s] || 0), x['전체'] - (x['기타'] || 0)]));
+  cols.forEach(x => rows.push([t('cvJourneyEtcRow'), x['이름'], ...blankSteps, x['기타'] || 0]));
+  App.copyRows(['보장 대분류', '종형', ...stepsJ, '합계'], rows, { title: t('cvCopyJourneyTitle') });
 }
 function copyCaution() {
   const c = App.ctx();
@@ -2252,7 +2492,7 @@ function copyTable() {
     const out = [r.major, stdN(r.sid), r.type];
     colIdxs.forEach(k => {
       const c2 = r.cells[k], b = repOf(c2);
-      if (b) out.push(payText(b), waitText(b.wait), redShort(b.red, b));
+      if (b) out.push(payText(b, c2, r.sid), waitText(b.wait), redShort(b.red, b, r.sid));
       else out.push(c2 && c2.w ? t('cvCellWaitTpl', { w: c2.w }) : c2 && c2.c ? `없음(${c2.c[0]})` : '없음', '', '');
     });
     pIdxs.forEach(i => out.push(chipText(verdFor(r, m, i, pIdxs))));
@@ -2260,6 +2500,17 @@ function copyTable() {
     return out;
   }), { title: `담보 비교표${fGroup ? ` (${fGroup})` : ''}${diffOnly ? t('cvCopyDiffSuffix') : ''}` });
 }
+
+document.addEventListener('click', e => {
+  const pBtn = e.target.closest && e.target.closest('[data-print="cover-journey"]');
+  if (!pBtn) return;
+  const target = document.getElementById('cover-journey');
+  if (!target) return;
+  const closed = Array.from(target.querySelectorAll('details.cvj-zero-det:not([open])'));
+  if (!closed.length) return;
+  closed.forEach(d => { d.open = true; });
+  setTimeout(() => closed.forEach(d => { d.open = false; }), 0);
+}, true);
 
 function concl(c) {
   const bRa = ((c.base && c.base['브리핑']) || []).find(x => x['줄'] === '라');

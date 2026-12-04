@@ -13,6 +13,7 @@ App.registerTab((function () {
   let purpose = null;
   const picks = {};          // 기준 종형 -> 비교 요약지에 추가할 포인트ID 집합
   const openOmit = new Set(); // 펼친 "제외 항목" 묶음
+  const openRev = new Set();  // 펼친 "개정 검토 후보" 중분류 묶음(기준종형|묶음번호)
 
   // ---------- 확정 용어(App.label 우선)와 내부 코드 비노출(6-6) ----------
   const catLabel = k => App.label(k);
@@ -136,6 +137,19 @@ App.registerTab((function () {
     return !p || inPurpose(p);
   }
 
+  function revItemHTML(d, c, sel) {
+    const p = S['포인트'][d['포인트ID']];
+    const scOrgs = revRowOrgs(d, c);
+    const holderTxt = c.peerScope === 'all'
+      ? `${esc(t('insHoldersAllHead'))}<b class="num">${d['가진상대수']}</b>${esc(t('insOrgUnit'))}(${esc(txt.peerNamesEtc(d['가진상대'], 3))})`
+      : `${esc(t('insHoldersScopeHead'))}<b class="num">${scOrgs.length}</b>${esc(t('insOrgUnit'))}(${esc(txt.peerNamesEtc(scOrgs, 3))})${esc(t('insHoldersTotalHead'))}<b class="num">${d['가진상대수']}</b>${esc(t('insOrgUnit'))} ${ui.fullScopeTag()}`;
+    return `<li><span class="live ins-ckw"><label class="ins-ck sm"><input type="checkbox" tabindex="-1" data-act="ins-pick" data-id="${esc(d['포인트ID'])}"${sel.has(d['포인트ID']) ? ' checked' : ''} aria-label="${esc(t('insAddTalkAriaTpl', { title: d['담보'] }))}"><span class="box" aria-hidden="true">${ui.IC.check}</span></label></span>
+      <span class="rn">${esc(d['담보'])}</span><span class="rt">${esc(d['급부유형'])}</span>
+      <span class="rh">${holderTxt}</span>
+      <span class="ro">${esc(t('insOurStatusPrefix'))}${esc(d['우리상태'])}</span>
+      <span class="rg">${p ? (p['근거'] || []).map(evChip).join('') : ''}</span></li>`;
+  }
+
   function revHTML(c, sel) {
     const allowedIds = new Set(pts(c).map(p => p['포인트ID']));
     const groups = (c.base['개정검토'] || []).map((g, gi) => ({
@@ -143,22 +157,22 @@ App.registerTab((function () {
       ds: g['담보'].filter(d => revInScope(d, c, allowedIds)),
     })).filter(x => x.ds.length);
     if (!groups.length) return `<p class="ins-empty">${esc(t('insMissEmpty'))}</p>`;
-    return `<ul class="lrows ins-rev" id="ins-rev">${groups.map(({ g, gi, ds }) => `<li class="lrow ins-rg" data-pick="r:${gi}" data-aim="rect">
+    const curSel = App.state.sel.insight;
+    return `<ul class="lrows ins-rev" id="ins-rev">${groups.map(({ g, gi, ds }) => {
+      const head5 = ds.slice(0, 5);
+      const rest = ds.slice(5);
+      const revKey = `${c.baseId}|${gi}`;
+      const isOpen = rest.length > 0 && (openRev.has(revKey) || rest.some(d => curSel === 'p:' + d['포인트ID'] || sel.has(d['포인트ID'])));
+      const moreLbl = rest.length ? esc(t('insRevMoreTpl', { n: fmt(rest.length) })) : '';
+      const moreHTML = rest.length
+        ? '<details class="zr-det ins-rev-more" data-rev-key="' + esc(revKey) + '"' + (isOpen ? ' open' : '') + '><summary class="live"><span>' + moreLbl + '</span>' + ui.IC.chevD + '</summary><ul class="ins-rl">' + rest.map(d => revItemHTML(d, c, sel)).join('') + '</ul></details>'
+        : '';
+      return `<li class="lrow ins-rg" data-pick="r:${gi}" data-aim="rect">
         <button type="button" class="lrow-hit" aria-pressed="false" aria-label="${esc(t('insMissRowAriaTpl', { mid: g['중분류'], n: ds.length }))}"></button>
         <div class="ins-ih selbar"><span class="ins-t">${esc(g['중분류'])}</span><span class="sub">${esc(g['대분류'])}</span>${ui.tag(`담보 ${ds.length}`)}${g['좁은담보만수'] ? ui.tag(`부분 담보만 보유 ${g['좁은담보만수']}`) : ''}${c.peerScope !== 'all' ? ui.fullScopeTag() : ''}</div>
-        <ul class="ins-rl">${ds.map(d => {
-          const p = S['포인트'][d['포인트ID']];
-          const scOrgs = revRowOrgs(d, c);
-          const holderTxt = c.peerScope === 'all'
-            ? `${esc(t('insHoldersAllHead'))}<b class="num">${d['가진상대수']}</b>${esc(t('insOrgUnit'))}(${esc(txt.peerNamesEtc(d['가진상대'], 3))})`
-            : `${esc(t('insHoldersScopeHead'))}<b class="num">${scOrgs.length}</b>${esc(t('insOrgUnit'))}(${esc(txt.peerNamesEtc(scOrgs, 3))})${esc(t('insHoldersTotalHead'))}<b class="num">${d['가진상대수']}</b>${esc(t('insOrgUnit'))} ${ui.fullScopeTag()}`;
-          return `<li><span class="live ins-ckw"><label class="ins-ck sm"><input type="checkbox" tabindex="-1" data-act="ins-pick" data-id="${esc(d['포인트ID'])}"${sel.has(d['포인트ID']) ? ' checked' : ''} aria-label="${esc(t('insAddTalkAriaTpl', { title: d['담보'] }))}"><span class="box" aria-hidden="true">${ui.IC.check}</span></label></span>
-            <span class="rn">${esc(d['담보'])}</span><span class="rt">${esc(d['급부유형'])}</span>
-            <span class="rh">${holderTxt}</span>
-            <span class="ro">${esc(t('insOurStatusPrefix'))}${esc(d['우리상태'])}</span>
-            <span class="rg">${p ? (p['근거'] || []).map(evChip).join('') : ''}</span></li>`;
-        }).join('')}</ul>
-        <span class="lrow-chev" aria-hidden="true">${ui.IC.chevR}</span></li>`).join('')}</ul>`;
+        <ul class="ins-rl">${head5.map(d => revItemHTML(d, c, sel)).join('')}</ul>${moreHTML}
+        <span class="lrow-chev" aria-hidden="true">${ui.IC.chevR}</span></li>`;
+    }).join('')}</ul>`;
   }
 
   function omitHTML(c, cat) {
@@ -658,7 +672,7 @@ App.registerTab((function () {
       if (inCk && ['ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
         const rowEl = inCk.closest('.lrow[data-pick]');
         if (!rowEl) return;
-        const cks = Array.from(rowEl.querySelectorAll('input[data-act="ins-pick"]'));
+        const cks = Array.from(rowEl.querySelectorAll('input[data-act="ins-pick"]')).filter(x => !x.closest('details:not([open])'));
         const ci = cks.indexOf(inCk);
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
@@ -712,11 +726,27 @@ App.registerTab((function () {
     });
 
     body.addEventListener('toggle', e => {
+      const dr = e.target.closest && e.target.closest('details.ins-rev-more');
+      if (dr && dr.dataset.revKey) {
+        if (dr.open) openRev.add(dr.dataset.revKey); else openRev.delete(dr.dataset.revKey);
+        return;
+      }
       const d = e.target.closest && e.target.closest('details.ins-omit');
       if (!d) return;
       if (d.open) openOmit.add(d.dataset.cat); else openOmit.delete(d.dataset.cat);
     }, true);
   }
+
+  document.addEventListener('click', e => {
+    const pBtn = e.target.closest && e.target.closest('[data-print]');
+    if (!pBtn) return;
+    const target = document.getElementById(pBtn.dataset.print);
+    if (!target || !target.closest('#view-insight')) return;
+    const closed = Array.from(target.querySelectorAll('details.ins-rev-more:not([open])'));
+    if (!closed.length) return;
+    closed.forEach(d => { d.open = true; });
+    setTimeout(() => closed.forEach(d => { d.open = false; }), 0);
+  }, true);
 
   // 오른쪽 열(#ev-unselected)과 가운데 열의 공통 단추 위임
   document.addEventListener('click', e => {
