@@ -76,6 +76,10 @@
   :is(#view-insight,#print-root) .ins-rl li > span:not(.ins-ckw){grid-column:2}
   :is(#view-insight,#print-root) .ins-rl li > .ins-ckw{grid-row:1 / span 5;align-self:start}
 }
+#view-insight .ins-rev-more{margin:-10px 0 10px;border-top:1px solid var(--line)}
+#view-insight .ins-rev-more > summary{min-height:34px;padding:5px 34px 5px 38px;font:600 13px/1.35 var(--f-ko);color:var(--ink-1)}
+#view-insight .ins-rev-more > .ins-rl{margin:0}
+#view-insight .ins-rev-more:not([open]) > .ins-rl{display:none}
 
 /* 뺀 포인트(접어 둔다) */
 #view-insight .ins-omit{margin:0 0 12px;border-top:1px solid var(--line-2)}
@@ -198,7 +202,8 @@
 
 /* 미보유 담보 목록의 인쇄 */
 @media print{
-  #print-root .ins-ckw,#print-root .lrow-chev,#print-root .lrow-hit,#print-root .ins-omit{display:none!important}
+  #print-root .ins-ckw,#print-root .lrow-chev,#print-root .lrow-hit,#print-root .ins-omit,#print-root .ins-rev-more > summary{display:none!important}
+  #print-root .ins-rev-more{margin:0;border-top:0}
   #print-root .ins-rl li{grid-template-columns:minmax(120px,1.2fr) 36px minmax(140px,1.4fr) minmax(100px,1fr) minmax(0,1.2fr);font-size:10.5px}
   #print-root .ins-rg,#print-root .ins-rl li{break-inside:avoid}
 }
