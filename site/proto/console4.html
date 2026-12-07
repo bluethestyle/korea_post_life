@@ -12057,7 +12057,7 @@ const tagsStr = b => {
 };
 const formText = (b, hasAnyNonMon, sid) => {
   if (!b) return null;
-  const nm = effNonMonKind(b, sid);
+  const nm = noAmtKindOf(sid) || nonMonKind(b);
   if (nm) return nm;
   const ts = tagsStr(b);
   if (hasAnyNonMon) return ts ? `정액 지급(${ts})` : '정액 지급';
