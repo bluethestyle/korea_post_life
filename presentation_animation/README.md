@@ -6,10 +6,11 @@
 
 ## 장면 구성 (분할본 네 편과 전체 통합본)
 
-- **Part 1 (`Part1ServiceScene`, 1~2장)**: 공시 문서 대조의 어려움과 지점 창구 벡터 인포그래픽, 오프라인 단독 HTML 화면, 다크 슬레이트 A4 단일 비교 요약지 장표, 기본 조건(`reference_condition`, `default_base_variant`)과 상단 조건 및 타사 선택 제어 바에 연동되는 분석 화면 6개 탭(`console4_tabs`: 전체 요약, 고객군과 시장, 인수기준 비교, 담보 비교, 영업 인사이트, 관계 그래프; `site/proto/console4.html`) 구성
+- **Part 1 (`Part1ServiceScene`, 1~2장)**: 공시 문서 대조의 어려움과 지점 창구 벡터 인포그래픽, 오프라인 단독 HTML 화면, 다크 슬레이트 A4 단일 비교 요약지 장표, 기본 조건(`reference_condition`, `default_base_variant`)과 상단 조건 및 비교 회사 선택 제어 바에 연동되는 분석 화면 6개 탭(`console4_tabs`: 전체 요약, 고객군과 시장, 인수기준 비교, 담보 비교, 영업 인사이트, 관계 그래프; `site/proto/console4.html`) 구성
 - **Part 2 (`Part2CollectExtractScene`, 3~4장)**: 수집 단계의 좌우 관로 병목 진단과 대칭 오케스트레이션 허브 역할 분담(`disclosure_pilot_org`, `disclosure_batch_orgs`), 요일별 시장 동향 수집(`collect_daily_plan`), 추출 단계의 3열 문서 해부 워크벤치 및 원문 텍스트 추출과 코드 계산 분리(`example_targeted_anticancer`), 이미지형 요약서(`image_doc`) 이중 추출 교차 검증
-- **Part 3 (`Part3DecisionScene`, 5~6장)**: AI 의사결정 모델(`models.decide`, `decision_model_spec`, `decision_model_uses`)의 상하 이중 트랙 비교와 1회 호출 패킷 청사진, 대칭 선택지 확률 분리(`symmetric_choice_probability`), 확률 임계값 라우터(`verify_confirm_threshold`, `verify_reextract_threshold`), 분당 토큰 대기 기준(`decide_tokens_per_minute_guard`)과 시장 동향 실측 막대 차트(`market_news_by_category`)
-- **Part 4 (`Part4OntologyImpactScene`, 7~9장)**: 3열 스키마 진단 보드, 원천 사실, 표준 기준, 분석 및 인사이트 계층 구조와 표준담보 사전 확장(`dictionary_initial_size`, `dictionary_second_expansion`, `standard_coverage_in_use`), 포함과 통합 관계(`coverage_relations_by_kind`, `relation_covered_coverages`) 탐색, 고객군별 가입 가능 현황(`segment_map_cell_count`, `segment_map_grid`), 치료 단계(`treatment_stages`), 상품-영업 분석 화면의 영업 인사이트 콘솔(`sales_insight_categories`)과 다크 A4 비교 요약지(`card_category_order`), 4단계 엔드투엔드 파이프라인과 미측정 과제(`not_yet_measured`)
+- **Part 3 (`Part3DecisionScene`, 5~6장)**: 의사결정 모델(`models.decide`, `decision_model_spec`, `decision_model_uses`)의 상하 이중 트랙 비교와 1회 호출 패킷 청사진, 대칭 선택지 확률 분리(`symmetric_choice_probability`), 확률 임계값 라우터(`verify_confirm_threshold`, `verify_reextract_threshold`), 분당 토큰 대기 기준(`decide_tokens_per_minute_guard`)과 시장 동향 실측 막대 차트(`market_news_by_category`)
+- **Part 4 (`Part4OntologyImpactScene`, 7~9장)**: 3열 스키마 진단 보드, 원천 사실, 표준 기준, 분석 및 인사이트 계층 구조와 8개사 지식그래프 관계망(`site_orgs`, `mapping_status_site`), 표준담보 사전 확장(`dictionary_initial_size`, `dictionary_second_expansion`, `standard_coverage_in_use`), 포함과 통합 관계(`coverage_relations_by_kind`, `example_split_rider`, `relation_covered_coverages`) 탐색, 고객군별 가입 가능 현황(`segment_map_cell_count`, `segment_map_grid`), 치료 단계(`treatment_stages`), 오프라인 단독 화면의 영업 인사이트 콘솔(`sales_insight_categories`)과 다크 A4 비교 요약지(`card_category_order`), 4단계 엔드투엔드 파이프라인과 미측정 과제(`not_yet_measured`)
+- **발표용 단독 클립 4편 (`Clip1ProblemScene`, `Clip2FlowScene`, `Clip3TabsScene`, `Clip4OntologyScene`)**: 발표자가 정지 화면 위에서 직접 설명하는 핵심 구간 네 편(`clip1_problem.mp4`, `clip2_flow.mp4`, `clip3_tabs.mp4`, `clip4_ontology.mp4`). `Part1` 및 `Part4`와 구간 메서드를 공유하며, 마지막 화면에서 3초 정지 후 종료하고 산출물과 마지막 프레임 이미지(`.jpg`), 길이 기록(`clips_timings.json`)은 git 제외 폴더인 `media_clips/`에 저장합니다.
 
 ## 사전 준비 (시스템 도구 확인)
 
@@ -76,7 +77,15 @@ EOF
 ffmpeg -y -f concat -safe 0 -i concat_list.txt -c copy -movflags +faststart 우체국보험_발표시연_애니메이션_1080p60.mp4
 ```
 
-### 3) 발표 덱에 넣는 영상
+### 3) 발표용 단독 클립 네 편 렌더링 (`1920x1080`, `30fps`, `media_clips/`)
+
+발표 현장에서 사용하는 클립 네 편은 `1920x1080`, `30fps`, H.264(`+faststart`, 클립당 10MB 이하)로 렌더링해 git 제외 경로인 `presentation_animation/media_clips/`에 `clip1_problem.mp4`, `clip2_flow.mp4`, `clip3_tabs.mp4`, `clip4_ontology.mp4`, 각 클립의 마지막 정지 화면 JPEG(250KB 이하), `clips_timings.json`으로 배치합니다.
+
+```bash
+.venv/bin/manim -r 1920,1080 --fps 30 postlife_demo.py Clip1ProblemScene Clip2FlowScene Clip3TabsScene Clip4OntologyScene
+```
+
+### 4) 발표 덱에 넣는 분할본 네 편
 
 발표 덱(`site/deck/index.html`)은 분할본 네 편을 중간 해상도(`-qm`, 1280x720, 30fps)로 렌더링해 `site/deck/media/part1.mp4`부터 `part4.mp4`까지의 이름으로 넣어 씁니다. 한 편 10MB, 네 편 합계 40MB 이하여야 하며(`tests/test_deck_build.py`가 확인), 한 편이 넘으면 해상도와 프레임 수는 그대로 두고 다시 인코딩합니다. 영상을 바꾼 뒤에는 저장소 루트에서 `python proto_src/deck/build.py --out site/deck/index.html`로 덱을 재빌드합니다. 영상 장의 정지 화면과 길이 표기는 `proto_src/deck/COMPONENTS.md`의 C13 절을 따릅니다.
 

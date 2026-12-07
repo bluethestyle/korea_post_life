@@ -43,66 +43,84 @@ from common import (
 from infographics import make_dark_a4_sheet, svg_icon
 
 
-class Part1ServiceScene(PostLifeBaseScene):
-    def construct(self) -> None:
-        self.init_cinema_canvas()
+class _Part1BeatsMixin(PostLifeBaseScene):
+    """서비스 목표와 분석 화면 구성 장면의 공통 구간 모음."""
 
+    def _load_p1_facts(self) -> dict:
         org_names = fact("org_names")
+        site_orgs = fact("site_orgs")
         epost_name = org_names["EPOST"]
-        peer_site_names = ", ".join(org_names[o] for o in fact("site_orgs") if o != "EPOST")
-        target_counts = fact("comparison_target_counts")
-        target_total = sum(target_counts.values())
-        site_org_cnt = fact("site_org_count")
-        prod_org_cnt = fact("product_org_count")
-        hw_pages = fact("hanwha_summary_pages")
-        img_pages = fact("image_doc", "pages")
+        uw_by_org = fact("simple_uw_questions_by_org")
+        uw_peer_names = ", ".join(
+            org_names[o]
+            for o, info in uw_by_org.items()
+            if o != "EPOST" and "입원 또는 수술" in info["period_question"]
+        )
+        q_diff_peers = fact("gate_question_diff_peer_count")
+        split_ex = fact("example_split_rider")
+        split_peer_cnt = len(split_ex["peers"])
+        split_broad_nm = split_ex["broad"]["name"]
 
         rev_new = fact("example_targeted_anticancer", "revisions", -1)
-        basis_mw = rev_new["basis_manwon"]
-        pay_new_mw = rev_new["pay_manwon"]
-        red_months = rev_new["reduce"][0]["months"]
         red_rate = rev_new["reduce"][0]["rate"]
-        red_pct = round(red_rate * 100)
-        doc_kind = rev_new["doc_kind"]
-        doc_page = rev_new["doc_pages"][0]
-
-        op_cost = fact("operating_cost_won")
-        news_inst_cnt = fact("market_news_institution_count")
-        sheet_tabs = fact("sheet_tab_count")
-        browser_problems = fact("site_browser_check_problems")
         ref_cond = fact("reference_condition")
-        ref_age = ref_cond["age"]
-        ref_sex_ko = "남성" if ref_cond["sex"] == "M" else "여성"
-        base_var_name = fact("default_base_variant", "name")
-        cov_in_use = fact("standard_coverage_in_use")
-        cmp_pairs = fact("compared_coverage_pairs")
-        forb_cnt = len(fact("forbidden_words"))
-        card_order = fact("card_category_order")
         c4_tabs = console_tabs()
-        c4_cnt = c4_tabs["count"]
-        t_names = c4_tabs["names"]
-        seg_cnt = fact("segment_map_cell_count")
-        rev_chg_total = fact("revision_changes", "전체")
-        mnews_cnt = fact("market_news_count")
-        main_lim = fact("reference_main_contract_limit_manwon")
-        ep_comb = fact("combination_constraints_by_org", "EPOST")
-        pend_site = fact("mapping_status_site", "대기")
-        n_ins_cats = len(fact("sales_insight_categories"))
-        ins_cnt = fact("sales_insight_count")
-        g_cnts = fact("graph_counts")
+        ms_site = fact("mapping_status_site")
 
-        # ===================================================================
-        # 1장: 구현 목표 서비스
-        # ===================================================================
-        hl, hr, hb = self.make_hud(
-            1,
-            f"구현 목표 서비스: 공시 문서 비교 화면과 현장 {TERM['script_doc']}",
-            f"우체국 포함 화면 {num(site_org_cnt)}개사, {TERM['snapshot_first']} {num(prod_org_cnt)}개사의 공시 문서를 동일 기준으로 비교합니다",
-        )
+        return {
+            "org_names": org_names,
+            "site_orgs": site_orgs,
+            "epost_name": epost_name,
+            "uw_peer_names": uw_peer_names,
+            "q_diff_peers": q_diff_peers,
+            "split_peer_cnt": split_peer_cnt,
+            "split_broad_nm": split_broad_nm,
+            "target_total": sum(fact("comparison_target_counts").values()),
+            "site_org_cnt": fact("site_org_count"),
+            "prod_org_cnt": fact("product_org_count"),
+            "hw_pages": fact("hanwha_summary_pages"),
+            "img_pages": fact("image_doc", "pages"),
+            "basis_mw": rev_new["basis_manwon"],
+            "pay_new_mw": rev_new["pay_manwon"],
+            "red_months": rev_new["reduce"][0]["months"],
+            "red_rate": red_rate,
+            "red_pct": round(red_rate * 100),
+            "doc_kind": rev_new["doc_kind"],
+            "doc_page": rev_new["doc_pages"][0],
+            "op_cost": fact("operating_cost_won"),
+            "news_inst_cnt": fact("market_news_institution_count"),
+            "sheet_tabs": fact("sheet_tab_count"),
+            "browser_problems": fact("site_browser_check_problems"),
+            "ref_age": ref_cond["age"],
+            "ref_sex_ko": "남성" if ref_cond["sex"] == "M" else "여성",
+            "base_var_name": fact("default_base_variant", "name"),
+            "screen_cov_cnt": fact("graph_nodes_by_kind", "표준담보"),
+            "cmp_pairs": fact("compared_coverage_pairs"),
+            "forb_cnt": len(fact("forbidden_words")),
+            "card_order": fact("card_category_order"),
+            "ins_by_cat": fact("sales_insight_by_category"),
+            "tab_cnt": c4_tabs["count"],
+            "t_names": c4_tabs["names"],
+            "seg_cnt": fact("segment_map_cell_count"),
+            "rev_chg_total": fact("revision_changes", "전체"),
+            "mnews_cnt": fact("market_news_count"),
+            "main_lim": fact("reference_main_contract_limit_manwon"),
+            "ep_comb": fact("combination_constraints_by_org", "EPOST"),
+            "pend_site": ms_site.get("대기", 0),
+            "n_ins_cats": len(fact("sales_insight_categories")),
+            "ins_cnt": fact("sales_insight_count"),
+            "g_cnts": fact("graph_counts"),
+            "g_org_cnt": fact("graph_company_nodes_with_variants", "count"),
+        }
 
-        # -------------------------------------------------------------------
+    def _play_beat_1a1(self, d: dict, hl: VGroup, hr: VGroup, hb: VGroup) -> tuple[VGroup, list[Mobject], VGroup]:
         # Beat 1A-1: True 3D Document Canyon (실측 요약서 막대만 색상 부여, 상품요약서 행 일치)
-        # -------------------------------------------------------------------
+        hw_pages = d["hw_pages"]
+        img_pages = d["img_pages"]
+        target_total = d["target_total"]
+        site_org_cnt = d["site_org_cnt"]
+        prod_org_cnt = d["prod_org_cnt"]
+
         base_z = -0.92
         canyon_floor = floor_grid_3d(-4.5, 4.5, -1.75, 1.75, z_val=base_z, step_x=1.125, step_y=0.875, col=C_CYAN_DIM)
 
@@ -196,7 +214,7 @@ class Part1ServiceScene(PostLifeBaseScene):
 
         bb_row_sum = bb_badge("뒤쪽 행: 상품요약서", fg=C_CYAN, bg="#07131C", border=C_CYAN, size=13.8, px=0.13, py=0.06).move_to([-5.25, -0.45, base_z + 0.88])
         bb_row_biz = bb_badge("앞쪽 행: 사업방법서", fg=C_GOLD, bg="#151208", border=C_GOLD, size=13.8, px=0.13, py=0.06).move_to([-4.35, -1.65, base_z + 0.24])
-        canyon_bbs = [bb_hw, bb_img, bb_row_sum, bb_row_biz]
+        canyon_bbs: list[Mobject] = [bb_hw, bb_img, bb_row_sum, bb_row_biz]
 
         canyon_hud_top = bb_badge(
             f"비교 대상 {TERM['peer']} {num(target_total)}개사(총자산 기사 기준, 공식 순위 미확정) | 현재 우체국 포함 화면 {num(site_org_cnt)}개사, {TERM['snapshot']} {num(prod_org_cnt)}개사",
@@ -252,10 +270,25 @@ class Part1ServiceScene(PostLifeBaseScene):
             rt=2.20,
         )
         self.wait(3.60)
+        return canyon_3d_grp, canyon_bbs, canyon_hud_top
 
-        # -------------------------------------------------------------------
-        # Beat 1A-2: 기준 불일치 스트립 -> 창구, 설계사 현장 벡터 인포그래픽 (인물 스틱 도형 배제)
-        # -------------------------------------------------------------------
+    def _play_beat_1a2(
+        self,
+        d: dict,
+        prev_3d: tuple[VGroup, list[Mobject], VGroup] | None = None,
+        final_wait: float = 4.20,
+    ) -> VGroup:
+        # Beat 1A-2: 기준 불일치 스트립 -> 창구, 설계사 현장 벡터 인포그래픽
+        org_names = d["org_names"]
+        epost_name = d["epost_name"]
+        uw_peer_names = d["uw_peer_names"]
+        q_diff_peers = d["q_diff_peers"]
+        split_peer_cnt = d["split_peer_cnt"]
+        split_broad_nm = d["split_broad_nm"]
+        basis_mw = d["basis_mw"]
+        pay_new_mw = d["pay_new_mw"]
+        base_var_name = d["base_var_name"]
+
         sp_chamber = RoundedRectangle(
             corner_radius=0.12, width=9.36, height=4.78, fill_color=C_PANEL, fill_opacity=0.96, stroke_color=C_CORAL, stroke_width=2.3
         ).move_to([0.0, 0.22, 0]).set_z_index(3)
@@ -266,9 +299,33 @@ class Part1ServiceScene(PostLifeBaseScene):
 
         mis_rows = VGroup()
         for my, ic_nm, l_s, l_c, r_s, r_c, sub_s in [
-            (1.04, "shield_check", f"{epost_name}: 입원만 고지", C_GOLD, f"{peer_site_names}: 입원 또는 수술", C_CYAN, f"간편심사 {TERM['disc_item']} 범위 상이"),
-            (-0.16, "git_lineage", f"{TERM['peer']}: 뇌·심장질환 수술비", C_VIOLET, f"{epost_name}: 뇌혈관, 심장 분리", C_MINT, "통합특약 대 분리특약 구성 단위 상이"),
-            (-1.36, "code_calc", f"기준 {num(basis_mw)}만에 지급 {num(pay_new_mw)}만", C_GOLD, f"{org_names['SAMSUNGFIRE']}: 가입금액의 N%", C_AMBER, "정액 지급 또는 가입금액비율 표기 상이"),
+            (
+                1.04,
+                "shield_check",
+                f"{epost_name}: 입원만 고지",
+                C_GOLD,
+                f"{uw_peer_names}: 입원 또는 수술",
+                C_CYAN,
+                f"간편심사 {TERM['disc_item']} 범위 상이 ({base_var_name} 비교 {TERM['peer']} 중 {num(q_diff_peers)}개사)",
+            ),
+            (
+                -0.16,
+                "git_lineage",
+                f"{TERM['peer']} {num(split_peer_cnt)}개사: {split_broad_nm}",
+                C_VIOLET,
+                f"{epost_name}: 뇌혈관, 심장 분리",
+                C_MINT,
+                "통합특약 대 분리특약 구성 단위 상이",
+            ),
+            (
+                -1.36,
+                "code_calc",
+                f"기준 {num(basis_mw)}만에 지급 {num(pay_new_mw)}만",
+                C_GOLD,
+                f"{org_names['SAMSUNGFIRE']}: 가입금액의 N%",
+                C_AMBER,
+                "정액 지급 또는 가입금액비율 표기 상이",
+            ),
         ]:
             ic_m = svg_icon(ic_nm, size=0.46, col=l_c, accent=r_c, z=8).move_to([-4.18, my + 0.16, 0])
             lp = fit(pill(l_s, fg=l_c, bg=C_PANEL_HI, border=l_c, size=17.8, px=0.10, py=0.055, z=7), max_w=3.56).move_to([-2.04, my + 0.16, 0])
@@ -277,18 +334,24 @@ class Part1ServiceScene(PostLifeBaseScene):
             st = fit(txt(sub_s, size=17.6, color=C_INK_0, bold=True, z=7), max_w=8.40).move_to([0.16, my - 0.32, 0])
             mis_rows.add(VGroup(ic_m, lp, neq, rp, st))
 
-        self.reset_cam_2d(
-            anims=[
-                FadeOut(canyon_3d_grp),
-                FadeOut(VGroup(*canyon_bbs)),
-                FadeOut(canyon_hud_top),
-                FadeIn(VGroup(sp_chamber, sp_hdr), scale=0.95),
-            ],
-            rt=1.20,
-        )
-        self.clear_billboards(*canyon_bbs)
-        self.remove_fixed_in_frame_mobjects(canyon_hud_top)
-        self.remove(canyon_3d_grp, canyon_hud_top)
+        if prev_3d is not None:
+            canyon_3d_grp, canyon_bbs, canyon_hud_top = prev_3d
+            self.reset_cam_2d(
+                anims=[
+                    FadeOut(canyon_3d_grp),
+                    FadeOut(VGroup(*canyon_bbs)),
+                    FadeOut(canyon_hud_top),
+                    FadeIn(VGroup(sp_chamber, sp_hdr), scale=0.95),
+                ],
+                rt=1.20,
+            )
+            self.clear_billboards(*canyon_bbs)
+            self.remove_fixed_in_frame_mobjects(canyon_hud_top)
+            self.remove(canyon_3d_grp, canyon_hud_top)
+        else:
+            # 단독 클립: 앞 장면 전환 없이 해당 구간의 첫 화면에서 바로 시작
+            self.add(sp_chamber, sp_hdr)
+            self.wait(0.80)
 
         for r_grp in mis_rows:
             ic_i, lp_i, neq_i, rp_i, st_i = r_grp
@@ -315,7 +378,6 @@ class Part1ServiceScene(PostLifeBaseScene):
         chasm_x = cross_mark([1.74, 0.22, 0], size=0.20, color=C_CORAL, sw=4.0, z=10)
         chasm_lbl = pill("창구 전달 단절", fg=C_WHITE, bg=C_CORAL_DIM, border=C_CORAL, size=13.8, px=0.11, py=0.05, z=9).move_to([1.74, 0.82, 0])
 
-        # 우측 창구, 설계사 현장 벡터 인포그래픽 보드 (사람 모양 도형 대신 지점 파사드, 근거 단절, 위험 인포그래픽)
         field_ring = RoundedRectangle(
             corner_radius=0.10, width=3.56, height=4.10, fill_color=C_PANEL, fill_opacity=0.97, stroke_color=C_AMBER, stroke_width=2.2
         ).move_to([4.53, 0.22, 0]).set_z_index(3)
@@ -387,15 +449,45 @@ class Part1ServiceScene(PostLifeBaseScene):
 
         beat1a_all = VGroup(chamber_full, brk_l, brk_r, chasm_x, chasm_lbl, field_vis, foot_1a)
         self.check_bounds(beat1a_all, "CH A PAIN MACRO")
-        self.wait(4.20)
+        self.wait(final_wait)
+        return beat1a_all
 
-        # -------------------------------------------------------------------
+    def _play_beat_1b(
+        self,
+        d: dict,
+        hb: VGroup,
+        prev_stage: VGroup | None = None,
+        wait_scale: float = 1.0,
+        final_wait: float = 4.80,
+    ) -> tuple[VGroup, VGroup]:
         # Beat 1B: 벡터 파이프라인 + 다크 슬레이트 A4 비교 요약지 장표로 2D 아키텍처 완성
-        # -------------------------------------------------------------------
-        hb = self.update_subtitle(
-            hb,
-            f"{TERM['sheet_master']}를 {TERM['snapshot']}로 보관해 본부 단독 HTML 화면과 실무용 A4 {TERM['script_doc']}를 제공합니다",
-        )
+        epost_name = d["epost_name"]
+        q_diff_peers = d["q_diff_peers"]
+        op_cost = d["op_cost"]
+        news_inst_cnt = d["news_inst_cnt"]
+        sheet_tabs = d["sheet_tabs"]
+        browser_problems = d["browser_problems"]
+        ref_age = d["ref_age"]
+        ref_sex_ko = d["ref_sex_ko"]
+        base_var_name = d["base_var_name"]
+        c4_cnt = d["tab_cnt"]
+        screen_cov_cnt = d["screen_cov_cnt"]
+        cmp_pairs = d["cmp_pairs"]
+        doc_kind = d["doc_kind"]
+        doc_page = d["doc_page"]
+        red_rate = d["red_rate"]
+        red_months = d["red_months"]
+        red_pct = d["red_pct"]
+        forb_cnt = d["forb_cnt"]
+        basis_mw = d["basis_mw"]
+        card_order = d["card_order"]
+        ins_by_cat = d["ins_by_cat"]
+
+        if prev_stage is not None:
+            hb = self.update_subtitle(
+                hb,
+                f"{TERM['sheet_master']}를 {TERM['snapshot']}로 보관해 본부 단독 HTML 화면과 실무용 A4 {TERM['script_doc']}를 제공합니다",
+            )
 
         srv_top_pill = fit(
             pill(
@@ -432,7 +524,7 @@ class Part1ServiceScene(PostLifeBaseScene):
 
         ledger_frame = RoundedRectangle(corner_radius=0.08, width=2.58, height=1.96, fill_color="#11221C", fill_opacity=0.96, stroke_color=C_MINT, stroke_width=2.2).move_to([-4.96, -0.96, 0]).set_z_index(4)
         db_ic = svg_icon("database_master", size=0.42, col=C_MINT, accent=C_GOLD, z=7).move_to([-5.90, -0.30, 0])
-        ledger_hdr = fit(txt(f"시트 {TERM['master']} {num(sheet_tabs)}탭", size=13.6, color=C_MINT, bold=True, z=7), max_w=1.96).move_to([-4.66, -0.30, 0])
+        ledger_hdr = fit(txt(f"{TERM['master']} {num(sheet_tabs)}탭", size=13.6, color=C_MINT, bold=True, z=7), max_w=1.96).move_to([-4.66, -0.30, 0])
         ledger_cells = VGroup()
         for k in range(sheet_tabs):
             rr, cc = divmod(k, 5)
@@ -467,11 +559,11 @@ class Part1ServiceScene(PostLifeBaseScene):
         ).move_to([-2.26, 0.02, 0]).set_z_index(7)
         w1_g_shut = VGroup(
             RoundedRectangle(corner_radius=0.04, width=1.64, height=0.48, fill_color=C_CORAL_DIM, fill_opacity=0.96, stroke_color=C_CORAL, stroke_width=1.5),
-            fit(txt(f"{TERM['peer']}: 입원·수술 ×", size=12.8, color=C_CORAL, bold=True, z=8), max_w=1.60),
+            fit(txt(f"{TERM['peer']} {num(q_diff_peers)}개사: 고지 상이", size=12.8, color=C_CORAL, bold=True, z=8), max_w=1.60),
         ).move_to([-2.26, -0.58, 0]).set_z_index(7)
 
         w2_box = RoundedRectangle(corner_radius=0.06, width=1.70, height=1.96, fill_color=C_BG_SUB, fill_opacity=0.96, stroke_color=C_CYAN, stroke_width=1.5).move_to([-0.46, -0.18, 0]).set_z_index(5)
-        w2_h = fit(txt(f"담보 {num(cov_in_use)}개, 비교 {num(cmp_pairs)}건", size=13.4, color=C_CYAN, bold=True, z=7), max_w=1.62).move_to([-0.46, 0.56, 0])
+        w2_h = fit(txt(f"담보 {num(screen_cov_cnt)}개, 비교 {num(cmp_pairs)}건", size=13.4, color=C_CYAN, bold=True, z=7), max_w=1.62).move_to([-0.46, 0.56, 0])
         hm_cells = VGroup(
             *[
                 RoundedRectangle(corner_radius=0.03, width=0.35, height=0.26, fill_color=hcol, fill_opacity=0.90, stroke_width=0)
@@ -512,9 +604,9 @@ class Part1ServiceScene(PostLifeBaseScene):
             badge_s="내부 교육, 비교 참고용 (대외 배포 금지)",
             title_s=f"② 창구, 설계사 {TERM['script_doc']}",
             rows=[
-                (C_GOLD, f"▲ {label_ko(card_order[0])}: 통원수술 고지"),
-                (C_MINT, f"◆ {label_ko(card_order[1])}: 입원일당"),
-                (C_CYAN, f"§ {label_ko(card_order[2])}: 근거 쪽수"),
+                (C_GOLD, f"▲ {label_ko(card_order[0])} ({num(ins_by_cat[card_order[0]])}건): 고지 범위"),
+                (C_MINT, f"◆ {label_ko(card_order[1])} ({num(ins_by_cat[card_order[1]])}건): 지급 조건"),
+                (C_CYAN, f"§ {label_ko(card_order[2])} ({num(ins_by_cat[card_order[2]])}건): 근거 쪽수"),
             ],
             foot_s=f"현장 참고용 A4 {TERM['script_doc']} ✓",
             z=5,
@@ -529,14 +621,34 @@ class Part1ServiceScene(PostLifeBaseScene):
             *[glow_dot([-5.04, 0.12, 0], color=C_MINT if k % 2 == 0 else C_GOLD, r=0.052, z=11) for k in range(3)]
         )
         self.add(funnel_drops)
-        self.cam_move(
-            zoom=1.34,
-            center=[-4.68, 0.12, 0],
-            anims=[
-                FadeOut(beat1a_all, shift=UP * 0.10),
-                FadeIn(raw_lbl),
+        if prev_stage is not None:
+            self.cam_move(
+                zoom=1.34,
+                center=[-4.68, 0.12, 0],
+                anims=[
+                    FadeOut(prev_stage, shift=UP * 0.10),
+                    FadeIn(raw_lbl),
+                    LaggedStart(*[FadeIn(rd, shift=DOWN * 0.18) for rd in raw_docs], lag_ratio=0.12),
+                    FadeIn(refinery_funnel, shift=DOWN * 0.08),
+                    *[
+                        Succession(
+                            Wait(0.35 + k * 0.22),
+                            MoveAlongPath(funnel_drops[k], Line([-5.04, 0.12, 0], [-5.04, -0.45, 0]), run_time=0.65),
+                        )
+                        for k in range(3)
+                    ],
+                    FadeIn(VGroup(ledger_frame, db_ic, ledger_hdr, ledger_sub)),
+                    LaggedStart(*[FadeIn(lc, scale=0.3) for lc in ledger_cells], lag_ratio=0.05),
+                ],
+                rt=1.60,
+            )
+            self.remove(prev_stage, funnel_drops, *funnel_drops)
+        else:
+            # 단독 클립: 왼쪽 정제 구간의 첫 화면에서 바로 시작
+            self.set_camera_orientation(phi=0 * DEGREES, theta=-90 * DEGREES, gamma=0 * DEGREES, zoom=1.34, frame_center=[-4.68, 0.12, 0])
+            self.add(raw_lbl, refinery_funnel, ledger_frame, db_ic, ledger_hdr, ledger_sub)
+            self.play(
                 LaggedStart(*[FadeIn(rd, shift=DOWN * 0.18) for rd in raw_docs], lag_ratio=0.12),
-                FadeIn(refinery_funnel, shift=DOWN * 0.08),
                 *[
                     Succession(
                         Wait(0.35 + k * 0.22),
@@ -544,15 +656,12 @@ class Part1ServiceScene(PostLifeBaseScene):
                     )
                     for k in range(3)
                 ],
-                FadeIn(VGroup(ledger_frame, db_ic, ledger_hdr, ledger_sub)),
                 LaggedStart(*[FadeIn(lc, scale=0.3) for lc in ledger_cells], lag_ratio=0.05),
-            ],
-            rt=1.60,
-        )
-        self.remove(beat1a_all, funnel_drops, *funnel_drops)
-        self.wait(2.10)
+                run_time=1.60,
+            )
+            self.remove(funnel_drops, *funnel_drops)
+        self.wait(2.10 * wait_scale)
 
-        # 규칙 A: 본부 화면으로 초점이 이동하는 동안 왼쪽 정제 열(라벨, 깔때기, 시트 박스)이 좌측 경계 안에 남도록 중심을 정함
         self.cam_move(
             zoom=1.34,
             center=[-2.04, 0.04, 0],
@@ -571,11 +680,10 @@ class Part1ServiceScene(PostLifeBaseScene):
             ],
             rt=1.80,
         )
-        self.wait(2.40)
+        self.wait(2.40 * wait_scale)
 
         print_laser = Line([3.02, 1.96, 0], [6.26, 1.96, 0], color=C_GOLD, stroke_width=4.0).set_z_index(12)
         self.add(print_laser)
-        # 규칙 A: A4 장표로 초점이 이동하는 동안 본부 화면(제목 pill, 인수기준 비교, 나이 칩)이 좌측 경계에서 잘리지 않도록 중심과 배율을 정함
         self.cam_move(
             zoom=1.36,
             center=[1.46, 0.04, 0],
@@ -591,7 +699,7 @@ class Part1ServiceScene(PostLifeBaseScene):
             rt=1.70,
         )
         self.remove(print_laser)
-        self.wait(2.10)
+        self.wait(2.10 * wait_scale)
 
         self.reset_cam_2d(
             anims=[
@@ -604,73 +712,109 @@ class Part1ServiceScene(PostLifeBaseScene):
 
         ch1_stage = VGroup(srv_top_pill, left_refinery, feed_to_dash, hq_dash_grp, bridge_to_a4, bridge_lbl, a4_srv_grp, scope_foot)
         self.check_bounds(ch1_stage, "CH B SERVICE INFOGRAPHIC")
-        self.wait(4.80)
+        self.wait(final_wait)
+        return hb, ch1_stage
 
-        # ===================================================================
-        # 2장: 제출 데모 상단 통합 조건 바 및 6개 분석 탭 아키텍처
-        # ===================================================================
-        hl, hr, hb = self.switch_hud(
-            ch1_stage,
-            hl,
-            hr,
-            hb,
-            2,
-            f"구현한 분석 화면 ({num(c4_cnt)}개 탭): 상단 조건 제어 바와 탭별 핵심 기능",
-            f"상단 제어 바에서 조건({num(ref_age)}세 {ref_sex_ko}, {base_var_name})과 비교 {TERM['peer']}를 선택하면 {num(c4_cnt)}개 탭이 한 화면에서 연동됩니다",
-        )
+    def _play_chapter_2(
+        self,
+        d: dict,
+        hb: VGroup,
+        standalone: bool = False,
+        tab_waits: tuple[float, float, float, float] = (2.10, 2.00, 2.30, 2.30),
+        final_wait: float = 6.62,
+    ) -> tuple[VGroup, VGroup, VGroup]:
+        org_names = d["org_names"]
+        site_orgs = d["site_orgs"]
+        site_org_cnt = d["site_org_cnt"]
+        ref_age = d["ref_age"]
+        ref_sex_ko = d["ref_sex_ko"]
+        base_var_name = d["base_var_name"]
+        t_names = d["t_names"]
+        n_ins_cats = d["n_ins_cats"]
+        seg_cnt = d["seg_cnt"]
+        rev_chg_total = d["rev_chg_total"]
+        mnews_cnt = d["mnews_cnt"]
+        main_lim = d["main_lim"]
+        ep_comb = d["ep_comb"]
+        screen_cov_cnt = d["screen_cov_cnt"]
+        cmp_pairs = d["cmp_pairs"]
+        pend_site = d["pend_site"]
+        ins_cnt = d["ins_cnt"]
+        g_cnts = d["g_cnts"]
+        g_org_cnt = d["g_org_cnt"]
 
-        # 상단 통합 조건, 비교 타사 제어 바 (부분 줌 동안에도 제목 바 아래에 고정 유지)
+        # 상단 통합 조건, 비교 회사 제어 바 (상하 복수 행 구성으로 전체 비교 회사를 겹침 없이 배치)
         tb_bg = RoundedRectangle(
             corner_radius=0.09,
-            width=12.52,
-            height=0.68,
+            width=12.56,
+            height=0.98,
             fill_color=C_PANEL_HI,
             fill_opacity=0.98,
             stroke_color=C_GOLD,
             stroke_width=2.0,
-        ).move_to([0.0, 2.52, 0]).set_z_index(24)
-        tb_c0 = pill(f"{SCREEN_TITLE} 제어 바", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=13.2, px=0.13, py=0.05, z=25)
-        tb_c1 = pill(f"조건: {num(ref_age)}세 {ref_sex_ko} | {base_var_name}", fg=C_CYAN, bg=C_BG_SUB, border=C_CYAN, size=13.0, px=0.12, py=0.05, z=25)
-        tb_c2 = pill(f"비교 {TERM['peer']}: {epost_name} 포함 {num(site_org_cnt)}개사", fg=C_INK_0, bg=C_BG_SUB, border=C_SLATE, size=13.0, px=0.12, py=0.05, z=25)
-        tb_c3 = pill("단일 뷰포트 탭 전환 ✓", fg=C_MINT, bg=C_BG_SUB, border=C_MINT, size=13.0, px=0.12, py=0.05, z=25)
-        tb_chips = fit(VGroup(tb_c0, tb_c1, tb_c2, tb_c3).arrange(RIGHT, buff=0.22), max_w=12.16).move_to(tb_bg)
-        toolbar = VGroup(tb_bg, tb_chips)
-        self.add_fixed_in_frame_mobjects(toolbar)
-        self.remove(toolbar)
+        ).move_to([0.0, 2.67, 0]).set_z_index(24)
+        tb_c0 = pill(f"{SCREEN_TITLE} 제어 바", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=13.0, px=0.12, py=0.04, z=25)
+        tb_c1 = pill(f"조건: {num(ref_age)}세 {ref_sex_ko} | {base_var_name}", fg=C_CYAN, bg=C_BG_SUB, border=C_CYAN, size=12.8, px=0.11, py=0.04, z=25)
+        tb_c3 = pill("단일 뷰포트 탭 전환 ✓", fg=C_MINT, bg=C_BG_SUB, border=C_MINT, size=12.8, px=0.11, py=0.04, z=25)
+        tb_top_row = fit(VGroup(tb_c0, tb_c1, tb_c3).arrange(RIGHT, buff=0.22), max_w=12.20).move_to([0.0, 2.91, 0])
 
-        # 상단 제어 바에서 3열 x 2행 탭 카드로 내려가는 병렬 버스 배선
+        org_lbl = txt(f"비교 {num(site_org_cnt)}개사:", size=12.6, color=C_GOLD, bold=True, z=25)
+        org_pills = VGroup(
+            *[
+                pill(
+                    org_names[o],
+                    fg=C_DARK_INK if o == "EPOST" else C_INK_0,
+                    bg=C_GOLD if o == "EPOST" else C_BG_SUB,
+                    border=WHITE if o == "EPOST" else C_CYAN,
+                    size=12.4,
+                    px=0.08,
+                    py=0.028,
+                    z=25,
+                )
+                for o in site_orgs
+            ]
+        ).arrange(RIGHT, buff=0.075)
+        tb_c2 = fit(VGroup(org_lbl, org_pills).arrange(RIGHT, buff=0.10), max_w=12.24).move_to([0.0, 2.43, 0])
+        toolbar = VGroup(tb_bg, tb_top_row, tb_c2)
+        self.add_fixed_in_frame_mobjects(toolbar)
+        if not standalone:
+            self.remove(toolbar)
+
+        # 상단 제어 바에서 탭 카드로 내려가는 병렬 버스 배선
+        r1_cy, r2_cy = 0.68, -1.72
+        bus_top_y, bus_mid_y = 1.92, -0.50
         bus_trunk = VGroup(
-            Line([0.0, 2.18, 0], [0.0, 2.05, 0], color=C_GOLD, stroke_width=2.4).set_z_index(5),
-            Dot([0.0, 2.05, 0], radius=0.045, color=C_GOLD).set_z_index(6),
+            Line([0.0, 2.16, 0], [0.0, bus_top_y, 0], color=C_GOLD, stroke_width=2.4).set_z_index(5),
+            Dot([0.0, bus_top_y, 0], radius=0.045, color=C_GOLD).set_z_index(6),
         )
         bus_r1_left_arm = VGroup(
-            Line([0.0, 2.05, 0], [-4.18, 2.05, 0], color=C_CYAN, stroke_width=2.0).set_z_index(5),
-            arrow_2d([-4.18, 2.05, 0], [-4.18, 1.92, 0], color=C_CYAN, sw=2.0, tip=0.08, z=6),
+            Line([0.0, bus_top_y, 0], [-4.18, bus_top_y, 0], color=C_CYAN, stroke_width=2.0).set_z_index(5),
+            arrow_2d([-4.18, bus_top_y, 0], [-4.18, r1_cy + 1.07, 0], color=C_CYAN, sw=2.0, tip=0.08, z=6),
         )
-        drop_2 = arrow_2d([0.0, 2.05, 0], [0.0, 1.92, 0], color=C_VIOLET, sw=2.0, tip=0.08, z=6)
+        drop_2 = arrow_2d([0.0, bus_top_y, 0], [0.0, r1_cy + 1.07, 0], color=C_VIOLET, sw=2.0, tip=0.08, z=6)
         bus_r1_left = VGroup(bus_r1_left_arm, drop_2)
         bus_r1_right = VGroup(
-            Line([0.0, 2.05, 0], [4.18, 2.05, 0], color=C_AMBER, stroke_width=2.0).set_z_index(5),
-            arrow_2d([4.18, 2.05, 0], [4.18, 1.92, 0], color=C_AMBER, sw=2.0, tip=0.08, z=6),
+            Line([0.0, bus_top_y, 0], [4.18, bus_top_y, 0], color=C_AMBER, stroke_width=2.0).set_z_index(5),
+            arrow_2d([4.18, bus_top_y, 0], [4.18, r1_cy + 1.07, 0], color=C_AMBER, sw=2.0, tip=0.08, z=6),
         )
         bus_risers = VGroup(
-            Line([-2.09, 2.05, 0], [-2.09, -0.35, 0], color=C_SLATE, stroke_width=1.8).set_z_index(4),
-            Line([2.09, 2.05, 0], [2.09, -0.35, 0], color=C_SLATE, stroke_width=1.8).set_z_index(4),
-            Dot([-2.09, 2.05, 0], radius=0.040, color=C_CYAN).set_z_index(6),
-            Dot([2.09, 2.05, 0], radius=0.040, color=C_AMBER).set_z_index(6),
-            Dot([-2.09, -0.35, 0], radius=0.040, color=C_MINT).set_z_index(6),
-            Dot([2.09, -0.35, 0], radius=0.040, color=C_GOLD).set_z_index(6),
+            Line([-2.09, bus_top_y, 0], [-2.09, bus_mid_y, 0], color=C_SLATE, stroke_width=1.8).set_z_index(4),
+            Line([2.09, bus_top_y, 0], [2.09, bus_mid_y, 0], color=C_SLATE, stroke_width=1.8).set_z_index(4),
+            Dot([-2.09, bus_top_y, 0], radius=0.040, color=C_CYAN).set_z_index(6),
+            Dot([2.09, bus_top_y, 0], radius=0.040, color=C_AMBER).set_z_index(6),
+            Dot([-2.09, bus_mid_y, 0], radius=0.040, color=C_MINT).set_z_index(6),
+            Dot([2.09, bus_mid_y, 0], radius=0.040, color=C_GOLD).set_z_index(6),
         )
         bus_r2_left_arm = VGroup(
-            Line([-2.09, -0.35, 0], [-4.18, -0.35, 0], color=C_MINT, stroke_width=2.0).set_z_index(5),
-            Line([-2.09, -0.35, 0], [0.0, -0.35, 0], color=C_GOLD, stroke_width=2.2).set_z_index(5),
-            arrow_2d([-4.18, -0.35, 0], [-4.18, -0.50, 0], color=C_MINT, sw=2.0, tip=0.08, z=6),
+            Line([-2.09, bus_mid_y, 0], [-4.18, bus_mid_y, 0], color=C_MINT, stroke_width=2.0).set_z_index(5),
+            Line([-2.09, bus_mid_y, 0], [0.0, bus_mid_y, 0], color=C_GOLD, stroke_width=2.2).set_z_index(5),
+            arrow_2d([-4.18, bus_mid_y, 0], [-4.18, r2_cy + 1.07, 0], color=C_MINT, sw=2.0, tip=0.08, z=6),
         )
-        drop_5 = arrow_2d([0.0, -0.35, 0], [0.0, -0.50, 0], color=C_GOLD, sw=2.2, tip=0.08, z=6)
+        drop_5 = arrow_2d([0.0, bus_mid_y, 0], [0.0, r2_cy + 1.07, 0], color=C_GOLD, sw=2.2, tip=0.08, z=6)
         bus_r2_left = VGroup(bus_r2_left_arm, drop_5)
         bus_r2_right = VGroup(
-            Line([0.0, -0.35, 0], [4.18, -0.35, 0], color=C_CYAN, stroke_width=2.0).set_z_index(5),
-            arrow_2d([4.18, -0.35, 0], [4.18, -0.50, 0], color=C_CYAN, sw=2.0, tip=0.08, z=6),
+            Line([0.0, bus_mid_y, 0], [4.18, bus_mid_y, 0], color=C_CYAN, stroke_width=2.0).set_z_index(5),
+            arrow_2d([4.18, bus_mid_y, 0], [4.18, r2_cy + 1.07, 0], color=C_CYAN, sw=2.0, tip=0.08, z=6),
         )
         bus_all = VGroup(bus_trunk, bus_r1_left, bus_r1_right, bus_risers, bus_r2_left, bus_r2_right)
 
@@ -689,7 +833,7 @@ class Part1ServiceScene(PostLifeBaseScene):
             frame = RoundedRectangle(
                 corner_radius=0.09,
                 width=4.00,
-                height=2.12,
+                height=2.08,
                 fill_color="#1A180E" if highlight else C_PANEL,
                 fill_opacity=0.97,
                 stroke_color=col,
@@ -701,17 +845,16 @@ class Part1ServiceScene(PostLifeBaseScene):
             hdr = fit(
                 VGroup(ic_m, no_pill, txt(title_s, size=14.6, color=col, bold=True, z=7)).arrange(RIGHT, buff=0.09),
                 max_w=3.76,
-            ).move_to([cx, cy + 0.72, 0])
-            div = Line([cx - 1.82, cy + 0.41, 0], [cx + 1.82, cy + 0.41, 0], color=col, stroke_width=1.2, stroke_opacity=0.50).set_z_index(5)
-            mid_pill = pill(mid_s, fg=C_WHITE, bg=C_BG_SUB, border=col, size=13.2, px=0.10, py=0.045, z=7)
+            ).move_to([cx, cy + 0.70, 0])
+            div = Line([cx - 1.82, cy + 0.39, 0], [cx + 1.82, cy + 0.39, 0], color=col, stroke_width=1.2, stroke_opacity=0.50).set_z_index(5)
+            mid_pill = pill(mid_s, fg=C_WHITE, bg=C_BG_SUB, border=col, size=13.0, px=0.10, py=0.045, z=7)
             mid_row = fit(VGroup(mini_viz, mid_pill).arrange(RIGHT, buff=0.12), max_w=3.76).move_to([cx, cy - 0.04, 0]).set_z_index(7)
             bot_t = fit(
                 txt(bot_s, size=12.8, color=C_GOLD if highlight else C_INK_0, bold=True, z=7),
                 max_w=3.76,
-            ).move_to([cx, cy - 0.68, 0])
+            ).move_to([cx, cy - 0.66, 0])
             return VGroup(frame, hdr, div, mid_row, bot_t)
 
-        # 탭 ① 전체 요약: 5개 미니 가로 막대 + 5대 분석 영역 기준축 요약
         t1_bars = VGroup(
             *[
                 RoundedRectangle(
@@ -729,17 +872,16 @@ class Part1ServiceScene(PostLifeBaseScene):
         ).set_z_index(7)
         tab_1 = make_tab_card(
             -4.18,
-            0.86,
+            r1_cy,
             C_CYAN,
             "hq_console",
             "탭 ①",
             t_names[0],
             t1_bars,
             f"{num(n_ins_cats)}대 분석 영역 기준축 요약",
-            "핵심 결론 문장 및 요약표 확인",
+            f"{TERM['ours']} 포함 {num(site_org_cnt)}개사 핵심 결론 요약",
         )
 
-        # 탭 ② 고객군과 시장: 미니 링/도넛 차트 + 48개 고객군 가입 가능 링 차트
         t2_ring = VGroup(
             Circle(radius=0.23, fill_color=C_BG_SUB, fill_opacity=0.96, stroke_color=C_SLATE, stroke_width=3.6),
             Arc(radius=0.23, start_angle=0.2, angle=2.8, color=C_MINT, stroke_width=4.4),
@@ -749,7 +891,7 @@ class Part1ServiceScene(PostLifeBaseScene):
         ).set_z_index(7)
         tab_2 = make_tab_card(
             0.0,
-            0.86,
+            r1_cy,
             C_VIOLET,
             "search_globe",
             "탭 ②",
@@ -759,14 +901,13 @@ class Part1ServiceScene(PostLifeBaseScene):
             f"개정 변경 {num(rev_chg_total)}건, {TERM['trend']} {num(mnews_cnt)}건",
         )
 
-        # 탭 ③ 인수기준 비교: 통과 단계 막대 기호 + 고지항목 통과 단계, 한도 4,000만 원
         t3_steps = VGroup(
             RoundedRectangle(corner_radius=0.03, width=0.46, height=0.14, fill_color=C_MINT, fill_opacity=0.90, stroke_color=WHITE, stroke_width=0.9).move_to([0, 0.12, 0]),
             RoundedRectangle(corner_radius=0.03, width=0.36, height=0.14, fill_color=C_AMBER, fill_opacity=0.92, stroke_color=WHITE, stroke_width=0.9).move_to([-0.05, -0.10, 0]),
         ).set_z_index(7)
         tab_3 = make_tab_card(
             4.18,
-            0.86,
+            r1_cy,
             C_AMBER,
             "shield_check",
             "탭 ③",
@@ -776,7 +917,6 @@ class Part1ServiceScene(PostLifeBaseScene):
             f"목적별 특약 구성, {TERM['rider_cond']} {num(ep_comb)}건",
         )
 
-        # 탭 ④ 담보 비교: 고정 헤더 미니 비교표 격자 + 표준담보 86개, 공통 비교 20건
         t4_hdr = RoundedRectangle(corner_radius=0.02, width=0.56, height=0.10, fill_color=C_MINT, fill_opacity=0.92, stroke_width=0)
         t4_grid = VGroup(
             *[
@@ -787,21 +927,20 @@ class Part1ServiceScene(PostLifeBaseScene):
         t4_tbl = VGroup(t4_hdr, t4_grid).arrange(DOWN, buff=0.04).set_z_index(7)
         tab_4 = make_tab_card(
             -4.18,
-            -1.56,
+            r2_cy,
             C_MINT,
             "book_dict",
             "탭 ④",
             t_names[3],
             t4_tbl,
-            f"표준담보 {num(cov_in_use)}개, 공통 비교 {num(cmp_pairs)}건",
+            f"화면 표준담보 {num(screen_cov_cnt)}개, 공통 비교 {num(cmp_pairs)}건",
             f"고정 헤더 비교표 복사, {TERM['review_wait']} {num(pend_site)}건 분리",
         )
 
-        # 탭 ⑤ 영업 인사이트 (금색 강조 테두리): 미니 A4 시트 + 5분류 35건 도출
         t5_sheet = make_doc_icon(w=0.38, h=0.46, col=C_GOLD, fill="#221D0E", z=7)
         tab_5 = make_tab_card(
             0.0,
-            -1.56,
+            r2_cy,
             C_GOLD,
             "brief_sheet",
             "탭 ⑤",
@@ -812,7 +951,6 @@ class Part1ServiceScene(PostLifeBaseScene):
             highlight=True,
         )
 
-        # 탭 ⑥ 관계 그래프: 미니 3노드 삼각 연결 + 노드 9,881개, 엣지 14,349개 탐색
         g_p0, g_p1, g_p2 = [0.0, 0.22, 0], [-0.22, -0.16, 0], [0.22, -0.16, 0]
         t6_graph = VGroup(
             Line(g_p0, g_p1, color=C_CYAN, stroke_width=2.0),
@@ -824,29 +962,32 @@ class Part1ServiceScene(PostLifeBaseScene):
         ).set_z_index(7)
         tab_6 = make_tab_card(
             4.18,
-            -1.56,
+            r2_cy,
             C_CYAN,
             "git_lineage",
             "탭 ⑥",
             t_names[5],
             t6_graph,
             f"노드 {num(g_cnts['nodes'])}개, 엣지 {num(g_cnts['edges'])}개 탐색",
-            "담보 연결, 종형 구성, 동향 뷰",
+            f"{num(g_org_cnt)}개사 담보 연결, 종형 구성, 동향 뷰",
         )
 
-        # Beat 2A: 상단 조건 도구줄 등장 및 조건, 타사 선택 강조 (3.35s)
-        self.play(FadeIn(toolbar, shift=DOWN * 0.08), Create(bus_trunk), run_time=1.20)
+        # Beat 2A: 상단 조건 제어 바 등장 및 조건, 비교 회사 선택 강조
+        if standalone:
+            self.play(Create(bus_trunk), run_time=1.20)
+        else:
+            self.play(FadeIn(toolbar, shift=DOWN * 0.08), Create(bus_trunk), run_time=1.20)
         self.play(
-            Circumscribe(tb_c1, color=C_CYAN, stroke_width=2.4, buff=0.04),
-            Circumscribe(tb_c2, color=C_GOLD, stroke_width=2.4, buff=0.04),
+            Circumscribe(tb_c1, color=C_CYAN, stroke_width=2.4, buff=0.03),
+            Circumscribe(tb_c2, color=C_GOLD, stroke_width=2.4, buff=0.03),
             run_time=0.85,
         )
         self.wait(1.30)
 
-        # Beat 2B: 상단 행 좌, 중(탭 ① 전체 요약, 탭 ② 고객군과 시장) 줌 시연 (3.40s)
+        # Beat 2B: 상단 행 좌, 중(탭 ① 전체 요약, 탭 ② 고객군과 시장) 줌 시연
         self.cam_move(
             zoom=1.38,
-            center=[-2.09, 1.18, 0],
+            center=[-2.09, 0.86, 0],
             anims=[
                 Create(bus_r1_left),
                 FadeIn(tab_1, shift=UP * 0.10),
@@ -854,12 +995,12 @@ class Part1ServiceScene(PostLifeBaseScene):
             ],
             rt=1.30,
         )
-        self.wait(2.10)
+        self.wait(tab_waits[0])
 
-        # Beat 2C: 상단 행 중, 우(탭 ③ 인수기준 비교) 줌 시연 - 규칙 A로 좌측 탭 ① 일시 FadeOut (3.20s)
+        # Beat 2C: 상단 행 중, 우(탭 ③ 인수기준 비교) 줌 시연
         self.cam_move(
             zoom=1.38,
-            center=[2.09, 1.18, 0],
+            center=[2.09, 0.86, 0],
             anims=[
                 FadeOut(VGroup(tab_1, bus_r1_left_arm), shift=LEFT * 0.10),
                 Create(bus_r1_right),
@@ -867,17 +1008,17 @@ class Part1ServiceScene(PostLifeBaseScene):
             ],
             rt=1.20,
         )
-        self.wait(2.00)
+        self.wait(tab_waits[1])
 
         hb = self.update_subtitle(
             hb,
             f"{t_names[0]}부터 {t_names[4]}(A4 {TERM['script_doc']}), {t_names[5]}까지 공시 근거와 함께 확인합니다",
         )
 
-        # Beat 2D: 하단 행 좌, 중(탭 ④ 담보 비교, 탭 ⑤ 영업 인사이트) 줌 시연 - 규칙 A로 상단 행 일시 FadeOut (3.65s)
+        # Beat 2D: 하단 행 좌, 중(탭 ④ 담보 비교, 탭 ⑤ 영업 인사이트) 줌 시연
         self.cam_move(
             zoom=1.38,
-            center=[-2.09, -1.24, 0],
+            center=[-2.09, -1.36, 0],
             anims=[
                 FadeOut(VGroup(tab_2, tab_3, bus_trunk, drop_2, bus_r1_right), shift=UP * 0.10),
                 Create(bus_r2_left),
@@ -886,12 +1027,12 @@ class Part1ServiceScene(PostLifeBaseScene):
             ],
             rt=1.35,
         )
-        self.wait(2.30)
+        self.wait(tab_waits[2])
 
-        # Beat 2E: 하단 행 중, 우(탭 ⑥ 관계 그래프) 줌 시연 - 규칙 A로 좌측 탭 ④ 일시 FadeOut (3.55s)
+        # Beat 2E: 하단 행 중, 우(탭 ⑥ 관계 그래프) 줌 시연
         self.cam_move(
             zoom=1.38,
-            center=[2.09, -1.24, 0],
+            center=[2.09, -1.36, 0],
             anims=[
                 FadeOut(VGroup(tab_4, bus_r2_left_arm), shift=LEFT * 0.10),
                 Create(bus_r2_right),
@@ -899,9 +1040,9 @@ class Part1ServiceScene(PostLifeBaseScene):
             ],
             rt=1.25,
         )
-        self.wait(2.30)
+        self.wait(tab_waits[3])
 
-        # Beat 2F: 전체 6개 탭 통합 뷰포트 복원 및 조건 연동 펄스 시연 (9.07s + fade_out 0.60s)
+        # Beat 2F: 전체 탭 통합 뷰포트 복원 및 조건 연동 펄스 시연
         self.reset_cam_2d(
             anims=[
                 FadeIn(VGroup(tab_1, tab_2, tab_3, tab_4, bus_trunk, bus_r1_left_arm, drop_2, bus_r1_right, bus_risers, bus_r2_left_arm), shift=DOWN * 0.06),
@@ -910,10 +1051,10 @@ class Part1ServiceScene(PostLifeBaseScene):
         )
 
         pulse_paths = [
-            (Line([0.0, 2.05, 0], [-4.18, 2.05, 0]), C_CYAN),
-            (Line([0.0, 2.05, 0], [4.18, 2.05, 0]), C_AMBER),
-            (Line([-2.09, -0.35, 0], [-4.18, -0.35, 0]), C_MINT),
-            (Line([0.0, -0.35, 0], [4.18, -0.35, 0]), C_CYAN),
+            (Line([0.0, bus_top_y, 0], [-4.18, bus_top_y, 0]), C_CYAN),
+            (Line([0.0, bus_top_y, 0], [4.18, bus_top_y, 0]), C_AMBER),
+            (Line([-2.09, bus_mid_y, 0], [-4.18, bus_mid_y, 0]), C_MINT),
+            (Line([0.0, bus_mid_y, 0], [4.18, bus_mid_y, 0]), C_CYAN),
         ]
         bus_pulses = VGroup(*[glow_dot(lp.get_start(), color=lc, r=0.060, z=14) for lp, lc in pulse_paths])
         self.add(bus_pulses)
@@ -928,9 +1069,81 @@ class Part1ServiceScene(PostLifeBaseScene):
         ch2_world = VGroup(bus_all, tabs_6)
         self.check_bounds(toolbar, "MAIN TOOLBAR")
         self.check_bounds(ch2_world, "TAB ARCHITECTURE")
-        self.wait(6.62)
+        self.wait(final_wait)
+        return hb, toolbar, ch2_world
+
+
+class Part1ServiceScene(_Part1BeatsMixin):
+    def construct(self) -> None:
+        self.init_cinema_canvas()
+        d = self._load_p1_facts()
+
+        hl, hr, hb = self.make_hud(
+            1,
+            f"구현 목표 서비스: 공시 문서 비교 화면과 현장 {TERM['script_doc']}",
+            f"우체국 포함 화면 {num(d['site_org_cnt'])}개사, {TERM['snapshot_first']} {num(d['prod_org_cnt'])}개사의 공시 문서를 동일 기준으로 비교합니다",
+        )
+        canyon_3d = self._play_beat_1a1(d, hl, hr, hb)
+        beat1a_all = self._play_beat_1a2(d, prev_3d=canyon_3d, final_wait=4.20)
+        hb, ch1_stage = self._play_beat_1b(d, hb=hb, prev_stage=beat1a_all, wait_scale=1.0, final_wait=4.80)
+
+        hl, hr, hb = self.switch_hud(
+            ch1_stage,
+            hl,
+            hr,
+            hb,
+            2,
+            f"구현한 분석 화면 ({num(d['tab_cnt'])}개 탭): 상단 조건 제어 바와 탭별 핵심 기능",
+            f"상단 제어 바에서 조건({num(d['ref_age'])}세 {d['ref_sex_ko']}, {d['base_var_name']})과 비교 {TERM['peer']}를 선택하면 {num(d['tab_cnt'])}개 탭이 한 화면에서 연동됩니다",
+        )
+        hb, toolbar, ch2_world = self._play_chapter_2(d, hb=hb, standalone=False, tab_waits=(2.10, 2.00, 2.30, 2.30), final_wait=6.62)
 
         ch2_stage = VGroup(toolbar, ch2_world)
         self.fade_out_part(ch2_stage, hl, hr, hb)
         self.remove_fixed_in_frame_mobjects(toolbar)
         self.remove(toolbar)
+
+
+class Clip1ProblemScene(_Part1BeatsMixin):
+    """기준 불일치와 창구 전달 단절 단독 재생 클립."""
+
+    def construct(self) -> None:
+        self.init_cinema_canvas()
+        d = self._load_p1_facts()
+        hl, hr, hb = self.make_hud(
+            1,
+            f"구현 목표 서비스: 공시 문서 비교 화면과 현장 {TERM['script_doc']}",
+            f"우체국 포함 화면 {num(d['site_org_cnt'])}개사의 회사별 인수기준과 특약 표기 단위가 달라 현장 전달이 단절됩니다",
+        )
+        self.add_fixed_in_frame_mobjects(hl, hr, hb)
+        self._play_beat_1a2(d, prev_3d=None, final_wait=3.00)
+
+
+class Clip2FlowScene(_Part1BeatsMixin):
+    """전달 흐름과 비교 요약지 단독 재생 클립."""
+
+    def construct(self) -> None:
+        self.init_cinema_canvas()
+        d = self._load_p1_facts()
+        hl, hr, hb = self.make_hud(
+            1,
+            f"구현 목표 서비스: 공시 문서 비교 화면과 현장 {TERM['script_doc']}",
+            f"{TERM['sheet_master']}를 {TERM['snapshot']}로 보관해 본부 단독 HTML 화면과 실무용 A4 {TERM['script_doc']}를 제공합니다",
+        )
+        self.add_fixed_in_frame_mobjects(hl, hr, hb)
+        self._play_beat_1b(d, hb=hb, prev_stage=None, wait_scale=0.5, final_wait=3.00)
+
+
+class Clip3TabsScene(_Part1BeatsMixin):
+    """상단 조건 제어 바와 분석 탭 단독 재생 클립."""
+
+    def construct(self) -> None:
+        self.init_cinema_canvas()
+        d = self._load_p1_facts()
+        hl, hr, hb = self.make_hud(
+            2,
+            f"구현한 분석 화면 ({num(d['tab_cnt'])}개 탭): 상단 조건 제어 바와 탭별 핵심 기능",
+            f"상단 제어 바에서 조건({num(d['ref_age'])}세 {d['ref_sex_ko']}, {d['base_var_name']})과 비교 {num(d['site_org_cnt'])}개사를 선택하면 {num(d['tab_cnt'])}개 탭이 한 화면에서 연동됩니다",
+        )
+        self.add_fixed_in_frame_mobjects(hl, hr, hb)
+        self._play_chapter_2(d, hb=hb, standalone=True, tab_waits=(2.05, 1.95, 2.15, 2.15), final_wait=3.00)

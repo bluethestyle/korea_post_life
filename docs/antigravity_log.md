@@ -1525,3 +1525,80 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - 넓힌 범위 그리드의 고정 첫 열(최소 폭 156px)에서 대분류 이름과 회사 이름표를 가로로 나란히 두면 이름표가 고정 칸 밖으로 넘쳐 스크롤한 셀 위에 겹쳤습니다. N이 5보다 클 때만 이름표를 대분류 이름 아래에 쌓았습니다(최소 폭 공식과 글자 크기는 그대로). 기본 빌드는 바뀌지 않습니다.
 - 요약 바 두 행 배치에서 눈금 2px로도 한 행이 모자라면 그 행의 구간 좌우 여백을 6px에서 2px로, 구간 간격을 14px에서 4px까지 줄입니다(넓힌 범위 `EPOST_P400083_33bf47` 터치 1024x1366에서 필요). 글자 크기와 머리 구성은 그대로입니다.
 - 접힌 대분류 행과 접힌 개정 검토 후보는 `core.js`를 고치지 않으려고 인쇄 버튼 클릭을 캡처 단계에서 받아 복제 직전에 잠시 펼치고 바로 되돌립니다.
+
+---
+
+## 2026-12-07 요청 54: 발표영상 클립 4개 재구성과 8개사 수치 현행화
+
+`origin/main`(`9ee123e`, `presentation_animation/facts.json` `snapshot_at: 2026-12-07T07:03:44+09:00`) 위에서 `antigravity/video-clips` 브랜치를 분기하고, 지시서 54 및 `docs/gemini_requests/54_부록_발표영상_사실자료_8개사_변경사항_Antigravity.md` 2절 6개 항목을 반영해 독립 클립 4편을 구성·렌더링했습니다.
+
+### 1. 작업 내용
+
+1. **구간 메서드 분리 및 독립 클립 `Scene` 4종 추가 (`part1_service.py`, `part4_ontology_impact.py`, `postlife_demo.py`)**
+   - 기존 `Part1ServiceScene`~`Part4OntologyImpactScene`을 유지하면서 공유 구간을 `_Part1BeatsMixin`(`_play_beat_1a1`, `_play_beat_1a2`, `_play_beat_1b`, `_play_chapter_2`)과 `_Part4BeatsMixin`(`_play_beat_7c_constellation`, `_play_beat_8a`) 메서드로 분리했습니다.
+   - 독립 재생 클래스 `Clip1ProblemScene`, `Clip2FlowScene`, `Clip3TabsScene`, `Clip4OntologyScene`을 추가하고 `postlife_demo.py`에도 함께 노출했습니다.
+   - 모든 클립은 앞 장면 전환 없이 해당 구간의 첫 화면에서 바로 시작하며, 애니메이션 `run_time`은 바꾸지 않고 `self.wait`만 조절해 마지막 화면에서 `3.00초` 정지한 상태로 끝나도록 맞췄습니다.
+   - `Clip4OntologyScene`은 Beat 7C의 3차원 지식그래프에서 평면 사전 확장 패널을 거치지 않고 순차 페이드로 Beat 8A(분리·통합 특약 3차원 다단계 경로)로 바로 이어지게 구성했습니다(`common.py`의 `update_subtitle`도 기존 자막 `FadeOut` 뒤 새 자막 `FadeIn`이 순차 실행되게 보완해 전환 중간 프레임의 글자 겹침을 제거했습니다).
+
+2. **`54_부록` 2절 6개 항목 및 8개사 배치·용어 반영 (`common.py`, `part1_service.py`, `part4_ontology_impact.py`)**
+   - **Beat 7C 8개사 지식그래프 배치**: 길이 3 고정이던 `sector_angles`, `sector_z_bias`를 제거하고 `site_org_cnt`(8개사) 기반 원주 각도와 중간 카메라 시점 투영 타원으로 계산해, 8개사(`우체국보험`, `한화생명`, `삼성화재`, `메리츠화재`, `삼성생명`, `KB라이프생명`, `교보생명`, `현대해상`) 외곽 앵커와 빌보드 배지가 회전 전 구간에서 겹치거나 잘리지 않게 배치했습니다.
+   - **Beat 8A `example_split_rider` 정합화**: 통합특약 보유 타사를 `site_orgs` 전체가 아닌 `example_split_rider.peers` 키(`한화생명, 삼성화재, 삼성생명`)로 바꾸고, 대표 급부명(`뇌심질환 관혈수술보험금`, `뇌질환수술보험금`, `심질환수술보험금`)과 표준담보명을 모두 `example_split_rider`에서 조회하며 카메라 회전 구간 전체에서 배지 간 충돌이 없도록 3차원 높이 기울기를 조정했습니다.
+   - **Beat 1A-2 간편심사 고지항목 비교**: 7개 타사 전체를 `"입원 또는 수술"`로 묶지 않고 `simple_uw_questions_by_org`에서 해당 문항이 확인되는 `한화생명, 삼성화재`를 표기하고 보조 설명에 `gate_question_diff_peer_count`(`4개사`)를 밝혔습니다. 두 번째 행도 `example_split_rider`의 통합특약 보유 타사 수(`3개사`)와 넓은 담보명(`뇌·심장질환 수술비`)을 조회합니다.
+   - **Beat 1B 및 2장(`clip2_flow`, `clip3_tabs`) 8개사 화면 수치·제어 바 재배치**: 상단 조건 제어 바를 2행으로 넓혀 1행에 기본 조건(`50세 남성`, `2종(간편가입325)`), 2행에 비교 8개사 칩 전체(`site_orgs` 순서)를 배치했습니다. 화면 담보 비교 위젯과 탭 ④ 카드는 사전 전체(`415개`)와 구분되는 실제 화면 표준담보 수(`graph_nodes_by_kind.표준담보 = 190개`) 및 `compared_coverage_pairs`(`90건`)를 표시하고, Beat 1B의 A4 비교 요약지 미리보기는 `card_category_order` 상위 3분류와 `sales_insight_by_category` 건수(`4건`, `5건`, `1건`)를 표시합니다.
+   - **Beat 8C `lead_strengths` 빈 문자열 처리 및 0건 키 안전 조회**: `lead_strengths`가 빈 문자열일 때 `"타사별 면책, 감액, 지급 조건 우위 항목 도출"`로 표시되게 분기하고, `mapping_status_by_org`·`mapping_status_site` 조회에 `.get(..., 0)`을 적용했습니다.
+   - **용어 통일**: `common.py` `TERM`과 `part4` 9장에 `"의사결정 모델"`, `"지식그래프"`, `"기준 데이터(구글 시트)"`(`"기준 데이터"`), `"고의 오류"`를 반영했습니다.
+   - **문서·Git 제외 갱신**: `presentation_animation/.gitignore`에 `media_clips/`를 추가하고 `storyboard.md`와 `README.md`에 클립 4편의 구성과 참조 키를 추가했습니다.
+
+### 2. 클립별 길이 및 렌더링 검증 결과 (`snapshot_at: 2026-12-07T07:03:44+09:00`)
+
+본 렌더링 사양: `1920x1080`, `30fps`, `H.264`(`yuv420p`, `+faststart`), 저장 위치 `presentation_animation/media_clips/`(git 제외).
+
+| 클립 파일 | Scene 클래스 | 목표 길이 | 실측 길이 | 마지막 정지 구간 (`3.00초`) | MP4 크기 (상한 10MB) | 마지막 화면 JPEG (상한 250KB) |
+| --- | --- | :---: | :---: | :---: | :---: | :---: |
+| `clip1_problem.mp4` | `Clip1ProblemScene` | 17초 안팎 (`14~20초`) | **`16.13초`** | `13.13초 ~ 16.13초` | `3.74 MB` (`3,740,967 B`) | `238.5 KB` (`244,183 B`) |
+| `clip2_flow.mp4` | `Clip2FlowScene` | 12초 안팎 (`9~15초`) | **`12.57초`** | `9.57초 ~ 12.57초` | `6.76 MB` (`6,764,523 B`) | `230.2 KB` (`235,715 B`) |
+| `clip3_tabs.mp4` | `Clip3TabsScene` | 22~27초 (`19~30초`) | **`22.70초`** | `19.70초 ~ 22.70초` | `5.89 MB` (`5,892,563 B`) | `237.4 KB` (`243,087 B`) |
+| `clip4_ontology.mp4` | `Clip4OntologyScene` | 26초 안팎 (`23~29초`) | **`25.60초`** | `22.60초 ~ 25.60초` | `6.49 MB` (`6,490,342 B`) | `206.4 KB` (`211,326 B`) |
+
+- **기존 `Part1~Part4` 호환 확인 (`-ql`)**: `Part1ServiceScene`(`75.27초`), `Part2CollectExtractScene`(`81.87초`), `Part3DecisionScene`(`68.13초`), `Part4OntologyImpactScene`(`103.33초`) 네 편 모두 `[BOUNDS WARNING] 0건`으로 정상 렌더링됨을 확인했습니다.
+- **5초 간격 프레임 및 정적 검사**: 네 클립 모두 5초 간격 프레임(`0.0s, 5.0s, 10.0s, 15.0s, 20.0s, 25.0s`)과 마지막 정지 프레임을 직접 열어 글자 겹침·잘림 `0건`을 확인했고, 파이썬 AST 문자열 숫자 리터럴 `0건` 및 금지 용어 `0건`을 통과했습니다.
+
+### 3. 클립별 화면 노출 수치·명칭과 `facts.json` 키 대조표
+
+| 클립 | 화면 노출 수치·명칭 | `facts.json` 참조 키 | `facts.json` 값 |
+| --- | --- | --- | --- |
+| `clip1_problem` | 우체국 포함 화면 `8`개사 | `site_org_count` | `8` |
+| `clip1_problem` | `우체국보험`: 입원만 고지 / `한화생명, 삼성화재`: 입원 또는 수술 | `org_names`, `simple_uw_questions_by_org` | `EPOST`=`최근 1년, 2년, 5년 이내 입원만`, `HANWHALIFE`·`SAMSUNGFIRE`=`입원 또는 수술...` |
+| `clip1_problem` | `2종(간편가입325)` 비교 타사 중 `4`개사 | `default_base_variant.name`, `gate_question_diff_peer_count` | `"2종(간편가입325)"`, `4` |
+| `clip1_problem` | 타사 `3`개사: `뇌·심장질환 수술비` | `example_split_rider.peers`(길이), `example_split_rider.broad.name` | `3`(`HANWHALIFE`, `SAMSUNGFIRE`, `SAMSUNGLIFE`), `"뇌·심장질환 수술비"` |
+| `clip1_problem` | 기준 `1,000`만에 지급 `2,000`만 / `삼성화재` | `example_targeted_anticancer.revisions[-1]`(`basis_manwon`, `pay_manwon`), `org_names.SAMSUNGFIRE` | `1000`, `2000`, `"삼성화재"` |
+| `clip2_flow` | 운영 비용 `0`원 | `operating_cost_won` | `0` |
+| `clip2_flow` | `19`개 기관 보도, 공시 문서 | `market_news_institution_count` | `19` |
+| `clip2_flow` | 기준 데이터 `13`탭 / 외부 요청 `0`건 | `sheet_tab_count`, `site_browser_check_problems` | `13`, `0` |
+| `clip2_flow` | `50`세 `남성` / `2종(간편가입325)` / `6`개 탭 통합 비교 | `reference_condition`(`age`, `sex`), `default_base_variant.name`, `console4_tabs.count` | `50`, `"M"`, `"2종(간편가입325)"`, `6` |
+| `clip2_flow` | 타사 `4`개사: 고지 상이 | `gate_question_diff_peer_count` | `4` |
+| `clip2_flow` | 담보 `190`개, 비교 `90`건 / `요약서` `16`쪽 표시 | `graph_nodes_by_kind.표준담보`, `compared_coverage_pairs`, `example_targeted_anticancer.revisions[-1]`(`doc_kind`, `doc_pages[0]`) | `190`, `90`, `"요약서"`, `16` |
+| `clip2_flow` | `12`개월 `50`% 감액 | `example_targeted_anticancer.revisions[-1].reduce[0]`(`months`, `rate`) | `12`, `0.5` |
+| `clip2_flow` | 금지 표현 `18`개 빌드 차단, 기준 가입금액 `1,000`만 원 예시 | `forbidden_words`(길이), `example_targeted_anticancer.revisions[-1].basis_manwon` | `18`, `1000` |
+| `clip2_flow` | `인수기준 차이` (`4`건) / `우위 담보` (`5`건) / `열위 담보` (`1`건) | `card_category_order[0..2]`, `sales_insight_by_category` | `관문 차이: 4`, `앞세울 강점: 5`, `조건 열위 방어: 1` |
+| `clip3_tabs` | 조건: `50`세 `남성` \| `2종(간편가입325)` / `6`개 탭 | `reference_condition`, `default_base_variant.name`, `console4_tabs.count` | `50`, `"M"`, `"2종(간편가입325)"`, `6` |
+| `clip3_tabs` | 비교 `8`개사: `우체국보험`, `한화생명`, `삼성화재`, `메리츠화재`, `삼성생명`, `KB라이프생명`, `교보생명`, `현대해상` | `site_org_count`, `site_orgs`, `org_names` | `8`, 8개 기관코드 및 한글 기관명 |
+| `clip3_tabs` | 탭 ① `전체 요약`: `5`대 분석 영역 기준축 요약 / 우체국 포함 `8`개사 | `console4_tabs.names[0]`, `sales_insight_categories`(길이), `site_org_count` | `"전체 요약"`, `5`, `8` |
+| `clip3_tabs` | 탭 ② `고객군과 시장`: `48`개 고객군 / 개정 변경 `23`건, 시장 동향 `47`건 | `console4_tabs.names[1]`, `segment_map_cell_count`, `revision_changes.전체`, `market_news_count` | `"고객군과 시장"`, `48`, `23`, `47` |
+| `clip3_tabs` | 탭 ③ `인수기준 비교`: 한도 `4,000`만 원 / 특약 부가 조건 `105`건 | `console4_tabs.names[2]`, `reference_main_contract_limit_manwon`, `combination_constraints_by_org.EPOST` | `"인수기준 비교"`, `4000`, `105` |
+| `clip3_tabs` | 탭 ④ `담보 비교`: 화면 표준담보 `190`개, 공통 비교 `90`건 / 검수 대기 `164`건 분리 | `console4_tabs.names[3]`, `graph_nodes_by_kind.표준담보`, `compared_coverage_pairs`, `mapping_status_site.대기` | `"담보 비교"`, `190`, `90`, `164` |
+| `clip3_tabs` | 탭 ⑤ `영업 인사이트`: `5`분류 `100`건 도출 | `console4_tabs.names[4]`, `sales_insight_categories`(길이), `sales_insight_count` | `"영업 인사이트"`, `5`, `100` |
+| `clip3_tabs` | 탭 ⑥ `관계 그래프`: 노드 `17,788`개, 엣지 `27,634`개 / `8`개사 담보 연결 | `console4_tabs.names[5]`, `graph_counts`(`nodes`, `edges`), `graph_company_nodes_with_variants.count` | `"관계 그래프"`, `17788`, `27634`, `8` |
+| `clip4_ontology` | 화면 `8`개사 급부 `12,148`건, 미매핑 `0`건 / 자동확정 `11,903`건, 대상 외 `81`건, 검수 대기 `164`건 | `site_org_count`, `benefit_count_site`, `benefits_without_mapping`, `mapping_status_site` | `8`, `12148`, `0`, `{"자동확정": 11903, "대상외": 81, "대기": 164}` |
+| `clip4_ontology` | 3D 지식그래프 8개사 배지 (`우체국보험` 외 7개 타사) | `site_orgs`, `org_names` | 8개 기관명 |
+| `clip4_ontology` | 포함 `84`, 통합 `33` (합계 `117`건) | `coverage_relations_by_kind`(`포함`, `통합`), `coverage_relation_count` | `84`, `33`, `117` |
+| `clip4_ontology` | 포함 계보: `뇌·심장질환 진단비` → `뇌혈관질환 진단비` → `뇌졸중 진단비` → `뇌출혈 진단비` | `standard_coverage_names.진단` | 해당 표준담보명 4종 |
+| `clip4_ontology` | `한화생명, 삼성화재, 삼성생명` / 통합특약 (`뇌심질환 관혈수술보험금` 등) | `example_split_rider.peers`, `org_names` | 3개 타사 및 `SAMSUNGLIFE` 대표 급부명 |
+| `clip4_ontology` | `뇌·심장질환 수술비` → `뇌혈관질환 수술비`(`뇌질환수술보험금`), `심장질환 수술비`(`심질환수술보험금`) → 우체국 `2606` | `example_split_rider.broad.name`, `example_split_rider.narrow[0..1]`, `example_targeted_anticancer.revisions[-1].revision_no` | 각 표준담보명·원문 급부명, `"2606"` |
+| `clip4_ontology` | 관련 담보로 보장하는 표준담보 `20`개 | `relation_covered_coverages.count` | `20` |
+
+### 4. 확인하지 못한 점 및 참고 사항
+
+- **고지항목 상이 4개사 이름 목록 미수록(데이터 참고)**: `facts.json`의 `simple_uw_questions_by_org`는 초기 3개사(`EPOST`, `HANWHALIFE`, `SAMSUNGFIRE`) 문항만 담고 있고, `gate_question_diff_peer_count`(`4`)에 해당하는 타사 4곳의 기관코드 목록 자체는 `facts.json`에 별도 키가 없습니다. 값을 임의로 지어내지 않고 `clip1_problem` 첫 행 오른쪽 배지에는 `simple_uw_questions_by_org`에서 확인되는 `한화생명, 삼성화재: 입원 또는 수술`만 적고 아래 설명에 `(2종(간편가입325) 비교 타사 중 4개사)`를 병기했습니다. 4개사 이름을 모두 나열해야 한다면 `facts.json`에 해당 기관코드 목록 키 추가가 필요합니다.
+- **`clip4_ontology` 대기 시간 조정 사유**: Beat 7C 뒤쪽의 평면 사전 확장 패널(`약 9.4초`)을 제외하고 기존 대기 시간을 그대로 두면 전체 길이가 `약 18.2초`가 되어 목표 길이(`26초 ± 3초`)보다 짧아지므로, 공통 요건(`run_time` 불변, `self.wait`로만 조절)에 따라 7C와 8A의 정지 시간만 늘려 `25.60초`(마지막 `3.00초` 정지 포함)로 맞췄습니다.
+- **수정 금지 파일 잔존 용어 및 덱 연동 미실행**: `part3_decision.py`와 `site/` 전체는 이번 지시서의 수정 금지 목록이라 `part3_decision.py` 내부의 기존 `"모의 오류"` 문구는 고치지 않았고, 렌더링한 클립 4편(`presentation_animation/media_clips/`)을 새 발표 덱(`site/deck/`)에 삽입해 브라우저에서 재생하는 확인은 덱 재구성 단계에서 수행해야 합니다.
