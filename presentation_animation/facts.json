@@ -6152,7 +6152,7 @@
       }
     },
     "request_doc_count": {
-      "value": 52,
+      "value": 53,
       "label": "docs/gemini_requests 의 요청서 수(번호가 붙은 파일, 부록은 본문과 한 건으로 셈)",
       "as_of": "2026-12-07",
       "source": {
@@ -6163,7 +6163,7 @@
     },
     "request_docs_by_recipient": {
       "value": {
-        "antigravity": 34,
+        "antigravity": 35,
         "browser_agent": 3,
         "gemini_web_or_panel": 15
       },

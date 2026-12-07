@@ -33,6 +33,20 @@ def _snapshot_at() -> str:
     return json.loads((SNAPSHOT / "meta.json").read_text(encoding="utf-8"))["snapshot_at"]
 
 
+# 요청서 수는 docs/gemini_requests 에 요청서를 하나 더할 때마다 바뀐다. 사본과 화면 자료가 그대로인데 요청서를 더했다고
+# 사실 자료 전체를 다시 생성하게 하지 않도록, 커밋된 사실 자료와 다시 만든 것의 비교에서는 이 두 항목을 뺀다
+# (값은 사실 자료를 다시 생성할 때 함께 갱신된다. 2026-12-07 까지는 사실 자료를 고정해 이 비교를 건너뛰었다).
+VOLATILE_KEYS = ("request_doc_count", "request_docs_by_recipient")
+
+
+def _stable(text: str) -> dict:
+    data = json.loads(text)
+    for key in VOLATILE_KEYS:
+        assert key in data["facts"], key
+        del data["facts"][key]
+    return data
+
+
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
 def test_committed_facts_match_regenerated():
     t = _snapshot_at()
@@ -40,7 +54,7 @@ def test_committed_facts_match_regenerated():
     committed_t = _committed().get("snapshot_at")
     if screen_t != t or committed_t != t:
         pytest.skip(f"사본({t})과 화면 자료({screen_t}), 사실 자료({committed_t})의 시각이 다르다. {REGEN}")
-    assert FACTS.read_text(encoding="utf-8") == epf.render(epf.build(ROOT)), f"facts.json 이 사본과 다르다. {REGEN}"
+    assert _stable(FACTS.read_text(encoding="utf-8")) == _stable(epf.render(epf.build(ROOT))), f"facts.json 이 사본과 다르다. {REGEN}"
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
