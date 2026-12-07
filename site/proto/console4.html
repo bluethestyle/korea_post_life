@@ -2176,9 +2176,19 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 @media print{
   #print-root .cvj-w,#print-root .cv-tw,#print-root .cv-pd-t{overflow:visible;margin:0;padding:0}
   #print-root .cvj,#print-root .cvj-zero-grid{min-width:0;grid-template-columns:110px repeat(calc(var(--cvj-n,5) + 1),minmax(0,1fr))}
+  #print-root .cvj.is-wide-jr,#print-root .cvj.is-wide-jr .cvj-zero-grid{grid-template-columns:102px repeat(var(--cvj-n,5),minmax(0,1fr)) 74px;gap:2px}
+  #print-root .cvj.is-wide-jr .cvj-h{padding:4px 1px;text-align:center}
+  #print-root .cvj.is-wide-jr .cvj-h.cvj-t{padding-right:4px;text-align:right}
+  #print-root .cvj.is-wide-jr .cvj-g{padding:6px 6px 4px 10px;gap:4px}
   #print-root .cvj-zero-det{border:0;margin:0}
   #print-root .cvj-zero-det > summary{display:none!important}
   #print-root .cvj-c{min-height:0;padding:4px 6px;background:#fff!important;box-shadow:inset 0 0 0 1px #ccc}
+  #print-root .cvj.is-wide-jr .cvj-c{padding:4px 4px}
+  #print-root .cvj.is-wide-jr .cvj-b{gap:4px}
+  #print-root .cvj.is-wide-jr .cvj-all{gap:4px}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-b{display:flex;flex-direction:column;align-items:stretch;gap:1px;height:auto}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-l2{line-height:1.25;word-break:keep-all}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-b b{text-align:right}
   #print-root .cvj-ch,#print-root .cv-ch,#print-root .lrow-chev,#print-root .cv-tools{display:none!important}
   #print-root .cv-t{min-width:0;font-size:10.5px}
   #print-root .cv-t th,#print-root .cv-t td{padding:3px 5px}
