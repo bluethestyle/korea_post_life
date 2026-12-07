@@ -838,6 +838,8 @@ def screen_facts(sales: dict[str, Any], as_of: str) -> dict[str, dict[str, Any]]
         ("reference_main_contract_limit_manwon", gate["main_limit_manwon"], "대표 조건 나이의 주계약 한도(만 원)",
          "브리핑[줄=다].값.주계약한도만원"),
         ("gate_question_diff_peer_count", gate["question_diff_peer_count"], "고지 질문 범위가 다른 상대 회사 수", "브리핑[줄=다].값.관문차이수"),
+        ("gate_question_diff_peers", gate["question_diff_peers"], "고지 질문 범위가 다른 상대 회사 이름(gate_question_diff_peer_count 의 회사)",
+         "브리핑[줄=다].값.관문차이상대"),
         ("common_coverage_pairs", cov["common_pairs"], "공통 담보 쌍 수", "브리핑[줄=라].값.공통담보쌍"),
         ("compared_coverage_pairs", cov["compared_pairs"], "견준 담보 쌍 수(검토 대기 쌍을 뺌)", "브리핑[줄=라].값.견준쌍"),
         ("excluded_pending_pairs", cov["excluded_pending_pairs"], "검토 대기라 견주지 않은 담보 쌍 수", "브리핑[줄=라].값.뺀비교쌍"),

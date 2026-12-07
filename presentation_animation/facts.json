@@ -1795,6 +1795,21 @@
         "path": "기준별[기준종형[0].종형ID].브리핑[줄=다].값.관문차이수"
       }
     },
+    "gate_question_diff_peers": {
+      "value": [
+        "한화생명",
+        "교보생명",
+        "메리츠화재",
+        "삼성화재"
+      ],
+      "label": "고지 질문 범위가 다른 상대 회사 이름(gate_question_diff_peer_count 의 회사) (화면이 처음 여는 기준 종형, 대표 조건)",
+      "as_of": "2026-12-07",
+      "source": {
+        "kind": "screen_data",
+        "file": "proto_src/console4/sales.json",
+        "path": "기준별[기준종형[0].종형ID].브리핑[줄=다].값.관문차이상대"
+      }
+    },
     "common_coverage_pairs": {
       "value": 119,
       "label": "공통 담보 쌍 수 (화면이 처음 여는 기준 종형, 대표 조건)",

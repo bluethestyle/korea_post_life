@@ -27,6 +27,7 @@
 - `example_pending_case`: 삼성화재의 암 수술비 건 그대로입니다(근거 쪽은 113쪽에서 112쪽).
 - `lead_strengths`: 지금 자료에서는 빈 문자열입니다(이전 값은 "뇌혈관질환 입원일당, 심장질환 입원일당").
 - `gate_question_diff_peer_count`: 2에서 4입니다(타사 일곱 곳 모두가 아닙니다).
+- `gate_question_diff_peers`(2026-12-08 추가, PR 25의 데이터 요청): 고지 질문 범위가 우체국과 다른 타사의 이름 목록입니다(지금 한화생명, 교보생명, 메리츠화재, 삼성화재). 화면이 처음 여는 기준 종형의 값이고, 다른 기준 종형의 값은 전부터 있던 `briefing_by_base_variant.<기준 종형 이름>.gate.question_diff_peers`에 있습니다. 이 항목을 더해 사실 자료의 항목은 221개가 됐습니다.
 
 ## 2. 영상 코드에서 고칠 곳 (`presentation_animation/`)
 
