@@ -86,7 +86,7 @@ const tagsStr = b => {
 };
 const formText = (b, hasAnyNonMon, sid) => {
   if (!b) return null;
-  const nm = effNonMonKind(b, sid);
+  const nm = noAmtKindOf(sid) || nonMonKind(b);
   if (nm) return nm;
   const ts = tagsStr(b);
   if (hasAnyNonMon) return ts ? `정액 지급(${ts})` : '정액 지급';
@@ -545,7 +545,7 @@ function syncCoverAimHot(aimEl) {
   }
 }
 
-function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, hostEl) {
+function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, hostEl, trimOpts) {
   const stRows = m.rows.filter(r => r.type === curStep);
   const domOrder = domainOrderOf(c);
   const isPortraitPhone = innerWidth < 720 && innerHeight > innerWidth;
@@ -599,6 +599,11 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
   }
 
   const lay = measureZoomLayout(hostEl, stRows, domOrder);
+  const rawLblH = lay.isMobile ? 104 : (innerHeight < 960 ? 106 : 116);
+  const barTrim = trimOpts && trimOpts.barTrim > 0 ? trimOpts.barTrim : 0;
+  const lblTrim = trimOpts && trimOpts.lblTrim > 0 ? trimOpts.lblTrim : 0;
+  const effMaxBarH = barTrim > 0 ? Math.max(24, lay.maxBarH - barTrim) : lay.maxBarH;
+  const effLblH = lblTrim > 0 ? Math.max(68, rawLblH - lblTrim) : rawLblH;
   const pCount = lay.pages.length;
   const safePage = Math.max(0, Math.min(pCount - 1, pageIdx || 0));
   curPageByStep[c.baseId + '|' + curStep] = safePage;
@@ -632,7 +637,7 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
       const bcx = slotsOffset + j * slotW + slotW / 2;
       const rm = rowStackMetrics(r, m, B, c, totPeerOrgs);
       const passFilter = matchesCoverFilter(rm);
-      const pil = stackedShapeHTML(rm, barW, lay.maxBarH, lay.minBarH);
+      const pil = stackedShapeHTML(rm, barW, effMaxBarH, lay.minBarH);
       const hasFlag = r.pts.some(p => p['원문대조'] && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o))));
       const pk = `s:${r.sid}`;
       const fullNm = stdN(r.sid);
@@ -644,7 +649,7 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
       const isNoData = !rm.oursHas && rm.stackN <= 0;
       const layerVec = `${rm.better},${rm.same + rm.diff},${rm.worse},${rm.wait},${rm.miss}`;
       return `<button type="button" class="cvp-slot${rm.oursHas ? '' : ' is-miss'}${passFilter ? '' : ' is-filtered-out'}" style="width:${slotW}px;--bw:${barW}px;--ph:${pil.h}px;--pd:${Math.min(260, idxInPage * 11)}ms" data-bcx="${bcx.toFixed(1)}" data-bw="${barW}" data-ph="${pil.h}" data-stack-n="${rm.stackN}" data-layers="${layerVec}" data-pick="${esc(pk)}" data-sid="${esc(r.sid)}" data-toggle="1" data-aim="rect"${isNoData ? ' data-nodata="1" aria-disabled="true"' : ''} data-tip-title="${esc(fullNm)}" data-tip-sub="${esc(`${grp.dom} / ${ownDesc}`)}"${tipChipsAttr} aria-pressed="false" aria-label="${esc(aria)}">
-        <span class="cvp-upper" style="height:${lay.maxBarH + 28}px">
+        <span class="cvp-upper" style="height:${effMaxBarH + 28}px">
           <span class="cvp-stem" aria-hidden="true"><i class="cvp-dia"></i></span>
           ${hasFlag ? '<i class="cvp-flg" aria-hidden="true"></i>' : ''}
           <span class="cvp-bar" data-link-pt="1" data-aim-box="1">${pil.html}</span>
@@ -683,12 +688,60 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
       </div>
       ${pagerHTML}
     </div>
-    <div class="cv-plot-wrap" id="cv-plot-area" style="--plot-h:${lay.maxBarH + 26}px;--lbl-h:${lay.isMobile ? 104 : (innerHeight < 960 ? 106 : 116)}px;--ruler-w:${lay.rulerW}px;--rpad:${lay.rightPad}px">
-      <div class="ax-ruler cv-ruler" style="height:${lay.maxBarH}px;top:26px" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+    <div class="cv-plot-wrap" id="cv-plot-area" style="--plot-h:${effMaxBarH + 26}px;--lbl-h:${effLblH}px;--ruler-w:${lay.rulerW}px;--rpad:${lay.rightPad}px">
+      <div class="ax-ruler cv-ruler" style="height:${effMaxBarH}px;top:26px" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
       <div class="ax-hairline" id="cv-hairline" hidden aria-hidden="true"></div>
-      <div class="cv-stage-axis" data-main-axis="1" style="top:${lay.maxBarH + 26}px" aria-hidden="true"></div>
+      <div class="cv-stage-axis" data-main-axis="1" style="top:${effMaxBarH + 26}px" aria-hidden="true"></div>
       <div class="cv-dom-row" id="cv-zoom-axis" data-scrub-row="1" style="gap:${lay.domGap}px">${groupsHTML}</div>
     </div>`;
+}
+
+function measureTwoRowOverflow(stageEl, zc) {
+  const clip = zc.getBoundingClientRect();
+  let elemOver = 0;
+  stageEl.querySelectorAll('.cv-dom-brk *, .cvp-slot, .cvp-lbl').forEach(e => {
+    if (e.offsetWidth > 0 && e.offsetHeight > 0) {
+      const over = e.getBoundingClientRect().bottom - clip.bottom;
+      if (over > elemOver) elemOver = over;
+    }
+  });
+  return Math.max(0, zc.scrollHeight - zc.clientHeight, elemOver);
+}
+
+function fitTwoRowStageHeight(stageEl, renderZoom) {
+  if (!stageEl || !stageEl.isConnected) return false;
+  const stripEl = stageEl.querySelector('.cv-ov-strip');
+  const zoomBox = stageEl.querySelector('.cv-zoom-box');
+  if (!stripEl || !stripEl.classList.contains('is-two-rows') || !zoomBox) return false;
+  const zc = document.getElementById('z-center');
+  if (!zc || getComputedStyle(zc).overflowY === 'visible') return false;
+  const zr = document.getElementById('z-right');
+  if (zr && zr.classList.contains('is-picked')) {
+    if (stageEl._twoRowTrim) {
+      zoomBox.innerHTML = renderZoom(stageEl._twoRowTrim);
+      return true;
+    }
+    return false;
+  }
+  const prev = stageEl._twoRowTrim || { barTrim: 0, lblTrim: 0 };
+  const rawMaxBarH = innerWidth < 700 ? 96 : (innerHeight < 840 ? 98 : innerHeight < 960 ? 112 : 156);
+  const over0 = measureTwoRowOverflow(stageEl, zc);
+  if (over0 <= 0) return false;
+  const need = prev.barTrim + prev.lblTrim + Math.ceil(over0) + 1;
+  const maxSafeBarTrim = Math.max(0, rawMaxBarH - 38);
+  let barTrim = Math.min(need, maxSafeBarTrim);
+  let lblTrim = Math.max(0, need - barTrim);
+  zoomBox.innerHTML = renderZoom({ barTrim, lblTrim });
+  const over1 = measureTwoRowOverflow(stageEl, zc);
+  if (over1 > 0) {
+    const extra = Math.ceil(over1) + 1;
+    const reclaim = Math.min(lblTrim, extra);
+    lblTrim -= reclaim;
+    barTrim = Math.min(Math.max(0, rawMaxBarH - 24), barTrim + extra);
+    zoomBox.innerHTML = renderZoom({ barTrim, lblTrim });
+  }
+  stageEl._twoRowTrim = { barTrim, lblTrim };
+  return true;
 }
 
 function captureSinkGhostHTML(zoomBox) {
@@ -841,7 +894,10 @@ function switchCoverStep(nextStep, opts = {}) {
 
   stepSwitchToken++;
   const pg = curPageByStep[c.baseId + '|' + nextStep] || 0;
-  zoomBox.innerHTML = buildZoomedHTML(c, m, B, nextStep, pg, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, stageEl);
+  const renderStepZoom = trimOpts => buildZoomedHTML(c, m, B, nextStep, pg, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, stageEl, trimOpts);
+  stageEl._twoRowTrim = null;
+  zoomBox.innerHTML = renderStepZoom(null);
+  fitTwoRowStageHeight(stageEl, renderStepZoom);
   syncCoverSelectionAndFilter(stageEl);
 
   if (opts.animate !== false && App.motionOn()) {
@@ -1006,10 +1062,16 @@ function renderStage(center, c) {
     <div class="cv-zoom-box" id="cv-zoom-box">${zoomHTML}</div>
   </div>`;
 
-  const stageEl = center.querySelector('#cv-pillar-stage');
+  const stageEl = center.querySelector('[id="cv-pillar-stage"]');
   fitOvStripLayout(stageEl, STEPS, m, B, c, totPeerOrgs, tickW);
+  const renderInitZoom = trimOpts => buildZoomedHTML(c, m, B, curStep, initPage, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, center, trimOpts);
+  fitTwoRowStageHeight(stageEl, renderInitZoom);
   syncCoverSelectionAndFilter(stageEl);
-  requestAnimationFrame(() => { positionOvBracket(stageEl, false); scrollSelectedBarIntoCenter(); });
+  requestAnimationFrame(() => {
+    if (fitTwoRowStageHeight(stageEl, renderInitZoom)) syncCoverSelectionAndFilter(stageEl);
+    positionOvBracket(stageEl, false);
+    scrollSelectedBarIntoCenter();
+  });
 }
 
 function measureOvStripDefects(wrap, strip, topEl) {

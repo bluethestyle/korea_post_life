@@ -166,8 +166,11 @@
 :is(.cv-modal-root,#print-root) .cvj-h.cvj-t{color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cvj-g{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 12px;background:rgba(255,255,255,.18);box-shadow:inset 3px 0 0 var(--ink-0)}
 :is(.cv-modal-root,#print-root) .cvj-g.cvj-tt{box-shadow:inset 3px 0 0 var(--gold-line);background:transparent}
-:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-g{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;overflow:hidden}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-g{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;overflow:hidden}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-ls{margin-top:auto}
 :is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-l{text-align:left}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-c{justify-content:flex-end}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-ch{top:auto;bottom:17px;margin-top:0}
 #data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) :is(.cvj-c0,.cvj-g,.cvj-g.cvj-tt){position:sticky;left:0;z-index:3;background:var(--cv-sticky-bg)}
 #data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) .cvj-c0{box-shadow:1px 0 0 var(--line),0 4px 0 var(--cv-sticky-bg)}
 #data-modal .cvj-w:is(.is-wide-jr,.is-scroll-x) .cvj-g{box-shadow:inset 3px 0 0 var(--ink-0),1px 0 0 var(--line),0 4px 0 var(--cv-sticky-bg)}
@@ -193,6 +196,7 @@
 :is(.cv-modal-root,#print-root) .hbar > i.dashed{background:transparent;border:1.5px dashed var(--ink-1);box-sizing:border-box}
 :is(.cv-modal-root,#print-root) .cvj-ch{position:absolute;right:8px;top:50%;width:8px;height:14px;margin-top:-7px;color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cvj-all{gap:4px}
+:is(.cv-modal-root,#print-root) .cvj.is-wide-jr .cvj-all{gap:3px}
 :is(.cv-modal-root,#print-root) .cvj-all .cvj-b{grid-template-columns:minmax(0,1fr) 30px}
 :is(.cv-modal-root,#print-root) .cvj-l2{font:400 13px/1 var(--f-body);color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cvj-lg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font:400 13px/1.4 var(--f-body);color:var(--ink-1)}
@@ -487,9 +491,19 @@
 @media print{
   #print-root .cvj-w,#print-root .cv-tw,#print-root .cv-pd-t{overflow:visible;margin:0;padding:0}
   #print-root .cvj,#print-root .cvj-zero-grid{min-width:0;grid-template-columns:110px repeat(calc(var(--cvj-n,5) + 1),minmax(0,1fr))}
+  #print-root .cvj.is-wide-jr,#print-root .cvj.is-wide-jr .cvj-zero-grid{grid-template-columns:102px repeat(var(--cvj-n,5),minmax(0,1fr)) 74px;gap:2px}
+  #print-root .cvj.is-wide-jr .cvj-h{padding:4px 1px;text-align:center}
+  #print-root .cvj.is-wide-jr .cvj-h.cvj-t{padding-right:4px;text-align:right}
+  #print-root .cvj.is-wide-jr .cvj-g{padding:6px 6px 4px 10px;gap:4px}
   #print-root .cvj-zero-det{border:0;margin:0}
   #print-root .cvj-zero-det > summary{display:none!important}
   #print-root .cvj-c{min-height:0;padding:4px 6px;background:#fff!important;box-shadow:inset 0 0 0 1px #ccc}
+  #print-root .cvj.is-wide-jr .cvj-c{padding:4px 4px}
+  #print-root .cvj.is-wide-jr .cvj-b{gap:4px}
+  #print-root .cvj.is-wide-jr .cvj-all{gap:4px}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-b{display:flex;flex-direction:column;align-items:stretch;gap:1px;height:auto}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-l2{line-height:1.25;word-break:keep-all}
+  #print-root .cvj.is-wide-jr .cvj-all .cvj-b b{text-align:right}
   #print-root .cvj-ch,#print-root .cv-ch,#print-root .lrow-chev,#print-root .cv-tools{display:none!important}
   #print-root .cv-t{min-width:0;font-size:10.5px}
   #print-root .cv-t th,#print-root .cv-t td{padding:3px 5px}
