@@ -535,7 +535,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--content-dir", default=str(HERE / "content"), help="장 파일(NN.json) 폴더")
     ap.add_argument("--deck", default=None, help="덱 공통 설정(기본: 장 폴더의 _deck.json, 없으면 content/_deck.json)")
-    ap.add_argument("--facts", default=None, help="facts.json(기본: 덱 폴더 위의 facts.json, 없으면 리포의 presentation_animation/facts.json)")
+    ap.add_argument("--facts", default=None, help="facts.json(기본: 덱 폴더 위의 facts.json, 없으면 리포의 proto_src/facts_frozen_20261126.json)")
     ap.add_argument("--refs", default=str(HERE / "refs.json"))
     ap.add_argument("--fonts-css", default=None)
     ap.add_argument("--tpl", default=str(HERE / "tpl.html"))
@@ -549,9 +549,11 @@ def main() -> None:
     ap.add_argument("--digits", action="store_true", help="자리 표시 밖의 숫자(검토용)를 모두 보인다")
     a = ap.parse_args()
 
-    # 기본값: 덱 폴더 바로 위의 facts.json, fonts_v4.css(작업 폴더 구성)가 있으면 그것, 없으면 리포 안의 파일
+    # 기본값: 덱 폴더 바로 위의 facts.json, fonts_v4.css(작업 폴더 구성)가 있으면 그것, 없으면 리포 안의 파일.
+    # 리포의 덱은 2026-11-26 사실 자료의 고정 사본을 읽는다(2026-12-07: presentation_animation/facts.json 은 발표 영상용으로
+    # 8개사, 최신 주간 마감 자료 기준으로 다시 생성하고 덱은 다시 만들지 않는다)
     facts_path = Path(a.facts) if a.facts else (
-        HERE.parent / "facts.json" if (HERE.parent / "facts.json").is_file() else find_upward("presentation_animation/facts.json"))
+        HERE.parent / "facts.json" if (HERE.parent / "facts.json").is_file() else find_upward("proto_src/facts_frozen_20261126.json"))
     fonts_path = Path(a.fonts_css) if a.fonts_css else (
         HERE.parent / "fonts_v4.css" if (HERE.parent / "fonts_v4.css").is_file() else find_upward("proto_src/fonts/fonts_v4.css"))
     if not facts_path or not facts_path.is_file():

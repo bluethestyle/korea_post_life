@@ -1320,7 +1320,8 @@ def build_html(content_path: Path = HERE / "content.json", facts_path: Path | No
                identity_path: Path | None = None, snapshot_dir: Path = ROOT / "data" / "snapshot",
                image_dirs: list[Path] | None = None, strict: bool = False) -> tuple[str, dict]:
     content = json.loads(content_path.read_text(encoding="utf-8"))
-    facts_path = facts_path or ROOT / "presentation_animation" / "facts.json"
+    # 작품설명서는 2026-11-30 에 제출했으므로 2026-11-26 사실 자료의 고정 사본을 읽는다(2026-12-07)
+    facts_path = facts_path or ROOT / "proto_src" / "facts_frozen_20261126.json"
     fonts_css = fonts_css or ROOT / "proto_src" / "fonts" / "fonts_v4.css"
     facts = json.loads(facts_path.read_text(encoding="utf-8"))["facts"]
     refs = deck_build.load_refs(refs_path)

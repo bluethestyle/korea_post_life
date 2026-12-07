@@ -112,17 +112,19 @@ def test_parse():
     assert not O.is_default((*config.SCREEN_ORGS, "ZZZLIFE"))
 
 
-def test_fact_orgs_stay_three_whatever_the_screen_shows():
-    """발표 사실 자료가 세는 회사(config.SITE_ORGS)는 덱 수치를 고정한 세 회사 그대로다(2026-11-26 사용자 결정). 화면용 목록을
-    넓혀도 화면 자료의 기본 회사만 바뀌고 사실 자료의 회사는 바뀌지 않는다."""
-    assert config.SITE_ORGS == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
-    assert set(config.SITE_ORGS) <= set(config.SCREEN_ORGS)
+def test_fact_orgs_follow_the_screen_orgs():
+    """발표 사실 자료가 세는 회사(config.SITE_ORGS)는 분석 화면에 올린 회사(config.SCREEN_ORGS)와 같다(2026-12-07 사용자 결정:
+    사실 자료를 분석 화면과 같은 회사, 최신 주간 마감 자료 기준으로 다시 생성한다. 그 전에는 2026-11-26 기준의 세 회사로 고정했다).
+    덱과 작품설명서는 다시 만들지 않고 2026-11-26 사실 자료의 고정 사본을 읽는다."""
+    assert config.SITE_ORGS == config.SCREEN_ORGS and config.SITE_ORGS[0] == "EPOST"
+    frozen = json.loads((ROOT / "proto_src" / "facts_frozen_20261126.json").read_text(encoding="utf-8"))
+    assert frozen["snapshot_at"].startswith("2026-11-26")
+    assert frozen["facts"]["site_orgs"]["value"] == ["EPOST", "HANWHALIFE", "SAMSUNGFIRE"]
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(config, "SCREEN_ORGS", (*config.SITE_ORGS, "MERITZ", "HYUNDAI"))
+        mp.setattr(config, "SCREEN_ORGS", ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "HYUNDAI"))
         assert O.parse(None) == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "HYUNDAI")
-        assert config.SITE_ORGS == ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
         assert O.is_default(("HYUNDAI", "EPOST", "MERITZ", "HANWHALIFE", "SAMSUNGFIRE"))
-        assert not O.is_default(config.SITE_ORGS)
+        assert not O.is_default(("EPOST", "HANWHALIFE", "SAMSUNGFIRE"))
 
 
 def test_rows_of_orgs_outside_the_list_are_dropped():

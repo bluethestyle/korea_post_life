@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "proto_src" / "deck"
 OUT = ROOT / "site" / "deck" / "index.html"
-FACTS = ROOT / "presentation_animation" / "facts.json"
+FACTS = ROOT / "proto_src" / "facts_frozen_20261126.json"
 FONTS = ROOT / "proto_src" / "fonts" / "fonts_v4.css"
 REFS = SRC / "refs.json"
 
