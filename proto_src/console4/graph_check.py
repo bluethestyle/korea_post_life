@@ -20,13 +20,16 @@ import asyncio
 import itertools
 import json
 import math
+import os
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-DOM_ORDER = ['암보장', '뇌혈관보장', '뇌심장보장', '심장보장', '공통보장']
 SCOPES = ['all', 'life', 'nonlife']
 
 # 기대값: 원자료에서 독립 계산(tab6.js 내부 함수를 호출하지 않는다)
@@ -65,15 +68,15 @@ EXPECT_JS = r"""
     }
   });
 
+  const domOrder = nodes.filter(n => n[1] === NK['보장 대분류']).map(n => n[2]);
+  const btypeOrder = (window.App && App.D && Array.isArray(App.D.types) && App.D.types.length)
+    ? App.D.types.slice()
+    : Array.from(new Set(nodes.filter(n => n[1] === NK['표준담보']).map(n => String(props(n[4])['급부유형'] || '').trim()).filter(Boolean)));
   const colOfBtype = bt => {
     const s = String(bt || '').trim();
-    if (s === '진단') return 0;
-    if (s === '수술') return 1;
-    if (s === '입원') return 2;
-    if (s === '치료') return 3;
-    return 4;
+    const idxBt = btypeOrder.indexOf(s);
+    return idxBt >= 0 ? idxBt : Math.max(0, btypeOrder.length - 1);
   };
-  const domOrder = ['암보장', '뇌혈관보장', '뇌심장보장', '심장보장', '공통보장'];
 
   const B = App.cover.rawB(base);
   const table = App.cover.rawMeta().table;
@@ -85,6 +88,8 @@ EXPECT_JS = r"""
   const out = {
     types,
     codes,
+    mDoms: domOrder.length,
+    kTypes: btypeOrder.length,
     stds: {},
     groups: {},
     hubs: {},
@@ -126,8 +131,8 @@ EXPECT_JS = r"""
     marks.forEach(m => { out.marks[m] += 1; });
     hits.forEach(h => { out.filters[h] += 1; });
     const p = props(nodes[si][4]);
-    const dom = p['보장대분류'] || '공통보장';
-    const rIdx = domOrder.indexOf(dom) >= 0 ? domOrder.indexOf(dom) : 4;
+    const dom = p['보장대분류'] || domOrder[domOrder.length - 1] || '';
+    const rIdx = domOrder.indexOf(dom) >= 0 ? domOrder.indexOf(dom) : Math.max(0, domOrder.length - 1);
     const cIdx = colOfBtype(p['급부유형']);
     out.stds[sid] = { cls, group: gkey, mark: marks.join(' '), dom, row: rIdx, col: cIdx, kp, nPeer: nP, order: si };
   });
@@ -174,6 +179,13 @@ SCREEN_JS = r"""
   const cv = document.getElementById('gr-tensor-canvas');
   const dbg = window.App && App.graphDebugState ? App.graphDebugState() : null;
   if (!cv || !dbg || !dbg.ready) return null;
+  const rawEl = document.getElementById('graph-data');
+  let mDoms = 5, kTypes = (window.App && App.D && Array.isArray(App.D.types) && App.D.types.length) ? App.D.types.length : 5;
+  if (rawEl) {
+    const raw = JSON.parse(rawEl.textContent);
+    const nkDom = raw.kinds.indexOf('보장 대분류');
+    if (nkDom >= 0) mDoms = raw.nodes.filter(n => n[1] === nkDom).length || mDoms;
+  }
   cv.scrollIntoView({ block: 'center' });
   const r = cv.getBoundingClientRect();
   let l1LabelCovered = 0;
@@ -194,7 +206,7 @@ SCREEN_JS = r"""
       l1LabelCoveredList.push({ org: String(l.text || '').split(' | ')[0], covered: hit });
     }
   });
-  return Object.assign({}, dbg, { rectW: r.width, rectH: r.height, l1LabelCovered, l1LabelCoveredList });
+  return Object.assign({}, dbg, { mDoms, kTypes, rectW: r.width, rectH: r.height, l1LabelCovered, l1LabelCoveredList });
 }
 """
 
@@ -203,6 +215,11 @@ ORG_TEXT_JS = r"""
   const raw = JSON.parse(document.getElementById('graph-data').textContent);
   const NK = Object.fromEntries(raw.kinds.map((n, i) => [n, i]));
   const orgs = raw.nodes.filter(n => n[1] === NK['회사']).map(n => [n[3], n[2]]);
+  const fullNames = orgs.map(o => o[1]).filter(Boolean).sort((a, b) => b.length - a.length);
+  const shortNames = orgs
+    .map(o => (window.App && App.txt && App.txt.orgShort ? App.txt.orgShort(o[0]) : ''))
+    .filter((sn, i) => sn && sn !== orgs[i][0])
+    .sort((a, b) => b.length - a.length);
   const roots = ['#z-left', '#z-center', '#z-right'].map(s => document.querySelector(s)).filter(Boolean);
   const texts = [];
   roots.forEach(root => {
@@ -222,10 +239,13 @@ ORG_TEXT_JS = r"""
   if (dbg && dbg.ready && dbg.labels) {
     dbg.labels.forEach(lb => texts.push(lb.text || ''));
   }
+  const strip = tx => {
+    const s1 = fullNames.reduce((s, nm) => s.split(nm).join(' '), tx);
+    return shortNames.reduce((s, nm) => s.split(nm).join(' '), s1);
+  };
   const hits = [];
-  orgs.forEach(([code, name]) => {
+  orgs.forEach(([code]) => {
     const re = new RegExp('(^|[^A-Za-z0-9_])' + code + '(?![A-Za-z0-9_])');
-    const strip = tx => orgs.reduce((s, o) => s.split(o[1]).join(' '), tx);
     texts.forEach(tx => { if (re.test(strip(tx))) hits.push([code, tx.slice(0, 60)]); });
   });
   return hits;
@@ -254,9 +274,52 @@ def rect_circle(b, x, y, r, tol=0.5):
     return (cx - x) ** 2 + (cy - y) ** 2 < max(0.0, r - tol) ** 2
 
 
+def box_circle_gap(b, x, y, r):
+    dx = max(b[0] - x, 0.0, x - b[2])
+    dy = max(b[1] - y, 0.0, y - b[3])
+    return max(0.0, math.hypot(dx, dy) - r)
+
+
+def seg_circle_dist(seg, cx, cy):
+    x1, y1, x2, y2 = seg
+    dx, dy = x2 - x1, y2 - y1
+    l2 = dx * dx + dy * dy or 1.0
+    u = max(0.0, min(1.0, ((cx - x1) * dx + (cy - y1) * dy) / l2))
+    return math.hypot(x1 + u * dx - cx, y1 + u * dy - cy)
+
+
+def seg_rect_hit(seg, b, tol=0.5):
+    x1, y1, x2, y2 = seg
+    bx0, by0, bx1, by1 = b[0] + tol, b[1] + tol, b[2] - tol, b[3] - tol
+    if bx1 <= bx0 or by1 <= by0:
+        return False
+    t0, t1 = 0.0, 1.0
+    dx, dy = x2 - x1, y2 - y1
+    for p, q in ((-dx, x1 - bx0), (dx, bx1 - x1), (-dy, y1 - by0), (dy, by1 - y1)):
+        if p == 0:
+            if q < 0:
+                return False
+        else:
+            r = q / p
+            if p < 0:
+                if r > t1:
+                    return False
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return False
+                if r < t1:
+                    t1 = r
+    return True
+
+
 def layout_metrics(sc: dict) -> dict:
     W, H = sc['W'], sc['H']
     l1, l2, l3 = sc['l1'], sc['l2'], sc['l3']
+    m_doms = int(sc.get('mDoms') or max([n['row'] + 1 for n in l2] + [len(l3) if sc.get('l3Mode') == 'hubs' else 5, 5]))
+    k_types = int(sc.get('kTypes') or max([n['col'] + 1 for n in l2] + [5]))
+    narrow_ov = bool(sc.get('narrowOverview', False))
     all_nodes = l1 + l2 + l3
     non_finite = sum(
         1 for n in all_nodes
@@ -276,39 +339,36 @@ def layout_metrics(sc: dict) -> dict:
         1 for a, b in itertools.combinations(l1, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
     )
-    l1_l2_overlap = (
-        sum(
-            1 for a in l1 for b in l2
-            if b.get('keep', True) and math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
-        )
-        if len(l1) >= 4 else 0
+    l1_l2_overlap = sum(
+        1 for a in l1 for b in l2
+        if b.get('keep', True) and math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
     )
     l3_overlap = sum(
         1 for a, b in itertools.combinations(l3, 2)
         if math.hypot(a['sx'] - b['sx'], a['sy'] - b['sy']) < a['sr'] + b['sr'] - 1.0
     )
-    prism_bad = sum(1 for n in l2 if not (n['prismH'] >= 8.0 and 0 <= n['row'] <= 4 and 0 <= n['col'] <= 4))
+    prism_bad = sum(1 for n in l2 if not (n['prismH'] >= 8.0 and 0 <= n['row'] < m_doms and 0 <= n['col'] < k_types))
 
     labels = sc['labels']
-    l1_labeled_ids = {lb.get('for') for lb in labels if lb.get('type') == 'l1'}
-    l1_label_missing = (
-        sum(1 for n in l1 if n['id'] not in l1_labeled_ids)
-        if len(l1) >= 4 and W >= 680 and sc.get('l3Mode') == 'hubs' else 0
-    )
-    l1_label_covered = (
-        int(sc.get('l1LabelCovered', 0))
-        if len(l1) >= 4 and sc.get('l3Mode') == 'hubs' else 0
-    )
-    lab_overlap = sum(1 for a, b in itertools.combinations(labels, 2) if rect_overlap(a['box'], b['box']))
-    lab_out = sum(
-        1 for lb in labels
-        if lb['box'][0] < -0.5 or lb['box'][1] < -0.5 or lb['box'][2] > W + 0.5 or lb['box'][3] > H + 0.5
-    )
+    onscreen = lambda n: 0.0 <= n['sx'] <= W and 0.0 <= n['sy'] <= H
+    keep_l1 = [n for n in l1 if n.get('keep', True)]
+    on_keep_l1 = [n for n in keep_l1 if onscreen(n)]
+    off_keep_l1 = [n for n in keep_l1 if not onscreen(n)]
+    by_for_l1 = {lb.get('for'): lb for lb in labels if lb.get('type') == 'l1'}
+
+    l1_label_missing = 0 if narrow_ov else sum(1 for n in on_keep_l1 if n['id'] not in by_for_l1)
+    l1_label_covered = 0 if narrow_ov else int(sc.get('l1LabelCovered', 0))
+
     # 라벨이 자기 자신이 아닌 노드 중심원을 덮는지 확인
     circles = (
         [('l1:' + n['id'], n['sx'], n['sy'], n['sr']) for n in l1]
         + [('l2:' + n['id'], n['sx'], n['sy'], n['sr']) for n in l2 if n.get('keep', True)]
         + [('l3:' + n['id'], n['sx'], n['sy'], n['sr']) for n in l3]
+    )
+    lab_overlap = sum(1 for a, b in itertools.combinations(labels, 2) if rect_overlap(a['box'], b['box']))
+    lab_out = sum(
+        1 for lb in labels
+        if lb['box'][0] < -0.5 or lb['box'][1] < -0.5 or lb['box'][2] > W + 0.5 or lb['box'][3] > H + 0.5
     )
     lab_node = 0
     for lb in labels:
@@ -318,9 +378,105 @@ def layout_metrics(sc: dict) -> dict:
                 continue
             if rect_circle(lb['box'], x, y, r):
                 lab_node += 1
+
+    l1_label_far = 0
+    l1_gap_max = 0.0
+    l1_leader_count = 0
+    l1_leader_overlap = 0
+    l1_label_nearest_other = 0
+    leader_entries = []
+    if not narrow_ov:
+        for n in on_keep_l1:
+            lb = by_for_l1.get(n['id'])
+            if not lb:
+                continue
+            own_gap = box_circle_gap(lb['box'], n['sx'], n['sy'], n['sr'])
+            oth_gaps = [box_circle_gap(lb['box'], o['sx'], o['sy'], o['sr']) for o in keep_l1 if o['id'] != n['id']]
+            if oth_gaps and own_gap > min(oth_gaps) - 0.5:
+                l1_label_nearest_other += 1
+            if lb.get('leader'):
+                l1_leader_count += 1
+                leader_entries.append((n['id'], tuple(lb['leader']), lb))
+            else:
+                l1_gap_max = max(l1_gap_max, own_gap)
+                if own_gap > 24.0:
+                    l1_label_far += 1
+        for idx_l, (nid, seg, own_lb) in enumerate(leader_entries):
+            own_key = 'l1:' + nid
+            for key, cx, cy, cr in circles:
+                if key == own_key:
+                    continue
+                if seg_circle_dist(seg, cx, cy) < max(0.0, cr - 0.5):
+                    l1_leader_overlap += 1
+            for other_lb in labels:
+                if other_lb is own_lb:
+                    continue
+                if seg_rect_hit(seg, other_lb['box']):
+                    l1_leader_overlap += 1
+            for _, other_seg, _ in leader_entries[idx_l + 1:]:
+                if seg_cross(seg, other_seg):
+                    l1_leader_overlap += 1
+
+    layer_ids = {lb.get('for') for lb in labels if lb.get('type') == 'layer'}
+    layer_title_missing = 0 if narrow_ov else len({'L1', 'L2', 'L3'} - layer_ids)
+
+    wps = sc.get('waypoints') or []
+    wp_fors = {w.get('for') for w in wps if w.get('for')}
+    wp_ids = {w.get('id') for w in wps if w.get('id')}
+    l1_offscreen_no_waypoint = (
+        0 if narrow_ov else sum(
+            1 for n in off_keep_l1
+            if n['id'] not in wp_fors and ('WP:OURS' if n.get('slot') == 0 else 'WP:L1:' + n['id']) not in wp_ids
+        )
+    )
+
+    spectrum_head_missing = 0
+    spectrum_head_out_x = 0
+    spectrum_head_vgap_gt100 = 0
+    spectrum_head_vgap_gt50 = 0
+    if (not narrow_ov and sc.get('layoutMode') == 'spectrum'
+            and sc.get('l3Mode') == 'hubs' and abs((sc.get('cam') or {}).get('yaw', 0.0)) < 1.08):
+        keep_l2 = [n for n in l2 if n.get('keep', True)]
+        by_dom_head = {
+            lb['for'].split(':', 1)[1]: lb
+            for lb in labels if lb.get('type') == 'rowHead' and str(lb.get('for', '')).startswith('DOMHEAD:')
+        }
+        for d in sorted({n['dom'] for n in keep_l2}):
+            ns = [n for n in keep_l2 if n['dom'] == d]
+            lb = by_dom_head.get(d)
+            if not lb:
+                spectrum_head_missing += 1
+                continue
+            b = lb['box']
+            cx_b = (b[0] + b[2]) * 0.5
+            ox = max(0.0, min(n['sx'] for n in ns) - cx_b, cx_b - max(n['sx'] for n in ns))
+            vg = max(0.0, min(n['sy'] - n['sr'] for n in ns) - b[3], b[1] - max(n['sy'] + n['sr'] for n in ns))
+            if ox > 0.0:
+                spectrum_head_out_x += 1
+            if vg > 100.0:
+                spectrum_head_vgap_gt100 += 1
+            if vg > 50.0:
+                spectrum_head_vgap_gt50 += 1
+
+    constellation_head_count = (
+        sum(1 for lb in labels if lb.get('type') == 'rowHead')
+        if sc.get('layoutMode') == 'constellation' else 0
+    )
+    hub_fors = {lb.get('for') for lb in labels if lb.get('type') == 'l3Hub'}
+    hub_label_missing = (
+        0 if narrow_ov or sc.get('l3Mode') != 'hubs' else sum(
+            1 for n in l3 if n.get('kind') == 'hub' and onscreen(n) and n['id'] not in hub_fors
+        )
+    )
+    venn_grp_label_count = (
+        sum(1 for lb in labels if lb.get('type') == 'grp')
+        if sc.get('layoutMode') == 'venn' else 0
+    )
+
     fs_min = min((lb['fs'] for lb in labels), default=13)
     return {
         'W': W, 'H': H, 'dpr': sc['dpr'],
+        'narrow_overview': narrow_ov,
         'l1_nodes': len(l1), 'l2_nodes': len(l2), 'l3_nodes': len(l3),
         'fibers_l12': sc['fibers']['l12'], 'fibers_l23': sc['fibers']['l23'],
         'non_finite': non_finite, 'node_outside': node_outside,
@@ -329,6 +485,18 @@ def layout_metrics(sc: dict) -> dict:
         'prism_bad': prism_bad,
         'label_count': len(labels), 'l1_label_missing': l1_label_missing,
         'l1_label_covered': l1_label_covered,
+        'l1_label_far': l1_label_far, 'l1_gap_max': round(l1_gap_max, 1),
+        'l1_leader_count': l1_leader_count, 'l1_leader_overlap': l1_leader_overlap,
+        'l1_label_nearest_other': l1_label_nearest_other,
+        'layer_title_missing': layer_title_missing,
+        'l1_offscreen_no_waypoint': l1_offscreen_no_waypoint,
+        'spectrum_head_missing': spectrum_head_missing,
+        'spectrum_head_out_x': spectrum_head_out_x,
+        'spectrum_head_vgap_gt100': spectrum_head_vgap_gt100,
+        'spectrum_head_vgap_gt50': spectrum_head_vgap_gt50,
+        'constellation_head_count': constellation_head_count,
+        'hub_label_missing': hub_label_missing,
+        'venn_grp_label_count': venn_grp_label_count,
         'label_overlap': lab_overlap, 'label_node_overlap': lab_node,
         'label_outside': lab_out, 'label_font_min': fs_min,
         'headers_count': len(sc.get('headers', [])),
@@ -362,7 +530,7 @@ def compare(sc: dict, exp: dict) -> dict:
         ginside[n['group']] = ginside.get(n['group'], 0) + 1
     groups_ok = (exp['groups'] == ginside)
 
-    hubs_ok = (sc['l3Mode'] == 'hubs' and len(sc['l3']) == len(DOM_ORDER))
+    hubs_ok = (sc['l3Mode'] == 'hubs' and len(sc['l3']) == exp['mDoms'])
     hub_mism = []
     if sc['l3Mode'] == 'hubs':
         for hb in sc['l3']:
@@ -465,6 +633,7 @@ async def click_l2_by_name(pg, nm: str):
       if (!cv || !dbg || !dbg.ready) return null;
       const nd = dbg.l2.find(x => x.name === nm);
       if (!nd) return null;
+      cv.scrollIntoView({ block: 'center' });
       const r = cv.getBoundingClientRect();
       return { id: nd.id, x: r.left + nd.tipX, y: r.top + nd.tipY };
     }""", nm)
@@ -968,17 +1137,26 @@ async def set_cond(pg, base, scope):
 async def filter_counts(pg):
     out = {}
     for fid in ['win', 'lose', 'diff', 'wait', 'rel']:
-        btn = pg.locator(f'[data-gr-filter="f:{fid}"]')
-        off = await btn.get_attribute('aria-disabled') == 'true'
-        await btn.click(force=off)
+        info = await pg.evaluate("""(fid) => {
+          const el = document.querySelector(`[data-gr-filter="f:${fid}"]`);
+          if (!el) return null;
+          const off = el.getAttribute('aria-disabled') === 'true';
+          const numEl = el.querySelector('.num');
+          const numTxt = ((numEl ? numEl.textContent : '') || '').replace(/,/g, '').trim();
+          const num = numTxt ? parseInt(numTxt, 10) : 0;
+          if (!off) el.click();
+          return { off, num };
+        }""", fid)
+        if not info:
+            out[fid] = 0
+            continue
         await pg.wait_for_timeout(45)
-        out[fid] = await pg.evaluate("() => App.graphDebugState().l2.filter(n => n.on).length")
-        pressed = await btn.get_attribute('aria-pressed') == 'true'
-        num = int((await btn.locator('.num').inner_text()).replace(',', ''))
-        if off != (num == 0) or (off and pressed):
+        out[fid] = await pg.evaluate("() => App.graphDebugState().l2.filter(n => n.on).length") if not info['off'] else 0
+        pressed = await pg.evaluate("(fid) => { const el = document.querySelector(`[data-gr-filter=\"f:${fid}\"]`); return !!(el && el.getAttribute('aria-pressed') === 'true'); }", fid)
+        if info['off'] != (info['num'] == 0) or (info['off'] and pressed):
             out.setdefault('zero_disabled_bad', []).append(fid)
-        if not off:
-            await btn.click()
+        if not info['off']:
+            await pg.evaluate("(fid) => { const el = document.querySelector(`[data-gr-filter=\"f:${fid}\"]`); if (el) el.click(); }", fid)
         await pg.wait_for_timeout(30)
     return out
 
@@ -1084,12 +1262,174 @@ async def call_run(args):
         print(' ', k, v)
 
 
+VIEW_STATES_16 = (
+    [('default', None)]
+    + [(f'lay_{l}', f'[data-gr-lay="{l}"]') for l in ('venn', 'constellation', 'spectrum')]
+    + [(f'zone_{z}', f'[data-gr-focus-zone="{z}"]') for z in ('l1', 'l2', 'l3')]
+    + [(f'{l}_{c}', [f'[data-gr-lay="{l}"]', f'[data-gr-cam="{c}"]'])
+       for l in ('venn', 'constellation', 'spectrum') for c in ('iso', 'front', 'side')]
+)
+
+VIEW_STATES_EXTRA = [
+    (f'venn_zone_{z}', ['[data-gr-lay="venn"]', f'[data-gr-focus-zone="{z}"]'])
+    for z in ('l1', 'l2', 'l3')
+]
+
+
+def label_fails_of(L: dict) -> list[str]:
+    f = []
+    if L.get('label_overlap'):
+        f.append('label_overlap')
+    if L.get('label_node_overlap'):
+        f.append('label_node_overlap')
+    if L.get('label_outside'):
+        f.append('label_outside')
+    if L.get('l1_label_missing'):
+        f.append('l1_label_missing')
+    if L.get('l1_label_covered'):
+        f.append('l1_label_covered')
+    if L.get('l1_label_far'):
+        f.append('l1_label_far')
+    if L.get('l1_leader_overlap'):
+        f.append('l1_leader_overlap')
+    if L.get('l1_label_nearest_other'):
+        f.append('l1_label_nearest_other')
+    if L.get('layer_title_missing'):
+        f.append('layer_title_missing')
+    if L.get('l1_offscreen_no_waypoint'):
+        f.append('l1_offscreen_no_waypoint')
+    if L.get('spectrum_head_missing'):
+        f.append('spectrum_head_missing')
+    if L.get('spectrum_head_out_x'):
+        f.append('spectrum_head_out_x')
+    if L.get('spectrum_head_vgap_gt100'):
+        f.append('spectrum_head_vgap_gt100')
+    if L.get('hub_label_missing'):
+        f.append('hub_label_missing')
+    if L.get('label_font_min', 13) < 13:
+        f.append('label_font')
+    return f
+
+
+async def _apply_view_act(pg, act):
+    if act is None:
+        return True
+    if isinstance(act, list):
+        for a in act:
+            if not await _apply_view_act(pg, a):
+                return False
+            await pg.wait_for_timeout(120)
+            await wait_tensor(pg)
+        return True
+    ok = await pg.evaluate("""(sel) => {
+      const el = document.querySelector(sel);
+      if (!el || el.getAttribute('aria-disabled') === 'true') return false;
+      el.click();
+      return true;
+    }""", act)
+    return bool(ok)
+
+
+async def view_matrix_checks(br, url, vw, vh, is_touch, bases, concurrency=8):
+    states = list(VIEW_STATES_16) + list(VIEW_STATES_EXTRA)
+    if vw <= 1260:
+        states = [(sn, act) for sn, act in states if 'zone_' not in sn]
+    sem = asyncio.Semaphore(concurrency)
+    ctx = await br.new_context(viewport={'width': vw, 'height': vh}, has_touch=True, is_mobile=True) if is_touch else await br.new_context(viewport={'width': vw, 'height': vh})
+    out = {}
+
+    async def run_one(b, sname, act):
+        async with sem:
+            pg = await ctx.new_page()
+            errs = []
+            pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+            pg.on('pageerror', lambda e: errs.append(str(e)))
+            try:
+                await pg.goto(url)
+                await wait_tensor(pg)
+                await pg.evaluate("(b) => App.set({ motion: 'off', base: b })", b)
+                await pg.wait_for_timeout(50)
+                await wait_tensor(pg)
+                applied = await _apply_view_act(pg, act)
+                if not applied:
+                    return b, sname, {'skipped': True}
+                await pg.wait_for_timeout(50)
+                await wait_tensor(pg)
+                sc = await pg.evaluate(SCREEN_JS)
+                L = layout_metrics(sc)
+                return b, sname, {'layout': L, 'fails': label_fails_of(L), 'errors': errs[:3]}
+            except Exception as ex:
+                return b, sname, {'error': str(ex)[:200], 'fails': ['timeout_or_error'], 'errors': errs[:3]}
+            finally:
+                await pg.close()
+
+    try:
+        tasks = [run_one(b, sname, act) for b in bases for sname, act in states]
+        for b, sname, rec in await asyncio.gather(*tasks):
+            if not rec.get('skipped'):
+                out[f'{b}|{sname}'] = rec
+    finally:
+        await ctx.close()
+    return out
+
+
+def prepare_target_html(args) -> Path:
+    out_dir = ROOT / 'out'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env['PYTHONPATH'] = str(ROOT / 'src')
+    if getattr(args, 'synthetic', 0):
+        n = int(args.synthetic)
+        if n < 9:
+            raise SystemExit('--synthetic 은 9 이상 회사 수를 지정한다')
+        extra = n - 8
+        life = (extra + 1) // 2
+        nonlife = extra // 2
+        out_html = out_dir / f'gc_syn{n}.html'
+        subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/dev/build_console4_synthetic.py'),
+             '--life', str(life), '--nonlife', str(nonlife), '--out', str(out_html)],
+            check=True, cwd=str(ROOT), env=env,
+        )
+        return out_html
+    if getattr(args, 'orgs', '') or getattr(args, 'scope', ''):
+        scope = args.scope or 'screen'
+        if scope == 'all-mapped':
+            scope = 'all'
+        tag = []
+        if args.orgs:
+            tag.append('orgs' + str(len([x for x in args.orgs.split(',') if x.strip()])))
+        if scope != 'screen':
+            tag.append('scope_' + scope)
+        slug = '_'.join(tag) or 'custom'
+        work_src = out_dir / f'gc_src_{slug}'
+        if work_src.exists():
+            shutil.rmtree(work_src)
+        shutil.copytree(ROOT / 'proto_src/console4', work_src)
+        exp_cmd = [sys.executable, str(ROOT / 'scripts/export_app_data.py'), '--out', str(work_src), '--scope', scope]
+        gr_cmd = [sys.executable, str(ROOT / 'proto_src/graph/build_data.py'), '--scope', scope]
+        if args.orgs:
+            exp_cmd += ['--orgs', args.orgs]
+            gr_cmd += ['--orgs', args.orgs]
+        gr_cmd.append(str(work_src / 'graph.json'))
+        out_html = out_dir / f'gc_{slug}.html'
+        subprocess.run(exp_cmd, check=True, cwd=str(ROOT), env=env)
+        subprocess.run(gr_cmd, check=True, cwd=str(ROOT), env=env)
+        subprocess.run(
+            [sys.executable, str(ROOT / 'proto_src/console4/build.py'), str(out_html), '--src', str(work_src)],
+            check=True, cwd=str(ROOT), env=env,
+        )
+        return out_html
+    return Path(args.html)
+
+
 async def run(args):
-    url = Path(args.html).resolve().as_uri() + '#t=graph'
+    html_path = prepare_target_html(args)
+    url = html_path.resolve().as_uri() + '#t=graph'
     sizes = [(int(s.split('x')[0]), int(s.split('x')[1]), False) for s in filter(None, args.sizes.split(','))]
     touch_sizes = [(int(s.rstrip('t').split('x')[0]), int(s.rstrip('t').split('x')[1]), True) for s in filter(None, getattr(args, 'touch_sizes', '').split(','))]
     all_specs = sizes + touch_sizes
-    result = {'html': str(Path(args.html)), 'sizes': {}, 'data': {}, 'checks': {}}
+    result = {'html': str(html_path), 'sizes': {}, 'data': {}, 'checks': {}}
     async with async_playwright() as p:
         br = await p.chromium.launch()
         for spec_idx, (vw, vh, is_touch) in enumerate(all_specs):
@@ -1103,7 +1443,8 @@ async def run(args):
             await pg.goto(url)
             await wait_tensor(pg)
             await pg.wait_for_timeout(200)
-            bases = await pg.evaluate("() => Object.keys(App.S['기준별'])")
+            all_bases = await pg.evaluate("() => Object.keys(App.S['기준별'])")
+            bases = all_bases[:args.max_bases] if getattr(args, 'max_bases', 0) > 0 else all_bases
             names = await pg.evaluate("() => Object.fromEntries(Object.entries(App.S['기준별']).map(([k, v]) => [k, (App.txt.vinfo(k) || {})['종형명'] || k]))")
             per = {}
             scopes = SCOPES if spec_idx == 0 else ['all']
@@ -1204,6 +1545,8 @@ async def run(args):
             await pg.close()
             if tctx:
                 await tctx.close()
+            if not getattr(args, 'no_matrix', False):
+                result['sizes'][sz_key]['view_matrix'] = await view_matrix_checks(br, url, vw, vh, is_touch, bases)
 
         if args.cpu4:
             pg = await br.new_page(viewport={'width': sizes[0][0], 'height': sizes[0][1]})
@@ -1249,8 +1592,10 @@ async def run(args):
                 fails.append('node_overlap')
             if L['prism_bad']:
                 fails.append('prism_bad')
-            if L['label_overlap'] or L['label_node_overlap'] or L['label_outside'] or L['l1_label_missing'] or L['l1_label_covered']:
+            lf = label_fails_of(L)
+            if lf:
                 fails.append('labels')
+                fails.extend(x for x in lf if x not in ('label_overlap', 'label_node_overlap', 'label_outside', 'label_font'))
             if L['label_font_min'] < 13:
                 fails.append('label_font')
             if not D['l1_ok']:
@@ -1296,6 +1641,9 @@ async def run(args):
     for size, r in result['sizes'].items():
         for key, cr in (r.get('callout') or {}).items():
             summ[f'{size}|call|{key}'] = call_fails(cr)
+        for key, mr in (r.get('view_matrix') or {}).items():
+            mf = list(mr.get('fails') or []) + (['console_errors'] if mr.get('errors') else [])
+            summ[f'{size}|matrix|{key}'] = mf
 
     result['summary_fails'] = {k: v for k, v in summ.items() if v}
     result['summary_states'] = len(summ)
@@ -1334,9 +1682,14 @@ async def alt_run(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--html', default=str(ROOT / 'site/proto/console4.html'))
-    ap.add_argument('--sizes', default='1920x1080,1600x900,1366x768,1280x800,1280x600,1366x650')
-    ap.add_argument('--touch-sizes', default='1280x680', help='터치 조건(has_touch=True, is_mobile=True)으로 검사할 해상도 목록')
+    ap.add_argument('--sizes', nargs='?', const='', default='1920x1080,1600x900,1366x768,1280x800,1280x600,1366x650')
+    ap.add_argument('--touch-sizes', nargs='?', const='', default='1280x680,1024x1366,380x800', help='터치 조건(has_touch=True, is_mobile=True)으로 검사할 해상도 목록')
     ap.add_argument('--out', default=str(ROOT / 'shots_console4/graph_check.json'))
+    ap.add_argument('--orgs', default='', help='지정한 회사 목록으로 out/ 에 임시 빌드해 검사한다(예: EPOST,HANWHALIFE,SAMSUNGFIRE)')
+    ap.add_argument('--scope', default='', help='표준담보 범위(screen 또는 all)로 out/ 에 임시 빌드해 검사한다')
+    ap.add_argument('--synthetic', type=int, default=0, help='합성 회사 수(9~12)로 out/ 에 임시 빌드해 검사한다')
+    ap.add_argument('--max-bases', type=int, default=0, help='기준 종형 검사 개수 상한(0이면 전체)')
+    ap.add_argument('--no-matrix', action='store_true', help='2절의 16+3 상태 매트릭스 검사를 건너뛴다')
     ap.add_argument('--no-stage4', action='store_true', help='4단계 측정(선택 펼침, 시점/번들, 근거 경로)을 건너뛴다')
     ap.add_argument('--no-alt', action='store_true', help='5, 6단계 측정(종형 구성, 시장 동향)을 건너뛴다')
     ap.add_argument('--alt-only', action='store_true', help='5, 6단계 측정만 첫 해상도에서 한다')
@@ -1346,6 +1699,8 @@ def main():
     ap.add_argument('--no-call', action='store_true', help='필터 상태 및 클릭 검사를 건너뛴다')
     ap.add_argument('--call-click-sizes', default='1920x1080,1366x768', help='필터 대상 프리즘을 실제 마우스로 눌러 보는 해상도')
     args = ap.parse_args()
+    if args.alt_only and (args.orgs or args.scope or args.synthetic):
+        args.html = str(prepare_target_html(args))
     asyncio.run(alt_run(args) if args.alt_only else call_run(args) if args.call_only else run(args))
 
 
