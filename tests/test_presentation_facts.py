@@ -83,9 +83,10 @@ def test_deck_example_facts_agree_with_the_count_keys():
     facts = {k: f["value"] for k, f in _committed()["facts"].items()}
     nodes = facts["graph_nodes_by_kind"]
     assert nodes["급부"] == facts["benefit_count_site"]
-    assert nodes["표준담보"] == facts["standard_coverage_in_use"]
-    assert facts["graph_edges_by_kind"]["담보 관계"] == facts["coverage_relation_count"]
-    assert facts["graph_edges_by_kind"]["매핑"] == facts["mapping_status_site"]["자동확정"]
+    # 2026-12-02 사전 확장 뒤 화면과 관계 그래프는 화면 범위(config.SCREEN_GROUPS, SCREEN_TYPES)의 담보만 보인다
+    assert 0 < nodes["표준담보"] <= facts["standard_coverage_in_use"]
+    assert 0 < facts["graph_edges_by_kind"]["담보 관계"] <= facts["coverage_relation_count"]
+    assert 0 < facts["graph_edges_by_kind"]["매핑"] <= facts["mapping_status_site"]["자동확정"]
     rel = facts["coverage_relation_examples"]
     assert {k: sum(len(g["narrow"]) for g in v) for k, v in rel.items()} == facts["coverage_relations_by_kind"]
     cancer = facts["example_cancer_surgery"]

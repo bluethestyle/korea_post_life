@@ -328,7 +328,7 @@ DOC_FACTS += [
     ("next_load_orgs", {"names": ["교보생명", "현대해상"], "stage": "추출과 원문 표본 대조까지 끝났고 시트 적재 전"},
      "다음에 시트에 적재할 회사와 지금 단계", "2026-11-24", PRO, PRO_NEXT,
      ("교보생명과 현대해상의 후속 수정은 워크플로가 끝났지만 커밋하지 않았습니다", "그 뒤 카본 표본, 시트 적재, 매핑 순서로 갑니다."),
-     "사본(data/snapshot)에는 아직 없습니다. 적재하면 product_orgs 에 들어옵니다."),
+     "2026-11-24 문서 기준의 값입니다. 두 회사는 그 뒤 시트에 적재돼 지금 사본(data/snapshot)과 product_orgs 에 있습니다."),
 ]
 
 # git 과 GitHub 에서 센 값. 사본에서 셀 수 없고 커밋할 때마다 바뀌므로 손으로 적고, note 에 다시 세는 명령을 적는다.
@@ -616,7 +616,9 @@ def snapshot_facts(root: Path, tables: dict[str, list[dict[str, Any]]], as_of: s
     out["standard_coverage_rows"] = fact(len(std), "표준담보 사전 줄 수", as_of, snap_source("hum_표준담보사전.jsonl", "행 수"))
     in_use = [r for r in std if r.get("사용여부") is not False]
     out["standard_coverage_in_use"] = fact(len(in_use), "표준담보 사전에서 쓰는 담보 수", as_of,
-                                           snap_source("hum_표준담보사전.jsonl", "사용여부가 거짓이 아닌 행 수"))
+                                           snap_source("hum_표준담보사전.jsonl", "사용여부가 거짓이 아닌 행 수"),
+                                           "사전 전체의 수입니다. 분석 화면과 관계 그래프는 화면 범위(config.SCREEN_GROUPS, SCREEN_TYPES)의 "
+                                           "담보만 보이므로 화면의 표준담보 수(graph_nodes_by_kind.표준담보)는 이 값보다 작을 수 있습니다.")
     out["standard_coverage_names"] = fact({t: [r["표준담보명"] for r in in_use if r["급부유형"] == t]
                                            for t in dict.fromkeys(r["급부유형"] for r in in_use)},
                                           "표준담보 사전에서 쓰는 담보 이름(급부유형별, 사본의 행 차례)", as_of,
@@ -1039,11 +1041,14 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     # 암 수술비 예(화면이 처음 여는 기준 종형의 담보 비교 행. 칸의 대표 급부 r 을 그대로 읽는다)
     first = sales["기준종형"][0]["종형ID"]
     base = cover["b"][first]
-    # 덱의 수치는 사실 자료의 회사(config.SITE_ORGS) 기준으로 고정했다(2026-11-26). 화면 자료에 그 밖의 회사(config.SCREEN_ORGS 로
-    # 더한 회사)가 있어도 아래 예들은 SITE_ORGS 회사의 칸(site_cols)과 비교 건만 읽는다. 화면이 세 회사면 모든 칸이다
+    # 아래 예들은 사실 자료의 회사(config.SITE_ORGS) 칸(site_cols)과 비교 건만 읽는다. 2026-12-07 부터 SITE_ORGS 는 분석 화면의
+    # 회사(config.SCREEN_ORGS)와 같으므로 화면의 모든 칸이다
     site = set(config.SITE_ORGS)
     org_of = lambda vid: sales["종형"][vid]["기관코드"]  # noqa: E731
-    site_cols = [(i, vid) for i, vid in enumerate(base["cols"]) if org_of(vid) in site]
+    # 회사 차례는 config.SITE_ORGS(우체국이 처음)를 따른다. 화면 자료의 칸 차례(cols)와 다를 수 있어 칸 번호(i)를 함께 든다
+    site_order = {org: n for n, org in enumerate(config.SITE_ORGS)}
+    site_cols = sorted(((i, vid) for i, vid in enumerate(base["cols"]) if org_of(vid) in site),
+                       key=lambda c: site_order[org_of(c[1])])
     row = next((r for r in base["rows"] if r[0] == EXAMPLE_STD), None)
     if row is None:
         raise FactsError(f"담보 비교 자료에 {EXAMPLE_STD} 행이 없다")
@@ -1063,7 +1068,7 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     pairs = {sales["종형"][vid]["기관코드"]: {"items": [{"item": it[0], "ours": it[1], "peer": it[2], "verdict": terms.name(it[3])}
                                                      for it in p["it"]],
                                            "excluded": bool(p.get("x"))}
-             for vid, p in row[2].items() if org_of(vid) in site}
+             for vid, p in sorted(row[2].items(), key=lambda kv: site_order.get(org_of(kv[0]), 99)) if org_of(vid) in site}
     names = sales["표준담보"]
 
     def held(cell: Any) -> bool:
@@ -1076,14 +1081,16 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
         {"standard_coverage": std_name, "standard_coverage_id": EXAMPLE_STD, "orgs": per_org, "pairs": pairs,
          "missing_treatment_both_peers": {"count": len(missing), "names": missing}},
         "암 수술비 예: 화면이 처음 여는 기준 종형의 담보 비교 행에서 회사마다 대표 급부의 이름, 지급액, 기준 가입금액, 면책, 감액, "
-        "근거 문서와 쪽, 비교쌍의 항목별 비교 결과. 그리고 치료 단계에서 우체국에 없고 두 타사가 모두 가진 담보", as_of, cover_src,
+        "근거 문서와 쪽, 비교쌍의 항목별 비교 결과. missing_treatment_both_peers 는 치료 단계에서 우체국에 없고 화면에 올린 타사가 모두 "
+        "가진 담보(타사가 둘이던 때의 이름을 그대로 둠)", as_of, cover_src,
         "pay_is_ratio 가 참이면 pay_manwon 은 가입금액 대비 비율(%)입니다. 기준 가입금액이 회사마다 달라 금액만으로 우열을 말하지 않습니다.")
     out["example_cancer_surgery_names"] = fact({org: v["benefit"] for org, v in per_org.items()},
                                                "암 수술비 예의 회사별 급부 이름(원문 급부명 그대로)", as_of, cover_src)
 
     # 검수 대기로 비교에서 뺀 첫 비교 건(3부 절차 5의 예). 암 수술비 행에 있으면 그것, 없으면 행 차례로 첫 건
     pending = [(r, vid) for r in base["rows"] for vid, p in r[2].items() if p.get("x") and org_of(vid) in site]
-    pending.sort(key=lambda rv: rv[0][0] != EXAMPLE_STD)
+    row_no = {r[0]: n for n, r in enumerate(base["rows"])}
+    pending.sort(key=lambda rv: (rv[0][0] != EXAMPLE_STD, row_no[rv[0][0]], site_order[org_of(rv[1])]))
     if not pending:
         raise FactsError("기준 종형의 담보 비교에 검수 대기로 뺀 비교 건이 없다")
     prow, pvid = pending[0]
@@ -1127,16 +1134,29 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     ours_broad = by_id[EXAMPLE_SPLIT_BROAD][1][0]
     if not (isinstance(ours_broad, dict) and ours_broad.get("c") and not ours_broad.get("i")):
         raise FactsError(f"{EXAMPLE_SPLIT_BROAD}: 우체국 칸이 관계 담보로 덮는 칸이 아니다")
-    peers = {}
+    # 이 예의 전제(타사는 넓은 담보 하나로 가짐)에 맞는 타사만 peers 에 넣는다: 넓은 담보 칸에 대표 급부가 있고, 좁은 담보 칸은
+    # 둘 다 자기 급부 없이 넓은 담보로 덮인 회사. 그 밖의 타사는 peers_excluded 에 기관코드와 이유를 적는다
+    peers, peers_excluded = {}, {}
     for i, vid in site_cols[1:]:
         cell = by_id[EXAMPLE_SPLIT_BROAD][1][i]
-        peers[sales["종형"][vid]["기관코드"]] = dict(ben_view(cell, f"{EXAMPLE_SPLIT_BROAD} {vid} 칸"),
-                                                    variant=sales["종형"][vid]["종형명"])
+        org = sales["종형"][vid]["기관코드"]
+        if cover_cell_benefit(cover, cell) is None:
+            peers_excluded[org] = "넓은 담보 없음"
+            continue
+        if any(held(by_id[sid][1][i]) for sid in EXAMPLE_SPLIT_NARROW):
+            peers_excluded[org] = "좁은 담보도 따로 보유"
+            continue
+        peers[org] = dict(ben_view(cell, f"{EXAMPLE_SPLIT_BROAD} {vid} 칸"), variant=sales["종형"][vid]["종형명"])
+    if not peers:
+        raise FactsError(f"{EXAMPLE_SPLIT_BROAD}: 넓은 담보 하나로만 가진 타사가 없다")
     out["example_split_rider"] = fact(
         {"broad": {"id": EXAMPLE_SPLIT_BROAD, "name": names[EXAMPLE_SPLIT_BROAD]["이름"], "verdicts": verdicts(EXAMPLE_SPLIT_BROAD),
                    "ours_cover": ours_broad["c"][0]},
-         "relation": kinds_found.pop(), "narrow": narrow, "peers": peers, "ours_variant": sales["종형"][first]["종형명"]},
+         "relation": kinds_found.pop(), "narrow": narrow, "peers": peers, "peers_excluded": peers_excluded,
+         "ours_variant": sales["종형"][first]["종형명"]},
         "나눈 특약과 통합 특약의 예: 우체국은 좁은 담보 둘(narrow)을 특약 둘로, 타사는 넓은 담보(broad) 하나로 가진 경우. "
+        "peers 는 넓은 담보 하나로만 가진 타사(좁은 담보 칸은 넓은 담보로 덮임)이고, 그 밖의 타사는 peers_excluded 에 기관코드와 "
+        "이유(넓은 담보 없음, 좁은 담보도 따로 보유)로 적습니다. "
         "칸마다 대표 급부의 원문 이름, 특약 이름, 근거 문서와 쪽, 담보마다 타사별 비교 결과(화면 이름). ours_cover 는 넓은 담보 행의 "
         "우체국 칸이 관계 담보로 덮는 종류(부분 담보)", as_of,
         screen_source(f"b[기준종형[0].종형ID].rows[{EXAMPLE_SPLIT_BROAD}, {', '.join(EXAMPLE_SPLIT_NARROW)}] 의 대표 급부(r), "

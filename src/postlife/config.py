@@ -69,16 +69,18 @@ COMMON = {
 }
 ALL_ORGS = {**INSTITUTIONS, **COMMON}
 
-# 발표 사실 자료(presentation_animation/facts.json, scripts/export_presentation_facts.py)가 "화면에 올린 회사"로 세는 회사.
-# 덱과 작품설명서의 수치는 2026-11-26 기준(이 세 회사)으로 고정했으므로(2026-11-26 사용자 결정) 화면 목록과 따로 둔다.
-SITE_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE")
-
 # 화면에 올릴 회사(기관코드)와 그 차례. 시트와 사본(data/snapshot)에는 회사가 하나씩 더 들어오지만, 화면 자료(site/v1/index.html,
 # proto_src/console4 의 자료, proto_src/graph/graph.json)는 이 목록의 회사만 싣는다(site/orgs.py 가 사본을 읽는 자리에서 거른다).
 # 차례는 분석 화면의 회사 차례(d.json 의 orgs, 비교 요약지에 담는 타사를 고르는 차례)다. 우체국이 처음이다.
 # 화면이 새 회사를 받을 준비가 되면 여기에 더한다. 시험용으로 다른 회사를 실어 보려면 화면 자료를 만드는 명령에 --orgs 를 준다.
 # 2026-12-02: 8개사 화면 보완(PR 18)을 머지한 뒤 초기 적재 다섯 회사(메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 더했다.
 SCREEN_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "SAMSUNGLIFE", "KBLIFE", "KYOBO", "HYUNDAI")
+
+# 발표 사실 자료(presentation_animation/facts.json, scripts/export_presentation_facts.py)가 "화면에 올린 회사"로 세는 회사.
+# 2026-12-07 사용자 결정으로 분석 화면과 같은 회사(SCREEN_ORGS), 최신 주간 마감 자료 기준으로 다시 생성한다(발표 영상을 다시 만들기
+# 위해서다). 그 전에는 2026-11-26 기준의 세 회사(우체국, 한화생명, 삼성화재)로 고정했다. 덱(proto_src/deck)과 작품설명서
+# (proto_src/form)는 다시 만들지 않고 2026-11-26 사실 자료의 고정 사본(proto_src/facts_frozen_20261126.json)을 읽는다.
+SITE_ORGS = SCREEN_ORGS
 
 # 화면에 싣는 표준담보의 범위: 보장대분류(SCREEN_GROUPS)와 급부유형(SCREEN_TYPES)에 모두 드는 표준담보만 화면 자료에 싣는다.
 # SCREEN_ORGS 와 같은 성격이다. 표준담보 사전은 2026-12-02 확장으로 대분류 14개, 급부유형 10개가 되지만(data/seed), 화면 코드

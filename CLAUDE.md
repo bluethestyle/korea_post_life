@@ -2,9 +2,11 @@
 
 보험상품 LENS ON(우체국보험 상품-영업 분석 앱). AI 도구·에이전트 활용 공모전 제출용이다. 공시 문서(상품요약서·사업방법서)에서 급부와 가입조건을 뽑아 Google Sheets(정본)에 쓰고, 그 스냅샷으로 오프라인 단일 HTML 화면을 만든다. 제출물은 발표 덱(`site/deck/`)과 데모인 분석 화면(`site/proto/console4.html`)이다. 1차 심사는 작품설명서 양식(A4 표) PDF 하나로만 하고(2026-11-26 변경), 후보로 뽑히면 덱과 데모로 시연 발표를 한다. 작품설명서는 `proto_src/form/`의 빌더로 만들고, 성명과 소속부서는 `local/submission/identity.json`(git 제외)에서 빌드할 때만 넣는다.
 
-**수치 고정(2026-11-26 사용자 결정)**: 덱과 작품설명서의 수치는 2026-11-26 기준으로 고정했다. 제출(2026-11-30)까지 커밋 수, 개발 기간, 테스트 수를 다시 세지 않고, 사실 자료(`presentation_animation/facts.json`)를 다시 생성하지 않으며, 주간 마감 자료를 갱신해 화면과 덱에 반영하지 않는다. 문구나 배치만 고쳐 다시 빌드하는 것은 된다. 스냅샷이 자동으로 갱신돼 사실 자료 테스트가 실패하더라도 다시 생성하지 말고 사용자에게 알린다. 제출용 파일과 체크섬은 `local/submission/standalone/`(`FROZEN.txt`)에 있다.
+**수치 고정(2026-11-26 사용자 결정, 2026-12-07 범위 변경)**: 덱과 작품설명서의 수치는 2026-11-26 기준으로 고정했다. 덱(`proto_src/deck/`, `site/deck/`)과 작품설명서(`proto_src/form/`)는 저장소에서 다시 만들거나 내용을 고치지 않는다(2026-12-07 사용자 결정: Claude 앱에서 따로 만든다). 두 빌더는 2026-11-26 사실 자료의 고정 사본(`proto_src/facts_frozen_20261126.json`)을 읽으므로 다시 빌드해도 결과가 같다. 고정 사본은 고치지 않는다. 제출용 파일과 체크섬은 `local/submission/standalone/`(`FROZEN.txt`)에 있다.
 
-**제출 뒤(2026-12-01 사용자 결정)**: 미뤄 둔 데이터 적재와 정제를 다시 한다. 덱, 영상, 작품설명서의 수치는 2026-11-26 기준 그대로 두고(사실 자료를 다시 생성하지 않는다), 분석 화면만 새 자료로 갱신한다("덱은 놔두고 화면은 갱신"). 가격 비교는 가입금액 1,000만 원 기준 보장금액 비교로 하고 보험료 비교는 화면에 넣지 않는다(2026-12-02 실무자 의견, 아래 "구조에서 꼭 알 것"). 분석 화면은 2026-12-02부터 8개사(우체국, 한화생명, 삼성화재, 메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 싣는다(`config.SCREEN_ORGS`. 덱 수치 기준 `SITE_ORGS`는 3개사 그대로).
+**발표 사실 자료(2026-12-07 사용자 결정)**: 발표 사실 자료(`presentation_animation/facts.json`)는 발표 영상 클립을 다시 만들기 위해 분석 화면과 같은 8개사(`config.SITE_ORGS = SCREEN_ORGS`), 최신 주간 마감 자료 기준으로 다시 생성했다("팩트만 업데이트"). 영상 클립은 Antigravity가 이 파일로 다시 만든다(지시서는 Claude 채팅 앱에서 나온 것이라 저장소에 없을 수 있다). 화면 자료를 새 주간 마감 자료로 갱신할 때 사실 자료도 함께 다시 생성할지는 그때 사용자에게 확인한다(영상이 읽은 시점의 값과 달라지기 때문이다).
+
+**제출 뒤(2026-12-01 사용자 결정)**: 미뤄 둔 데이터 적재와 정제를 다시 한다. 덱과 작품설명서의 수치는 2026-11-26 기준 그대로 두고, 분석 화면을 새 자료로 갱신한다("덱은 놔두고 화면은 갱신"). 발표 사실 자료는 2026-12-07에 다시 생성했다(위 "발표 사실 자료"). 가격 비교는 가입금액 1,000만 원 기준 보장금액 비교로 하고 보험료 비교는 화면에 넣지 않는다(2026-12-02 실무자 의견, 아래 "구조에서 꼭 알 것"). 분석 화면은 2026-12-02부터 8개사(우체국, 한화생명, 삼성화재, 메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 싣는다(`config.SCREEN_ORGS`. 발표 사실 자료가 세는 `SITE_ORGS`도 2026-12-07부터 같은 8개사다).
 
 처음 이어받을 때는 `docs/handoff.md`를 먼저 읽는다. 설계는 `docs/planning.md`, 지금까지 한 일과 결정 이유는 `docs/progress.md`에 있다.
 
@@ -147,8 +149,8 @@ python3 scripts/fetch_disclosure.py --org samsungfire --out <폴더>   # 삼성�
 python3 scripts/export_app_data.py           # data/snapshot → proto_src/console4 의 화면 자료
 python3 proto_src/console4/build.py          # proto_src/console4 → site/proto/console4.html (분석 화면)
 python3 proto_src/console4/shoot.py <사진 폴더>   # 분석 화면 여러 해상도 점검 (playwright)
-python3 scripts/export_presentation_facts.py # 발표 사실 자료 presentation_animation/facts.json
-python3 proto_src/deck/build.py --out site/deck/index.html --used proto_src/deck/facts_used.json --strict   # 발표 덱
+python3 scripts/export_presentation_facts.py # 발표 사실 자료 presentation_animation/facts.json (8개사, 화면 자료와 같은 주간 마감 자료 기준. --check 는 쓰지 않고 비교만)
+python3 proto_src/deck/build.py --out site/deck/index.html --used proto_src/deck/facts_used.json --strict   # 발표 덱 (2026-11-26 사실 자료의 고정 사본 proto_src/facts_frozen_20261126.json 을 읽는다)
 python3 proto_src/deck/tools/standalone.py --check   # 영상까지 넣은 단일 파일 덱과 분석 화면 복사 → local/submission/standalone/ (커밋하지 않음)
 python3 proto_src/form/shoot.py              # 작품설명서에 넣는 화면 캡처 다시 찍기
 python3 proto_src/form/build.py --strict --identity local/submission/identity.json --out local/submission/작품설명서.pdf --html local/submission/작품설명서.html --preview local/submission/preview   # 작품설명서 PDF (결과는 local/ 에만)

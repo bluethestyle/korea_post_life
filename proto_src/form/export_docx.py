@@ -65,7 +65,7 @@ def plain(h: str) -> str:
 
 def make_form(identity_path: Path | None, content_path: Path | None = None) -> B.Form:
     content = json.loads((content_path or B.HERE / "content.json").read_text(encoding="utf-8"))
-    facts = json.loads((B.ROOT / "presentation_animation" / "facts.json").read_text(encoding="utf-8"))["facts"]
+    facts = json.loads((B.ROOT / "proto_src" / "facts_frozen_20261126.json").read_text(encoding="utf-8"))["facts"]
     refs = B.deck_build.load_refs(B.DECK / "refs.json")
     deck = json.loads((B.DECK / "content" / "_deck.json").read_text(encoding="utf-8"))
     identity = B.load_identity(identity_path, content["form"]["kind"]["options"])
