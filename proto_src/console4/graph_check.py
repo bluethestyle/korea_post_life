@@ -1144,14 +1144,14 @@ async def filter_counts(pg):
           const numEl = el.querySelector('.num');
           const numTxt = ((numEl ? numEl.textContent : '') || '').replace(/,/g, '').trim();
           const num = numTxt ? parseInt(numTxt, 10) : 0;
-          if (!off) el.click();
+          el.click();
           return { off, num };
         }""", fid)
         if not info:
             out[fid] = 0
             continue
         await pg.wait_for_timeout(45)
-        out[fid] = await pg.evaluate("() => App.graphDebugState().l2.filter(n => n.on).length") if not info['off'] else 0
+        out[fid] = await pg.evaluate("() => App.graphDebugState().l2.filter(n => n.on).length")
         pressed = await pg.evaluate("(fid) => { const el = document.querySelector(`[data-gr-filter=\"f:${fid}\"]`); return !!(el && el.getAttribute('aria-pressed') === 'true'); }", fid)
         if info['off'] != (info['num'] == 0) or (info['off'] and pressed):
             out.setdefault('zero_disabled_bad', []).append(fid)
