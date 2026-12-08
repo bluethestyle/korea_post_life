@@ -20441,7 +20441,7 @@ App.registerTab((function () {
     const nodeObs = [];
     const allCircleObs = [];
     lay.l1.forEach(n => {
-      nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 1.2, n.sy - n.sr - 1.2, n.sx + n.sr + 1.2, n.sy + n.sr + 1.2] });
+      nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 1.2, n.sy - n.sr - 1.2, n.sx + n.sr + 1.2, n.sy + n.sr + 1.2], circle: [n.sx, n.sy, n.sr + 0.4] });
       allCircleObs.push({ key: 'l1:' + n.id, sx: n.sx, sy: n.sy, sr: n.sr + 0.4 });
     });
     lay.l2.forEach(n => {
@@ -20844,6 +20844,7 @@ App.registerTab((function () {
           if (rMid < minSx || rMid > maxSx) return;
           if (!validCx.some(v => Math.abs(v - cx) < 0.2)) validCx.push(cx);
         });
+        if (!validCx.length) validCx.push(f1((minSx + maxSx) * 0.5));
 
         const buildBand = vgs => {
           const topG = [], botG = [];
@@ -20864,6 +20865,11 @@ App.registerTab((function () {
         for (let vg = 51.0; vg <= 99.6; vg += 1.5) midVgs.push(Number(vg.toFixed(1)));
         const nearBand = buildBand(nearVgs);
         const midBand = buildBand(midVgs);
+        const buildFineBand = (lo, hi) => {
+          const fv = [];
+          for (let vg = lo; vg <= hi; vg += 0.5) fv.push(Number(vg.toFixed(1)));
+          return buildBand(fv);
+        };
         const insideBand = [];
         const yLo = topEdge + h * 0.5 + 1, yHi = botEdge - h * 0.5 - 1;
         if (yHi >= yLo) {
@@ -20874,7 +20880,7 @@ App.registerTab((function () {
             validCx.forEach(cx => insideBand.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]));
           });
         }
-        return { primary: nearBand.concat(insideBand), secondary: midBand };
+        return { primary: nearBand.concat(insideBand), secondary: midBand, buildFineBand };
       };
 
       const wFull = Math.ceil((textW(rh.text, 600) + 14) / 2) * 2;
@@ -20904,7 +20910,7 @@ App.registerTab((function () {
           if (hitShort1) return hitShort1;
         }
 
-        const wCompact = Math.ceil(textW(rh.shortText, 600) + 4);
+        const wCompact = Math.ceil((textW(rh.shortText, 600) + 4) / 2) * 2;
         const compactBands = buildSpecBands(wCompact, 18);
         const hitCompact1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.primary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.6, 0.5);
         if (hitCompact1) return hitCompact1;
@@ -20917,7 +20923,19 @@ App.registerTab((function () {
           const hitShort2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], shortBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 1.0, 0.8);
           if (hitShort2) return hitShort2;
         }
-        return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.6, 0.5);
+        const hitCompact2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.6, 0.5);
+        if (hitCompact2) return hitCompact2;
+        if (compactBands.buildFineBand) {
+          const hitTight1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.buildFineBand(1.5, 49.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight1) return hitTight1;
+          const hitTight2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.buildFineBand(50.0, 99.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight2) return hitTight2;
+          const tightBands = buildSpecBands(wCompact, 16);
+          const hitTight3 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], tightBands.buildFineBand(1.5, 49.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight3) return hitTight3;
+          return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], tightBands.buildFineBand(50.0, 99.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+        }
+        return null;
       }
       return fullBands ? pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], fullBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 2, 1.5) : null;
     };
