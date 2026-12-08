@@ -10,24 +10,30 @@
 ## 사람이 할 일
 
 이 지시서는 관계 그래프 배치 지시서(요청 48, `docs/gemini_requests/48_시안4_관계그래프_배치_회사수와_화면크기에서_계산_Antigravity.md`, 브랜치 `antigravity/graph-layout-calc`)와 같은 파일(`tab6.js`, `tab6.css`)을 고칩니다. 
-- **순서 변경(2026-12-08)**: 요청 48의 PR 23번은 검수에서 보완(요청 53)이 필요해 아직 머지되지 않았습니다. 전체 화면 모드를 데모 화면에 먼저 반영하기 위해, **PR 23번을 기다리지 않고 지금 `origin/main`에서 이 지시서를 시작합니다.** PR 23번의 브랜치(`antigravity/graph-layout-calc`)는 이 작업에서 건드리지 않습니다.
-- 이 지시서의 PR이 먼저 머지되면, PR 23번은 보완(요청 53) 때 `git merge origin/main`으로 전체 화면 변경을 받아 `tab6.js`, `tab6.css`, `graph_check.py`의 충돌을 두 변경을 모두 남기는 방향으로 해소합니다(요청 53의 0절).
+- **순서 변경(2026-12-08 오전)**: 요청 48의 PR 23번이 검수에서 보완(요청 53)이 필요해 머지되지 않았으므로, 전체 화면 모드를 데모 화면에 먼저 반영하기 위해 PR 23번을 기다리지 않고 `origin/main`에서 시작하게 했습니다. 그러나 Antigravity가 요청 53을 먼저 실행했습니다.
+- **진행 방식 변경(2026-12-08, 두 번째)**: PR 23번은 요청 53의 보완을 받아 재검수한 뒤 머지했습니다(`bd2548b`). 이 지시서는 데모 앱의 최우선이고, 가장 빨리 진행하도록 출발점과 확인 범위를 바꿉니다.
+  - 출발점: PR 23번의 브랜치(`origin/antigravity/graph-layout-calc`) 위에서 새 브랜치 `antigravity/graph-fullscreen`을 만들고 `git merge origin/main`으로 최신 `main`을 받은 뒤 시작합니다. PR 23번이 머지된 뒤에는 `origin/main`에서 시작하는 것과 같습니다. 이 문서의 행 번호는 `37f5e94` 기준이라 PR 23번의 변경으로 어긋나 있으므로 함수 이름과 선택자로 찾습니다.
+  - Antigravity의 확인 범위: 재빌드(`python proto_src/console4/build.py`), `check52.py`의 `base`, `full`, `roundtrip`, `labels`, 용어 검사(`python proto_src/console4/terms_check.py --built`)까지만 합니다. `graph_check.py` 전체 실행, `python -m pytest -q` 전체, `check52.py snap` 캡처 비교는 하지 않습니다. 이 셋은 Claude가 검수에서 실행합니다(3절의 끝내는 기준 가운데 이 셋으로 확인하는 항목도 Claude가 검수에서 확인합니다).
+  - 끝나는 대로 바로 푸시하고, 기록은 짧게 적습니다.
 - 요청 51(`docs/gemini_requests/51_시안4_넓힌범위_남은것_상세영역잘림_지급형태_이름표정렬_인쇄합계열_Antigravity.md`)은 관계 그래프 밖의 탭 파일(`tab4.src.js`, `tab4.css`)만 고치므로 이 지시서와 고치는 원본 파일이 겹치지 않습니다. 요청 51과는 순서에 관계없이 진행할 수 있습니다. 다만 한 작업 폴더에서는 한 번에 한 브랜치만 진행합니다.
 
 차례가 되면 아래 한 줄을 붙여 넣습니다.
 
-> `git fetch origin` 뒤 `git switch -c antigravity/graph-fullscreen origin/main` 으로 브랜치를 만들고 `docs/gemini_requests/52_시안4_관계그래프_전체화면_모드_Antigravity.md` 를 읽어 0절의 시작 조건을 확인한 다음 2절의 번호 차례대로 고치고 main 으로 가는 PR 을 연다. 한도가 다하면 거기까지 푸시하고 기록한다.
+> git fetch origin 뒤 git switch -c antigravity/graph-fullscreen origin/antigravity/graph-layout-calc 으로 PR 23 브랜치 위에 새 브랜치를 만들고 git merge origin/main 으로 최신 main 을 받은 다음(기록 파일이 충돌하면 두 절 모두 남김) docs/gemini_requests/52_시안4_관계그래프_전체화면_모드_Antigravity.md 를 읽어 2절의 번호 차례대로 구현하고 main 으로 가는 PR 을 연다. 지시서와 다르게 할 것 둘: (1) 출발점은 origin/main 이 아니라 이 브랜치다(PR 23 은 곧 머지된다. 행 번호가 어긋나면 함수 이름으로 찾는다), (2) 확인은 재빌드, check52.py 의 base, full, roundtrip, labels, 용어 검사까지만 하고 graph_check.py 전체 실행, pytest 전체, snap 캡처 비교는 생략한다(Claude 가 검수에서 실행한다). 끝나는 대로 바로 푸시하고 기록은 짧게 적는다. 한도가 다하면 거기까지 푸시하고 기록한다.
+
+(위 한 줄은 2026-12-08에 사용자에게 준 그대로입니다. PR 23번은 그 뒤 머지됐으므로, 지금 시작한다면 `git switch -c antigravity/graph-fullscreen origin/main`으로 만들어도 결과가 같습니다.)
 
 ---
 
 ## 0. 출발 브랜치와 넘기는 방법
 
-1. `git fetch origin` 뒤 `origin/main`에서 브랜치 `antigravity/graph-fullscreen`을 만듭니다.
-2. 시작 조건(2026-12-08 변경): 요청 48의 PR 23번(`antigravity/graph-layout-calc`)이 머지되지 않았어도 시작합니다. `origin/main`의 `proto_src/console4/tab6.js`에 `data-gr-full`이 없는지만 확인합니다(있으면 이미 반영된 것이므로 시작하지 않고 기록에 적습니다). 처음 버전의 조건(PR 23번이 머지될 때까지 기다림)은 적용하지 않습니다.
-3. `main`에 직접 푸시하지 않습니다. 끝나면 `main`으로 가는 PR을 엽니다.
-4. 작업 중에 `origin/main`이 바뀌면 리베이스하지 말고 머지로 받습니다. 빌드 산출물 `site/proto/console4.html`이 충돌하면 손으로 합치지 말고 `python proto_src/console4/build.py`로 다시 빌드해 커밋합니다. 기록 `docs/antigravity_log.md`가 충돌하면 두 절을 모두 남깁니다.
-5. 커밋은 2절의 번호마다 나눕니다.
-6. 한도가 다하면 그때까지 고친 것을 커밋해 푸시하고, PR 글과 `docs/antigravity_log.md`에 어디까지 했는지와 남은 번호를 적습니다.
+1. `git fetch origin` 뒤 PR 23번의 브랜치(`origin/antigravity/graph-layout-calc`)에서 브랜치 `antigravity/graph-fullscreen`을 만들고, `git merge origin/main`으로 최신 `main`을 받습니다(2026-12-08 두 번째 변경). `docs/antigravity_log.md`가 충돌하면 두 절을 모두 남깁니다. PR 23번이 머지된 뒤(`bd2548b`)에는 `origin/main`에서 만드는 것과 같습니다. 7-1절의 고치기 전 기준값(`out/c52_before.html`)은 이 머지까지 마친 상태, 아무것도 고치기 전의 빌드로 만듭니다.
+2. 시작 조건: 요청 48의 PR 23번이 머지됐는지와 관계없이 시작합니다. 위 1번의 머지까지 마친 브랜치의 `proto_src/console4/tab6.js`에 `data-gr-full`이 없는지만 확인합니다(있으면 이미 반영된 것이므로 시작하지 않고 기록에 적습니다). 처음 버전의 조건(PR 23번이 머지될 때까지 기다림)과 2026-12-08 오전의 조건(`origin/main`에서 시작)은 적용하지 않습니다.
+3. 확인 범위(2026-12-08 두 번째 변경): Antigravity는 재빌드, `check52.py`의 `base`, `full`, `roundtrip`, `labels`, 용어 검사까지만 실행해 기록에 적습니다. `graph_check.py` 전체 실행, `python -m pytest -q` 전체, `check52.py snap` 캡처 비교는 생략합니다(Claude가 검수에서 실행합니다). 끝나는 대로 바로 푸시하고 기록은 짧게 적습니다.
+4. `main`에 직접 푸시하지 않습니다. 끝나면 `main`으로 가는 PR을 엽니다.
+5. 작업 중에 `origin/main`이 바뀌면 리베이스하지 말고 머지로 받습니다. 빌드 산출물 `site/proto/console4.html`이 충돌하면 손으로 합치지 말고 `python proto_src/console4/build.py`로 다시 빌드해 커밋합니다. 기록 `docs/antigravity_log.md`가 충돌하면 두 절을 모두 남깁니다.
+6. 커밋은 2절의 번호마다 나눕니다.
+7. 한도가 다하면 그때까지 고친 것을 커밋해 푸시하고, PR 글과 `docs/antigravity_log.md`에 어디까지 했는지와 남은 번호를 적습니다.
 
 ## 1. 배경
 
