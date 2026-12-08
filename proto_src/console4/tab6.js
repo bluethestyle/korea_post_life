@@ -8001,8 +8001,10 @@
         const stdCands = new Map();
         const rCovers = new Map();
         perStd.forEach((v, s) => {
+          const mainPool = vf.main ? v.filter(b => benRole(g, benRider.get(b), b) === '주급부') : v;
+          const use = mainPool.length ? mainPool : v;
           const byR = new Map();
-          v.forEach(b => {
+          use.forEach(b => {
             const r = benRider.get(b);
             if (!byR.has(r)) byR.set(r, b);
           });
