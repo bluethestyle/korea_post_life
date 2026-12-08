@@ -3460,3 +3460,79 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - `out/pr53_shots/var_br8_1920.png` (1525.1KB, sha256 `eb9ad55369b9ef7d`): 8개사 고친 뒤(전체 표준담보 95 급부 연결, 특약 45·급부 95·교차 31·겹침 0)
 - `out/pr53_shots/var_wide_before_1920.png` (1519.3KB, sha256 `874bc6b4fdef2e4e`): 넓힌 범위 고치기 전(`denseStd` 축소 적용, 특약 25·급부 40·미연결 표준담보 106)
 - `out/pr53_shots/var_wide_after_1920.png` (1519.3KB, sha256 `874bc6b4fdef2e4e`): 넓힌 범위 고친 뒤(전체 표준담보 146 급부 연결, 특약 65·급부 146·교차 230·겹침 0)
+
+## 2026-12-08 요청 52: 관계 그래프 전체 화면 모드
+
+- 출발 브랜치: `origin/main` `bd2548b` (PR 23 머지 반영 완료, `data-gr-full` 미포함 확인) -> `antigravity/graph-fullscreen`
+- 고친 파일: `proto_src/console4/core.js`, `proto_src/console4/tab6.js`, `proto_src/console4/tab6.css`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (`style.css`, `tpl.html` 및 다른 탭·자료 미수정)
+- 지시서와 다르게 한 것: 사용자 지시에 따라 PR 23 머지 후 최신 `main` 기준으로 구현했고, 검증은 재빌드·`check52.py`(`base`, `full`, `roundtrip`, `labels`)·용어 검사·7-4 핵심 자동 점검까지 수행했습니다(`graph_check.py` 전체 실행, `pytest` 전체, `snap` 캡처 비교는 Claude 검수 단계로 생략).
+
+### 1. 구현 요약 및 선택 이유
+
+- **1번(버튼·진입/종료·Esc·F)**: 담보별 연결은 `#gr-cam-bar` 오른쪽 끝에 `26x24px` 아이콘 버튼(`button[data-gr-full]`, `aria-label`/`title`에 `grFullOn`/`grFullOff`, `1920x1080` 일반 화면에서는 `margin:-4px 0 -5px`로 2행 높이 `56px` 유지), 종형 구성·시장 동향은 `.gr-trail` 오른쪽 끝에 같은 규약의 아이콘 버튼을 두어 일반 화면 툴바·캔버스 높이를 `0px` 변화 없이 유지했습니다. Esc는 `core.js` `stepUp()` 맨 앞의 `beforeStepUp` 훅으로 처리(브라우저 전체 화면 종료 직후 잔여 Esc `280ms` 가드 포함)했고, F 키는 `e.code === 'KeyF' && !e.isComposing && !ctrl/meta/alt` 및 입력란(`[contenteditable="true"]` 포함)·좁은 화면 제외 조건으로 동작합니다.
+- **2번(화면 구성·겹침 패널)**: `html[data-gr-full="on"]`에서 `#head`, `#top-head`, `#cond`, `#scope`, `#rtabs-wrap`, `#foot`, `#guides`, `#axis-bridge`를 `display:none!important`로 숨기고 뷰포트 `100dvh`/`overflow:hidden` 고정(`window.scrollTo(0, 0)`). `[data-gr-full-left]`는 전체 화면 시 `.gr-trail` 왼쪽에 표시(캔버스 가림 0), `#z-left`/`#z-right`는 기본 `display:none!important` 접힘 후 `.is-full-open`일 때 `position:fixed` 겹침 패널로 표시(`transform`/`opacity` 키프레임만 사용, `data-motion="off"`에서는 `animation:none`/`transition:none`). 오른쪽 `#z-right`는 노드·엣지 선택 시 열리고 `bottom:56px`로 하단 조작 바(`#gr-nav-hud`, `#gr-alt-hud`)를 가리지 않으며, `#ev-x`는 전체 화면에서만 숨기고 같은 자리에 `[data-gr-full-right-close]`를 주입해 선택(`k`)을 유지한 채 패널만 접습니다.
+- **3번(브라우저 전체 화면 API)**: 클릭·F 키 진입 시 `document.documentElement.requestFullscreen()`을 요청하고 거부·미지원 시 콘솔 오류 없이 페이지 안 전체 화면으로 동작합니다. `fullscreenchange`로 브라우저 종료를 동기화하고, 페이지 종료 시 `document.exitFullscreen()`을 호출합니다.
+- **4번(3개 보기·좁은 화면)**: 3개 보기 전환 시 전체 화면 유지, 좁은 화면(`App.isSheetMode()`)에서는 버튼 미렌더·CSS 숨김·F 키 무시·`resize` 시 자동 종료.
+- **5번(상태 유지·종료 훅)**: `core.js`의 `showTab` 시작(`beforeTabChange`), `openModal`(`beforeOpenModal`), `print`(`beforePrint`) 훅과 `window` `beforeprint` 리스너로 종료(인쇄 종료는 동기 재렌더로 툴바·크기 복원). 주소 해시·`localStorage` 미저장.
+- **6번(문구)**: `core.js` `COPY`에 6절 5개 키(`grFullOn`: "전체 화면", `grFullOff`: "전체 화면 끝내기", `grFullLeftOpen`: "필터와 범례 열기", `grFullLeftClose`: "필터와 범례 닫기", `grFullRightClose`: "상세 닫기")를 한 글자도 바꾸지 않고 추가해 사용했습니다.
+
+### 2. 측정 및 확인 결과
+
+- **재빌드 및 용어 검사**: `python proto_src/console4/build.py` 후 `git status` 깨끗함, `python proto_src/console4/terms_check.py --built`: **0건**.
+- **`check52.py base` 전후 비교 (27건)**: **27 행, 다른 행 0** (`[]`).
+- **`check52.py roundtrip` (27건)**: 측정 21건(`esc`, `button`, `tab`, `tab_control`) 및 좁은 화면 6건(`tab_control`) **모두 차이 0, 콘솔 오류 0**.
+- **7-4 핵심 자동 점검(Chromium)**: API 거부/미지원 콘솔 오류 `0`, F 키(캔버스·검색란 입력·Ctrl+F·한글 `KeyF`) 정상, Tab 30회 숨김 영역 포커스 `0`·패널 닫힘 포커스 복귀·`variant`/`news` 진입 포커스 유지, 오른쪽 상세 열림 시 `#gr-nav-hud` 12버튼 가림 `0`(1920x1080/1366x768/1280x600), `data-motion="off"` 애니메이션 `0`, 다크 모드 토큰 일치(`rgba(20, 27, 35, 0.96)`), `1366x768 -> 900x700` 자동 종료, `beforeprint`/`openModal` 자동 종료 확인.
+
+#### `check52.py table-full` (9조건 27건 + `1180x820` 3건, 전 항목 실패 0)
+
+| 해상도 | 보기 | 결과 | 영역 폭x높이 | 뷰포트 대비 | 머리·탭·하단 보이는 높이 | 스크롤 없음 | 패널 접힘 시작 | 왼쪽 펼침 불변 | 상세 열림 불변 | 오류 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1920x1080 | 담보별 연결 | 측정 | 1896x991 | 90.6% | 0/0/0/0 | True | True | True | True | 0 |
+| 1920x1080 | 종형 구성 | 측정 | 1896x1032 | 94.4% | 0/0/0/0 | True | True | True | True | 0 |
+| 1920x1080 | 시장 동향 | 측정 | 1896x1032 | 94.4% | 0/0/0/0 | True | True | True | True | 0 |
+| 1600x900 | 담보별 연결 | 측정 | 1576x811 | 88.8% | 0/0/0/0 | True | True | True | True | 0 |
+| 1600x900 | 종형 구성 | 측정 | 1576x852 | 93.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1600x900 | 시장 동향 | 측정 | 1576x852 | 93.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x768 | 담보별 연결 | 측정 | 1342x679 | 86.9% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x768 | 종형 구성 | 측정 | 1342x720 | 92.1% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x768 | 시장 동향 | 측정 | 1342x720 | 92.1% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x800 | 담보별 연결 | 측정 | 1256x711 | 87.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x800 | 종형 구성 | 측정 | 1256x752 | 92.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x800 | 시장 동향 | 측정 | 1256x752 | 92.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x600 | 담보별 연결 | 측정 | 1256x511 | 83.6% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x600 | 종형 구성 | 측정 | 1256x552 | 90.3% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x600 | 시장 동향 | 측정 | 1256x552 | 90.3% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x650 | 담보별 연결 | 측정 | 1342x561 | 84.8% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x650 | 종형 구성 | 측정 | 1342x602 | 91.0% | 0/0/0/0 | True | True | True | True | 0 |
+| 1366x650 | 시장 동향 | 측정 | 1342x602 | 91.0% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x680t | 담보별 연결 | 측정 | 1256x591 | 85.3% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x680t | 종형 구성 | 측정 | 1256x632 | 91.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1280x680t | 시장 동향 | 측정 | 1256x632 | 91.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1024x1366t | 담보별 연결 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 1024x1366t | 종형 구성 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 1024x1366t | 시장 동향 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 380x800t | 담보별 연결 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 380x800t | 종형 구성 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 380x800t | 시장 동향 | 버튼 없음 | - | - | - | - | - | - | - | 0 |
+| 1180x820 | 담보별 연결 | 측정 | 1156x731 | 87.3% | 0/0/0/0 | True | True | True | True | 0 |
+| 1180x820 | 종형 구성 | 측정 | 1156x772 | 92.2% | 0/0/0/0 | True | True | True | True | 0 |
+| 1180x820 | 시장 동향 | 측정 | 1156x772 | 92.2% | 0/0/0/0 | True | True | True | True | 0 |
+
+#### `check52.py labels` (9조건, 담보별 연결)
+
+| 해상도 | 일반 크기 | 전체 화면 크기 | 전체 화면 노드 밖 | 전체 화면 이름표 밖 | 전체 화면 겹침 | 회사 이름표 누락(일반/전체) | 레이어 제목 누락(일반/전체) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1920x1080 | 927x727 | 1896x991 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1600x900 | 757x567 | 1576x811 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1366x768 | 744x436 | 1342x679 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1280x800 | 693x451 | 1256x711 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1280x600 | 693x353 | 1256x511 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1366x650 | 744x388 | 1342x561 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1280x680t | 693x353 | 1256x591 | 0 | 0 | 0 | 0/0 | 0/0 |
+| 1024x1366t | 976x540 | 버튼 없음 | - | - | - | 0/- | 0/- |
+| 380x800t | 348x384 | 버튼 없음 | - | - | - | 0/- | 3/- |
+
+### 3. 제안 및 문구 요청
+
+- 제안: 없음(모든 조건에서 폭 98.0% 이상, 높이 85.2% 이상으로 기준 4 하한 95%/75% 충족; `style.css`/`tpl.html` 수정 불필요).
+- 문구 요청: 없음(6절 5개 키를 그대로 사용).

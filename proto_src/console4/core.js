@@ -1200,6 +1200,11 @@
     grColHosp: '입원',
     grColTreat: '치료',
     grColEtc: '통원 및 기타',
+    grFullOn: '전체 화면',
+    grFullOff: '전체 화면 끝내기',
+    grFullLeftOpen: '필터와 범례 열기',
+    grFullLeftClose: '필터와 범례 닫기',
+    grFullRightClose: '상세 닫기',
   };
 
   function cp(key, vars) {
@@ -4543,6 +4548,8 @@
     });
   }
   function openModal(spec) {
+    const curT = tabs[st.tab];
+    if (curT && typeof curT.beforeOpenModal === 'function') curT.beforeOpenModal(spec);
     const m = $('#data-modal');
     if (!m || !spec) return;
     closeHelp(false, true);
@@ -4704,6 +4711,8 @@
   }
 
   function stepUp(opts = {}) {
+    const curT = tabs[st.tab];
+    if (curT && typeof curT.beforeStepUp === 'function' && curT.beforeStepUp(opts)) return true;
     if (closeActMenu()) { const mb = $('#act-menu-btn'); if (mb) { try { mb.focus({ preventScroll: true }); } catch (e) { /* */ } } return true; }
     if (closeHelp(true)) return true;
     if (closeModal(true)) return true;
@@ -4753,6 +4762,8 @@
   }
 
   function showTab(id, opts = {}) {
+    const prevT = activeRenderedTab && activeRenderedTab !== id ? tabs[activeRenderedTab] : null;
+    if (prevT && typeof prevT.beforeTabChange === 'function') prevT.beforeTabChange(id);
     overlaySavedY = null;
     overlayPinY = null;
     closeActMenu(true);
@@ -4916,6 +4927,8 @@
     copyRows(cp('briefCopyCols').split(','), rows, { title: cp('briefCopyTitle') });
   }
   function print(el, o = {}) {
+    const curT = tabs[st.tab];
+    if (curT && typeof curT.beforePrint === 'function') curT.beforePrint(el, o);
     if (typeof el === 'string') el = document.getElementById(el);
     if (!el) return;
     const root = $('#print-root');

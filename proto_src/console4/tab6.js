@@ -1061,12 +1061,205 @@
   }, true);
   window.addEventListener('resize', () => { if (App.state.tab === 'graph') { syncLegBtn(); syncLeftMore(); } });
 
+  let fullOn = false;
+  let fullLeftOpen = false;
+  let fullRightOpen = false;
+  let lastFsExitAt = 0;
+
+  function fullIconSVG(on) {
+    if (on) {
+      return '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 2.5v3.5H2.5M10 2.5v3.5h3.5M6 13.5V10H2.5M10 13.5V10h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>';
+    }
+    return '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>';
+  }
+
+  function fullBtnHTML() {
+    if (isPortraitGraph()) return '';
+    const lbl = t(fullOn ? 'grFullOff' : 'grFullOn');
+    return `<button type="button" class="gr-full-btn${fullOn ? ' is-on' : ''}" data-gr-full aria-pressed="${fullOn}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${fullIconSVG(fullOn)}</button>`;
+  }
+
+  function fullLeftBtnHTML() {
+    if (!fullOn || isPortraitGraph()) return '';
+    const lbl = t(fullLeftOpen ? 'grFullLeftClose' : 'grFullLeftOpen');
+    return `<button type="button" class="gr-full-lbtn${fullLeftOpen ? ' is-on' : ''}" data-gr-full-left aria-expanded="${fullLeftOpen}" aria-controls="z-left" aria-label="${esc(lbl)}" title="${esc(lbl)}">${esc(lbl)}</button>`;
+  }
+
+  function syncFullBtnEl(btn) {
+    if (!btn) return;
+    const lbl = t(fullOn ? 'grFullOff' : 'grFullOn');
+    btn.classList.toggle('is-on', fullOn);
+    btn.setAttribute('aria-pressed', String(fullOn));
+    btn.setAttribute('aria-label', lbl);
+    btn.title = lbl;
+    btn.innerHTML = fullIconSVG(fullOn);
+  }
+
+  function ensureFullRightCloseBtn() {
+    const evTop = document.querySelector('#zr-in .ev-top');
+    if (!evTop) return null;
+    let btn = evTop.querySelector('[data-gr-full-right-close]');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ev-x gr-full-rc';
+      btn.setAttribute('data-gr-full-right-close', '');
+      btn.innerHTML = '<span aria-hidden="true">&times;</span>';
+      const evX = evTop.querySelector('#ev-x');
+      if (evX && evX.nextSibling) evTop.insertBefore(btn, evX.nextSibling);
+      else evTop.appendChild(btn);
+    }
+    const lbl = t('grFullRightClose');
+    btn.setAttribute('aria-label', lbl);
+    btn.title = lbl;
+    btn.hidden = !fullOn;
+    return btn;
+  }
+
+  function syncFullPanels() {
+    const zl = document.getElementById('z-left');
+    const zr = document.getElementById('z-right');
+    if (zl) zl.classList.toggle('is-full-open', fullOn && fullLeftOpen);
+    if (zr) zr.classList.toggle('is-full-open', fullOn && fullRightOpen);
+    ensureFullRightCloseBtn();
+    const lbtn = lastCenterEl && lastCenterEl.querySelector('[data-gr-full-left]');
+    if (lbtn) {
+      const lbl = t(fullLeftOpen ? 'grFullLeftClose' : 'grFullLeftOpen');
+      lbtn.classList.toggle('is-on', fullLeftOpen);
+      lbtn.setAttribute('aria-expanded', String(fullLeftOpen));
+      lbtn.setAttribute('aria-label', lbl);
+      lbtn.title = lbl;
+      lbtn.textContent = lbl;
+    }
+  }
+
+  function focusVisibleInFull(prefer) {
+    const pick = prefer
+      || (lastCenterEl && lastCenterEl.querySelector('button[data-gr-full]'))
+      || (lastCenterEl && lastCenterEl.querySelector('#gr-tensor-canvas'))
+      || (altSvg() && altSvg().querySelector('[data-gr-fk][tabindex="0"]'));
+    if (pick && typeof pick.focus === 'function') {
+      try { pick.focus({ preventScroll: true }); } catch (e) { /* */ }
+    }
+  }
+
+  function enterFull(fromUserGesture) {
+    if (fullOn || App.state.tab !== 'graph' || isPortraitGraph()) return false;
+    fullOn = true;
+    fullLeftOpen = false;
+    fullRightOpen = false;
+    document.documentElement.dataset.grFull = 'on';
+    try { window.scrollTo(0, 0); } catch (e) { /* */ }
+    refreshTrail();
+    syncCamBar();
+    syncFullPanels();
+    if (fromUserGesture && document.fullscreenEnabled && document.documentElement && typeof document.documentElement.requestFullscreen === 'function' && !document.fullscreenElement) {
+      try {
+        const pr = document.documentElement.requestFullscreen();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+      } catch (e) { /* */ }
+    }
+    const act = document.activeElement;
+    const needFocus = !act || act === document.body || (act.closest && act.closest('#head,#top-head,#cond,#scope,#rtabs-wrap,#foot,#z-left,#z-right'));
+    if (needFocus) focusVisibleInFull();
+    requestAnimationFrame(() => {
+      if (App.state.tab === 'graph' && fullOn) {
+        rerenderGraph(false);
+        const cur = document.activeElement;
+        if (!cur || cur === document.body || !cur.isConnected || (cur.closest && cur.closest('#head,#top-head,#cond,#scope,#rtabs-wrap,#foot,#z-left:not(.is-full-open),#z-right:not(.is-full-open)'))) {
+          focusVisibleInFull();
+        }
+      }
+    });
+    return true;
+  }
+
+  function exitFull(opts = {}) {
+    if (!fullOn) return false;
+    fullOn = false;
+    fullLeftOpen = false;
+    fullRightOpen = false;
+    delete document.documentElement.dataset.grFull;
+    if (opts.fromFsChange) lastFsExitAt = performance.now();
+    syncFullPanels();
+    if (!opts.skipRender && App.state.tab === 'graph') {
+      refreshTrail();
+      syncCamBar();
+    }
+    if (!opts.fromFsChange && document.fullscreenElement === document.documentElement && typeof document.exitFullscreen === 'function') {
+      try {
+        const pr = document.exitFullscreen();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+      } catch (e) { /* */ }
+    }
+    if (!opts.skipRender && App.state.tab === 'graph') {
+      if (opts.syncNow) {
+        rerenderGraph(false);
+        if (opts.restoreFocus) focusVisibleInFull();
+      } else {
+        requestAnimationFrame(() => {
+          if (App.state.tab === 'graph' && !fullOn) {
+            rerenderGraph(false);
+            if (opts.restoreFocus) focusVisibleInFull();
+          }
+        });
+      }
+    }
+    return true;
+  }
+
+  function toggleFull(fromUserGesture) {
+    if (fullOn) return exitFull({ restoreFocus: true });
+    return enterFull(fromUserGesture);
+  }
+
+  function toggleFullLeft() {
+    if (!fullOn) return;
+    const prevOpen = fullLeftOpen;
+    fullLeftOpen = !fullLeftOpen;
+    syncFullPanels();
+    const lbtn = lastCenterEl && lastCenterEl.querySelector('[data-gr-full-left]');
+    if (prevOpen) {
+      const zl = document.getElementById('z-left');
+      if (zl && zl.contains(document.activeElement) && lbtn) {
+        try { lbtn.focus({ preventScroll: true }); } catch (e) { /* */ }
+      }
+    } else {
+      syncLeftMore();
+    }
+  }
+
+  function closeFullRight() {
+    if (!fullOn || !fullRightOpen) return;
+    const zr = document.getElementById('z-right');
+    const hadFocus = !!(zr && zr.contains(document.activeElement));
+    fullRightOpen = false;
+    syncFullPanels();
+    if (hadFocus) {
+      const target = (state.preset === 'cover' && lastCenterEl && lastCenterEl.querySelector('#gr-tensor-canvas'))
+        || (altSvg() && altSvg().querySelector('[data-gr-fk][tabindex="0"]'))
+        || (lastCenterEl && lastCenterEl.querySelector('button[data-gr-full]'));
+      focusVisibleInFull(target);
+    }
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (fullOn && !document.fullscreenElement) {
+      exitFull({ fromFsChange: true, restoreFocus: true });
+    }
+  });
+  window.addEventListener('beforeprint', () => {
+    if (fullOn) exitFull({ skipRender: false, syncNow: true });
+  });
+
   function trailNavHTML() {
     const trailHTML = trail.map((tr, idx) => {
       const isLast = idx === trail.length - 1;
       return `${idx > 0 ? '<span class="gr-tr-sep" aria-hidden="true">&gt;</span>' : ''}<button type="button" class="gr-tr-btn${isLast ? ' is-cur' : ''}" data-gr-trail="${idx}">${esc(tr.label)}</button>`;
     }).join('');
-    return `<nav class="gr-trail" aria-label="${esc(t('grTrailLabel'))}"><span class="gr-trail-k">${esc(t('grTrailLabel'))}</span>${trailHTML}</nav>`;
+    const leftBtn = fullLeftBtnHTML();
+    const rightBtn = state.preset !== 'cover' ? fullBtnHTML() : '';
+    return `<nav class="gr-trail" aria-label="${esc(t('grTrailLabel'))}">${leftBtn}<span class="gr-trail-k">${esc(t('grTrailLabel'))}</span>${trailHTML}${rightBtn}</nav>`;
   }
 
   function camBarHTML() {
@@ -1108,6 +1301,7 @@
         </div>
       </div>
       <span class="gr-cam-hint">${esc(t('grCamHint'))}</span>
+      ${fullBtnHTML()}
     </div>`;
   }
 
@@ -1143,6 +1337,14 @@
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-pressed', String(on));
     });
+    const fBtn = bar.querySelector('button[data-gr-full]');
+    if (isPortraitGraph()) {
+      if (fBtn) fBtn.remove();
+    } else if (!fBtn) {
+      bar.insertAdjacentHTML('beforeend', fullBtnHTML());
+    } else {
+      syncFullBtnEl(fBtn);
+    }
   }
 
   function mobDensityBarHTML(preset) {
@@ -9364,6 +9566,25 @@
     if (App.state.tab !== 'graph') return;
     const c = App.ctx();
 
+    const fullBtn = e.target.closest && e.target.closest('button[data-gr-full]');
+    if (fullBtn) {
+      e.stopPropagation();
+      toggleFull(true);
+      return;
+    }
+    const fullLeftBtn = e.target.closest && e.target.closest('[data-gr-full-left]');
+    if (fullLeftBtn) {
+      e.stopPropagation();
+      toggleFullLeft();
+      return;
+    }
+    const fullRightCloseBtn = e.target.closest && e.target.closest('[data-gr-full-right-close]');
+    if (fullRightCloseBtn) {
+      e.stopPropagation();
+      closeFullRight();
+      return;
+    }
+
     // 3D 성좌 배치, 시점 및 광섬유 번들 토글 바
     const layBtn = e.target.closest && e.target.closest('[data-gr-lay]');
     if (layBtn) {
@@ -9730,8 +9951,13 @@
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); altActivate(avEl); return; }
     }
 
-    const typing = e.target.closest && e.target.closest('input,select,textarea');
+    const typing = e.target.closest && e.target.closest('input,select,textarea,[contenteditable="true"]');
     if (typing) return;
+    if (e.code === 'KeyF' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !isPortraitGraph()) {
+      e.preventDefault();
+      toggleFull(true);
+      return;
+    }
     if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const undoBtn = lastLeftEl && lastLeftEl.querySelector('#gr-btn-undo');
       if (undoBtn && !undoBtn.disabled) undoBtn.click();
@@ -9802,6 +10028,10 @@
   App.on('select', (tabId, key) => {
     if (tabId !== 'graph') return;
     if (key == null) {
+      if (fullOn && fullRightOpen) {
+        fullRightOpen = false;
+        syncFullPanels();
+      }
       syncUndoOnNavBack(null);
       if (state.preset === 'cover' && (state.selNode != null || state.selEdge != null || state.selStd != null || state.selGroup)) {
         clearSel();
@@ -9832,6 +10062,10 @@
     } else {
       applyAltState();
     }
+    if (fullOn) {
+      fullRightOpen = true;
+      syncFullPanels();
+    }
   });
 
   App.on('change', () => {
@@ -9849,9 +10083,14 @@
   App.on('resize', () => {
     if (App.state.tab !== 'graph' || !lastCenterEl) return;
     const pFlag = isPortraitGraph();
+    if (pFlag && fullOn) {
+      exitFull({ skipRender: true });
+    }
     if (lastPortraitFlag !== pFlag) {
       lastPortraitFlag = pFlag;
       if (lastLeftEl) renderLeftZone(lastLeftEl);
+      refreshTrail();
+      syncCamBar();
     }
     if (state.preset !== 'cover') { rerenderGraph(false); return; }
     clearTimeout(tensor.resizeT);
@@ -9876,6 +10115,30 @@
     altCopy(g);
   }
 
+  function beforeStepUp() {
+    if (fullOn) {
+      exitFull({ restoreFocus: true });
+      return true;
+    }
+    if (lastFsExitAt && (performance.now() - lastFsExitAt) < 280) {
+      lastFsExitAt = 0;
+      return true;
+    }
+    return false;
+  }
+
+  function beforeTabChange(nextTab) {
+    if (nextTab !== 'graph' && fullOn) exitFull({ skipRender: true });
+  }
+
+  function beforeOpenModal() {
+    if (fullOn) exitFull({ skipRender: false });
+  }
+
+  function beforePrint() {
+    if (fullOn) exitFull({ skipRender: false, syncNow: true });
+  }
+
   App.registerTab({
     id: 'graph',
     layout: 'three',
@@ -9889,6 +10152,10 @@
     canStepBack,
     stepBack,
     syncUndoOnNavBack,
+    beforeStepUp,
+    beforeTabChange,
+    beforeOpenModal,
+    beforePrint,
     noSelLink: true,
   });
 })();
