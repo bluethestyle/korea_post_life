@@ -12797,10 +12797,13 @@ function fitTwoRowStageHeight(stageEl, renderZoom) {
   const stripEl = stageEl.querySelector('.cv-ov-strip');
   const zoomBox = stageEl.querySelector('.cv-zoom-box');
   if (!stripEl || !stripEl.classList.contains('is-two-rows') || !zoomBox) return false;
+  stageEl._renderTwoRowZoom = renderZoom;
   const zc = document.getElementById('z-center');
   if (!zc || getComputedStyle(zc).overflowY === 'visible') return false;
   const zr = document.getElementById('z-right');
-  if (zr && zr.classList.contains('is-picked')) {
+  const isPicked = !!(zr && zr.classList.contains('is-picked'));
+  const isUnselectedClosing = !App.state.sel.cover && !!(zr && zr._closingEv && zr.style.position === 'absolute');
+  if (isPicked && !isUnselectedClosing) {
     if (stageEl._twoRowTrim) {
       zoomBox.innerHTML = renderZoom(stageEl._twoRowTrim);
       return true;
@@ -12826,6 +12829,46 @@ function fitTwoRowStageHeight(stageEl, renderZoom) {
   }
   stageEl._twoRowTrim = { barTrim, lblTrim };
   return true;
+}
+
+function disconnectUnpickTwoRowObs() {
+  const zr = document.getElementById('z-right');
+  if (zr && zr._cvUnpickObs) {
+    zr._cvUnpickObs.disconnect();
+    zr._cvUnpickObs = null;
+  }
+}
+
+function runTwoRowRefitIfUnselected(stageEl) {
+  if (App.state.tab !== 'cover' || App.state.sel.cover) return false;
+  const st = stageEl && stageEl.isConnected ? stageEl : document.getElementById('cv-pillar-stage');
+  if (!st || typeof st._renderTwoRowZoom !== 'function') return false;
+  if (fitTwoRowStageHeight(st, st._renderTwoRowZoom)) {
+    syncCoverSelectionAndFilter(st);
+    positionOvBracket(st, false);
+    scrollSelectedBarIntoCenter();
+    return true;
+  }
+  return false;
+}
+
+function scheduleTwoRowRefitOnUnselect(stageEl) {
+  disconnectUnpickTwoRowObs();
+  if (App.state.tab !== 'cover' || App.state.sel.cover) return;
+  runTwoRowRefitIfUnselected(stageEl);
+  const zr = document.getElementById('z-right');
+  if (zr && zr.classList.contains('is-picked') && typeof MutationObserver === 'function') {
+    const obs = new MutationObserver(() => {
+      if (!zr.classList.contains('is-picked')) {
+        disconnectUnpickTwoRowObs();
+        if (App.state.tab === 'cover' && !App.state.sel.cover) {
+          runTwoRowRefitIfUnselected(document.getElementById('cv-pillar-stage'));
+        }
+      }
+    });
+    zr._cvUnpickObs = obs;
+    obs.observe(zr, { attributes: true, attributeFilter: ['class'] });
+  }
 }
 
 function captureSinkGhostHTML(zoomBox) {
@@ -13150,6 +13193,7 @@ function renderStage(center, c) {
   fitOvStripLayout(stageEl, STEPS, m, B, c, totPeerOrgs, tickW);
   const renderInitZoom = trimOpts => buildZoomedHTML(c, m, B, curStep, initPage, pIdxs, totPeerOrgs, rawPeerOrgs, pSet, center, trimOpts);
   fitTwoRowStageHeight(stageEl, renderInitZoom);
+  if (!c.st.sel.cover) scheduleTwoRowRefitOnUnselect(stageEl);
   syncCoverSelectionAndFilter(stageEl);
   requestAnimationFrame(() => {
     if (fitTwoRowStageHeight(stageEl, renderInitZoom)) syncCoverSelectionAndFilter(stageEl);
@@ -15007,6 +15051,8 @@ App.on('select', tab => {
   if (!curSel) lastSyncedSelKey = `${App.state.base}|`;
   const stageEl = document.getElementById('cv-pillar-stage');
   syncCoverSelectionAndFilter(stageEl);
+  if (!curSel) scheduleTwoRowRefitOnUnselect(stageEl);
+  else disconnectUnpickTwoRowObs();
   scrollSelectedBarIntoCenter();
   requestAnimationFrame(() => scrollSelectedBarIntoCenter());
 });
