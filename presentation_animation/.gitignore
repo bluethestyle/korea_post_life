@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 media/
+media_clips/
 smoke/
 *.pyc
 *.mp4

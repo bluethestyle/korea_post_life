@@ -45,54 +45,650 @@ from common import (
 from infographics import make_dark_a4_sheet, svg_icon
 
 
-class Part4OntologyImpactScene(PostLifeBaseScene):
+class _Part4BeatsMixin(PostLifeBaseScene):
+    """온톨로지 구조, 지식그래프 관계 탐색, 업무 적용 장면의 공통 구간 모음."""
+
+    def _load_p4_facts(self) -> dict:
+        org_names = fact("org_names")
+        site_orgs = fact("site_orgs")
+        ms_site = fact("mapping_status_site")
+        hw_ms = fact("mapping_status_by_org", "HANWHALIFE")
+        rel_by_k = fact("coverage_relations_by_kind")
+        tr_stages = fact("treatment_stages")
+        rev_new = fact("example_targeted_anticancer", "revisions", -1)
+        split_ex = fact("example_split_rider")
+        split_peer_codes = list(split_ex["peers"].keys())
+
+        return {
+            "org_names": org_names,
+            "site_orgs": site_orgs,
+            "op_cost": fact("operating_cost_won"),
+            "sheet_tabs": fact("sheet_tab_count"),
+            "br_problems": fact("site_browser_check_problems"),
+            "base_var_name": fact("default_base_variant", "name"),
+            "peer_top_name": fact("peer_held_coverage", 0, "name"),
+            "dict_init": fact("dictionary_initial_size"),
+            "dict_add_first": fact("dictionary_first_expansion_added"),
+            "dict_exp_second": fact("dictionary_second_expansion"),
+            "cov_rows": fact("standard_coverage_rows"),
+            "cov_use": fact("standard_coverage_in_use"),
+            "hw_pend_b": fact("hanwha_pending_before_rerun"),
+            "hw_pend_a": fact("hanwha_pending_after_rerun"),
+            "hw_pend_now": hw_ms.get("대기", 0),
+            "prem_rows": fact("premium_example_rows"),
+            "dis_rows": fact("benefit_disease_code_rows"),
+            "rel_cnt": fact("coverage_relation_count"),
+            "rel_by_k": rel_by_k,
+            "rel_kinds_str": ", ".join(rel_by_k.keys()),
+            "tr_stages": tr_stages,
+            "n_tr_stages": len(tr_stages),
+            "site_org_cnt": fact("site_org_count"),
+            "var_cnt_site": fact("variant_count_site"),
+            "rider_cnt_site": fact("rider_count_site"),
+            "ben_cnt_site": fact("benefit_count_site"),
+            "news_cnt": fact("market_news_count"),
+            "no_map_cnt": fact("benefits_without_mapping"),
+            "ms_site": ms_site,
+            "ms_auto": ms_site.get("자동확정", 0),
+            "ms_out": ms_site.get("대상외", 0),
+            "ms_wait": ms_site.get("대기", 0),
+            "rev_old_no": fact("example_targeted_anticancer", "revisions", 0, "revision_no"),
+            "rev_new": rev_new,
+            "rev_new_no": rev_new["revision_no"],
+            "basis_mw": rev_new["basis_manwon"],
+            "pay_new_mw": rev_new["pay_manwon"],
+            "target_total": sum(fact("comparison_target_counts").values()),
+            "prod_org_cnt": fact("product_org_count"),
+            "inh_rows": fact("id_inherit_simulated_rows"),
+            "surv_orgs": fact("dictionary_expansion_survey_org_count"),
+            "add_rule": fact("dictionary_addition_rule"),
+            "std_names": fact("standard_coverage_names"),
+            "split_ex": split_ex,
+            "split_peer_codes": split_peer_codes,
+            "split_peer_names": ", ".join(org_names[o] for o in split_peer_codes),
+        }
+
+    def _play_beat_7c_constellation(
+        self,
+        d: dict,
+        hb: VGroup | None = None,
+        prev_2d_stage: VGroup | None = None,
+        hold_wait: float = 1.90,
+    ) -> tuple[VGroup | None, VGroup, list[Mobject], list[Mobject], VGroup, VGroup]:
+        org_names = d["org_names"]
+        site_orgs = d["site_orgs"]
+        site_org_cnt = d["site_org_cnt"]
+        ben_cnt_site = d["ben_cnt_site"]
+        no_map_cnt = d["no_map_cnt"]
+        ms_auto = d["ms_auto"]
+        ms_out = d["ms_out"]
+        ms_wait = d["ms_wait"]
+        rel_by_k = d["rel_by_k"]
+        rel_cnt = d["rel_cnt"]
+        dict_init = d["dict_init"]
+        dict_exp2 = d["dict_exp_second"]
+        cov_rows = d["cov_rows"]
+        cov_use = d["cov_use"]
+
+        if prev_2d_stage is not None and hb is not None:
+            hb = self.update_subtitle(
+                hb,
+                f"해결 ② 화면 {TERM['review_wait']} {num(ms_wait)}건을 점선으로 분리하고, 표준담보 사전을 {num(dict_init)}행에서 {num(dict_exp2['before'])}행, {num(cov_rows)}행(사용 {num(cov_use)}개)으로 확장했습니다",
+                rt=0.45,
+            )
+
+        G = nx.Graph()
+        n_per_org, n_hubs = 10, 9
+        total_v = n_per_org * site_org_cnt + n_hubs
+        hub_start = n_per_org * site_org_cnt
+        for h_i in range(1, n_hubs):
+            G.add_edge(hub_start, hub_start + h_i)
+            G.add_edge(hub_start + h_i, hub_start + 1 + (h_i % (n_hubs - 1)))
+        G.add_edge(hub_start + 1, hub_start + 5)
+        G.add_edge(hub_start + 2, hub_start + 6)
+        G.add_edge(hub_start + 3, hub_start + 7)
+        G.add_edge(hub_start + 4, hub_start + 8)
+        for c_idx in range(site_org_cnt):
+            base = c_idx * n_per_org
+            for k in range(1, 4):
+                G.add_edge(base, base + k)
+            for k in range(4, n_per_org):
+                G.add_edge(base + 1 + ((k - 4) % 3), base + k)
+                G.add_edge(base + k, hub_start + ((k * 2 + c_idx * 3) % n_hubs))
+
+        init_pos: dict[int, np.ndarray] = {hub_start: np.array([0.0, 0.0, 0.0])}
+        golden_ang = np.pi * (3.0 - np.sqrt(5.0))
+        for h_i in range(1, n_hubs):
+            u_z = 1.0 - 2.0 * (h_i - 0.5) / (n_hubs - 1)
+            r_xy = np.sqrt(max(0.0, 1.0 - u_z * u_z))
+            ang_h = golden_ang * h_i * 2.3
+            init_pos[hub_start + h_i] = np.array([r_xy * np.cos(ang_h) * 0.55, r_xy * np.sin(ang_h) * 0.55, u_z * 0.52])
+
+        for c_idx in range(site_org_cnt):
+            base = c_idx * n_per_org
+            ang0 = -math.pi + (2.0 * math.pi * c_idx) / site_org_cnt + 0.22
+            zb = (0.30 if c_idx % 2 == 0 else -0.30) * (1.0 if c_idx % 4 < 2 else 0.72)
+            init_pos[base] = np.array([np.cos(ang0) * 0.95, np.sin(ang0) * 0.95, zb])
+            for k in range(1, n_per_org):
+                sub_a = ang0 + ((k % 5) - 2.0) * 0.24
+                sub_z = zb + (((k * 3) % 7) - 3.0) * 0.18
+                rad_s = 0.72 + (k % 3) * 0.18
+                init_pos[base + k] = np.array([np.cos(sub_a) * rad_s, np.sin(sub_a) * rad_s, sub_z])
+
+        raw_pos = nx.spring_layout(G, dim=3, pos=init_pos, seed=42, k=0.68, iterations=70)
+        pts_mat = np.array([raw_pos[i] for i in range(total_v)], dtype=float)
+        pts_mat -= pts_mat.mean(axis=0, keepdims=True)
+
+        _, s_vals, vt_mat = np.linalg.svd(pts_mat, full_matrices=False)
+        pts_white = pts_mat @ vt_mat.T @ np.diag(1.0 / (s_vals + 1e-6)) @ vt_mat
+        radii_w = np.linalg.norm(pts_white, axis=1, keepdims=True)
+        pts_unit = pts_white / (np.percentile(radii_w, 95) + 1e-6)
+        norm_u = np.linalg.norm(pts_unit, axis=1, keepdims=True)
+        pts_ball = pts_unit * np.where(norm_u > 1.0, (1.0 + 0.06 * np.tanh(norm_u - 1.0)) / norm_u, 1.0)
+
+        pts_ball[hub_start] = np.array([0.0, 0.0, 0.02])
+        for h_i in range(1, n_hubs):
+            u_z = 1.0 - 2.0 * (h_i - 0.5) / (n_hubs - 1)
+            r_xy = np.sqrt(max(0.0, 1.0 - u_z * u_z))
+            ang_f = golden_ang * h_i * 2.1 + 0.35
+            fib_pt = np.array([r_xy * np.cos(ang_f) * 0.52, r_xy * np.sin(ang_f) * 0.54, u_z * 0.52])
+            pts_ball[hub_start + h_i] = 0.28 * pts_ball[hub_start + h_i] + 0.72 * fib_pt
+
+        for i in range(hub_start):
+            r_i = float(np.linalg.norm(pts_ball[i]))
+            if r_i < 0.62:
+                pts_ball[i] = pts_ball[i] / (r_i + 1e-6) * (0.62 + 0.20 * r_i)
+            elif r_i > 0.90:
+                pts_ball[i] = pts_ball[i] / r_i * 0.90
+
+        pts_ball -= pts_ball.mean(axis=0, keepdims=True)
+        ang_w = np.deg2rad(41.0)
+        u_horiz = np.array([np.cos(ang_w), np.sin(ang_w), 0.0])
+        u_depth = np.array([-np.sin(ang_w), np.cos(ang_w), 0.0])
+        u_vert = np.array([0.0, 0.0, 1.0])
+        pts_3d = (
+            np.outer(pts_ball[:, 0], u_horiz) * 4.55
+            + np.outer(pts_ball[:, 1], u_depth) * 2.60
+            + np.outer(pts_ball[:, 2], u_vert) * 1.55
+        ) * 0.88
+
+        # 중간 시점 투영 타원을 기준으로 전체 비교 회사의 외곽 앵커와 빌보드 배지를 겹침 없이 배치
+        r_mid = ThreeDCamera(theta=-49 * DEGREES, phi=54 * DEGREES, gamma=0).get_rotation_matrix()
+        org_palette = [C_GOLD, C_CYAN, C_AMBER, C_VIOLET, C_MINT, C_CYAN, C_VIOLET, C_AMBER]
+        org_bb_pts: list[np.ndarray] = []
+        for c_idx in range(site_org_cnt):
+            ang_c = math.pi - (2.0 * math.pi * c_idx) / site_org_cnt - math.pi / site_org_cnt
+            sx = 4.35 * math.cos(ang_c)
+            sy = 1.48 * math.sin(ang_c)
+            sd = 0.34 * (1.0 if c_idx % 2 == 0 else -1.0)
+            bb_pt = r_mid.T @ np.array([sx / 0.86, sy / 0.86, sd])
+            org_bb_pts.append(bb_pt)
+            pts_3d[c_idx * n_per_org] = bb_pt * 0.78
+
+        net_pts = {i: pts_3d[i].copy() for i in range(total_v)}
+
+        radar_bg = VGroup(
+            Circle(radius=1.45, fill_opacity=0.0, stroke_color=C_CYAN, stroke_width=1.0, stroke_opacity=0.16).scale([1.65, 0.95, 1.0]),
+            Circle(radius=2.22, fill_opacity=0.0, stroke_color=C_CYAN, stroke_width=1.0, stroke_opacity=0.14).scale([1.68, 0.92, 1.0]),
+            Circle(radius=1.88, fill_opacity=0.0, stroke_color=C_VIOLET, stroke_width=0.95, stroke_opacity=0.15).scale([1.55, 0.88, 1.0]).rotate(26 * DEGREES, axis=RIGHT).rotate(14 * DEGREES, axis=UP),
+            Circle(radius=1.88, fill_opacity=0.0, stroke_color=C_GOLD, stroke_width=0.95, stroke_opacity=0.13).scale([1.55, 0.88, 1.0]).rotate(-26 * DEGREES, axis=RIGHT).rotate(-16 * DEGREES, axis=UP),
+            Line([-4.15, 0, 0], [4.15, 0, 0], color=C_CYAN, stroke_width=0.8, stroke_opacity=0.13),
+            Line([0, -2.05, 0], [0, 2.05, 0], color=C_CYAN, stroke_width=0.8, stroke_opacity=0.13),
+            Line([0, 0, -1.32], [0, 0, 1.32], color=C_GOLD, stroke_width=0.9, stroke_opacity=0.16),
+        ).set_z_index(1)
+        set_3d_tier(radar_bg, -15.0, sub=0, sort_3d=False)
+
+        hub_prisms = VGroup()
+        billboard_nodes: list[Mobject] = []
+        org_bbs: list[Mobject] = []
+        org_leaders = VGroup()
+        for i in range(total_v):
+            pt = net_pts[i]
+            if i >= hub_start:
+                v_mob: Mobject = (
+                    Prism(dimensions=[0.24, 0.24, 0.24], fill_color=C_GOLD, fill_opacity=0.96, stroke_color=WHITE, stroke_width=1.35)
+                    .rotate(PI / 4, axis=OUT)
+                    .rotate(PI / 5, axis=RIGHT)
+                    .move_to(pt)
+                )
+                hub_prisms.add(v_mob)
+            elif i % n_per_org == 0:
+                c_idx = i // n_per_org
+                c_col = org_palette[c_idx % len(org_palette)]
+                is_ours = site_orgs[c_idx] == "EPOST"
+                v_mob = RegularPolygon(n=6, fill_color=c_col, fill_opacity=0.98, stroke_color=WHITE, stroke_width=1.8).scale(0.22 if is_ours else 0.18).move_to(pt)
+                billboard_nodes.append(v_mob)
+                bb_org = fit(
+                    bb_badge(
+                        org_names[site_orgs[c_idx]],
+                        fg=C_DARK_INK if is_ours else c_col,
+                        bg=C_GOLD if is_ours else "#060B11",
+                        border=WHITE if is_ours else c_col,
+                        size=14.0,
+                        px=0.12,
+                        py=0.055,
+                    ),
+                    max_w=1.64,
+                ).move_to(org_bb_pts[c_idx])
+                org_bbs.append(bb_org)
+                ld = Line(pt, org_bb_pts[c_idx], color=c_col, stroke_width=1.5, stroke_opacity=0.72)
+                set_3d_tier(ld, 8.0, sub=0, sort_3d=False)
+                org_leaders.add(ld)
+            else:
+                c_idx = i // n_per_org
+                c_col = org_palette[c_idx % len(org_palette)]
+                v_mob = Circle(radius=0.078, fill_color=c_col, fill_opacity=0.90, stroke_color=WHITE, stroke_width=0.8).move_to(pt)
+                billboard_nodes.append(v_mob)
+
+        billboard_grp = VGroup(*billboard_nodes)
+        org_bb_grp = VGroup(*org_bbs)
+
+        bridge_pairs = [(u, v) for u, v in G.edges() if not ((u >= hub_start and v >= hub_start) or (u < hub_start and v < hub_start))]
+        n_dashed_bridges = max(5, round(len(bridge_pairs) * (ms_wait / max(1, ben_cnt_site))))
+        intra_edges, dag_edges, confirmed_bridge_edges, waiting_dashed_edges = VGroup(), VGroup(), VGroup(), VGroup()
+        bridge_counter = 0
+        for u, v in G.edges():
+            if u >= hub_start and v >= hub_start:
+                dag_edges.add(Line(net_pts[u], net_pts[v], color=C_GOLD, stroke_width=2.4, stroke_opacity=0.92))
+            elif u < hub_start and v < hub_start:
+                intra_edges.add(Line(net_pts[u], net_pts[v], color=C_SLATE, stroke_width=1.2, stroke_opacity=0.52))
+            else:
+                bridge_counter += 1
+                if bridge_counter % 7 == 1 and len(waiting_dashed_edges) < n_dashed_bridges:
+                    waiting_dashed_edges.add(DashedLine(net_pts[u], net_pts[v], dash_length=0.09, color=C_AMBER, stroke_width=2.1, stroke_opacity=0.96))
+                else:
+                    confirmed_bridge_edges.add(Line(net_pts[u], net_pts[v], color=C_MINT, stroke_width=1.4, stroke_opacity=0.68))
+
+        build_banner = fit(
+            pill(
+                f"{TERM['kg']} 매핑 ({TERM['ours']} 포함 화면 {num(site_org_cnt)}개사 급부 {num(ben_cnt_site)}건, 미매핑 {num(no_map_cnt)}건): 자동확정 {num(ms_auto)}건, 대상 외 {num(ms_out)}건, {TERM['review_wait']} {num(ms_wait)}건 (구조 예시)",
+                fg=C_GOLD,
+                bg=C_PANEL_HI,
+                border=C_GOLD_DEEP,
+                size=13.0,
+            ),
+            max_w=12.60,
+        ).move_to([0, 2.78, 0]).set_z_index(25)
+        build_legend = fit(
+            VGroup(
+                pill(f"◆ 포함 {num(rel_by_k['포함'])}, 통합 {num(rel_by_k['통합'])} (합계 {num(rel_cnt)}건)", fg=C_GOLD, bg=C_PANEL, border=C_GOLD_DEEP, size=12.8),
+                pill(f"●─● 자동확정 {num(ms_auto)}건 (대상 외 {num(ms_out)}건)", fg=C_MINT, bg=C_PANEL, border=C_MINT, size=12.8),
+                pill(f"●- -● {TERM['review_wait']} {num(ms_wait)}건 (미보유 오판 방지)", fg=C_AMBER, bg=C_PANEL, border=C_AMBER, size=12.8),
+            ).arrange(RIGHT, buff=0.14),
+            max_w=12.60,
+        ).move_to([0, -2.78, 0]).set_z_index(25)
+
+        self.add_fixed_in_frame_mobjects(build_banner, build_legend)
+        self.register_billboards(*billboard_nodes, *org_bbs)
+        set_3d_tier(billboard_grp, 0.0, sub=0, sort_3d=True)
+
+        if prev_2d_stage is not None:
+            self.cam_move(
+                phi=60 * DEGREES,
+                theta=-74 * DEGREES,
+                zoom=0.86,
+                center=[0.0, 0.0, 0.0],
+                anims=[
+                    FadeOut(prev_2d_stage, shift=UP * 0.10),
+                    FadeIn(radar_bg),
+                    FadeIn(hub_prisms, lag_ratio=0.03),
+                    FadeIn(billboard_grp, lag_ratio=0.01),
+                    FadeIn(org_leaders),
+                    FadeIn(org_bb_grp, lag_ratio=0.03),
+                    Create(intra_edges, lag_ratio=0.01),
+                    Create(dag_edges, lag_ratio=0.03),
+                    Create(confirmed_bridge_edges, lag_ratio=0.01),
+                    Create(waiting_dashed_edges, lag_ratio=0.02),
+                    FadeIn(build_banner, shift=DOWN * 0.08),
+                    FadeIn(build_legend, shift=UP * 0.08),
+                ],
+                rt=1.55,
+            )
+            self.remove(prev_2d_stage)
+        else:
+            # 단독 클립: 지식그래프 삼차원 공간의 첫 화면에서 바로 시작
+            self.set_camera_orientation(phi=60 * DEGREES, theta=-74 * DEGREES, gamma=0 * DEGREES, zoom=0.86, frame_center=[0.0, 0.0, 0.0])
+            self.add(radar_bg, hub_prisms, dag_edges)
+            self.play(
+                FadeIn(billboard_grp, lag_ratio=0.01),
+                FadeIn(org_leaders),
+                FadeIn(org_bb_grp, lag_ratio=0.03),
+                Create(intra_edges, lag_ratio=0.01),
+                Create(confirmed_bridge_edges, lag_ratio=0.01),
+                Create(waiting_dashed_edges, lag_ratio=0.02),
+                run_time=1.55,
+            )
+
+        self.cam_move(phi=48 * DEGREES, theta=-24 * DEGREES, zoom=0.86, center=[0.0, 0.0, 0.0], rt=2.60)
+        self.wait(hold_wait)
+
+        all_net_lines = VGroup(intra_edges, dag_edges, confirmed_bridge_edges, waiting_dashed_edges, org_leaders)
+        bg_cosmos = VGroup(radar_bg, all_net_lines, hub_prisms, billboard_grp, org_bb_grp)
+        return hb, bg_cosmos, billboard_nodes, org_bbs, build_banner, build_legend
+
+    def _play_beat_8a(
+        self,
+        d: dict,
+        from_3d_constellation: tuple[VGroup, list[Mobject], list[Mobject], VGroup, VGroup] | None = None,
+        hud_swap: tuple[VGroup, VGroup, VGroup, int, str, str] | None = None,
+        wait_intro: float = 1.40,
+        wait_misjudge: float = 2.00,
+        final_wait: float = 3.40,
+    ) -> tuple[VGroup, list[VGroup], VGroup, tuple[VGroup, VGroup, VGroup] | None]:
+        std_names = d["std_names"]
+        split_ex = d["split_ex"]
+        split_peer_codes = d["split_peer_codes"]
+        split_peer_names = d["split_peer_names"]
+        rev_new_no = d["rev_new_no"]
+        rel_by_k = d["rel_by_k"]
+
+        diag_covs = std_names["진단"]
+        nm_bs_diag = next(nm for nm in diag_covs if nm == "뇌·심장질환 진단비")
+        nm_bv_diag = next(nm for nm in diag_covs if nm == "뇌혈관질환 진단비")
+        nm_st_diag = next(nm for nm in diag_covs if nm == "뇌졸중 진단비")
+        nm_hm_diag = next(nm for nm in diag_covs if nm == "뇌출혈 진단비")
+
+        nm_bs_surg = split_ex["broad"]["name"]
+        nm_bv_surg = split_ex["narrow"][0]["name"]
+        nm_ht_surg = split_ex["narrow"][1]["name"]
+        ep_ben_1 = split_ex["narrow"][0]["benefit"].split("(")[0]
+        ep_ben_2 = split_ex["narrow"][1]["benefit"].split("(")[0]
+        peer_sample_ben = split_ex["peers"][split_peer_codes[-1]]["benefit"]
+
+        g8_floor = floor_grid_3d(-4.9, 4.9, -1.30, 1.45, z_val=-0.92, step_x=1.63, step_y=1.375, col=C_CYAN_DIM)
+
+        # 카메라 회전 구간 전체에서 배지가 수평 정렬되고 상호 겹침이 없도록 높이 기울기를 맞춘 삼차원 좌표
+        inc_pts = [
+            np.array([-4.05, 1.38, 0.36]),
+            np.array([-1.30, 1.38, 0.90]),
+            np.array([1.42, 1.38, 1.44]),
+            np.array([4.05, 1.38, 1.98]),
+        ]
+        inc_names = [nm_bs_diag, nm_bv_diag, nm_st_diag, nm_hm_diag]
+        inc_cols = [C_GOLD, C_CYAN, C_CYAN, C_WHITE]
+        inc_nodes_3d, inc_edges_3d = VGroup(), VGroup()
+        inc_bbs: list[VGroup] = []
+        for idx_i, (ipt, inm, icol) in enumerate(zip(inc_pts, inc_names, inc_cols)):
+            inc_nodes_3d.add(
+                Prism(dimensions=[0.24, 0.24, 0.24], fill_color=icol, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3)
+                .rotate(PI / 4, axis=OUT)
+                .move_to(ipt)
+            )
+            inc_bbs.append(
+                fit(
+                    bb_badge(
+                        f"포함: {inm}" if idx_i == 0 else inm,
+                        fg=C_DARK_INK if icol in (C_GOLD, C_WHITE) else icol,
+                        bg=icol if icol in (C_GOLD, C_WHITE) else "#060B11",
+                        border=icol,
+                        size=15.0,
+                        px=0.13,
+                        py=0.065,
+                    ),
+                    max_w=2.36,
+                ).move_to(ipt + OUT * 0.34)
+            )
+            if idx_i < len(inc_pts) - 1:
+                inc_edges_3d.add(Line(inc_pts[idx_i], inc_pts[idx_i + 1], color=C_GOLD if idx_i == 0 else C_CYAN, stroke_width=2.4))
+
+        pt_peer = np.array([-4.78, -0.14, -0.34])
+        pt_pben = np.array([-3.38, -0.14, -0.22])
+        pt_hub = np.array([-2.04, -0.14, -0.08])
+        pt_br = np.array([0.12, 0.46, 0.20])
+        pt_ht = np.array([0.12, -0.82, -0.44])
+        pt_ep1 = np.array([2.74, 0.46, 0.42])
+        pt_ep2 = np.array([2.72, -0.82, -0.18])
+        pt_epost = np.array([4.94, -0.06, 0.54])
+
+        m_peer = Prism(dimensions=[0.50, 0.40, 0.40], fill_color=C_CYAN, fill_opacity=0.90, stroke_color=WHITE, stroke_width=1.4).move_to(pt_peer)
+        m_pben = Prism(dimensions=[0.30, 0.30, 0.30], fill_color=C_CYAN, fill_opacity=0.90, stroke_color=WHITE, stroke_width=1.3).move_to(pt_pben)
+        m_hub = Prism(dimensions=[0.44, 0.44, 0.44], fill_color=C_GOLD, fill_opacity=0.96, stroke_color=WHITE, stroke_width=1.6).rotate(PI / 4, axis=OUT).rotate(PI / 5, axis=RIGHT).move_to(pt_hub)
+        m_br = Prism(dimensions=[0.34, 0.34, 0.34], fill_color=C_MINT, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.4).rotate(PI / 4, axis=OUT).move_to(pt_br)
+        m_ht = Prism(dimensions=[0.34, 0.34, 0.34], fill_color=C_MINT, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.4).rotate(PI / 4, axis=OUT).move_to(pt_ht)
+        m_ep1 = Prism(dimensions=[0.32, 0.32, 0.32], fill_color=C_GOLD, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3).move_to(pt_ep1)
+        m_ep2 = Prism(dimensions=[0.32, 0.32, 0.32], fill_color=C_GOLD, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3).move_to(pt_ep2)
+        m_epost = Prism(dimensions=[0.52, 0.42, 0.42], fill_color=C_GOLD, fill_opacity=0.95, stroke_color=WHITE, stroke_width=1.6).move_to(pt_epost)
+
+        e8_in1 = Line(pt_peer, pt_pben, color=C_CYAN, stroke_width=2.5)
+        e8_in2 = Line(pt_pben, pt_hub, color=C_CYAN, stroke_width=2.5)
+        e_hop1_a = Line(pt_hub, pt_br, color=C_SLATE, stroke_width=2.4)
+        e_hop1_b = Line(pt_hub, pt_ht, color=C_SLATE, stroke_width=2.4)
+        e_hop2_a = Line(pt_br, pt_ep1, color=C_SLATE, stroke_width=2.4)
+        e_hop2_b = Line(pt_ht, pt_ep2, color=C_SLATE, stroke_width=2.4)
+        e_hop3_a = Line(pt_ep1, pt_epost, color=C_SLATE, stroke_width=2.4)
+        e_hop3_b = Line(pt_ep2, pt_epost, color=C_SLATE, stroke_width=2.4)
+
+        bb_peer = fit(
+            bb_badge(
+                split_peer_names,
+                f"통합특약 ({peer_sample_ben} 등)",
+                fg=C_CYAN,
+                bg="#060B11",
+                border=C_CYAN,
+                size=14.6,
+                sub_size=13.0,
+                sub_col=C_WHITE,
+                px=0.13,
+                py=0.065,
+            ),
+            max_w=2.76,
+        ).move_to(pt_peer + np.array([-0.20, -0.12, 0.44]))
+        bb_hub = fit(
+            bb_badge(f"◆ {nm_bs_surg}", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=15.0, px=0.14, py=0.07),
+            max_w=2.30,
+        ).move_to(pt_hub + np.array([-0.56, -0.22, -0.96]))
+        bb_br = fit(
+            bb_badge(nm_bv_surg, fg=C_MINT, bg="#060B11", border=C_MINT, size=14.8, px=0.13, py=0.065),
+            max_w=2.02,
+        ).move_to(pt_br + np.array([-0.26, 0.04, 0.34]))
+        bb_ht = fit(
+            bb_badge(nm_ht_surg, fg=C_MINT, bg="#060B11", border=C_MINT, size=14.8, px=0.13, py=0.065),
+            max_w=1.88,
+        ).move_to(pt_ht + np.array([-0.26, -0.08, -0.36]))
+        bb_ep1 = fit(
+            bb_badge(f"{TERM['ours']} 분리특약①", ep_ben_1, fg=C_GOLD, bg="#060B11", border=C_GOLD, size=14.2, sub_size=12.8, sub_col=C_INK_0, px=0.12, py=0.055),
+            max_w=2.12,
+        ).move_to(pt_ep1 + np.array([-0.02, 0.02, 0.26]))
+        bb_ep2 = fit(
+            bb_badge(f"{TERM['ours']} 분리특약②", ep_ben_2, fg=C_GOLD, bg="#060B11", border=C_GOLD, size=14.2, sub_size=12.8, sub_col=C_INK_0, px=0.12, py=0.055),
+            max_w=2.12,
+        ).move_to(pt_ep2 + np.array([-0.02, -0.08, -0.38]))
+        bb_epost = fit(
+            bb_badge(f"{TERM['ours']} {rev_new_no}", "분리 보유 확인 ✓", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=14.8, sub_size=13.4, sub_col=C_DARK_INK, px=0.13, py=0.065),
+            max_w=2.10,
+        ).move_to(pt_epost + np.array([0.48, 0.20, 0.62]))
+
+        all_8a_bbs = [*inc_bbs, bb_peer, bb_hub, bb_br, bb_ht, bb_ep1, bb_ep2, bb_epost]
+        graph_8a_3d = VGroup(
+            g8_floor, inc_nodes_3d, inc_edges_3d,
+            m_peer, m_pben, m_hub, m_br, m_ht, m_ep1, m_ep2, m_epost,
+            e8_in1, e8_in2, e_hop1_a, e_hop1_b, e_hop2_a, e_hop2_b, e_hop3_a, e_hop3_b,
+        )
+
+        bad_arc_3d = DashedVMobject(
+            CubicBezier(pt_hub, np.array([0.3, -0.94, -0.78]), np.array([2.8, -0.94, -0.62]), pt_epost, color=C_CORAL, stroke_width=3.0),
+            num_dashes=24,
+        )
+        set_3d_tier(bad_arc_3d, -5.0, sub=0, sort_3d=True)
+        bad_1hop_lbl = fit(
+            pill(f'단순 특약명 비교 시: "{nm_bs_surg} 특약 부재로 미보유" 오판 ×', fg=C_CORAL, bg=C_CORAL_DIM, border=C_CORAL, size=13.2, z=25),
+            max_w=12.60,
+        ).move_to([0.0, -2.76, 0])
+        rel_cov = fact("relation_covered_coverages")
+        hop_badge = fit(
+            pill(
+                f"포함 {num(rel_by_k['포함'])}건, 통합 {num(rel_by_k['통합'])}건 탐색 ✓: 기준 종형이 {TERM['rel_cov']}로 보장하는 표준담보 {num(rel_cov['count'])}개 (보유 담보 수에는 미포함, 직접 보유 아님)",
+                fg=C_DARK_INK,
+                bg=C_MINT,
+                border=WHITE,
+                size=13.0,
+                z=25,
+            ),
+            max_w=12.60,
+        ).move_to([0.0, -2.76, 0])
+
+        new_hud_tuple: tuple[VGroup, VGroup, VGroup] | None = None
+        if from_3d_constellation is not None or hud_swap is not None:
+            fade_out_anims: list[Animation] = []
+            if from_3d_constellation is not None:
+                bg_cosmos, _bb_nodes, _org_bbs, build_banner, build_legend = from_3d_constellation
+                fade_out_anims.extend([FadeOut(bg_cosmos), FadeOut(build_banner), FadeOut(build_legend)])
+            if hud_swap is not None:
+                hl_old, hr_old, hb_old, *_ = hud_swap
+                fade_out_anims.extend([
+                    FadeOut(hl_old, shift=UP * 0.04),
+                    FadeOut(hr_old),
+                    FadeOut(hb_old, shift=DOWN * 0.04),
+                ])
+            if fade_out_anims:
+                self.play(*fade_out_anims, run_time=0.55)
+            if from_3d_constellation is not None:
+                bg_cosmos, bb_nodes, org_bbs, build_banner, build_legend = from_3d_constellation
+                self.clear_billboards(*bb_nodes, *org_bbs)
+                self.remove_fixed_in_frame_mobjects(build_banner, build_legend)
+                self.remove(bg_cosmos, build_banner, build_legend)
+            if hud_swap is not None:
+                hl_old, hr_old, hb_old, *_ = hud_swap
+                self.remove_fixed_in_frame_mobjects(hl_old, hr_old, hb_old)
+                self.remove(hl_old, hr_old, hb_old)
+
+        self.register_billboards(*all_8a_bbs)
+        extra_enter_anims: list[Animation] = []
+        if hud_swap is not None:
+            _hl_old, _hr_old, _hb_old, ch_no, ch_title, ch_sub = hud_swap
+            nl, nr, nb = self.make_hud(ch_no, ch_title, ch_sub)
+            self.add_fixed_in_frame_mobjects(nl, nr, nb)
+            extra_enter_anims.extend([
+                FadeIn(nl, shift=UP * 0.04),
+                FadeIn(nr),
+                FadeIn(nb, shift=UP * 0.04),
+            ])
+            new_hud_tuple = (nl, nr, nb)
+
+        self.cam_move(
+            phi=54 * DEGREES,
+            theta=-74 * DEGREES,
+            zoom=0.94,
+            center=[0.0, -0.02, 0.16],
+            anims=[
+                *extra_enter_anims,
+                FadeIn(g8_floor),
+                FadeIn(VGroup(inc_nodes_3d, inc_edges_3d)),
+                FadeIn(VGroup(m_peer, m_pben, m_hub, m_br, m_ht, m_ep1, m_ep2, m_epost)),
+                Create(VGroup(e8_in1, e8_in2, e_hop1_a, e_hop1_b, e_hop2_a, e_hop2_b, e_hop3_a, e_hop3_b), lag_ratio=0.04),
+                FadeIn(VGroup(*all_8a_bbs)),
+            ],
+            rt=1.45,
+        )
+
+        self.wait(wait_intro)
+
+        self.add_fixed_in_frame_mobjects(bad_1hop_lbl)
+        self.play(Create(bad_arc_3d), FadeIn(bad_1hop_lbl, shift=UP * 0.08), run_time=1.05)
+        self.wait(wait_misjudge)
+
+        p_up_3d = Prism(dimensions=[0.20, 0.20, 0.20], fill_color=WHITE, fill_opacity=1.0, stroke_color=C_MINT, stroke_width=1.8).move_to(pt_hub)
+        p_dn_3d = Prism(dimensions=[0.20, 0.20, 0.20], fill_color=WHITE, fill_opacity=1.0, stroke_color=C_MINT, stroke_width=1.8).move_to(pt_hub)
+        self.add(p_up_3d, p_dn_3d)
+
+        self.cam_move(
+            phi=50 * DEGREES,
+            theta=-62 * DEGREES,
+            zoom=0.96,
+            center=[0.20, -0.02, 0.14],
+            anims=[
+                FadeOut(bad_arc_3d),
+                FadeOut(bad_1hop_lbl),
+                MoveAlongPath(p_up_3d, e_hop1_a),
+                MoveAlongPath(p_dn_3d, e_hop1_b),
+                e_hop1_a.animate.set_stroke(color=C_MINT, width=3.8),
+                e_hop1_b.animate.set_stroke(color=C_MINT, width=3.8),
+            ],
+            rt=1.10,
+        )
+        self.remove_fixed_in_frame_mobjects(bad_1hop_lbl)
+        self.remove(bad_arc_3d, bad_1hop_lbl)
+
+        self.cam_move(
+            theta=-54 * DEGREES,
+            anims=[
+                MoveAlongPath(p_up_3d, e_hop2_a),
+                MoveAlongPath(p_dn_3d, e_hop2_b),
+                e_hop2_a.animate.set_stroke(color=C_GOLD, width=3.8),
+                e_hop2_b.animate.set_stroke(color=C_GOLD, width=3.8),
+            ],
+            rt=0.95,
+        )
+
+        self.add_fixed_in_frame_mobjects(hop_badge)
+        self.cam_move(
+            phi=46 * DEGREES,
+            theta=-46 * DEGREES,
+            zoom=0.92,
+            center=[0.15, -0.02, 0.14],
+            anims=[
+                MoveAlongPath(p_up_3d, e_hop3_a),
+                MoveAlongPath(p_dn_3d, e_hop3_b),
+                e_hop3_a.animate.set_stroke(color=C_GOLD, width=3.8),
+                e_hop3_b.animate.set_stroke(color=C_GOLD, width=3.8),
+                FadeIn(hop_badge, shift=UP * 0.08),
+            ],
+            rt=1.15,
+        )
+        self.remove(p_up_3d, p_dn_3d)
+        self.check_bounds(hop_badge, "CH8A HUD")
+        self.wait(final_wait)
+        return graph_8a_3d, all_8a_bbs, hop_badge, new_hud_tuple
+
+
+class Part4OntologyImpactScene(_Part4BeatsMixin):
     def construct(self) -> None:
         self.init_cinema_canvas()
+        d = self._load_p4_facts()
 
-        org_names = fact("org_names")
-        op_cost = fact("operating_cost_won")
-        sheet_tabs = fact("sheet_tab_count")
-        br_problems = fact("site_browser_check_problems")
-        base_var_name = fact("default_base_variant", "name")
-        peer0_name = fact("peer_held_coverage", 0, "name")
+        org_names = d["org_names"]
+        op_cost = d["op_cost"]
+        sheet_tabs = d["sheet_tabs"]
+        br_problems = d["br_problems"]
+        base_var_name = d["base_var_name"]
+        peer0_name = d["peer_top_name"]
 
-        dict_init = fact("dictionary_initial_size")
-        dict_add1 = fact("dictionary_first_expansion_added")
-        dict_exp2 = fact("dictionary_second_expansion")
-        cov_rows = fact("standard_coverage_rows")
-        cov_use = fact("standard_coverage_in_use")
-        hw_pend_b = fact("hanwha_pending_before_rerun")
-        hw_pend_a = fact("hanwha_pending_after_rerun")
-        hw_pend_now = fact("mapping_status_by_org", "HANWHALIFE", "대기")
-        prem_rows = fact("premium_example_rows")
-        dis_rows = fact("benefit_disease_code_rows")
+        dict_init = d["dict_init"]
+        dict_add1 = d["dict_add_first"]
+        dict_exp2 = d["dict_exp_second"]
+        cov_rows = d["cov_rows"]
+        cov_use = d["cov_use"]
+        hw_pend_b = d["hw_pend_b"]
+        hw_pend_a = d["hw_pend_a"]
+        hw_pend_now = d["hw_pend_now"]
+        prem_rows = d["prem_rows"]
+        dis_rows = d["dis_rows"]
 
-        rel_cnt = fact("coverage_relation_count")
-        rel_by_k = fact("coverage_relations_by_kind")
-        rel_kinds_str = ", ".join(rel_by_k.keys())
-        tr_stages = fact("treatment_stages")
-        n_tr_stages = len(tr_stages)
+        rel_cnt = d["rel_cnt"]
+        rel_by_k = d["rel_by_k"]
+        rel_kinds_str = d["rel_kinds_str"]
+        tr_stages = d["tr_stages"]
+        n_tr_stages = d["n_tr_stages"]
 
-        site_org_cnt = fact("site_org_count")
-        var_cnt_site = fact("variant_count_site")
-        rider_cnt_site = fact("rider_count_site")
-        ben_cnt_site = fact("benefit_count_site")
-        news_cnt = fact("market_news_count")
-        no_map_cnt = fact("benefits_without_mapping")
-        ms_site = fact("mapping_status_site")
+        site_org_cnt = d["site_org_cnt"]
+        var_cnt_site = d["var_cnt_site"]
+        rider_cnt_site = d["rider_cnt_site"]
+        ben_cnt_site = d["ben_cnt_site"]
+        news_cnt = d["news_cnt"]
+        ms_site = d["ms_site"]
 
-        rev_old_no = fact("example_targeted_anticancer", "revisions", 0, "revision_no")
-        rev_new = fact("example_targeted_anticancer", "revisions", -1)
-        rev_new_no = rev_new["revision_no"]
-        basis_mw = rev_new["basis_manwon"]
-        pay_new_mw = rev_new["pay_manwon"]
+        rev_old_no = d["rev_old_no"]
+        rev_new = d["rev_new"]
+        rev_new_no = d["rev_new_no"]
+        basis_mw = d["basis_mw"]
+        pay_new_mw = d["pay_new_mw"]
 
-        target_total = sum(fact("comparison_target_counts").values())
-        prod_org_cnt = fact("product_org_count")
-        inh_rows = fact("id_inherit_simulated_rows")
-        surv_orgs = fact("dictionary_expansion_survey_org_count")
-        add_rule = fact("dictionary_addition_rule")
-        std_names = fact("standard_coverage_names")
+        target_total = d["target_total"]
+        prod_org_cnt = d["prod_org_cnt"]
+        inh_rows = d["inh_rows"]
+        surv_orgs = d["surv_orgs"]
+        add_rule = d["add_rule"]
+        std_names = d["std_names"]
 
         # ===================================================================
         # 7장: 온톨로지와 단독 화면 구조
@@ -579,191 +1175,14 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
         # -------------------------------------------------------------------
         # Beat 7C: True 3D Knowledge-Graph Constellation -> Pure 2D Dictionary Expansion
         # -------------------------------------------------------------------
-        hb = self.update_subtitle(
-            hb,
-            f"해결 ② 화면 {TERM['review_wait']} {num(ms_site['대기'])}건을 점선으로 분리하고, 표준담보 사전을 {num(dict_init)}행에서 {num(dict_exp2['before'])}행, {num(cov_rows)}행(사용 {num(cov_use)}개)으로 확장했습니다",
-            rt=0.45,
+        hb_next, bg_cosmos, billboard_nodes, org_bbs, build_banner, build_legend = self._play_beat_7c_constellation(
+            d,
+            hb=hb,
+            prev_2d_stage=beat7b_all,
+            hold_wait=1.90,
         )
-
-        G = nx.Graph()
-        n_per_org, n_hubs = 15, 9
-        total_v = n_per_org * site_org_cnt + n_hubs
-        hub_start = n_per_org * site_org_cnt
-        # 표준담보 허브를 다면체 입체 코어로 연결하고 기관별 특약 노드를 구면 궤도에 분산 배치
-        for h_i in range(1, n_hubs):
-            G.add_edge(hub_start, hub_start + h_i)
-            G.add_edge(hub_start + h_i, hub_start + 1 + (h_i % (n_hubs - 1)))
-        G.add_edge(hub_start + 1, hub_start + 5)
-        G.add_edge(hub_start + 2, hub_start + 6)
-        G.add_edge(hub_start + 3, hub_start + 7)
-        G.add_edge(hub_start + 4, hub_start + 8)
-        for c_idx in range(site_org_cnt):
-            base = c_idx * n_per_org
-            for k in range(1, 4):
-                G.add_edge(base, base + k)
-            for k in range(4, n_per_org):
-                G.add_edge(base + 1 + ((k - 4) % 3), base + k)
-                G.add_edge(base + k, hub_start + ((k * 2 + c_idx * 3) % n_hubs))
-
-        init_pos: dict[int, np.ndarray] = {hub_start: np.array([0.0, 0.0, 0.0])}
-        golden_ang = np.pi * (3.0 - np.sqrt(5.0))
-        for h_i in range(1, n_hubs):
-            u_z = 1.0 - 2.0 * (h_i - 0.5) / (n_hubs - 1)
-            r_xy = np.sqrt(max(0.0, 1.0 - u_z * u_z))
-            ang_h = golden_ang * h_i * 2.3
-            init_pos[hub_start + h_i] = np.array([r_xy * np.cos(ang_h) * 0.55, r_xy * np.sin(ang_h) * 0.55, u_z * 0.52])
-
-        sector_angles = [-2.15, 0.08, 2.18]
-        sector_z_bias = [0.26, -0.28, 0.20]
-        for c_idx in range(site_org_cnt):
-            base = c_idx * n_per_org
-            ang0 = sector_angles[c_idx]
-            zb = sector_z_bias[c_idx]
-            init_pos[base] = np.array([np.cos(ang0) * 0.95, np.sin(ang0) * 0.95, zb])
-            for k in range(1, n_per_org):
-                sub_a = ang0 + ((k % 5) - 2.0) * 0.36
-                sub_z = zb + (((k * 3) % 7) - 3.0) * 0.22
-                rad_s = 0.74 + (k % 3) * 0.20
-                init_pos[base + k] = np.array([np.cos(sub_a) * rad_s, np.sin(sub_a) * rad_s, sub_z])
-
-        raw_pos = nx.spring_layout(G, dim=3, pos=init_pos, seed=42, k=0.72, iterations=70)
-        pts_mat = np.array([raw_pos[i] for i in range(total_v)], dtype=float)
-        pts_mat -= pts_mat.mean(axis=0, keepdims=True)
-
-        # 특이값 분해 백색화로 대각선 편평화를 제거하고 공간 전체 축으로 고르게 확산
-        _, s_vals, vt_mat = np.linalg.svd(pts_mat, full_matrices=False)
-        pts_white = pts_mat @ vt_mat.T @ np.diag(1.0 / (s_vals + 1e-6)) @ vt_mat
-        radii_w = np.linalg.norm(pts_white, axis=1, keepdims=True)
-        pts_unit = pts_white / (np.percentile(radii_w, 95) + 1e-6)
-        norm_u = np.linalg.norm(pts_unit, axis=1, keepdims=True)
-        pts_ball = pts_unit * np.where(norm_u > 1.0, (1.0 + 0.06 * np.tanh(norm_u - 1.0)) / norm_u, 1.0)
-
-        pts_ball[hub_start] = np.array([0.0, 0.0, 0.02])
-        for h_i in range(1, n_hubs):
-            u_z = 1.0 - 2.0 * (h_i - 0.5) / (n_hubs - 1)
-            r_xy = np.sqrt(max(0.0, 1.0 - u_z * u_z))
-            ang_f = golden_ang * h_i * 2.1 + 0.35
-            fib_pt = np.array([r_xy * np.cos(ang_f) * 0.56, r_xy * np.sin(ang_f) * 0.58, u_z * 0.56])
-            pts_ball[hub_start + h_i] = 0.28 * pts_ball[hub_start + h_i] + 0.72 * fib_pt
-
-        for i in range(hub_start):
-            r_i = float(np.linalg.norm(pts_ball[i]))
-            if r_i < 0.64:
-                pts_ball[i] = pts_ball[i] / (r_i + 1e-6) * (0.64 + 0.22 * r_i)
-            elif i % n_per_org == 0 and r_i > 0.95:
-                pts_ball[i] = pts_ball[i] / r_i * 0.95
-
-        pts_ball -= pts_ball.mean(axis=0, keepdims=True)
-        ang_w = np.deg2rad(41.0)
-        u_horiz = np.array([np.cos(ang_w), np.sin(ang_w), 0.0])
-        u_depth = np.array([-np.sin(ang_w), np.cos(ang_w), 0.0])
-        u_vert = np.array([0.0, 0.0, 1.0])
-        pts_3d = (
-            np.outer(pts_ball[:, 0], u_horiz) * 5.60
-            + np.outer(pts_ball[:, 1], u_depth) * 3.10
-            + np.outer(pts_ball[:, 2], u_vert) * 1.95
-        ) * 0.89715 + np.array([-0.25928, -0.22539, -0.07948])
-        net_pts = {i: pts_3d[i].copy() for i in range(total_v)}
-
-        radar_bg = VGroup(
-            Circle(radius=1.45, fill_opacity=0.0, stroke_color=C_CYAN, stroke_width=1.0, stroke_opacity=0.16).scale([1.65, 0.95, 1.0]),
-            Circle(radius=2.22, fill_opacity=0.0, stroke_color=C_CYAN, stroke_width=1.0, stroke_opacity=0.14).scale([1.68, 0.92, 1.0]),
-            Circle(radius=1.88, fill_opacity=0.0, stroke_color=C_VIOLET, stroke_width=0.95, stroke_opacity=0.15).scale([1.55, 0.88, 1.0]).rotate(26 * DEGREES, axis=RIGHT).rotate(14 * DEGREES, axis=UP),
-            Circle(radius=1.88, fill_opacity=0.0, stroke_color=C_GOLD, stroke_width=0.95, stroke_opacity=0.13).scale([1.55, 0.88, 1.0]).rotate(-26 * DEGREES, axis=RIGHT).rotate(-16 * DEGREES, axis=UP),
-            Line([-4.15, 0, 0], [4.15, 0, 0], color=C_CYAN, stroke_width=0.8, stroke_opacity=0.13),
-            Line([0, -2.05, 0], [0, 2.05, 0], color=C_CYAN, stroke_width=0.8, stroke_opacity=0.13),
-            Line([0, 0, -1.32], [0, 0, 1.32], color=C_GOLD, stroke_width=0.9, stroke_opacity=0.16),
-        ).set_z_index(1)
-        set_3d_tier(radar_bg, -15.0, sub=0, sort_3d=False)
-
-        hub_prisms = VGroup()
-        billboard_nodes: list[Mobject] = []
-        for i in range(total_v):
-            pt = net_pts[i]
-            if i >= hub_start:
-                v_mob: Mobject = (
-                    Prism(dimensions=[0.25, 0.25, 0.25], fill_color=C_GOLD, fill_opacity=0.96, stroke_color=WHITE, stroke_width=1.35)
-                    .rotate(PI / 4, axis=OUT)
-                    .rotate(PI / 5, axis=RIGHT)
-                    .move_to(pt)
-                )
-                hub_prisms.add(v_mob)
-            elif i % n_per_org == 0:
-                c_col = C_GOLD if i == 0 else (C_CYAN if i == n_per_org else C_VIOLET)
-                v_mob = RegularPolygon(n=6, fill_color=c_col, fill_opacity=0.97, stroke_color=WHITE, stroke_width=1.7).scale(0.20).move_to(pt)
-                billboard_nodes.append(v_mob)
-            else:
-                c_col = C_GOLD if i < n_per_org else (C_CYAN if i < 2 * n_per_org else C_VIOLET)
-                v_mob = Circle(radius=0.090, fill_color=c_col, fill_opacity=0.92, stroke_color=WHITE, stroke_width=0.9).move_to(pt)
-                billboard_nodes.append(v_mob)
-
-        billboard_grp = VGroup(*billboard_nodes)
-
-        bridge_pairs = [(u, v) for u, v in G.edges() if not ((u >= hub_start and v >= hub_start) or (u < hub_start and v < hub_start))]
-        n_dashed_bridges = max(5, round(len(bridge_pairs) * (ms_site["대기"] / ben_cnt_site)))
-        intra_edges, dag_edges, confirmed_bridge_edges, waiting_dashed_edges = VGroup(), VGroup(), VGroup(), VGroup()
-        bridge_counter = 0
-        for u, v in G.edges():
-            if u >= hub_start and v >= hub_start:
-                dag_edges.add(Line(net_pts[u], net_pts[v], color=C_GOLD, stroke_width=2.4, stroke_opacity=0.92))
-            elif u < hub_start and v < hub_start:
-                intra_edges.add(Line(net_pts[u], net_pts[v], color=C_SLATE, stroke_width=1.3, stroke_opacity=0.58))
-            else:
-                bridge_counter += 1
-                if bridge_counter % 7 == 1 and len(waiting_dashed_edges) < n_dashed_bridges:
-                    waiting_dashed_edges.add(DashedLine(net_pts[u], net_pts[v], dash_length=0.09, color=C_AMBER, stroke_width=2.2, stroke_opacity=0.96))
-                else:
-                    confirmed_bridge_edges.add(Line(net_pts[u], net_pts[v], color=C_MINT, stroke_width=1.5, stroke_opacity=0.74))
-
-        build_banner = fit(
-            pill(
-                f"{TERM['ours']} 포함 화면 {num(site_org_cnt)}개사 급부 {num(ben_cnt_site)}건 매핑(미매핑 급부 {num(no_map_cnt)}건): 자동확정 {num(ms_site['자동확정'])}건, 대상 외 {num(ms_site['대상외'])}건, {TERM['review_wait']} {num(ms_site['대기'])}건 (구조 예시 그림)",
-                fg=C_GOLD,
-                bg=C_PANEL_HI,
-                border=C_GOLD_DEEP,
-                size=13.0,
-            ),
-            max_w=12.60,
-        ).move_to([0, 2.78, 0]).set_z_index(25)
-        build_legend = fit(
-            VGroup(
-                pill(f"◆ 포함 {num(rel_by_k['포함'])}, 통합 {num(rel_by_k['통합'])} (합계 {num(rel_cnt)}건)", fg=C_GOLD, bg=C_PANEL, border=C_GOLD_DEEP, size=12.8),
-                pill(f"●─● 자동확정 {num(ms_site['자동확정'])}건 (대상 외 {num(ms_site['대상외'])}건)", fg=C_MINT, bg=C_PANEL, border=C_MINT, size=12.8),
-                pill(f"●- -● {TERM['review_wait']} {num(ms_site['대기'])}건 (미보유 오판 방지)", fg=C_AMBER, bg=C_PANEL, border=C_AMBER, size=12.8),
-            ).arrange(RIGHT, buff=0.14),
-            max_w=12.60,
-        ).move_to([0, -2.78, 0]).set_z_index(25)
-
-        self.add_fixed_in_frame_mobjects(build_banner, build_legend)
-        self.register_billboards(*billboard_nodes)
-        set_3d_tier(billboard_grp, 0.0, sub=0, sort_3d=True)
-
-        self.cam_move(
-            phi=60 * DEGREES,
-            theta=-74 * DEGREES,
-            zoom=0.86,
-            center=[0.0, 0.0, 0.0],
-            anims=[
-                FadeOut(beat7b_all, shift=UP * 0.10),
-                FadeIn(radar_bg),
-                FadeIn(hub_prisms, lag_ratio=0.03),
-                FadeIn(billboard_grp, lag_ratio=0.01),
-                Create(intra_edges, lag_ratio=0.01),
-                Create(dag_edges, lag_ratio=0.03),
-                Create(confirmed_bridge_edges, lag_ratio=0.01),
-                Create(waiting_dashed_edges, lag_ratio=0.02),
-                FadeIn(build_banner, shift=DOWN * 0.08),
-                FadeIn(build_legend, shift=UP * 0.08),
-            ],
-            rt=1.55,
-        )
-        self.remove(beat7b_all)
-
-        self.cam_move(phi=48 * DEGREES, theta=-24 * DEGREES, zoom=0.86, center=[0.0, 0.0, 0.0], rt=2.60)
-        self.wait(1.90)
-
-        all_net_lines = VGroup(intra_edges, dag_edges, confirmed_bridge_edges, waiting_dashed_edges)
-        bg_cosmos = VGroup(radar_bg, all_net_lines, hub_prisms, billboard_grp)
+        assert hb_next is not None
+        hb = hb_next
 
         z1_card = RoundedRectangle(corner_radius=0.08, width=3.92, height=4.56, fill_color=C_PANEL, fill_opacity=0.96, stroke_color=C_CYAN, stroke_width=2.0).move_to([-4.30, -0.04, 0]).set_z_index(4)
         z1_hdr = fit(
@@ -888,7 +1307,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             ],
             rt=1.20,
         )
-        self.clear_billboards(*billboard_nodes)
+        self.clear_billboards(*billboard_nodes, *org_bbs)
         self.remove_fixed_in_frame_mobjects(build_banner, build_legend)
         self.remove(bg_cosmos, build_banner, build_legend)
 
@@ -923,220 +1342,21 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             hr,
             hb,
             8,
-            f"{rel_kinds_str} 관계 탐색과 실행: 담보 관계망부터 {TERM['script_doc']}까지",
+            f"{TERM['kg']} {rel_kinds_str} 관계 탐색과 실행: 담보 관계망부터 {TERM['script_doc']}까지",
             f"{TERM['peer']}는 통합특약 하나로, {org_names['EPOST']}은 분리특약 둘로 운영할 때 통합 관계로 대응 특약을 탐색합니다",
         )
 
         # -------------------------------------------------------------------
         # Beat 8A: True 3D Multi-Hop Split-Rider Fly-Through (포함, 통합 입체 분기)
         # -------------------------------------------------------------------
-        diag_covs = std_names["진단"]
-        nm_bs_diag = next(nm for nm in diag_covs if nm == "뇌·심장질환 진단비")
-        nm_bv_diag = next(nm for nm in diag_covs if nm == "뇌혈관질환 진단비")
-        nm_st_diag = next(nm for nm in diag_covs if nm == "뇌졸중 진단비")
-        nm_hm_diag = next(nm for nm in diag_covs if nm == "뇌출혈 진단비")
-
-        surg_covs = std_names["수술"]
-        nm_bs_surg = next(nm for nm in surg_covs if nm == "뇌·심장질환 수술비")
-        nm_bv_surg = next(nm for nm in surg_covs if nm == "뇌혈관질환 수술비")
-        nm_ht_surg = next(nm for nm in surg_covs if nm == "심장질환 수술비")
-        peer_pair_str = ", ".join(org_names[o] for o in fact("site_orgs") if o != "EPOST")
-
-        g8_floor = floor_grid_3d(-4.7, 4.7, -1.30, 1.40, z_val=-0.86, step_x=1.56, step_y=1.35, col=C_CYAN_DIM)
-
-        # Upper 3D Inclusion Chain
-        inc_pts = [
-            np.array([-3.88, 1.24, 1.02]),
-            np.array([-1.20, 1.24, 1.24]),
-            np.array([1.36, 1.24, 1.48]),
-            np.array([3.84, 1.24, 1.72]),
-        ]
-        inc_names = [nm_bs_diag, nm_bv_diag, nm_st_diag, nm_hm_diag]
-        inc_cols = [C_GOLD, C_CYAN, C_CYAN, C_WHITE]
-        inc_nodes_3d, inc_edges_3d = VGroup(), VGroup()
-        inc_bbs: list[VGroup] = []
-        for idx_i, (ipt, inm, icol) in enumerate(zip(inc_pts, inc_names, inc_cols)):
-            inc_nodes_3d.add(
-                Prism(dimensions=[0.24, 0.24, 0.24], fill_color=icol, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3)
-                .rotate(PI / 4, axis=OUT)
-                .move_to(ipt)
-            )
-            inc_bbs.append(
-                fit(
-                    bb_badge(
-                        f"포함: {inm}" if idx_i == 0 else inm,
-                        fg=C_DARK_INK if icol in (C_GOLD, C_WHITE) else icol,
-                        bg=icol if icol in (C_GOLD, C_WHITE) else "#060B11",
-                        border=icol,
-                        size=15.4,
-                        px=0.14,
-                        py=0.07,
-                    ),
-                    max_w=2.76,
-                ).move_to(ipt + OUT * 0.36)
-            )
-            if idx_i < len(inc_pts) - 1:
-                inc_edges_3d.add(Line(inc_pts[idx_i], inc_pts[idx_i + 1], color=C_GOLD if idx_i == 0 else C_CYAN, stroke_width=2.4))
-
-        # Main 3D Integration Bifurcation
-        pt_peer = np.array([-4.38, -0.06, -0.04])
-        pt_pben = np.array([-2.86, -0.06, 0.00])
-        pt_hub = np.array([-1.42, -0.06, 0.04])
-        pt_br = np.array([0.74, 0.72, 0.56])
-        pt_ht = np.array([0.74, -0.78, -0.34])
-        pt_ep1 = np.array([2.94, 0.62, 0.42])
-        pt_ep2 = np.array([2.88, -0.82, -0.34])
-        pt_epost = np.array([4.48, -0.04, 0.18])
-
-        m_peer = Prism(dimensions=[0.52, 0.42, 0.42], fill_color=C_CYAN, fill_opacity=0.90, stroke_color=WHITE, stroke_width=1.4).move_to(pt_peer)
-        m_pben = Prism(dimensions=[0.32, 0.32, 0.32], fill_color=C_CYAN, fill_opacity=0.90, stroke_color=WHITE, stroke_width=1.3).move_to(pt_pben)
-        m_hub = Prism(dimensions=[0.44, 0.44, 0.44], fill_color=C_GOLD, fill_opacity=0.96, stroke_color=WHITE, stroke_width=1.6).rotate(PI / 4, axis=OUT).rotate(PI / 5, axis=RIGHT).move_to(pt_hub)
-        m_br = Prism(dimensions=[0.34, 0.34, 0.34], fill_color=C_MINT, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.4).rotate(PI / 4, axis=OUT).move_to(pt_br)
-        m_ht = Prism(dimensions=[0.34, 0.34, 0.34], fill_color=C_MINT, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.4).rotate(PI / 4, axis=OUT).move_to(pt_ht)
-        m_ep1 = Prism(dimensions=[0.32, 0.32, 0.32], fill_color=C_GOLD, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3).move_to(pt_ep1)
-        m_ep2 = Prism(dimensions=[0.32, 0.32, 0.32], fill_color=C_GOLD, fill_opacity=0.94, stroke_color=WHITE, stroke_width=1.3).move_to(pt_ep2)
-        m_epost = Prism(dimensions=[0.54, 0.44, 0.44], fill_color=C_GOLD, fill_opacity=0.95, stroke_color=WHITE, stroke_width=1.6).move_to(pt_epost)
-
-        e8_in1 = Line(pt_peer, pt_pben, color=C_CYAN, stroke_width=2.5)
-        e8_in2 = Line(pt_pben, pt_hub, color=C_CYAN, stroke_width=2.5)
-        e_hop1_a = Line(pt_hub, pt_br, color=C_SLATE, stroke_width=2.4)
-        e_hop1_b = Line(pt_hub, pt_ht, color=C_SLATE, stroke_width=2.4)
-        e_hop2_a = Line(pt_br, pt_ep1, color=C_SLATE, stroke_width=2.4)
-        e_hop2_b = Line(pt_ht, pt_ep2, color=C_SLATE, stroke_width=2.4)
-        e_hop3_a = Line(pt_ep1, pt_epost, color=C_SLATE, stroke_width=2.4)
-        e_hop3_b = Line(pt_ep2, pt_epost, color=C_SLATE, stroke_width=2.4)
-
-        bb_peer = fit(
-            bb_badge(f"{peer_pair_str}", "통합특약 보유", fg=C_CYAN, bg="#060B11", border=C_CYAN, size=15.4, sub_size=14.0, sub_col=C_WHITE, px=0.14, py=0.07),
-            max_w=2.56,
-        ).move_to(pt_peer + np.array([-0.18, -0.08, 0.48]))
-        bb_hub = fit(
-            bb_badge(f"◆ {nm_bs_surg}", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=15.6, px=0.15, py=0.08),
-            max_w=2.64,
-        ).move_to(pt_hub + np.array([-0.40, 0.12, 0.58]))
-        bb_br = fit(
-            bb_badge(nm_bv_surg, fg=C_MINT, bg="#060B11", border=C_MINT, size=15.4, px=0.14, py=0.07),
-            max_w=2.48,
-        ).move_to(pt_br + np.array([-0.04, 0.10, 0.46]))
-        bb_ht = fit(
-            bb_badge(nm_ht_surg, fg=C_MINT, bg="#060B11", border=C_MINT, size=15.4, px=0.14, py=0.07),
-            max_w=2.48,
-        ).move_to(pt_ht + np.array([-0.12, -0.06, 0.38]))
-        bb_ep1 = fit(
-            bb_badge(f"{TERM['ours']} 분리특약①", fg=C_GOLD, bg="#060B11", border=C_GOLD, size=15.2, px=0.13, py=0.06),
-            max_w=2.36,
-        ).move_to(pt_ep1 + np.array([0.14, 0.04, 0.46]))
-        bb_ep2 = fit(
-            bb_badge(f"{TERM['ours']} 분리특약②", fg=C_GOLD, bg="#060B11", border=C_GOLD, size=15.2, px=0.13, py=0.06),
-            max_w=2.36,
-        ).move_to(pt_ep2 + np.array([0.04, -0.10, 0.32]))
-        bb_epost = fit(
-            bb_badge(f"{TERM['ours']} {rev_new_no}", "분리 보유 확인 ✓", fg=C_DARK_INK, bg=C_GOLD, border=WHITE, size=15.4, sub_size=14.0, sub_col=C_DARK_INK, px=0.14, py=0.07),
-            max_w=2.56,
-        ).move_to(pt_epost + np.array([0.40, 0.22, 0.68]))
-
-        all_8a_bbs = [*inc_bbs, bb_peer, bb_hub, bb_br, bb_ht, bb_ep1, bb_ep2, bb_epost]
-        graph_8a_3d = VGroup(
-            g8_floor, inc_nodes_3d, inc_edges_3d,
-            m_peer, m_pben, m_hub, m_br, m_ht, m_ep1, m_ep2, m_epost,
-            e8_in1, e8_in2, e_hop1_a, e_hop1_b, e_hop2_a, e_hop2_b, e_hop3_a, e_hop3_b,
+        graph_8a_3d, all_8a_bbs, hop_badge, _ = self._play_beat_8a(
+            d,
+            from_3d_constellation=None,
+            hud_swap=None,
+            wait_intro=1.40,
+            wait_misjudge=2.00,
+            final_wait=3.40,
         )
-
-        bad_arc_3d = DashedVMobject(
-            CubicBezier(pt_hub, np.array([0.4, -0.86, -0.78]), np.array([2.7, -0.86, -0.78]), pt_epost, color=C_CORAL, stroke_width=3.0),
-            num_dashes=24,
-        )
-        set_3d_tier(bad_arc_3d, -5.0, sub=0, sort_3d=True)
-        bad_1hop_lbl = fit(
-            pill(f'단순 특약명 비교 시: "{nm_bs_surg} 특약 부재로 미보유" 오판 ×', fg=C_CORAL, bg=C_CORAL_DIM, border=C_CORAL, size=13.2, z=25),
-            max_w=12.60,
-        ).move_to([0.0, -2.76, 0])
-        rel_cov = fact("relation_covered_coverages")
-        hop_badge = fit(
-            pill(
-                f"포함 {num(rel_by_k['포함'])}건, 통합 {num(rel_by_k['통합'])}건 탐색 ✓: 기준 종형이 {TERM['rel_cov']}로 보장하는 표준담보 {num(rel_cov['count'])}개 (보유 담보 수에는 미포함, 직접 보유 아님)",
-                fg=C_DARK_INK,
-                bg=C_MINT,
-                border=WHITE,
-                size=13.0,
-                z=25,
-            ),
-            max_w=12.60,
-        ).move_to([0.0, -2.76, 0])
-
-        self.register_billboards(*all_8a_bbs)
-
-        self.cam_move(
-            phi=54 * DEGREES,
-            theta=-74 * DEGREES,
-            zoom=0.94,
-            center=[0.0, -0.02, 0.16],
-            anims=[
-                FadeIn(g8_floor),
-                FadeIn(VGroup(inc_nodes_3d, inc_edges_3d)),
-                FadeIn(VGroup(m_peer, m_pben, m_hub, m_br, m_ht, m_ep1, m_ep2, m_epost)),
-                Create(VGroup(e8_in1, e8_in2, e_hop1_a, e_hop1_b, e_hop2_a, e_hop2_b, e_hop3_a, e_hop3_b), lag_ratio=0.04),
-                FadeIn(VGroup(*all_8a_bbs)),
-            ],
-            rt=1.45,
-        )
-        self.wait(1.40)
-
-        self.add_fixed_in_frame_mobjects(bad_1hop_lbl)
-        self.play(Create(bad_arc_3d), FadeIn(bad_1hop_lbl, shift=UP * 0.08), run_time=1.05)
-        self.wait(2.00)
-
-        p_up_3d = Prism(dimensions=[0.20, 0.20, 0.20], fill_color=WHITE, fill_opacity=1.0, stroke_color=C_MINT, stroke_width=1.8).move_to(pt_hub)
-        p_dn_3d = Prism(dimensions=[0.20, 0.20, 0.20], fill_color=WHITE, fill_opacity=1.0, stroke_color=C_MINT, stroke_width=1.8).move_to(pt_hub)
-        self.add(p_up_3d, p_dn_3d)
-
-        self.cam_move(
-            phi=50 * DEGREES,
-            theta=-62 * DEGREES,
-            zoom=0.96,
-            center=[0.20, -0.02, 0.14],
-            anims=[
-                FadeOut(bad_arc_3d),
-                FadeOut(bad_1hop_lbl),
-                MoveAlongPath(p_up_3d, e_hop1_a),
-                MoveAlongPath(p_dn_3d, e_hop1_b),
-                e_hop1_a.animate.set_stroke(color=C_MINT, width=3.8),
-                e_hop1_b.animate.set_stroke(color=C_MINT, width=3.8),
-            ],
-            rt=1.10,
-        )
-        self.remove_fixed_in_frame_mobjects(bad_1hop_lbl)
-        self.remove(bad_arc_3d, bad_1hop_lbl)
-
-        self.cam_move(
-            theta=-54 * DEGREES,
-            anims=[
-                MoveAlongPath(p_up_3d, e_hop2_a),
-                MoveAlongPath(p_dn_3d, e_hop2_b),
-                e_hop2_a.animate.set_stroke(color=C_GOLD, width=3.8),
-                e_hop2_b.animate.set_stroke(color=C_GOLD, width=3.8),
-            ],
-            rt=0.95,
-        )
-
-        self.add_fixed_in_frame_mobjects(hop_badge)
-        self.cam_move(
-            phi=46 * DEGREES,
-            theta=-46 * DEGREES,
-            zoom=0.92,
-            center=[0.15, -0.02, 0.14],
-            anims=[
-                MoveAlongPath(p_up_3d, e_hop3_a),
-                MoveAlongPath(p_dn_3d, e_hop3_b),
-                e_hop3_a.animate.set_stroke(color=C_GOLD, width=3.8),
-                e_hop3_b.animate.set_stroke(color=C_GOLD, width=3.8),
-                FadeIn(hop_badge, shift=UP * 0.08),
-            ],
-            rt=1.15,
-        )
-        self.remove(p_up_3d, p_dn_3d)
-        self.check_bounds(hop_badge, "CH8A HUD")
-        self.wait(3.40)
 
         # -------------------------------------------------------------------
         # Beat 8B: 인수기준 매트릭스 대시보드 + 치료 5단계 타임라인 + 지급액 계산 파이프라인
@@ -1257,7 +1477,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
                 cell_col = C_GOLD if is_hi else (C_CYAN if is_open else C_INK_1)
                 if is_ded_only:
                     ct = fit(txt(disp_lbl, size=12.8, color=cell_col, bold=True, z=7), max_w=cw_p - 0.08).move_to(cell_r.get_center() + UP * 0.15)
-                    gt = fit(pill("당사: 전용 상품만", fg=C_VIOLET, bg=C_BG_SUB, border=C_VIOLET, size=12.6, px=0.04, py=0.025, z=8), max_w=cw_p - 0.03).move_to(cell_r.get_center() + DOWN * 0.15)
+                    gt = fit(pill(f"{TERM['ours']}: 전용 상품만", fg=C_VIOLET, bg=C_BG_SUB, border=C_VIOLET, size=12.6, px=0.04, py=0.025, z=8), max_w=cw_p - 0.03).move_to(cell_r.get_center() + DOWN * 0.15)
                     cell_grp = VGroup(cell_r, ct, gt)
                 elif is_gate:
                     ct = fit(txt(disp_lbl, size=12.6, color=cell_col, bold=True, z=7), max_w=cw_p - 0.08).move_to(cell_r.get_center() + UP * 0.15)
@@ -1538,7 +1758,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
                 cat_tag(ins_cats[1]),
                 ins_by_cat[ins_cats[1]],
                 f"{num(ins_by_cat[ins_cats[1]])}건",
-                f"대표 담보: {lead_str}",
+                f"대표 담보: {lead_str}" if lead_str else f"{TERM['peer']}별 면책, 감액, 지급 조건 우위 항목 도출",
             ),
             (
                 cat_col[ins_cats[2]],
@@ -1776,7 +1996,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             -4.62,
             C_CYAN,
             "database_master",
-            "① 수집, 마스터 적재",
+            f"① 수집, {TERM['master']} 적재",
             (
                 f"{num(news_inst_cnt)}개 기관 {TERM['trend']} 선별",
                 f"{TERM['master']} {num(sheet_tabs)}탭 적재",
@@ -1802,12 +2022,12 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             1.54,
             C_VIOLET,
             "cpu_decide",
-            f"③ {TERM['dec_model_ai']}, 표준담보",
+            f"③ {TERM['dec_model']}, 표준담보",
             (
                 f"{decide_model} 선택지 확률 산출",
                 f"표준담보 {num(cov_use)}개 ({rel_kinds_str} 관계)",
             ),
-            (f"모의 오류 {num(cal_flip['rows'])}행", f"통과 {num(cal_flip['passed'])}행(소규모 표본)"),
+            (f"{TERM['intentional_err']} {num(cal_flip['rows'])}행", f"통과 {num(cal_flip['passed'])}행(소규모 표본)"),
             C_GOLD,
             "#383016",
         )
@@ -1817,7 +2037,7 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
             "brief_sheet",
             f"④ 단독 화면, A4 {TERM['script_doc']}",
             (
-                f"화면 {TERM['review_wait']} {num(ms_site['대기'])}건,",
+                f"화면 {TERM['review_wait']} {num(ms_site.get('대기', 0))}건,",
                 f"{TERM['verdict_hold']} {num(no_verd_sum)}건 분리",
                 f"금지 표현 {num(forb_cnt)}개 차단, 인사이트 {num(n_ins_cats)}분류",
             ),
@@ -1932,3 +2152,43 @@ class Part4OntologyImpactScene(PostLifeBaseScene):
         ch9_stage = VGroup(manual_row_9, down_bridges_9, st9_1, st9_2, st9_3, st9_4, pipe_conns_9, finale_ribbon, nym_ribbon)
         self.check_bounds(ch9_stage, "CH9 END TO END PIPELINE")
         self.wait(4.80)
+
+
+class Clip4OntologyScene(_Part4BeatsMixin):
+    """지식그래프 관계망과 분리, 통합 특약 경로 단독 재생 클립."""
+
+    def construct(self) -> None:
+        self.init_cinema_canvas()
+        d = self._load_p4_facts()
+        org_names = d["org_names"]
+        rel_kinds_str = d["rel_kinds_str"]
+
+        hl, hr, hb = self.make_hud(
+            7,
+            f"{TERM['kg']}와 단독 화면: 명칭 불일치와 {TERM['map_wait']} 해결",
+            f"우체국 포함 화면 {num(d['site_org_cnt'])}개사 급부 {num(d['ben_cnt_site'])}건을 표준담보에 연결하고 {TERM['review_wait']} {num(d['ms_wait'])}건을 점선으로 분리합니다",
+        )
+        self.add_fixed_in_frame_mobjects(hl, hr, hb)
+
+        _, bg_cosmos, bb_nodes, org_bbs, build_banner, build_legend = self._play_beat_7c_constellation(
+            d,
+            hb=None,
+            prev_2d_stage=None,
+            hold_wait=4.60,
+        )
+
+        self._play_beat_8a(
+            d,
+            from_3d_constellation=(bg_cosmos, bb_nodes, org_bbs, build_banner, build_legend),
+            hud_swap=(
+                hl,
+                hr,
+                hb,
+                8,
+                f"{TERM['kg']} {rel_kinds_str} 관계 탐색: 통합 대 분리 특약 비교",
+                f"{TERM['peer']}는 통합특약 하나로, {org_names['EPOST']}은 분리특약 둘로 운영할 때 통합 관계로 대응 특약을 탐색합니다",
+            ),
+            wait_intro=3.50,
+            wait_misjudge=4.00,
+            final_wait=3.00,
+        )

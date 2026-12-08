@@ -33,10 +33,12 @@ def console_tabs() -> dict:
 # Clinical Insurance & IT Terminology Constants (실무 용어 상수 및 표시 매핑)
 # ---------------------------------------------------------------------------
 TERM: dict[str, str] = {
-    "master": "마스터 데이터",
-    "sheet_master": "구글 시트 마스터 데이터",
+    "master": "기준 데이터",
+    "sheet_master": "기준 데이터(구글 시트)",
     "snapshot": "주간 마감 자료",
     "snapshot_first": "주간 마감 자료(매주 일요일 보관본)",
+    "kg": "지식그래프",
+    "intentional_err": "고의 오류",
     "uw": "인수기준",
     "uw_first": "인수기준(가입 심사 기준)",
     "uw_cmp": "인수기준 비교",
@@ -1374,10 +1376,11 @@ class PostLifeBaseScene(ThreeDScene):
     def update_subtitle(self, hb: VGroup, new_sub: str, rt: float = 0.48) -> VGroup:
         new_mob = fit(txt(new_sub, size=18.6, color=C_INK_0, bold=True, z=32), max_w=12.8).move_to([0, -3.63, 0])
         nb = VGroup(new_mob).set_z_index(31)
-        self.add_fixed_in_frame_mobjects(nb)
-        self.play(FadeOut(hb, run_time=rt * 0.45), FadeIn(nb, run_time=rt * 0.55))
+        self.play(FadeOut(hb), run_time=rt * 0.45)
         self.remove_fixed_in_frame_mobjects(hb)
         self.remove(hb)
+        self.add_fixed_in_frame_mobjects(nb)
+        self.play(FadeIn(nb), run_time=rt * 0.55)
         return nb
 
     def check_bounds(self, m: Mobject, name: str) -> None:
