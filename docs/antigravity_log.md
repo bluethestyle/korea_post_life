@@ -3605,3 +3605,96 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 4개 항목(3개사 테스트 빌드 40px 초과, 8개사 40px 초과 1개 증가, 넓힌 범위 결정성 2건, 요청 53 캡처 중복)은 지시서대로 이번 PR에서 건드리지 않았으며, 이번 작업에서는 4번 유의사항에 따라 전후 캡처를 별도 빌드(`out/c56_before.html` vs `site/proto/console4.html`)에서 찍고 sha256 차이를 직접 확인해 기록했습니다.
+
+## 2026-12-08 요청 55: 넓힌 범위에서 담보 선택을 해제한 뒤 상세 영역 잘림
+
+- 출발 브랜치: `origin/main` `6339c5f` (`origin/antigravity/dict-scope-tabs-fix` PR 24 머지 완료 확인) -> `antigravity/dict-scope-tabs-fix2`
+- 고친 파일: `proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 한정, `core.js`·`tab4.css` 미수정, 글자 크기 축소·새 색·새 문구 0건).
+- 이 문서와 다르게 한 것: 없음.
+
+### 1. 고친 방법과 이유
+
+- `proto_src/console4/tab4.src.js`의 `fitTwoRowStageHeight(stageEl, renderZoom)`에서 2행 요약 바(`.is-two-rows`)일 때 최신 `renderZoom` 콜백을 `stageEl._renderTwoRowZoom`에 저장하도록 했습니다(`renderStage`와 `switchCoverStep` 모두 자동 갱신되며, 기본 범위 1행 요약 바에서는 조기 반환해 무영향).
+- 담보가 선택된 상태(`App.state.sel.cover`가 비어 있지 않음)에서는 기존 `is-picked` 분기를 그대로 유지해 선택 상태 배치를 전혀 바꾸지 않았습니다.
+- 선택이 해제되면(`App.on('select')`에서 `!curSel`, 또는 `renderStage`에서 `!c.st.sel.cover`) `scheduleTwoRowRefitOnUnselect(stageEl)`를 실행합니다:
+  1. `motion: 'off'`이거나 `band` 닫기 애니메이션(`core.js` `showUnselectedEv`)으로 `#z-right`가 `position:absolute`가 되어 `#z-center`가 이미 선택 해제 높이에 도달한 경우(`isUnselectedClosing`)에는 **즉시 `fitTwoRowStageHeight`를 1회 실행**해 닫기 애니메이션 도중에도 잘림이나 깜박임 없이 한 번에 맞춥니다.
+  2. `motion: 'on'`에서 `#z-right.is-picked`가 애니메이션 종료(`zrIn._evAnim.onfinish`) 때 제거되는 경우를 위해 `#z-right`의 `class` 속성을 감시하는 단발 `MutationObserver`(`zr._cvUnpickObs`)를 달아 `is-picked`가 빠지는 순간 다시 확인·보정하고 즉시 `disconnect()`합니다(재선택 시에도 `disconnectUnpickTwoRowObs()`로 정리).
+
+### 2. 측정 및 확인 결과
+
+- **`check55.py` 넓힌 범위 (`out/c55_wide_before.json` -> `out/c55_wide.json`, 9조건 x 2기준종형 x 7경로 = 126경로)**:
+  - 고친 뒤 **126경로 전원 `zcScroll 0 / headCut 0 / barCut 0 / maxPx 0`**, 모든 경로 선택 해제(`released: True`, `pageerror 0`).
+- **`check55.py` 기본 범위 (`out/c55_base.json`, 9조건 x 기본 기준종형 x 7경로 = 63경로)**:
+  - **63경로 전원 `0/0/0/0`**, `pageerror 0`.
+- **애니메이션 켠 상태(`motion: 'on'`) 및 깜박임 직접 확인 (`out/c55_motion_and_shots.json`)**:
+  - `1366x768`, `1280x600`에서 `sel_seg_esc`, `sel_resize_esc`, `sel_base_esc`, `sel_peer_esc` 8경로 모두 Esc 뒤 닫기 애니메이션 완료 시점 `zcScroll 0, headCut 0, barCut 0, maxPx 0, picked: false` 확인.
+  - Esc 닫기 중 45프레임 `requestAnimationFrame`으로 `#cv-plot-area` `--plot-h`를 연속 샘플링한 결과 `1366x768` `[124 -> 105]`, `1280x600` `[97 -> 64]`로 단조 1회 전환만 발생(줄었다 늘었다 하는 깜박임 0건), 캡처 육안 확인 완료.
+- **`check51.py stage` 넓힌 범위 (`out/c55_stage_wide.json`)**: 18개 조합 첫 상태·구간 클릭 모두 `0/0/0/0`, `pageerror 0`.
+- **`check51.py snap` & `cmp` 기본 범위 (`out/c55_snap_before.json` vs `out/c55_snap_after.json`)**: 18개 항목(6탭+모달+그리드+인쇄 x 2해상도) **다른 항목 0** (PNG·텍스트 해시 전원 일치).
+- **`check49.py` (`out/c55_check49_wide.json`, `out/c55_check49_base.json`)**: 넓힌 범위·기본 범위 9조건 모두 `overX 0`, `clipped 0`, `strip` 결함 `0`, `pages` `reach == rows`/`amb 0`/`headClip 0`, `journey` `headsOnFirstRow == heads`/`copyBadRows 0`/`pageOverX 0`, `errs 0`.
+- **재빌드·용어 검사·테스트**:
+  - `python proto_src/console4/gen_cover.py --assemble` 및 `python proto_src/console4/build.py` 뒤 `git status` 깨끗함.
+  - `python proto_src/console4/terms_check.py --built`: **0건**.
+  - `python -m pytest -q`: **1,851 passed, 7 skipped** (로컬 Windows `core.autocrlf=true`의 기존 알려진 `tests/test_row_package.py::test_committed_packages_match_the_checkout[meritz]` 1건 외 전원 통과).
+
+#### `check55.py` 넓힌 범위 전후 비교표 (9조건 x 2기준종형)
+
+| 조건 | 기준 종형 | 요약 바 행 | `first` | `sel_esc` | `sel_seg_esc` (전 -> 후) | `sel_resize_esc` (전 -> 후) | `sel_base_esc` (전 -> 후) | `sel_peer_esc` (전 -> 후) | `sel_close` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `1920x1080` | 기본 | 1 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1920x1080` | 330행 | 1 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1600x900` | 기본 | 1 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1600x900` | 330행 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1366x768` | 기본 | 2 | 0 | 0 | 18/2/0/11 -> **0** | 18/3/5/11 -> **0** | 18/3/5/11 -> **0** | 18/3/5/11 -> **0** | 0 |
+| `1366x768` | 330행 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1280x800` | 기본 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1280x800` | 330행 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1280x600` | 기본 | 2 | 0 | 0 | 66/2/51/45 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 0 |
+| `1280x600` | 330행 | 2 | 0 | 0 | 38/4/24/24 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 0 |
+| `1366x650` | 기본 | 2 | 0 | 0 | 66/2/51/45 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 0 |
+| `1366x650` | 330행 | 2 | 0 | 0 | 38/4/24/24 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 0 |
+| `1280x680t` | 기본 | 2 | 0 | 0 | 66/2/51/45 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 66/3/54/53 -> **0** | 0 |
+| `1280x680t` | 330행 | 2 | 0 | 0 | 38/4/24/24 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 38/2/41/18 -> **0** | 0 |
+| `1024x1366t` | 기본 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `1024x1366t` | 330행 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `380x800t` | 기본 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+| `380x800t` | 330행 | 2 | 0 | 0 | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 -> **0** | 0 |
+
+#### `check55.py` 기본 범위 결과표 (9조건 x 기본 기준종형)
+
+| 조건 | 요약 바 행 | `first` | `sel_esc` | `sel_seg_esc` | `sel_resize_esc` | `sel_base_esc` | `sel_peer_esc` | `sel_close` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `1920x1080` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1600x900` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1366x768` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1280x800` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1280x600` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1366x650` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1280x680t` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `1024x1366t` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `380x800t` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+#### `sel_seg_esc` 전후 캡처 (`out/c55_shots/`, 로컬 저장·커밋 제외)
+
+- `out/c55_shots/wide_1366x768_before_sel_seg_esc.png` (830.2KB, sha256 `7c28e2a2c3ff2e95`): 고치기 전 `1366x768` (`zcScroll 18, headCut 2, barCut 0, maxPx 11`)
+- `out/c55_shots/wide_1366x768_after_sel_seg_esc.png` (825.6KB, sha256 `62a2cd27c605fccb`): 고친 뒤 `1366x768` (`zcScroll 0, headCut 0, barCut 0, maxPx 0`)
+- `out/c55_shots/wide_1280x600_before_sel_seg_esc.png` (599.3KB, sha256 `76d9acf68555e1a9`): 고치기 전 `1280x600` (`zcScroll 66, headCut 2, barCut 51, maxPx 45`)
+- `out/c55_shots/wide_1280x600_after_sel_seg_esc.png` (628.2KB, sha256 `7976a839b23aff21`): 고친 뒤 `1280x600` (`zcScroll 0, headCut 0, barCut 0, maxPx 0`)
+
+### 3. 요청 51 기록 보완 (3절)
+
+1. **`tab4.src.js` `renderStage`의 `center.querySelector('[id="cv-pillar-stage"]')` 변경(PR 24 커밋 `1c426a3`)**:
+   - 요청 51 1번 구현 중 `fitTwoRowStageHeight` 호출을 붙이면서 `center.querySelector('#cv-pillar-stage')`를 속성 선택자 `'[id="cv-pillar-stage"]'`로 변경했습니다. 당시 diff에 `#` 색 코드가 추가되지 않았는지 점검할 때 오탐을 피하려는 의도로 들어간 동치 선택자 변경이며, 기능·성능 차이는 없고 지시서대로 되돌리지 않고 그대로 유지했습니다.
+2. **`tab4.css` `@media print` 넓힌 범위 인쇄 규칙 보완(PR 24 커밋 `2dcce05`, 495~506행)**:
+   - 열 정의(`102px repeat(var(--cvj-n,5),minmax(0,1fr)) 74px; gap:2px`)만 바꾸면 688px 용지(A4 14mm 여백 제외)에서 10개 급부유형 열(각 약 49px)과 합계 열(74px) 안의 머리·막대 글자가 좌우 패딩과 가로 배치 때문에 잘리거나 겹쳤습니다. 이를 함께 해소하기 위해 (a) 급부유형 머리 `.cvj-h` 좌우 패딩을 `1px`로 줄이고 가운데 정렬(`495행`), 합계 머리 `.cvj-h.cvj-t`는 우측 정렬(`496행`), (b) 첫 열 `.cvj-g`와 데이터 셀 `.cvj-c`/`.cvj-b` 간격을 `4px`로 정돈(`497, 501~503행`), (c) 합계 셀 `.cvj-all .cvj-b`를 세로 2행 스택(`flex-direction:column`, `word-break:keep-all`, 숫자 우측 정렬, `504~506행`)으로 배치해 794px와 688px 모두 `outCell 0`, `ovl 0`, `offPage 0`, `headCut 0`을 달성했습니다.
+
+### 4. 제안 (3절: 낮은 높이 넓힌 범위에서 막대 축소 대신 상세 영역 높이를 늘리는 방안)
+
+- **가능 여부**: 가능합니다. `1280x600`, `1366x650`, `1280x680t`는 이미 `style.css` 685~691행의 낮은 높이·터치 페이지 스크롤 모드(`html` `overflow-y:auto`, `body` `height:max(100dvh,720px)`)로 동작하고 있습니다. 이 구간에서 넓힌 범위 2행 요약 바(`.is-two-rows`)가 켜질 때만 `body`/`#board`/`#z-center`가 고정 `720px` 대신 내용 높이에 맞춰 `~786px`(약 `+66px`)까지 자연스럽게 늘어나도록 하거나 `#z-center`를 `overflow-y:visible`로 풀면, 막대 최대 높이를 `38px`/`59px`로 줄이지 않고 원래 `98px` 그대로 유지할 수 있습니다.
+- **장점**:
+  1. 막대 높이(`98px`)와 비율 비교의 시각적 분해능이 2.5배 이상 유지되어, 낮은 높이 화면에서도 타사 대비 우위·열위 막대 차이를 훨씬 읽기 쉽습니다.
+  2. 이미 페이지 스크롤이 존재하는 구간이므로 중첩 스크롤 없이 단일 페이지 스크롤 축으로 동작합니다.
+- **단점 및 고려 사항**:
+  1. `style.css` 685~691행의 `720px` 고정 규칙 문자열과 `tests/test_console4_build.py`의 `docH == 720` 단언을 함께 조정해야 합니다(넓힌 범위 배포 전환 시 정책 합의 필요).
+  2. 문서 높이가 `720px -> ~786px`로 커지므로 스크롤 없이 한 눈에 들어오는 정보(요약 바 + 막대 + 대분류 이름 + 하단 결론 문장)가 600px 뷰포트에서는 아래로 조금 더 밀립니다.
+- **의견**: 현재 코드에는 반영하지 않았으며, 추후 넓힌 범위를 기본 배포 화면으로 전환할 때 `1280x600`/`1366x650`의 `docH` 기준을 "2행 요약 바에 한해 `min-height:720px` + `height:auto`"로 여는 방향을 권장합니다.
