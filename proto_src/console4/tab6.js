@@ -4637,113 +4637,124 @@
       if (fullLines.length > 1) variants.push(shortLines);
       if (nd.slot === 0 && baseName !== nd.org) variants.push([nd.org]);
 
-      for (let vi = 0; vi < variants.length; vi++) {
-        const lns = variants[vi];
+      const tryNearLines = lns => {
         const padExtra = (isSelChip || lns.length > 1 || nd.slot === 0 || isL1Hov) ? 14 : 8;
         const w = Math.max(...lns.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
         const h = lns.length === 1 ? LAYOUT_CFG.label.l1H1 : LAYOUT_CFG.label.l1H2;
         const nearCands = buildNearL1Cands(nd, w, h);
         const hit1 = pushLabel('l1', nd.id, lns, nearCands, ownKey, styleOpts, null, 4.0, 2.0);
         if (hit1) return hit1;
-        const hit2 = pushLabel('l1', nd.id, lns, nearCands, ownKey, styleOpts, null, 0.8, 0.6);
-        if (hit2) return hit2;
-      }
+        return pushLabel('l1', nd.id, lns, nearCands, ownKey, styleOpts, null, 0.8, 0.6);
+      };
 
-      if (narrowOverview) return null;
-
-      // 24px 이내 빈 자리가 모두 막힌 경우: 자기 노드가 가장 가까우면서 다른 노드, 이름표, 지시선과 겹치지 않는 지시선 배치(3-2 차례 2)
-      const lns = nd.slot === 0 ? [nd.org] : shortLines;
-      const w = textW(lns[0], 600) + 12;
-      const h = LAYOUT_CFG.label.l1H1;
-      const baseAng = nd.slot === 0 ? ((W < 580 || nd.sx - nd.sr - w < 6) ? 0 : Math.PI) : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-      const rimOffsets = [0, 0.34, -0.34, 0.68, -0.68, 1.02, -1.02];
-      const leaderCands = [];
-      for (const dr of [25, 30, 36, 43, 52, 62, 74, 88, 104, 122, 142, 166, 194]) {
-        for (let ai = 0; ai < 72; ai++) {
-          const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 36));
-          const ang = baseAng + step;
-          const ux = Math.cos(ang), uy = Math.sin(ang);
-          const cx = Math.max(3.2 + w * 0.5, Math.min(W - 3.2 - w * 0.5, nd.sx + ux * (nd.sr + dr + Math.abs(ux) * w * 0.5)));
-          const cy = Math.max(3.2 + h * 0.5, Math.min(H - 3.2 - h * 0.5, nd.sy + uy * (nd.sr + dr + Math.abs(uy) * h * 0.5)));
-          leaderCands.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]);
-        }
-      }
-      // 캔버스 경계 및 좁은 틈새 수용을 위한 2D 격자 후보 보강(거리 오름차순 정렬)
-      for (let dy = -128; dy <= 128; dy += 5) {
-        const by0 = Math.max(3.2, Math.min(H - 3.2 - h, nd.sy + dy - h * 0.5));
-        for (let dx = -128; dx <= 128; dx += 6) {
-          const bx0 = Math.max(3.2, Math.min(W - 3.2 - w, nd.sx + dx - w * 0.5));
-          leaderCands.push([bx0, by0, bx0 + w, by0 + h]);
-        }
-      }
-      leaderCands.sort((a, b) => gapToL1Node(a, nd) - gapToL1Node(b, nd));
-      for (let ci = 0; ci < leaderCands.length; ci++) {
-        const b = leaderCands[ci];
-        if (b[0] < 3 || b[1] < 3 || b[2] > W - 3 || b[3] > H - 3) continue;
-        if (!isNearestOwnL1(b, nd)) continue;
-        if (placed.some(q => (b[0] - 1.0) < q[2] && (q[0] - 1.0) < b[2] && (b[1] - 0.8) < q[3] && (q[1] - 0.8) < b[3])) continue;
-        if (nodeObs.some(o => o.key !== ownKey && boxOv(b, o.box))) continue;
-        if (leaderSegs.some(s => segBox([s[0], s[1]], [s[2], s[3]], b))) continue;
-        if (gapToL1Node(b, nd) <= LAYOUT_CFG.label.maxL1Gap) {
-          placed.push(b);
-          drawAnimusLabel(ctx, b, lns, th, styleOpts);
-          drawnLabels.push({ type: 'l1', for: nd.id, text: lns.join(' | '), box: b.map(f1), fs: NET_FS });
-          return b;
-        }
-        const qx0 = Math.max(b[0], Math.min(nd.sx, b[2]));
-        const qy0 = Math.max(b[1], Math.min(nd.sy, b[3]));
-        const attachPts = [
-          [qx0, qy0],
-          [b[0] + w * 0.25, qy0],
-          [b[0] + w * 0.50, qy0],
-          [b[0] + w * 0.75, qy0],
-          [b[0] + 2, qy0],
-          [b[2] - 2, qy0],
-          [qx0, b[1] + 2],
-          [qx0, (b[1] + b[3]) * 0.5],
-          [qx0, b[3] - 2],
-        ];
-        let chosenSeg = null;
-        for (let pi = 0; pi < attachPts.length && !chosenSeg; pi++) {
-          const [qx, qy] = attachPts[pi];
-          const baseRay = Math.atan2(qy - nd.sy, qx - nd.sx);
-          for (let ri = 0; ri < rimOffsets.length; ri++) {
-            const rayA = baseRay + rimOffsets[ri];
-            const rx1 = nd.sx + Math.cos(rayA) * (nd.sr + 1.0);
-            const ry1 = nd.sy + Math.sin(rayA) * (nd.sr + 1.0);
-            const pA = [rx1, ry1], pB = [qx, qy];
-            if (allCircleObs.some(c => c.key !== ownKey && segCircleDist(pA, pB, [c.sx, c.sy]) < c.sr)) continue;
-            if (placed.some(q => segBox(pA, pB, [q[0] + 0.4, q[1] + 0.4, q[2] - 0.4, q[3] - 0.4]))) continue;
-            if (leaderSegs.some(s => segX(pA, pB, [s[0], s[1]], [s[2], s[3]]))) continue;
-            chosenSeg = [rx1, ry1, qx, qy];
-            break;
+      const tryLeaderLines = lns => {
+        const padExtra = (isSelChip || lns.length > 1 || nd.slot === 0 || isL1Hov) ? 14 : 12;
+        const w = Math.max(...lns.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
+        const h = lns.length === 1 ? LAYOUT_CFG.label.l1H1 : LAYOUT_CFG.label.l1H2;
+        const baseAng = nd.slot === 0 ? ((W < 580 || nd.sx - nd.sr - w < 6) ? 0 : Math.PI) : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+        const rimOffsets = [0, 0.34, -0.34, 0.68, -0.68, 1.02, -1.02];
+        const leaderCands = [];
+        for (const dr of [25, 30, 36, 43, 52, 62, 74, 88, 104, 122, 142, 166, 194]) {
+          for (let ai = 0; ai < 72; ai++) {
+            const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 36));
+            const ang = baseAng + step;
+            const ux = Math.cos(ang), uy = Math.sin(ang);
+            const cx = Math.max(3.2 + w * 0.5, Math.min(W - 3.2 - w * 0.5, nd.sx + ux * (nd.sr + dr + Math.abs(ux) * w * 0.5)));
+            const cy = Math.max(3.2 + h * 0.5, Math.min(H - 3.2 - h * 0.5, nd.sy + uy * (nd.sr + dr + Math.abs(uy) * h * 0.5)));
+            leaderCands.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]);
           }
         }
-        if (!chosenSeg) continue;
-        const [rx1, ry1, rx2, ry2] = chosenSeg;
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(rx1, ry1);
-        ctx.lineTo(rx2, ry2);
-        ctx.strokeStyle = nd.slot === 0 ? th.goldLine : th.ink2;
-        ctx.lineWidth = 1.05;
-        ctx.stroke();
-        ctx.restore();
-        placed.push(b);
-        leaderSegs.push([rx1, ry1, rx2, ry2]);
-        drawAnimusLabel(ctx, b, lns, th, styleOpts);
-        const rec = {
-          type: 'l1',
-          for: nd.id,
-          text: lns.join(' | '),
-          box: b.map(f1),
-          fs: NET_FS,
-          leader: [f1(rx1), f1(ry1), f1(rx2), f1(ry2)],
-        };
-        drawnLabels.push(rec);
-        return b;
+        // 캔버스 경계 및 좁은 틈새 수용을 위한 2D 격자 후보 보강(거리 오름차순 정렬)
+        for (let dy = -128; dy <= 128; dy += 5) {
+          const by0 = Math.max(3.2, Math.min(H - 3.2 - h, nd.sy + dy - h * 0.5));
+          for (let dx = -128; dx <= 128; dx += 6) {
+            const bx0 = Math.max(3.2, Math.min(W - 3.2 - w, nd.sx + dx - w * 0.5));
+            leaderCands.push([bx0, by0, bx0 + w, by0 + h]);
+          }
+        }
+        leaderCands.sort((a, b) => gapToL1Node(a, nd) - gapToL1Node(b, nd));
+        for (let ci = 0; ci < leaderCands.length; ci++) {
+          const b = leaderCands[ci];
+          if (b[0] < 3 || b[1] < 3 || b[2] > W - 3 || b[3] > H - 3) continue;
+          if (!isNearestOwnL1(b, nd)) continue;
+          if (placed.some(q => (b[0] - 1.0) < q[2] && (q[0] - 1.0) < b[2] && (b[1] - 0.8) < q[3] && (q[1] - 0.8) < b[3])) continue;
+          if (nodeObs.some(o => o.key !== ownKey && boxOv(b, o.box))) continue;
+          if (leaderSegs.some(s => segBox([s[0], s[1]], [s[2], s[3]], b))) continue;
+          if (gapToL1Node(b, nd) <= LAYOUT_CFG.label.maxL1Gap) {
+            placed.push(b);
+            drawAnimusLabel(ctx, b, lns, th, styleOpts);
+            drawnLabels.push({ type: 'l1', for: nd.id, text: lns.join(' | '), box: b.map(f1), fs: NET_FS });
+            return b;
+          }
+          const qx0 = Math.max(b[0], Math.min(nd.sx, b[2]));
+          const qy0 = Math.max(b[1], Math.min(nd.sy, b[3]));
+          const attachPts = [
+            [qx0, qy0],
+            [b[0] + w * 0.25, qy0],
+            [b[0] + w * 0.50, qy0],
+            [b[0] + w * 0.75, qy0],
+            [b[0] + 2, qy0],
+            [b[2] - 2, qy0],
+            [qx0, b[1] + 2],
+            [qx0, (b[1] + b[3]) * 0.5],
+            [qx0, b[3] - 2],
+          ];
+          let chosenSeg = null;
+          for (let pi = 0; pi < attachPts.length && !chosenSeg; pi++) {
+            const [qx, qy] = attachPts[pi];
+            const baseRay = Math.atan2(qy - nd.sy, qx - nd.sx);
+            for (let ri = 0; ri < rimOffsets.length; ri++) {
+              const rayA = baseRay + rimOffsets[ri];
+              const rx1 = nd.sx + Math.cos(rayA) * (nd.sr + 1.0);
+              const ry1 = nd.sy + Math.sin(rayA) * (nd.sr + 1.0);
+              const pA = [rx1, ry1], pB = [qx, qy];
+              if (allCircleObs.some(c => c.key !== ownKey && segCircleDist(pA, pB, [c.sx, c.sy]) < c.sr)) continue;
+              if (placed.some(q => segBox(pA, pB, [q[0] + 0.4, q[1] + 0.4, q[2] - 0.4, q[3] - 0.4]))) continue;
+              if (leaderSegs.some(s => segX(pA, pB, [s[0], s[1]], [s[2], s[3]]))) continue;
+              chosenSeg = [rx1, ry1, qx, qy];
+              break;
+            }
+          }
+          if (!chosenSeg) continue;
+          const [rx1, ry1, rx2, ry2] = chosenSeg;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(rx1, ry1);
+          ctx.lineTo(rx2, ry2);
+          ctx.strokeStyle = nd.slot === 0 ? th.goldLine : th.ink2;
+          ctx.lineWidth = 1.05;
+          ctx.stroke();
+          ctx.restore();
+          placed.push(b);
+          leaderSegs.push([rx1, ry1, rx2, ry2]);
+          drawAnimusLabel(ctx, b, lns, th, styleOpts);
+          const rec = {
+            type: 'l1',
+            for: nd.id,
+            text: lns.join(' | '),
+            box: b.map(f1),
+            fs: NET_FS,
+            leader: [f1(rx1), f1(ry1), f1(rx2), f1(ry2)],
+          };
+          drawnLabels.push(rec);
+          return b;
+        }
+        return null;
+      };
+
+      const hitFullNear = tryNearLines(fullLines);
+      if (hitFullNear) return hitFullNear;
+      if (!narrowOverview && fullLines.length > 1) {
+        const hitFullLeader = tryLeaderLines(fullLines);
+        if (hitFullLeader) return hitFullLeader;
       }
-      return null;
+      for (let vi = 1; vi < variants.length; vi++) {
+        const hitShortNear = tryNearLines(variants[vi]);
+        if (hitShortNear) return hitShortNear;
+      }
+      if (narrowOverview) return null;
+      const fallbackLns = nd.slot === 0 ? [nd.org] : shortLines;
+      return tryLeaderLines(fallbackLns);
     };
 
     // 6.1 선택 항목 글래스 리드아웃 칩 최우선 배치(조작 바와 타 노드 원과 무겹침)
