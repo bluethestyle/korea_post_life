@@ -3536,3 +3536,72 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 
 - 제안: 없음(모든 조건에서 폭 98.0% 이상, 높이 85.2% 이상으로 기준 4 하한 95%/75% 충족; `style.css`/`tpl.html` 수정 불필요).
 - 문구 요청: 없음(6절 5개 키를 그대로 사용).
+
+## 2026-12-08 요청 56: 종형 구성 보기의 주급부 먼저 버튼
+
+- 시작 조건 확인: `git grep -c data-gr-full origin/main -- proto_src/console4/tab6.js` -> `12` (요청 52 PR 26 머지 완료 확인, 출발 `origin/main` `ecf72c8`).
+- 고친 파일: `proto_src/console4/tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 3개 한정, 글자 크기 축소·새 색·새 문구 0건).
+- 지시서와 다르게 한 것: 사용자 지시에 따라 확인은 재빌드, `check56.py`, `check53.py variant`, 용어 검사까지만 실행했고 `graph_check.py` 전체 실행과 `pytest` 전체는 Claude 검수 단계로 생략했습니다.
+
+### 1. 고친 방법과 이유
+
+- `proto_src/console4/tab6.js` `vtLayout()`의 `if (kLim <= 1 && perStd.size > 0)` 블록에서 표준담보별 후보(`stdCands`)를 구성할 때 `vf.main`이 켜져 있으면 `benRole(g, benRider.get(b), b) === '주급부'`인 후보만으로 풀을 먼저 좁히고(주급부 후보가 없는 표준담보는 기존 후보 유지), 그 풀 위에서 기존 특약 집합 덮기와 3회 각도 재배정을 그대로 실행하도록 수정했습니다.
+- 버튼을 끈 상태(`!vf.main`)는 기존 코드 경로를 단 한 줄도 건드리지 않아 완전 동일하며, 켠 상태에서는 주급부 후보가 있는 모든 표준담보가 주급부로 대표되면서(`notMain = 0`) 특약 공유와 각도 재배정으로 교차도 함께 줄어듭니다. `+N` 배지 계산(`more`)은 원본 `perStd`를 그대로 사용해 `badge_ok = True`를 유지합니다.
+
+### 2. 측정 및 확인 결과
+
+- **`check56.py` 1920x1080 (95개 종형 중 `kLim=1` 22개 전체)**:
+  - 고치기 전(`out/c56_before.json`): `종형 95 측정 22 kLim 1 22 켠 상태 notMain 남음 22 켜도 그대로 22 pageerror 0`
+  - 고친 뒤(`out/c56_after.json`): **`종형 95 측정 22 kLim 1 22 켠 상태 notMain 남음 0 켜도 그대로 0 pageerror 0`** (22개 모두 `pressed: true`, `std_no_ben: 0`, `node_overlap: 0`, `label_overlap: 0`, `badge_ok: True`, `off2_same: True`)
+- **`check56.py --cmp` (끈 상태 전후 비교)**: **`비교한 종형 22 끈 상태가 다른 종형 0`**
+- **한화생명 간편가입형(1년) (`HANWHALIFE_2597_3c2dbb`) 두 해상도 (`out/c56_hanwha.json`)**:
+- `1920x1080`: 끔(특약 45, 급부 95, 주급부 79/notMain 7, 교차 31, 겹침 0/0) -> 켬(특약 49, 급부 95, 주급부 **86/notMain 0**, 교차 **42**, 겹침 0/0, `std_no_ben` 0, `badge_ok` True, `off2_same` True)
+- `1366x768`: 끔(특약 45, 급부 95, 주급부 79/notMain 7, 교차 79, 겹침 0/0) -> 켬(특약 49, 급부 95, 주급부 **86/notMain 0**, 교차 **63**, 겹침 0/0, `std_no_ben` 0, `badge_ok` True, `off2_same` True)
+  - 두 해상도 모두 켠 상태 교차가 `80` 이하(`42`, `63`, `main8` 켬 `308`/`342` 대비 대폭 감소).
+- **22개 종형 켠 상태 교차 vs `main8` 켬**: `main8` 켠 상태보다 교차가 많은 종형 **`0개`** (22개 전원 `main8` 켬 이하).
+- **`check53.py variant` (`out/v56.json`)**:
+  - `1920x1080`: 기본(`EPOST_P500130`) 교차 `0` / 겹침 `0`, `HANWHALIFE_2597` 특약 `45`·급부 `95`·`std_no_ben 0`·교차 `31`·겹침 `0/0`·`badge_ok True`
+  - `1366x768`: 기본(`EPOST_P500130`) 교차 `0` / 겹침 `0`, `HANWHALIFE_2597` 특약 `45`·급부 `95`·`std_no_ben 0`·교차 `79`·겹침 `0/0`·`badge_ok True`
+- **재빌드 및 용어 검사**: `python proto_src/console4/build.py` 뒤 `git status` 깨끗함, `python proto_src/console4/terms_check.py --built`: **0건**.
+
+#### 22개 종형 전후 비교표 (`1920x1080`, `check56.py`)
+
+| 종형 | 표준담보 | 고치기 전 켬(주급부/notMain) | 고친 뒤 켬(주급부/notMain) | 특약(전 켬 -> 후 켬) | 교차(전 켬 -> 후 켬, main8 켬) | 겹침/누락/`badge_ok`/`off2_same` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `HANWHALIFE_2597_3c2dbb` | 95 | 79/7 | **86/0** | 45 -> 49 | 31 -> **42** (main8 308) | 0/0/0/True/True |
+| `HANWHALIFE_2597_aeb54c` | 95 | 79/7 | **86/0** | 45 -> 49 | 31 -> **42** (main8 308) | 0/0/0/True/True |
+| `HANWHALIFE_2597_f279bf` | 95 | 79/7 | **86/0** | 45 -> 49 | 31 -> **42** (main8 308) | 0/0/0/True/True |
+| `HANWHALIFE_2597_20d049` | 95 | 73/11 | **84/0** | 45 -> 51 | 31 -> **42** (main8 308) | 0/0/0/True/True |
+| `HYUNDAI_131A_4be193` | 107 | 45/12 | **57/0** | 76 -> 86 | 93 -> **90** (main8 197) | 0/0/0/True/True |
+| `HYUNDAI_11F0_f6ca67` | 77 | 30/11 | **41/0** | 53 -> 60 | 28 -> **13** (main8 96) | 0/0/0/True/True |
+| `KBLIFE_331000106_2c721d` | 51 | 32/4 | **36/0** | 42 -> 45 | 8 -> **10** (main8 35) | 0/0/0/True/True |
+| `KBLIFE_335000106_3a1c10` | 51 | 32/4 | **36/0** | 42 -> 45 | 10 -> **12** (main8 22) | 0/0/0/True/True |
+| `KYOBO_1001042_7e1d2f` | 69 | 28/7 | **35/0** | 46 -> 52 | 25 -> **24** (main8 160) | 0/0/0/True/True |
+| `KYOBO_1001042_f440fa` | 69 | 28/7 | **35/0** | 46 -> 52 | 25 -> **24** (main8 160) | 0/0/0/True/True |
+| `KYOBO_1001031_c44797` | 80 | 31/7 | **38/0** | 51 -> 57 | 42 -> **33** (main8 194) | 0/0/0/True/True |
+| `MERITZ_6AFMG_dd5aa0` | 66 | 34/8 | **42/0** | 46 -> 51 | 33 -> **38** (main8 67) | 0/0/0/True/True |
+| `MERITZ_6AFMG_32c659` | 66 | 34/8 | **42/0** | 46 -> 51 | 33 -> **38** (main8 67) | 0/0/0/True/True |
+| `MERITZ_6AFMG_3b716f` | 66 | 34/8 | **42/0** | 46 -> 51 | 33 -> **38** (main8 67) | 0/0/0/True/True |
+| `MERITZ_6AFLT_64162a` | 80 | 52/8 | **60/0** | 68 -> 73 | 8 -> **4** (main8 31) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB446030_d5f352` | 83 | 47/7 | **54/0** | 73 -> 77 | 6 -> **6** (main8 56) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB357050_9bf87f` | 85 | 51/7 | **58/0** | 75 -> 80 | 25 -> **88** (main8 93) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB357050_a9cfb1` | 85 | 51/7 | **58/0** | 75 -> 80 | 25 -> **88** (main8 93) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB357050_ef5263` | 85 | 51/7 | **58/0** | 75 -> 80 | 25 -> **88** (main8 93) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB357050_deafb3` | 85 | 51/7 | **58/0** | 75 -> 80 | 25 -> **88** (main8 93) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB357050_71baba` | 85 | 51/7 | **58/0** | 75 -> 80 | 25 -> **88** (main8 93) | 0/0/0/True/True |
+| `SAMSUNGFIRE_ZPB358050_863d5a` | 85 | 48/10 | **58/0** | 75 -> 80 | 8 -> **4** (main8 100) | 0/0/0/True/True |
+
+#### 전후 캡처 (`out/c56_shots/`, 로컬 저장·커밋 제외, 끔 전후 해시 동일 / 켬 전후 해시 상이 확인)
+
+- `out/c56_shots/kblife_before_off.png` (1443.2KB, sha256 `ff3a9818197ea181`): 고치기 전 `KBLIFE_331000106_2c721d` 끔
+- `out/c56_shots/kblife_after_off.png` (1443.2KB, sha256 `ff3a9818197ea181`): 고친 뒤 `KBLIFE_331000106_2c721d` 끔 (전과 해시 동일)
+- `out/c56_shots/kblife_before_on.png` (1462.3KB, sha256 `7ff1448578386249`): 고치기 전 `KBLIFE_331000106_2c721d` 켬 (`notMain 4`)
+- `out/c56_shots/kblife_after_on.png` (1479.0KB, sha256 `873091e885f48230`): 고친 뒤 `KBLIFE_331000106_2c721d` 켬 (`notMain 0`, 전과 해시 상이)
+- `out/c56_shots/hanwha_before_off.png` (1520.6KB, sha256 `9deca7bd48593e54`): 고치기 전 `HANWHALIFE_2597_3c2dbb` 끔
+- `out/c56_shots/hanwha_after_off.png` (1520.6KB, sha256 `9deca7bd48593e54`): 고친 뒤 `HANWHALIFE_2597_3c2dbb` 끔 (전과 해시 동일)
+- `out/c56_shots/hanwha_before_on.png` (1524.2KB, sha256 `75eb9dba3c2d2420`): 고치기 전 `HANWHALIFE_2597_3c2dbb` 켬 (`notMain 7`)
+- `out/c56_shots/hanwha_after_on.png` (1510.5KB, sha256 `a19c78a04b688bf6`): 고친 뒤 `HANWHALIFE_2597_3c2dbb` 켬 (`notMain 0`, 교차 42, 전과 해시 상이)
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 4개 항목(3개사 테스트 빌드 40px 초과, 8개사 40px 초과 1개 증가, 넓힌 범위 결정성 2건, 요청 53 캡처 중복)은 지시서대로 이번 PR에서 건드리지 않았으며, 이번 작업에서는 4번 유의사항에 따라 전후 캡처를 별도 빌드(`out/c56_before.html` vs `site/proto/console4.html`)에서 찍고 sha256 차이를 직접 확인해 기록했습니다.
