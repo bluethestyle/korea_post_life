@@ -4847,19 +4847,24 @@
 
         const xSamples = [];
         const spanX = maxSx - minSx;
+        const epsIn = spanX > 0.04 ? 0.02 : 0;
+        const loCx = minSx + epsIn;
+        const hiCx = maxSx - epsIn;
         if (spanX < 0.2) {
-          xSamples.push(minSx);
+          xSamples.push(f1((loCx + hiCx) * 0.5));
         } else {
           xSamples.push(medSx, (minSx + maxSx) * 0.5);
           for (let dx = 2; dx <= spanX + 2; dx += 2.2) {
-            if (medSx - dx >= minSx) xSamples.push(medSx - dx);
-            if (medSx + dx <= maxSx) xSamples.push(medSx + dx);
+            if (medSx - dx >= loCx) xSamples.push(medSx - dx);
+            if (medSx + dx <= hiCx) xSamples.push(medSx + dx);
           }
-          xSamples.push(minSx, maxSx);
+          xSamples.push(loCx, hiCx);
         }
         const validCx = [];
         xSamples.forEach(rawCx => {
-          const cx = f1(Math.max(minSx, Math.min(maxSx, rawCx)));
+          const cx = f1(Math.max(loCx, Math.min(hiCx, rawCx)));
+          const rMid = (f1(cx - w * 0.5) + f1(cx + w * 0.5)) * 0.5;
+          if (rMid < minSx || rMid > maxSx) return;
           if (!validCx.some(v => Math.abs(v - cx) < 0.2)) validCx.push(cx);
         });
 
@@ -5556,11 +5561,14 @@
     const hudBoxFocus = measureHudCanvasBox(W, H);
     const hudLiftL2 = hudBoxFocus ? -Math.round(Math.max(0, Math.min(6, (410 - H) * 0.10))) : 0;
 
+    const uShortL1 = Math.max(0, Math.min(1, (410 - H) / 70));
+    const zShortL1 = 1 - 0.11 * uShortL1;
     const vennZoomBoost = (lay && lay.layoutMode === 'venn' && uMany === 0) ? 0.04 * uDensity : 0;
+    const vennZoomBoostL1 = vennZoomBoost * (1 - uShortL1);
     if (zone === 'l1') {
       cam.targetYaw = lerp(-0.22, -0.58, uDensity);
       cam.targetPitch = lerp(0.22, 0.18, uDensity);
-      cam.targetZoom = lerp(lerp(1.28, 1.18, uDensity) + vennZoomBoost, 1.05, uMany);
+      cam.targetZoom = lerp((lerp(1.28, 1.18, uDensity) + vennZoomBoostL1) * zShortL1, 1.05, uMany);
       cam.targetPanX = Math.round(W * lerp(lerp(0.16, 0.12, uDensity), 0.08, uMany));
       cam.targetPanY = 0;
     } else if (zone === 'l2') {
