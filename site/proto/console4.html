@@ -23643,33 +23643,14 @@ App.registerTab((function () {
     });
     const totW = secW.reduce((a, b) => a + b, 0) || 1;
     const sectors = [];
-    const target = new Map();
+    const domMidT = new Map();
     let curA = 0;
     domsAll.forEach((d, i) => {
       const b = curA + secW[i] / totW;
       sectors.push({ dom: d, a: curA, b });
-      const ss = listsByDom.get(d).slice();
-      // 대분류 내부에서 담보 관계 컴포넌트를 인접 배치해 외곽 관계 곡선 교차를 원천 축소
-      const ssSet = new Set(ss);
-      const visited = new Set();
-      const orderedSs = [];
-      ss.sort((x, y) => x - y).forEach(s0 => {
-        if (visited.has(s0)) return;
-        const q = [s0];
-        visited.add(s0);
-        while (q.length) {
-          const cur = q.shift();
-          orderedSs.push(cur);
-          (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => ssSet.has(o) && !visited.has(o)).sort((x, y) => x - y).forEach(nx => {
-            visited.add(nx);
-            q.push(nx);
-          });
-        }
-      });
-      orderedSs.forEach((si, k) => target.set(si, curA + (b - curA) * (k + 1) / (orderedSs.length + 1)));
+      domMidT.set(d, (curA + b) / 2);
       curA = b;
     });
-    stds.sort((a, b) => (target.get(a) ?? 0) - (target.get(b) ?? 0) || a - b);
 
     const capR = Math.floor(ring.P * 0.36 / VT_GAP), capB = Math.floor(ring.P * 0.63 / VT_GAP);
     let kLim = null;
@@ -23700,41 +23681,211 @@ App.registerTab((function () {
         if ((shown.size <= capB && rs.size <= capR) || kLim <= 1) break;
         kLim--;
       }
-      // 표준담보 수가 capB/capR을 넘어 kLim=1에서도 과밀할 때: 대분류별 대표 급부부터 골라 capR과 capB 이하로 제한하고 숨긴 급부 수는 +N 배지에 정확히 합산
-      const denseStd = stds.length > 68;
-      const effCapR = denseStd ? Math.min(capR, 26) : capR;
-      const effCapB = denseStd ? Math.min(capB, 40) : capB;
-      if (shown.size > effCapB || rs.size > effCapR) {
-        const cands = Array.from(shown).sort((a, b) => {
-          const ra = benRider.get(a), rb = benRider.get(b);
-          const sa = riderDomSpread.get(ra) || 99, sb = riderDomSpread.get(rb) || 99;
-          const ma = benRole(g, ra, a) === '주급부' ? 0 : 1;
-          const mb = benRole(g, rb, b) === '주급부' ? 0 : 1;
-          return (sa - sb) || (ma - mb) || ((rIdx.get(ra) || 0) - (rIdx.get(rb) || 0)) || (a - b);
+      // kLim === 1 일 때도 표준담보마다 대표 급부 1개 이상을 유지하되, 이미 뽑힌 특약(단일과 인접 대분류 우선)을 공유해 특약 수와 교차를 최소화
+      if (kLim <= 1 && perStd.size > 0) {
+        const stdCands = new Map();
+        const rCovers = new Map();
+        perStd.forEach((v, s) => {
+          const byR = new Map();
+          v.forEach(b => {
+            const r = benRider.get(b);
+            if (!byR.has(r)) byR.set(r, b);
+          });
+          stdCands.set(s, byR);
+          byR.forEach((_, r) => {
+            if (!rCovers.has(r)) rCovers.set(r, []);
+            rCovers.get(r).push(s);
+          });
         });
-        const nextShown = new Set();
-        const nextRs = new Set();
-        const coveredDom = new Set();
-        const tryPick = (b, requireNewDom) => {
-          if (nextShown.has(b) || nextShown.size >= effCapB) return;
-          const r = benRider.get(b);
-          if (!nextRs.has(r) && nextRs.size >= effCapR) return;
-          const ss = stdsOf(b);
-          const dm = ss.length ? domOf(g, ss[0]) : '';
-          if (requireNewDom && (!dm || coveredDom.has(dm))) return;
-          nextShown.add(b);
-          nextRs.add(r);
-          if (dm) coveredDom.add(dm);
+        const uncov = new Set(perStd.keys());
+        const chosenBen = new Map();
+        const chosenRs = new Set();
+        while (uncov.size > 0) {
+          let bestR = null, bestScore = -1, bestSpread = 999, bestIdx = 1e9;
+          rCovers.forEach((ss, r) => {
+            let cnt = 0;
+            const dSet = new Set();
+            ss.forEach(s => {
+              if (uncov.has(s)) {
+                cnt++;
+                const dm = domOf(g, s);
+                if (dm) dSet.add(dm);
+              }
+            });
+            if (!cnt) return;
+            const doms = Math.max(1, dSet.size);
+            const score = cnt / (doms * 1.5 - 0.5);
+            const sp = riderDomSpread.get(r) || 99;
+            const ri = rIdx.get(r) || 0;
+            if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && (sp < bestSpread || (sp === bestSpread && ri < bestIdx)))) {
+              bestR = r; bestScore = score; bestSpread = sp; bestIdx = ri;
+            }
+          });
+          if (bestR == null) break;
+          chosenRs.add(bestR);
+          (rCovers.get(bestR) || []).forEach(s => {
+            if (uncov.has(s)) {
+              chosenBen.set(s, stdCands.get(s).get(bestR));
+              uncov.delete(s);
+            }
+          });
+        }
+        const circDelta = (a, b) => {
+          let d = ((a - b) % 1 + 1) % 1;
+          return d > 0.5 ? d - 1 : d;
         };
-        cands.forEach(b => tryPick(b, true));
-        cands.forEach(b => tryPick(b, false));
-        shown = nextShown;
-        rs = nextRs;
+        for (let pass = 0; pass < 3; pass++) {
+          const rMeanT = new Map();
+          const rCurStds = new Map();
+          chosenBen.forEach((b, s) => {
+            const r = benRider.get(b);
+            if (!rCurStds.has(r)) rCurStds.set(r, []);
+            rCurStds.get(r).push(s);
+          });
+          rCurStds.forEach((ss, r) => {
+            const ts = ss.map(s => domMidT.get(domOf(g, s))).filter(x => x != null);
+            if (ts.length) rMeanT.set(r, circMean(ts));
+          });
+          let changed = false;
+          chosenBen.forEach((curB, s) => {
+            const sT = domMidT.get(domOf(g, s));
+            if (sT == null) return;
+            const curR = benRider.get(curB);
+            const curD = rMeanT.has(curR) ? Math.abs(circDelta(rMeanT.get(curR), sT)) : 0.5;
+            let bestR = curR, bestD = curD;
+            stdCands.get(s).forEach((_, r) => {
+              if (!rMeanT.has(r) || r === curR) return;
+              const d = Math.abs(circDelta(rMeanT.get(r), sT));
+              if (d < bestD - 1e-6) { bestD = d; bestR = r; }
+            });
+            if (bestR !== curR) {
+              chosenBen.set(s, stdCands.get(s).get(bestR));
+              changed = true;
+            }
+          });
+          if (!changed) break;
+        }
+        shown = new Set(chosenBen.values());
+        rs = new Set(Array.from(shown).map(b => benRider.get(b)));
       }
       perStd.forEach((v, s) => { const n = v.filter(b => !shown.has(b)).length; if (n) more.set(s, n); });
       bens = bens.filter(b => shown.has(b));
       riders = riders.filter(r => rs.has(r));
     }
+
+    const circDiff = (a, b) => {
+      let d = ((a - b) % 1 + 1) % 1;
+      return d > 0.5 ? d - 1 : d;
+    };
+    const stdPrimaryR = new Map();
+    const riderShownStds = new Map();
+    bens.forEach(b => {
+      const r = benRider.get(b);
+      stdsOf(b).forEach(s => {
+        if (!stdPrimaryR.has(s)) stdPrimaryR.set(s, r);
+        if (!riderShownStds.has(r)) riderShownStds.set(r, new Set());
+        riderShownStds.get(r).add(s);
+      });
+    });
+
+    const target = new Map();
+    sectors.forEach(({ dom, a, b }) => {
+      const ss = listsByDom.get(dom).slice();
+      const ssSet = new Set(ss);
+      const dMid = (a + b) / 2;
+      let orderedSs = [];
+      if (kLim != null && kLim <= 1 && ss.length > 2) {
+        const groups = new Map();
+        ss.sort((x, y) => x - y).forEach(s => {
+          const gk = stdPrimaryR.has(s) ? stdPrimaryR.get(s) : (-1 - s);
+          if (!groups.has(gk)) groups.set(gk, []);
+          groups.get(gk).push(s);
+        });
+        const gKeys = Array.from(groups.keys());
+        const gAdj = new Map(gKeys.map(k => [k, new Set()]));
+        const gPull = new Map();
+        gKeys.forEach(gk => {
+          const mem = groups.get(gk);
+          let pullSum = 0, pullCnt = 0;
+          if (gk >= 0 && riderShownStds.has(gk)) {
+            riderShownStds.get(gk).forEach(os => {
+              const od = domOf(g, os);
+              if (od && od !== dom && domMidT.has(od)) {
+                pullSum += circDiff(domMidT.get(od), dMid) * 1.4;
+                pullCnt++;
+              }
+            });
+          }
+          mem.forEach(s => {
+            (g.stdRels.get(s) || []).forEach(rl => {
+              if (ssSet.has(rl.other)) {
+                const ogk = stdPrimaryR.has(rl.other) ? stdPrimaryR.get(rl.other) : (-1 - rl.other);
+                if (ogk !== gk) { gAdj.get(gk).add(ogk); gAdj.get(ogk).add(gk); }
+              } else {
+                const od = domOf(g, rl.other);
+                if (od && od !== dom && domMidT.has(od)) {
+                  pullSum += circDiff(domMidT.get(od), dMid);
+                  pullCnt++;
+                }
+              }
+            });
+          });
+          gPull.set(gk, pullCnt ? pullSum / pullCnt : 0);
+        });
+        const gVis = new Set();
+        const comps = [];
+        gKeys.sort((x, y) => (gPull.get(x) - gPull.get(y)) || (x - y)).forEach(g0 => {
+          if (gVis.has(g0)) return;
+          const q = [g0], comp = [];
+          gVis.add(g0);
+          while (q.length) {
+            const cur = q.shift();
+            comp.push(cur);
+            Array.from(gAdj.get(cur) || []).filter(nx => !gVis.has(nx))
+              .sort((x, y) => (gPull.get(x) - gPull.get(y)) || (x - y))
+              .forEach(nx => { gVis.add(nx); q.push(nx); });
+          }
+          const avgP = comp.reduce((acc, k) => acc + gPull.get(k), 0) / comp.length;
+          comps.push({ comp, avgP, first: comp[0] });
+        });
+        comps.sort((x, y) => (x.avgP - y.avgP) || (x.first - y.first));
+        comps.forEach(({ comp }) => {
+          comp.forEach(gk => {
+            const mem = groups.get(gk);
+            const mSet = new Set(mem);
+            const mVis = new Set();
+            mem.sort((x, y) => x - y).forEach(s0 => {
+              if (mVis.has(s0)) return;
+              const q = [s0]; mVis.add(s0);
+              while (q.length) {
+                const cur = q.shift();
+                orderedSs.push(cur);
+                (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => mSet.has(o) && !mVis.has(o)).sort((x, y) => x - y).forEach(nx => {
+                  mVis.add(nx); q.push(nx);
+                });
+              }
+            });
+          });
+        });
+      } else {
+        const visited = new Set();
+        ss.sort((x, y) => x - y).forEach(s0 => {
+          if (visited.has(s0)) return;
+          const q = [s0];
+          visited.add(s0);
+          while (q.length) {
+            const cur = q.shift();
+            orderedSs.push(cur);
+            (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => ssSet.has(o) && !visited.has(o)).sort((x, y) => x - y).forEach(nx => {
+              visited.add(nx);
+              q.push(nx);
+            });
+          }
+        });
+      }
+      orderedSs.forEach((si, k) => target.set(si, a + (b - a) * (k + 1) / (orderedSs.length + 1)));
+    });
+    stds.sort((a, b) => (target.get(a) ?? 0) - (target.get(b) ?? 0) || a - b);
 
     const PS = ring.P * VT_RHO.s;
     const stdPad = nSec > 6 ? 2.5 : VT_STD_PAD;
@@ -23756,8 +23907,29 @@ App.registerTab((function () {
     stds = stds.filter(s => st.has(s));
 
     const btg = new Map(), rtg = new Map();
-    bens.forEach(b => { const ss = stdsOf(b).filter(s => st.has(s)); if (ss.length) btg.set(b, circMean(ss.map(s => st.get(s)[0]))); });
+    const bStdT = new Map();
+    bens.forEach(b => {
+      const ss = stdsOf(b).filter(s => st.has(s));
+      if (ss.length) {
+        const tm = circMean(ss.map(s => st.get(s)[0]));
+        bStdT.set(b, tm);
+        btg.set(b, tm);
+      }
+    });
     riders.forEach(r => { const ts = (g.riderBens.get(r) || []).filter(b => btg.has(b) && benRider.get(b) === r).map(b => btg.get(b)); if (ts.length) rtg.set(r, circMean(ts)); });
+    if (kLim != null && kLim <= 1) {
+      for (let sw = 0; sw < 4; sw++) {
+        bens.forEach(b => {
+          const sT = bStdT.get(b);
+          const rT = rtg.get(benRider.get(b));
+          if (sT != null && rT != null) btg.set(b, circMean([sT, rT]));
+        });
+        riders.forEach(r => {
+          const ts = (g.riderBens.get(r) || []).filter(b => btg.has(b) && benRider.get(b) === r).map(b => btg.get(b));
+          if (ts.length) rtg.set(r, circMean(ts));
+        });
+      }
+    }
     const lonely = riders.filter(r => !rtg.has(r));
     let outT = null;
     if (lonely.length) {
@@ -23772,7 +23944,12 @@ App.registerTab((function () {
     bens.forEach(b => { if (!btg.has(b)) btg.set(b, rtg.get(benRider.get(b))); });
 
     const spR = circSpread(riders.map((r, k) => [r, rtg.get(r) + 1e-6 * k]), ring.P * VT_RHO.r, VT_GAP);
-    const spB = circSpread(bens.map((b, k) => [b, btg.get(b) + 1e-6 * k]), ring.P * VT_RHO.b, VT_GAP);
+    const spB = circSpread(bens.map((b, k) => {
+      const bt = btg.get(b);
+      const stT = bStdT.get(b);
+      const tie = (kLim != null && kLim <= 1 && stT != null) ? circDiff(stT, bt) * 1e-4 : 0;
+      return [b, bt + tie + 1e-6 * k];
+    }), ring.P * VT_RHO.b, VT_GAP);
     const nodes = [], nmap = new Map(), edges = [];
     const add = (ni, kind, tt, off, rho, r) => {
       const [x, y] = ring.pt(tt, rho, off);
@@ -23907,8 +24084,8 @@ App.registerTab((function () {
         cands.push([c, quadPts(p0, c, p1, 12)]);
       }));
       const midT = circMean([p.t, q.t]);
-      [VT_RHO.s + 0.04, VT_RHO.s + 0.075, VT_RHO.s - 0.04, VT_RHO.s - 0.08, VT_RHO.s - 0.13, VT_RHO.s - 0.20].forEach(rr => {
-        const A = ring.pt(midT, Math.max(0.2, rr));
+      [VT_RHO.s + 0.03, VT_RHO.s + 0.06, VT_RHO.s + 0.09, VT_RHO.s - 0.04, VT_RHO.s - 0.08, VT_RHO.s - 0.13, VT_RHO.s - 0.20].forEach(rr => {
+        const A = ring.pt(midT, Math.min(0.99, Math.max(0.2, rr)));
         const ci = [2 * A[0] - mx, 2 * A[1] - my];
         cands.push([ci, quadPts(p0, ci, p1, 12)]);
       });
@@ -23953,6 +24130,13 @@ App.registerTab((function () {
     rels.forEach(rl => { const [c, pts] = rl.cands[rl.pick]; edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, ctrl: c, pts }); });
 
     const secLines = sectors.map(sc => [ring.pt(sc.a, VT_RHO.b + 0.08), ring.pt(sc.a, 1.0)]);
+    const rv = vf.rev ? revOf(g, vi) : null;
+    let revLine = null;
+    if (rv) {
+      const tx = t('grRevLineTpl', { a: fmt(+(rv.p['신설'] || 0)), b: fmt(+(rv.p['변경'] || 0)), c: fmt(+(rv.p['종료'] || 0)), del: App.label('종료') });
+      const w = textW(tx);
+      revLine = { tx, box: [cx - w / 2, box[3] + 6, cx + w / 2, box[3] + 6 + VT_LBL_H] };
+    }
     const badges = [];
     more.forEach((n, s) => {
       const nd = nmap.get(s);
@@ -23967,27 +24151,28 @@ App.registerTab((function () {
         const b = [bx - w / 2, by - h / 2, bx + w / 2, by + h / 2];
         if (b[0] < 2 || b[1] < 2 || b[2] > W - 2 || b[3] > H - 2) return null;
         if (boxOv(b, box)) return null;
+        if (revLine && boxOv(b, revLine.box)) return null;
         if (badges.some(o => boxOv(b, o.box))) return null;
         if (nodes.some(o => o.ni !== s && boxOv(b, cbox(o.x, o.y, o.r + 1.5)))) return null;
         return b;
       };
-      for (const dr of [3, 14, 26, 38, 52, 66, 82, 98]) {
-        for (const da of [0, 0.18, -0.18, 0.36, -0.36, 0.56, -0.56]) {
+      for (const dr of [3, 12, 22, 34, 48, 62, 78, 94]) {
+        for (const da of [0, 0.18, -0.18, 0.36, -0.36, 0.56, -0.56, 0.78, -0.78, 1.05, -1.05]) {
           bb = tryBadgeAt(baseA + da, nd.r + dr);
           if (bb) break;
         }
         if (bb) break;
-        for (const da of [0, 0.22, -0.22, 0.44, -0.44]) {
+        for (const da of [0, 0.22, -0.22, 0.44, -0.44, 0.7, -0.7]) {
           bb = tryBadgeAt(outA + da, nd.r + dr);
           if (bb) break;
         }
         if (bb) break;
       }
       if (!bb) {
-        for (let gy = 6; gy <= H - h - 6 && !bb; gy += 18) {
-          for (let gx = 6; gx <= W - w - 6 && !bb; gx += 28) {
+        for (let gy = 6; gy <= H - h - 6 && !bb; gy += 9) {
+          for (let gx = 6; gx <= W - w - 6 && !bb; gx += 10) {
             const b = [gx, gy, gx + w, gy + h];
-            if (!boxOv(b, box) && !badges.some(o => boxOv(b, o.box)) && !nodes.some(o => boxOv(b, cbox(o.x, o.y, o.r + 1.5)))) bb = b;
+            if (!boxOv(b, box) && !(revLine && boxOv(b, revLine.box)) && !badges.some(o => boxOv(b, o.box)) && !nodes.some(o => boxOv(b, cbox(o.x, o.y, o.r + 1.5)))) bb = b;
           }
         }
       }
@@ -23995,14 +24180,7 @@ App.registerTab((function () {
     });
 
     const obstacles = nodes.map(n => ['n' + n.ni, cbox(n.x, n.y, n.r + 2)]).concat([['box', box]], badges.map(b => ['b' + b.s, b.box]));
-    const rv = vf.rev ? revOf(g, vi) : null;
-    let revLine = null;
-    if (rv) {
-      const tx = t('grRevLineTpl', { a: fmt(+(rv.p['신설'] || 0)), b: fmt(+(rv.p['변경'] || 0)), c: fmt(+(rv.p['종료'] || 0)), del: App.label('종료') });
-      const w = textW(tx);
-      revLine = { tx, box: [cx - w / 2, box[3] + 6, cx + w / 2, box[3] + 6 + VT_LBL_H] };
-      obstacles.push(['rev', revLine.box]);
-    }
+    if (revLine) obstacles.push(['rev', revLine.box]);
     const vs = g.summary && g.summary['종형'] && g.summary['종형'][g.N[vi].id];
     const secLabels = [];
     sectors.forEach(sc => {
