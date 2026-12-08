@@ -43,8 +43,22 @@
 .gr-tr-sep{font:600 13px/1 var(--f-num);color:var(--ink-2)}
 
 /* 담보별 연결: 보유 조합 그룹 네트워크(요청 38의 3절). 보장 대분류 채움은 테마마다 기존 토큰을 가리킨다 */
-:root{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--slate-solid);--gr-dom-2:var(--dash);--gr-dom-3:var(--m-all);--gr-dom-4:var(--fog-1);--gr-n-line:var(--ink-0)}
-:root[data-theme="dark"]{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--ink-2);--gr-dom-2:var(--geo-hi);--gr-dom-3:var(--m-both);--gr-dom-4:var(--m-all);--gr-n-line:var(--ink-1)}
+:root{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--slate-solid);--gr-dom-2:var(--dash);--gr-dom-3:var(--m-all);--gr-dom-4:var(--fog-1);--gr-dom-5:var(--ink-1);--gr-dom-6:var(--geo-lo);--gr-dom-7:var(--neutral-pil);--gr-dom-8:var(--geo-hi);--gr-dom-9:var(--geo-dark);--gr-dom-10:var(--m-all);--gr-dom-11:var(--ink-2);--gr-dom-12:var(--m-both);--gr-dom-13:var(--dash);--gr-dom-fg-5:var(--on-slate);--gr-dom-fg-6:var(--ink-0);--gr-dom-fg-7:var(--on-slate);--gr-dom-fg-8:var(--ink-0);--gr-dom-fg-9:var(--on-slate);--gr-dom-fg-10:var(--ink-0);--gr-dom-fg-11:var(--on-slate);--gr-dom-fg-12:var(--ink-0);--gr-dom-fg-13:var(--on-slate);--gr-n-line:var(--ink-0)}
+:root[data-theme="dark"]{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--ink-2);--gr-dom-2:var(--geo-hi);--gr-dom-3:var(--m-both);--gr-dom-4:var(--m-all);--gr-dom-5:var(--ink-1);--gr-dom-6:var(--slate-solid);--gr-dom-7:var(--ink-0);--gr-dom-8:var(--fog-1);--gr-dom-9:var(--neutral-pil);--gr-dom-10:var(--geo-lo);--gr-dom-11:var(--ink-2);--gr-dom-12:var(--m-both);--gr-dom-13:var(--geo-hi);--gr-dom-fg-5:var(--fog-0);--gr-dom-fg-6:var(--ink-0);--gr-dom-fg-7:var(--fog-0);--gr-dom-fg-8:var(--ink-0);--gr-dom-fg-9:var(--fog-0);--gr-dom-fg-10:var(--ink-0);--gr-dom-fg-11:var(--fog-0);--gr-dom-fg-12:var(--ink-0);--gr-dom-fg-13:var(--fog-0);--gr-n-line:var(--ink-1)}
+.gr-dom-mk{pointer-events:none;stroke-width:1.4;stroke-linecap:round;fill:none}
+.gr-dom-mk-fill{pointer-events:none;stroke:none}
+.gr-nl-bar span[data-dom-pat="h"]{background-image:repeating-linear-gradient(0deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="v"]{background-image:repeating-linear-gradient(90deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="x"]{background-image:repeating-linear-gradient(0deg,var(--dom-fg) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="d"]{background-image:repeating-linear-gradient(-45deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="m"]{background-image:repeating-linear-gradient(45deg,var(--dom-fg) 0 1.2px,transparent 1.2px 4px)}
+.gr-nl-doms{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.gr-nl-dom{border:1px solid var(--line);background:transparent}
+.gr-nl-dom-sum{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:28px;padding:3px 8px;cursor:pointer;list-style:none;font:600 13px/1.2 var(--f-ko);color:var(--ink-0);user-select:none}
+.gr-nl-dom-sum::-webkit-details-marker{display:none}
+.gr-nl-dom-sum:hover{background:var(--hover)}
+.gr-nl-dom[open] .gr-nl-dom-sum{border-bottom:1px solid var(--line)}
+.gr-nl-dom .gr-nl-chips{padding:6px 6px 6px}
 .gr-net{position:relative;width:100%;overflow:hidden}
 .gr-net-svg{display:block;overflow:hidden;touch-action:manipulation}
 .gr-net-svg .gr-tx,.gr-sw .gr-tx{font:400 13px/1 var(--f-body);fill:var(--ink-0)}

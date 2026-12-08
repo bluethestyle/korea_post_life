@@ -2453,8 +2453,22 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 .gr-tr-sep{font:600 13px/1 var(--f-num);color:var(--ink-2)}
 
 /* 담보별 연결: 보유 조합 그룹 네트워크(요청 38의 3절). 보장 대분류 채움은 테마마다 기존 토큰을 가리킨다 */
-:root{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--slate-solid);--gr-dom-2:var(--dash);--gr-dom-3:var(--m-all);--gr-dom-4:var(--fog-1);--gr-n-line:var(--ink-0)}
-:root[data-theme="dark"]{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--ink-2);--gr-dom-2:var(--geo-hi);--gr-dom-3:var(--m-both);--gr-dom-4:var(--m-all);--gr-n-line:var(--ink-1)}
+:root{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--slate-solid);--gr-dom-2:var(--dash);--gr-dom-3:var(--m-all);--gr-dom-4:var(--fog-1);--gr-dom-5:var(--ink-1);--gr-dom-6:var(--geo-lo);--gr-dom-7:var(--neutral-pil);--gr-dom-8:var(--geo-hi);--gr-dom-9:var(--geo-dark);--gr-dom-10:var(--m-all);--gr-dom-11:var(--ink-2);--gr-dom-12:var(--m-both);--gr-dom-13:var(--dash);--gr-dom-fg-5:var(--on-slate);--gr-dom-fg-6:var(--ink-0);--gr-dom-fg-7:var(--on-slate);--gr-dom-fg-8:var(--ink-0);--gr-dom-fg-9:var(--on-slate);--gr-dom-fg-10:var(--ink-0);--gr-dom-fg-11:var(--on-slate);--gr-dom-fg-12:var(--ink-0);--gr-dom-fg-13:var(--on-slate);--gr-n-line:var(--ink-0)}
+:root[data-theme="dark"]{--gr-dom-0:var(--ink-0);--gr-dom-1:var(--ink-2);--gr-dom-2:var(--geo-hi);--gr-dom-3:var(--m-both);--gr-dom-4:var(--m-all);--gr-dom-5:var(--ink-1);--gr-dom-6:var(--slate-solid);--gr-dom-7:var(--ink-0);--gr-dom-8:var(--fog-1);--gr-dom-9:var(--neutral-pil);--gr-dom-10:var(--geo-lo);--gr-dom-11:var(--ink-2);--gr-dom-12:var(--m-both);--gr-dom-13:var(--geo-hi);--gr-dom-fg-5:var(--fog-0);--gr-dom-fg-6:var(--ink-0);--gr-dom-fg-7:var(--fog-0);--gr-dom-fg-8:var(--ink-0);--gr-dom-fg-9:var(--fog-0);--gr-dom-fg-10:var(--ink-0);--gr-dom-fg-11:var(--fog-0);--gr-dom-fg-12:var(--ink-0);--gr-dom-fg-13:var(--fog-0);--gr-n-line:var(--ink-1)}
+.gr-dom-mk{pointer-events:none;stroke-width:1.4;stroke-linecap:round;fill:none}
+.gr-dom-mk-fill{pointer-events:none;stroke:none}
+.gr-nl-bar span[data-dom-pat="h"]{background-image:repeating-linear-gradient(0deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="v"]{background-image:repeating-linear-gradient(90deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="x"]{background-image:repeating-linear-gradient(0deg,var(--dom-fg) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="d"]{background-image:repeating-linear-gradient(-45deg,var(--dom-fg) 0 1px,transparent 1px 4px)}
+.gr-nl-bar span[data-dom-pat="m"]{background-image:repeating-linear-gradient(45deg,var(--dom-fg) 0 1.2px,transparent 1.2px 4px)}
+.gr-nl-doms{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.gr-nl-dom{border:1px solid var(--line);background:transparent}
+.gr-nl-dom-sum{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:28px;padding:3px 8px;cursor:pointer;list-style:none;font:600 13px/1.2 var(--f-ko);color:var(--ink-0);user-select:none}
+.gr-nl-dom-sum::-webkit-details-marker{display:none}
+.gr-nl-dom-sum:hover{background:var(--hover)}
+.gr-nl-dom[open] .gr-nl-dom-sum{border-bottom:1px solid var(--line)}
+.gr-nl-dom .gr-nl-chips{padding:6px 6px 6px}
 .gr-net{position:relative;width:100%;overflow:hidden}
 .gr-net-svg{display:block;overflow:hidden;touch-action:manipulation}
 .gr-net-svg .gr-tx,.gr-sw .gr-tx{font:400 13px/1 var(--f-body);fill:var(--ink-0)}
@@ -16131,9 +16145,18 @@ App.registerTab((function () {
     return txt.orgShort(code) || code;
   }
 
-  // ---------- 담보별 연결 자료 계층 ----------
-  const DOM_ORDER = ['암보장', '뇌혈관보장', '뇌심장보장', '심장보장', '공통보장'];
-  const BTYPE_KEYS = ['grColDiag', 'grColSurg', 'grColHosp', 'grColTreat', 'grColEtc'];
+  // ---------- 담보별 연결 자료 계층 및 연속 계산 상수 묶음 ----------
+  const LAYOUT_CFG = {
+    vennComboPeerMax: 3,
+    l1Ours: { xLo: -236, xHi: -222, yPair: 36, yHi: -12, zLo: -334, zHi: -274, fxHi: -212, fzHi: -326, sideLo: -24, sideHi: -28 },
+    l1Peer: { zSingle: 138, zLo: -212, zHi: 184, zExtraLo: 84, zExtraHi: 216, fzLo: -256, fzHi: 228, fzExtraLo: 84, fzExtraHi: 204, archAmp: 18, stagAmp: 26, stagExtra: -8, lifeH3D: 278, lifeH3DSingle: 280, nonlifeH3D: 214, lifeH2D: 286, nonlifeH2D: 260, nonlifeH2DSingle: 224, sideSpan: 68, sideExtra: 58, sideStag: 22 },
+    l1Radius: { oursMob: 8.8, oursDesk: 11.6, peerMobBase: 7.5, peerMobSlope: 0.13, peerMobMin: 5.8, peerMobMax: 7.2, peerDeskBase: 10.7, peerDeskSlope: 0.24, peerDeskMin: 7.2, peerDeskMax: 9.8 },
+    fountain: { stageSpan: 17, domSpan: 9.2, pinDrop: 26, prismFloor: 250 },
+    growth: { constBase: 85, constSpan: 90, specBase: 80, specSpan: 95, extraRef: 155, extraCap: 1.15 },
+    hub: { baseHalfY: 170, extraPerDom: 12, maxHalfY: 282, baseZ: 336, zOutGap: 58 },
+    label: { maxL1Gap: 23.6, nearMargin: 0.62, l1H1: 19, l1H2: 35, hudReserveShort: 30, hudReserveTall: 10 },
+  };
+  const usePrevalenceBins = nPeer => nPeer > LAYOUT_CFG.vennComboPeerMax;
   const REL_TARGET_IS_WIDE = true;
   const CAUSE_REL = '관계 담보로 덮음';
   const FILTERS = [
@@ -16146,8 +16169,11 @@ App.registerTab((function () {
 
   function domOrder(g) {
     if (g.domOrder) return g.domOrder;
-    const out = DOM_ORDER.slice();
+    const out = [];
     g.N.forEach(n => { if (n.k === NK['보장 대분류'] && !out.includes(n.l)) out.push(n.l); });
+    if (!out.length && App.D && Array.isArray(App.D.groups)) {
+      App.D.groups.forEach(d => { if (d && !out.includes(d)) out.push(d); });
+    }
     g.domOrder = out;
     return out;
   }
@@ -16158,17 +16184,58 @@ App.registerTab((function () {
     return String((g.N[si] && g.N[si].p['보장대분류']) || '');
   }
 
-  function btypeColOf(g, si) {
-    const raw = String((g.N[si] && g.N[si].p && g.N[si].p['급부유형']) || '').trim();
-    if (raw === '진단') return 0;
-    if (raw === '수술') return 1;
-    if (raw === '입원') return 2;
-    if (raw === '치료') return 3;
-    return 4;
+  function domIdxOf(g, domName) {
+    const doms = domOrder(g);
+    const i = doms.indexOf(domName);
+    return i >= 0 ? i : Math.max(0, doms.length - 1);
   }
 
-  function btypeNames() {
-    return BTYPE_KEYS.map(k => t(k));
+  function btypeOrder(g) {
+    if (App.D && Array.isArray(App.D.types) && App.D.types.length) return App.D.types;
+    if (g && g.btypeOrder) return g.btypeOrder;
+    const out = [];
+    if (g) {
+      g.N.forEach(n => {
+        if (n.k === NK['표준담보']) {
+          const bt = String((n.p && n.p['급부유형']) || '').trim();
+          if (bt && !out.includes(bt)) out.push(bt);
+        }
+      });
+      g.btypeOrder = out;
+    }
+    return out;
+  }
+
+  function btypeOf(g, si) {
+    return String((g.N[si] && g.N[si].p && g.N[si].p['급부유형']) || '').trim();
+  }
+
+  function btypeColOf(g, si) {
+    const types = btypeOrder(g);
+    const raw = btypeOf(g, si);
+    const idx = types.indexOf(raw);
+    return idx >= 0 ? idx : Math.max(0, types.length - 1);
+  }
+
+  function domSwatchMarkKind(idx) {
+    if (idx < 5) return '';
+    if (idx <= 6) return 'h';
+    if (idx <= 8) return 'v';
+    if (idx <= 10) return 'x';
+    if (idx <= 12) return 'd';
+    return 'm';
+  }
+
+  function domSwatchInnerSVG(idx, r, cx = 0, cy = 0) {
+    const mk = domSwatchMarkKind(idx);
+    if (!mk) return '';
+    const slot = Math.min(13, idx);
+    const fg = `var(--gr-dom-fg-${slot})`;
+    if (mk === 'h') return `<line class="gr-dom-mk" x1="${f1(cx - r * 0.56)}" y1="${f1(cy)}" x2="${f1(cx + r * 0.56)}" y2="${f1(cy)}" style="stroke:${fg}"/>`;
+    if (mk === 'v') return `<line class="gr-dom-mk" x1="${f1(cx)}" y1="${f1(cy - r * 0.56)}" x2="${f1(cx)}" y2="${f1(cy + r * 0.56)}" style="stroke:${fg}"/>`;
+    if (mk === 'x') return `<path class="gr-dom-mk" d="M${f1(cx - r * 0.50)},${f1(cy)}H${f1(cx + r * 0.50)}M${f1(cx)},${f1(cy - r * 0.50)}V${f1(cy + r * 0.50)}" style="stroke:${fg}"/>`;
+    if (mk === 'd') return `<line class="gr-dom-mk" x1="${f1(cx - r * 0.46)}" y1="${f1(cy + r * 0.46)}" x2="${f1(cx + r * 0.46)}" y2="${f1(cy - r * 0.46)}" style="stroke:${fg}"/>`;
+    return `<polygon class="gr-dom-mk-fill" points="${f1(cx)},${f1(cy - r * 0.48)} ${f1(cx + r * 0.48)},${f1(cy)} ${f1(cx)},${f1(cy + r * 0.48)} ${f1(cx - r * 0.48)},${f1(cy)}" style="fill:${fg}"/>`;
   }
 
   function sceneTypes(g, c) {
@@ -16214,7 +16281,7 @@ App.registerTab((function () {
       const ours = slots[0] === 0;
       const kp = slots.length - (ours ? 1 : 0);
       const cls = ours && kp === 0 ? 'only' : ours ? 'shared' : 'peer';
-      const bin = nPeer > 3 ? binOf(ours, kp, nPeer) : null;
+      const bin = usePrevalenceBins(nPeer) ? binOf(ours, kp, nPeer) : null;
       const key = bin ? 'bin:' + bin : slots.map(s => codes[s]).join(',');
       let bens = 0;
       const per = slots.map(s => {
@@ -16223,7 +16290,7 @@ App.registerTab((function () {
         bens += +(p['급부수'] || 0);
         return { slot: s, vi: types[s], code: codes[s], e };
       });
-      const it = { si, slots, ours, kp, cls, key, bin, bens, per, dom: domOf(g, si), col: btypeColOf(g, si) };
+      const it = { si, slots, ours, kp, cls, key, bin, bens, per, dom: domOf(g, si), btype: btypeOf(g, si), col: btypeColOf(g, si) };
       info.set(si, it);
       let grp = groupMap.get(key);
       if (!grp) {
@@ -16748,7 +16815,7 @@ App.registerTab((function () {
       const sc = sceneOf(g, c);
       const jd = judgeOf(g, c, sc);
       const doms = domOrder(g);
-      const dIdx = si => { const i = doms.indexOf(sc.info.get(si).dom); return i < 0 ? 4 : Math.min(i, 4); };
+      const dIdx = si => domIdxOf(g, sc.info.get(si).dom);
       const si = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
       const fset = filterSetOf(sc, jd);
       const marks = new Set();
@@ -16801,11 +16868,11 @@ App.registerTab((function () {
     if (cam.layoutPref === 'spectrum') return 'spectrum';
     if (cam.layoutPref === 'constellation') return 'constellation';
     if (cam.layoutPref === 'venn') return 'venn';
-    return nP > 3 ? 'constellation' : 'venn';
+    return usePrevalenceBins(nP) ? 'constellation' : 'venn';
   }
 
   function legendItemsHTML(g, clickable, _ring, drawn) {
-    const doms = domOrder(g).slice(0, 5);
+    const doms = domOrder(g);
     const on = (set, k) => !drawn || (drawn[set] && drawn[set].has(k));
     const btn = (f, sw, label, wide) => (clickable
       ? `<button type="button" class="gr-lg-it is-filter${wide ? ' is-wide' : ''}${state.filter === f ? ' is-on' : ''}" data-gr-filter="${esc(f)}" aria-pressed="${state.filter === f}">${sw}<span>${esc(label)}</span></button>`
@@ -16826,7 +16893,10 @@ App.registerTab((function () {
     ].join('');
 
     const dom = doms.map((d, i) => [d, i]).filter(([, i]) => on('dom', i))
-      .map(([d, i]) => btn('dom:' + d, swatchSVG(`<circle class="gr-n-c" cx="11" cy="9" r="5.5" style="fill:var(--gr-dom-${i})"/>`), d, false)).join('');
+      .map(([d, i]) => {
+        const slot = Math.min(13, i);
+        return btn('dom:' + d, swatchSVG(`<circle class="gr-n-c" cx="11" cy="9" r="5.5" style="fill:var(--gr-dom-${slot})"/>${domSwatchInnerSVG(i, 5.5, 11, 9)}`), d, false);
+      }).join('');
 
     const mk = [
       ['wait', swatchSVG('<circle cx="11" cy="9" r="6.4" fill="none" stroke="var(--ink-0)" stroke-width="1.5" stroke-dasharray="2.5 2"/>'), t('grMkWait')],
@@ -16856,7 +16926,7 @@ App.registerTab((function () {
     const drawn = legendDrawn(g, c);
     if (state.preset === 'cover') {
       const sc = sceneOf(g, c);
-      return legendItemsHTML(g, true, sc.nPeer > 3, drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
+      return legendItemsHTML(g, true, usePrevalenceBins(sc.nPeer), drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
     }
     return altLegendHTML(g, drawn) + `<p class="gr-lg-foot">${esc(t('grLegendDrawnNote'))}</p>`;
   }
@@ -17256,23 +17326,17 @@ App.registerTab((function () {
     ];
   }
 
-  function domSectorRank(domName, fallbackIdx) {
-    const s = String(domName || '');
-    if (s.includes('암')) return 0;
-    if (s.includes('뇌혈')) return 1;
-    if (s.includes('뇌심')) return 2;
-    if (s.includes('심장') || s.includes('허혈')) return 3;
-    if (s.includes('공통') || s.includes('기타')) return 4;
-    return fallbackIdx;
-  }
-
   // 3계층 비평면 곡면 궤도 및 다중 스케일 성좌 월드 좌표 계산(완전 결정론)
   function buildTensorLayout(g, c) {
     const t0 = performance.now();
     const sc = sceneOf(g, c);
     const jd = judgeOf(g, c, sc);
-    const doms = domOrder(g).slice(0, 5);
-    const colNames = btypeNames();
+    const doms = domOrder(g);
+    const colNames = btypeOrder(g);
+    const mDoms = Math.max(1, doms.length);
+    const kTypes = Math.max(1, colNames.length);
+    const midDom = (mDoms - 1) * 0.5;
+    const midCol = (kTypes - 1) * 0.5;
     const layoutMode = resolveLayoutMode(sc);
 
     // 1. 상시 가시화용 표준담보 간 온톨로지 관계(포함과 통합) 및 연결 성좌 컴포넌트 산출
@@ -17309,7 +17373,7 @@ App.registerTab((function () {
       }
     });
 
-    // 2. L1 기관 및 종형 이중 복선 자오선 궤도(서측 당사 기준극 + 북측 생명보험 크라운 + 남측 손해보험 크라운)
+    // 2. L1 기관 및 종형 이중 복선 자오선 궤도(회사 수 연속 계산식: 서측 당사 기준극 + 북측 생명보험 + 남측 손해보험)
     const l1 = [];
     const l1BySlot = new Map();
     const peerSlots = [];
@@ -17351,47 +17415,57 @@ App.registerTab((function () {
       l1BySlot.set(slot, nd);
     };
 
+    const uOurs = Math.max(0, Math.min(1, (nP - 2) / 2));
+    const uPair = Math.max(0, Math.min(1, 2 - nP));
     if (sc.types.length > 0) {
-      if (nP <= 2) {
-        const oursY = nP === 1 ? 36 : 0;
-        const oursZ = -334;
-        addL1(0, sc.types[0], sc.codes[0], 'ours', -236, oursY, oursZ, -236, oursY, oursZ, 0, -24);
-      } else {
-        addL1(0, sc.types[0], sc.codes[0], 'ours', -222, -12, -274, -212, 0, -326, 0, -28);
-      }
+      const oc = LAYOUT_CFG.l1Ours;
+      addL1(
+        0, sc.types[0], sc.codes[0], 'ours',
+        lerp(oc.xLo, oc.xHi, uOurs),
+        lerp(oc.yPair * uPair, oc.yHi, uOurs),
+        lerp(oc.zLo, oc.zHi, uOurs),
+        lerp(oc.xLo, oc.fxHi, uOurs),
+        lerp(oc.yPair * uPair, 0, uOurs),
+        lerp(oc.zLo, oc.fzHi, uOurs),
+        0,
+        lerp(oc.sideLo, oc.sideHi, uOurs),
+      );
     }
 
-    if (nP === 1) {
-      const p = orderedPeers[0];
-      addL1(p.slot, p.vi, p.code, p.sec, -218, -284, 134, -218, -284, 134, 0, 0);
-    } else if (nP === 2) {
-      const p0 = orderedPeers[0], p1 = orderedPeers[1];
-      addL1(p0.slot, p0.vi, p0.code, p0.sec, -218, -296, 138, -218, -296, 138, 0, 0);
-      addL1(p1.slot, p1.vi, p1.code, p1.sec, -218, 224, 144, -218, 224, 144, 0, 0);
-    } else if (nP >= 3) {
+    if (nP > 0) {
       let northList = lifePeers.slice();
       let southList = nonlifePeers.slice();
-      if (!northList.length || !southList.length) {
+      if ((!northList.length || !southList.length) && orderedPeers.length > 1) {
         const half = Math.ceil(orderedPeers.length / 2);
         northList = orderedPeers.slice(0, half);
         southList = orderedPeers.slice(half);
       }
+      const pc = LAYOUT_CFG.l1Peer;
+      const uStdLift = Math.max(0, Math.min(1, (sc.stds.length - 185) / 140)) * 56;
       const placeCrownArc = (arr, signY) => {
         const k = arr.length;
+        if (!k) return;
+        const uSpread = Math.max(0, Math.min(1, (k - 1) / 2));
+        const uWide = Math.max(0, Math.min(1, (k - 4) / 1.5));
+        const uStag = Math.max(0, Math.min(1, (k - 2.5) / 1.5));
+        const zLo = lerp(pc.zSingle, pc.zLo - pc.zExtraLo * uWide, uSpread);
+        const zHi = lerp(pc.zSingle, pc.zHi + pc.zExtraHi * uWide, uSpread);
+        const fzLo = lerp(pc.zSingle, pc.fzLo - pc.fzExtraLo * uWide, uSpread);
+        const fzHi = lerp(pc.zSingle, pc.fzHi + pc.fzExtraHi * uWide, uSpread);
         arr.forEach((p, idx) => {
-          const u = k === 1 ? 0.50 : idx / (k - 1);
-          const z3 = lerp(-212, 184, u);
-          const fz3 = lerp(-256, 228, u);
-          const arch = Math.max(0, 1 - Math.pow((u - 0.50) * 1.45, 2)) * 18;
-          const stagger = k >= 4 ? (idx % 2 === 1 ? 42 : 0) : 0;
-          const baseH3D = signY < 0 ? 276 : 222;
-          const baseH2D = signY < 0 ? 292 : 268;
+          const u = k > 1 ? idx / (k - 1) : 0.5;
+          const z3 = lerp(zLo, zHi, u);
+          const fz3 = lerp(fzLo, fzHi, u);
+          const arch = Math.max(0, 1 - Math.pow((u - 0.5) * 1.45, 2)) * pc.archAmp * uSpread;
+          const stagger = (idx % 2) * (pc.stagAmp + pc.stagExtra * uWide) * uStag;
+          const liftWide = (signY < 0 ? 64 : 100) * uWide;
+          const baseH3D = (signY < 0 ? lerp(pc.lifeH3DSingle, pc.lifeH3D, uSpread) : pc.nonlifeH3D) + liftWide + uStdLift;
+          const baseH2D = (signY < 0 ? pc.lifeH2D : lerp(pc.nonlifeH2DSingle, pc.nonlifeH2D, uSpread)) + liftWide + uStdLift;
           const y3 = signY * (baseH3D + arch + stagger);
           const fy3 = signY * (baseH2D + arch * 1.15 + stagger * 1.12);
-          const x3 = -212 - 14 * (1 - u) - (k >= 4 && idx % 2 === 1 ? 14 : 0);
-          const fx3 = -208 - 12 * (1 - u) - (k >= 4 && idx % 2 === 1 ? 12 : 0);
-          // 측면 계층 시점에서도 같은 궤도 내 인접 타사 원이 절대 겹치지 않도록 순차 X 편차 부여
-          const sideDx = (u - 0.5) * 68 + (k >= 4 && idx % 2 === 1 ? 16 : 0);
+          const x3 = lerp(-218, -212 - 14 * (1 - u), uSpread) - (idx % 2) * 14 * uStag;
+          const fx3 = lerp(-218, -208 - 12 * (1 - u), uSpread) - (idx % 2) * 12 * uStag;
+          const sideDx = ((u - 0.5) * (pc.sideSpan + pc.sideExtra * uWide) + (idx % 2) * pc.sideStag * uStag) * uSpread;
           addL1(p.slot, p.vi, p.code, p.sec, x3, y3, z3, fx3, fy3, fz3, idx % 2, sideDx);
         });
       };
@@ -17399,14 +17473,21 @@ App.registerTab((function () {
       placeCrownArc(southList, 1);
     }
 
-    // 표준담보 4단 초콜릿 분수 캐스케이드 깊이 산출(당사 보유 위상과 시장 보급률을 결합해 4개 두터운 단으로 균형 분산)
+    // 표준담보 4단 초콜릿 분수 캐스케이드 깊이 산출(당사 보유 위상과 시장 보급률 연속 계산)
+    const syncNodePrism = (nd, dropOverride) => {
+      const drop = dropOverride != null ? dropOverride : LAYOUT_CFG.fountain.pinDrop;
+      nd.xBase = Math.max(nd.tierBase, nd.x3 - drop);
+      nd.pinH = nd.x3 - nd.xBase;
+      nd.prismH = Math.max(12, nd.x3 + LAYOUT_CFG.fountain.prismFloor);
+    };
     const fountainMetaOf = (si, yHint = 0, zHint = -14) => {
       const it = sc.info.get(si);
       const j = jd.per.get(si);
       const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
-      const domIdx = doms.indexOf(it.dom) >= 0 ? doms.indexOf(it.dom) : 4;
-      const stageShift = (2 - Math.min(4, it.col)) * 8.5;
-      const domShift = (2 - Math.min(4, domIdx)) * 4.6;
+      const prEff = sc.nPeer > 0 ? it.kp / Math.max(2.5, sc.nPeer) : 0;
+      const domIdx = doms.indexOf(it.dom) >= 0 ? doms.indexOf(it.dom) : Math.max(0, mDoms - 1);
+      const stageShift = (midCol > 0 ? (midCol - it.col) / midCol : 0) * LAYOUT_CFG.fountain.stageSpan;
+      const domShift = (midDom > 0 ? (midDom - domIdx) / midDom : 0) * LAYOUT_CFG.fountain.domSpan;
       const harm = ((fnvHash(g.N[si].id + '|vx') % 100) / 100 - 0.5) * 42;
       const rNorm = Math.min(1.15, Math.hypot((yHint || 0) / 220, ((zHint || 0) + 14) / 242));
       const lipDroop = 18 * rNorm * rNorm;
@@ -17425,21 +17506,21 @@ App.registerTab((function () {
         tier = 2; tierMin = 62; tierMax = 134; tierBase = 46;
         const loseOff = j.hits.has('lose') ? -16 : 10;
         rawX = 92 + 30 * pr + loseOff + stageShift * 0.65 + domShift * 0.50 - lipDroop * 0.48 + harm * 0.72;
-      } else if ((sc.nPeer >= 3 && pr >= 0.50) || (sc.nPeer === 2 && it.kp >= 2)) {
+      } else if (prEff >= 0.50) {
         tier = 2; tierMin = 36; tierMax = 114; tierBase = 20;
         const uGapHi = Math.max(0, Math.min(1, (pr - 0.50) / 0.50));
         rawX = 56 + 48 * uGapHi + stageShift * 0.65 + domShift * 0.50 - lipDroop * 0.52 + harm * 0.78;
-      } else if (sc.nPeer >= 3 && pr >= 0.25) {
+      } else if (prEff >= 0.25) {
         tier = 1; tierMin = -86; tierMax = 12; tierBase = -100;
-        const uGapMid = (pr - 0.25) / 0.25;
+        const uGapMid = Math.max(0, Math.min(1, (prEff - 0.25) / 0.25));
         rawX = -62 + 62 * uGapMid + stageShift * 0.75 + domShift * 0.58 - lipDroop * 0.56 + harm * 0.88;
       } else {
         tier = 0; tierMin = -206; tierMax = -110; tierBase = -220;
-        const uGapLo = sc.nPeer >= 3 ? (pr / 0.25) : pr;
+        const uGapLo = Math.max(0, Math.min(1, prEff / 0.25));
         rawX = -182 + 58 * uGapLo + stageShift * 0.75 + domShift * 0.58 - lipDroop * 0.56 + harm * 0.92;
       }
       const xTip = Math.max(tierMin, Math.min(tierMax, rawX));
-      const xBase = Math.max(tierBase, xTip - 26);
+      const xBase = Math.max(tierBase, xTip - LAYOUT_CFG.fountain.pinDrop);
       return { tier, tierMin, tierMax, tierBase, xTip, xBase };
     };
     const volDepthX = (si, yHint, zHint) => fountainMetaOf(si, yHint, zHint).xTip;
@@ -17451,7 +17532,6 @@ App.registerTab((function () {
       const rx = z * cy0 - x * sy0;
       const d0 = -z * sy0 - x * cy0;
       const ry = y * cp0 + d0 * sp0;
-      if (nP <= 2) return [rx, ry];
       const rz = -y * sp0 + d0 * cp0;
       const k = FOV_DIST / Math.max(380, FOV_DIST + rz);
       return [rx * k, ry * k];
@@ -17467,7 +17547,7 @@ App.registerTab((function () {
       const it = sc.info.get(si);
       const j = jd.per.get(si);
       const ri = doms.indexOf(it.dom);
-      const r = ri < 0 ? 4 : Math.min(ri, 4);
+      const r = ri < 0 ? Math.max(0, mDoms - 1) : ri;
       const col = it.col;
       let kpLife = 0, kpNonlife = 0;
       it.slots.forEach(s => {
@@ -17486,7 +17566,8 @@ App.registerTab((function () {
       else if (j.hits.has('lose')) role = 'worse';
       const fm = fountainMetaOf(si, y, z);
       const xTip = x3Direct != null ? x3Direct : fm.xTip;
-      const xBase = Math.max(fm.tierBase, xTip - (pinHOverride != null ? pinHOverride : 24));
+      const drop = pinHOverride != null ? pinHOverride : LAYOUT_CFG.fountain.pinDrop;
+      const xBase = Math.max(fm.tierBase, xTip - drop);
       const pinH = xTip - xBase;
       const wait = j.marks.includes('wait') || j.hits.has('wait');
       const baseR = 4.6 + Math.min(2.5, Math.sqrt(Math.max(1, it.bens)) * 0.54);
@@ -17495,7 +17576,7 @@ App.registerTab((function () {
         id: g.N[si].id,
         name: g.N[si].l,
         dom: it.dom,
-        btype: colNames[col],
+        btype: it.btype || colNames[col] || '',
         row: r,
         col,
         cls: it.cls,
@@ -17524,7 +17605,7 @@ App.registerTab((function () {
         tierBase: fm.tierBase,
         xBase,
         pinH,
-        prismH: Math.max(12, xTip + 250),
+        prismH: Math.max(12, xTip + LAYOUT_CFG.fountain.prismFloor),
         baseR,
         x3: xTip,
         y3: y,
@@ -17540,18 +17621,47 @@ App.registerTab((function () {
     const specAxisHeaders = [];
     const sectorWedges = [];
     let specBandY = [-124, 0, 124];
-    let specColZ = [-136, -54, 28, 110, 178];
+    let specColZ = doms.map((_, r) => lerp(-136, 178, mDoms > 1 ? r / (mDoms - 1) : 0.5));
     let specZRange = [-184, 206];
+    const repelFromL1 = s => {
+      l1.forEach(p1 => {
+        let dz = s.z - p1.z3, dy = s.y - p1.y3;
+        let d = Math.hypot(dz, dy);
+        if (d < 46) {
+          if (d < 0.01) { dz = 1; dy = 0; d = 1; }
+          const push = (46 - d) * 0.65;
+          s.z += (dz / d) * push; s.y += (dy / d) * push;
+        }
+        let fdz = s.z - p1.fz3, fdy = s.y - p1.fy3;
+        let fd = Math.hypot(fdz, fdy);
+        if (fd < 42) {
+          if (fd < 0.01) { fdz = 1; fdy = 0; fd = 1; }
+          const fpush = (42 - fd) * 0.55;
+          s.z += (fdz / fd) * fpush; s.y += (fdy / fd) * fpush;
+        }
+      });
+      const [sxIso, syIso] = isoScreenXY(s.vx, s.y, s.z);
+      l1IsoPts.forEach(p1 => {
+        let dx = sxIso - p1.ix, dy = syIso - p1.iy;
+        let d = Math.hypot(dx, dy);
+        if (d < 48) {
+          if (d < 0.01) { dx = 1; dy = 0; d = 1; }
+          const push = (48 - d) * 0.72;
+          s.z += (dx / d) * push; s.y += (dy / d) * push;
+        }
+      });
+    };
 
     if (layoutMode === 'venn') {
-      // 보유 그룹별 클러스터 배치(3사 이하 조합 그룹 및 4사 이상 보유 구간 그룹 모두 지원)
+      // 보유 그룹별 클러스터 배치(조합 그룹 및 보유 구간 그룹 공통 연속 배치)
+      const uVennExtra = sc.stds.length > 175 ? Math.min(LAYOUT_CFG.growth.extraCap, Math.sqrt((sc.stds.length - 175) / LAYOUT_CFG.growth.extraRef)) : 0;
       const rawClusters = sc.groups.map(grp => {
         const m = grp.members.length;
         const rawR = m === 1 ? 19 : m === 2 ? 28 : 20 + Math.sqrt(m) * 16.4;
         let tz = 0, ty = 0;
         if (grp.cls === 'only') {
           tz = -212;
-          ty = nP === 1 ? 24 : 0;
+          ty = 24 * uPair;
         } else if (grp.bin) {
           if (grp.bin === 'all') { tz = -18; ty = -72; }
           else if (grp.bin === 'many') { tz = -26; ty = 74; }
@@ -17563,8 +17673,8 @@ App.registerTab((function () {
           tz = p ? Math.max(72, Math.min(152, p.fz3 * 0.66)) : 98;
           ty = p ? (p.fy3 < 0 ? -142 : 142) : 0;
         } else if (grp.slots && grp.slots.length === sc.types.length) {
-          tz = nP === 1 ? -54 : -36;
-          ty = nP === 1 ? -18 : 0;
+          tz = lerp(-36, -54, uPair);
+          ty = lerp(0, -18, uPair);
         } else if (grp.slots && grp.slots.length >= 2) {
           const hasOurs = grp.slots[0] === 0;
           const peers = hasOurs ? grp.slots.slice(1) : grp.slots.slice();
@@ -17608,8 +17718,10 @@ App.registerTab((function () {
       });
 
       const sumArea = rawClusters.reduce((s, cl) => s + Math.PI * (cl.rawR + 16) * (cl.rawR + 16), 0);
-      const maxArenaArea = 468 * 412 * 0.64;
-      const kCluster = sumArea > maxArenaArea ? Math.max(0.83, Math.sqrt(maxArenaArea / sumArea)) : 1;
+      const arenaW = 468 + 64 * uVennExtra, arenaH = 412 + 52 * uVennExtra;
+      const maxArenaArea = arenaW * arenaH * 0.64;
+      const kFloor = lerp(0.83, 0.76, Math.min(1, uVennExtra));
+      const kCluster = sumArea > maxArenaArea ? Math.max(kFloor, Math.sqrt(maxArenaArea / sumArea)) : 1;
       rawClusters.forEach(cl => { cl.R = Math.max(18, cl.rawR * kCluster); });
 
       for (let iter = 0; iter < 150; iter++) {
@@ -17640,7 +17752,7 @@ App.registerTab((function () {
           l1.forEach(p1 => {
             let dz = cl.z - p1.z3, dy = cl.y - p1.y3;
             let d = Math.hypot(dz, dy);
-            const minP = cl.R + 48;
+            const minP = cl.R + 44;
             if (d < minP) {
               if (d < 0.01) { dz = 1; dy = 0; d = 1; }
               const push = (minP - d) * 0.65;
@@ -17648,9 +17760,9 @@ App.registerTab((function () {
               cl.y += (dy / d) * push;
             }
           });
-          const zMin = -250 + cl.R * 0.46;
-          const zMax = 192 - cl.R * 0.46;
-          const yLim = 192 - cl.R * 0.42;
+          const zMin = -(250 + 28 * uVennExtra) + cl.R * 0.46;
+          const zMax = (192 + 32 * uVennExtra) - cl.R * 0.46;
+          const yLim = (192 + 26 * uVennExtra) - cl.R * 0.42;
           cl.z = Math.max(zMin, Math.min(zMax, cl.z));
           cl.y = Math.max(-yLim, Math.min(yLim, cl.y));
         });
@@ -17679,14 +17791,15 @@ App.registerTab((function () {
           mem.forEach((si, idx) => {
             const it = sc.info.get(si);
             const di = Math.max(0, doms.indexOf(it.dom));
-            const secAng = -Math.PI * 0.5 + di * ((Math.PI * 2) / 5);
+            const secAng = -Math.PI * 0.5 + di * ((Math.PI * 2) / mDoms);
             const goldAng = idx * 2.39996323 + (fnvHash(g.N[si].id) % 100) * 0.004;
             const rr = usableR * Math.sqrt((idx + 0.55) / m);
             const z0 = cl.z + Math.cos(goldAng) * rr * 0.76 + Math.cos(secAng) * usableR * 0.20;
             const y0 = cl.y + Math.sin(goldAng) * rr * 0.76 + Math.sin(secAng) * usableR * 0.20;
             pts.push({ z: z0, y: y0 });
           });
-          const minNodeD = Math.max(17.2, Math.min(27, (usableR * 1.76) / Math.sqrt(m)));
+          const minNodeFloor = lerp(17.8, 15.8, Math.min(1, uVennExtra));
+          const minNodeD = Math.max(minNodeFloor, Math.min(27, (usableR * 1.76) / Math.sqrt(m)));
           for (let itStep = 0; itStep < 100; itStep++) {
             for (let i = 0; i < m; i++) {
               for (let j = i + 1; j < m; j++) {
@@ -17728,8 +17841,8 @@ App.registerTab((function () {
               const push = (15.8 - d) * 0.52;
               a.z3 -= (dz / d) * push; a.y3 -= (dy / d) * push;
               b.z3 += (dz / d) * push; b.y3 += (dy / d) * push;
-              a.x3 = volDepthX(a.si, a.y3, a.z3); a.xBase = Math.max(a.tierBase, a.x3 - 18); a.pinH = a.x3 - a.xBase; a.prismH = Math.max(12, a.x3 + 220);
-              b.x3 = volDepthX(b.si, b.y3, b.z3); b.xBase = Math.max(b.tierBase, b.x3 - 18); b.pinH = b.x3 - b.xBase; b.prismH = Math.max(12, a.x3 + 220);
+              a.x3 = volDepthX(a.si, a.y3, a.z3); syncNodePrism(a, 18);
+              b.x3 = volDepthX(b.si, b.y3, b.z3); syncNodePrism(b, 18);
             }
           }
         }
@@ -17739,12 +17852,14 @@ App.registerTab((function () {
         cl.x3 = mNodes.length ? (mNodes.reduce((s, n) => s + n.xBase, 0) / mNodes.length) : domeSurfX(cl.y, cl.z);
       });
     } else if (layoutMode === 'constellation') {
-      // 안 B+: 3D 보급률 별자리 타원 포물 돔(면적 균등 보급률 반경 + 담보 수 비례 외곽 반경 확장)
+      // 안 B+: 3D 보급률 별자리 타원 포물 돔(전체 대분류 부채꼴 + 비포화 담보 수 반응 반경 확장)
       const centerZ = -12, centerY = 0;
       const scaleZ = 1.15, scaleY = 0.98;
-      const uConstGrow = Math.max(0, Math.min(1, (sc.stds.length - 85) / 90));
-      const rimR = lerp(214, 240, uConstGrow);
-      const rimRY = lerp(208, 230, uConstGrow);
+      const uConstBase = Math.max(0, Math.min(1, (sc.stds.length - LAYOUT_CFG.growth.constBase) / LAYOUT_CFG.growth.constSpan));
+      const uConstExtra = sc.stds.length > 175 ? Math.min(LAYOUT_CFG.growth.extraCap, Math.sqrt((sc.stds.length - 175) / LAYOUT_CFG.growth.extraRef)) : 0;
+      const uConstGrow = uConstBase + uConstExtra;
+      const rimR = 214 + 26 * uConstGrow;
+      const rimRY = 208 + 22 * uConstGrow;
       const onlyStds = sc.stds.filter(si => sc.info.get(si).cls === 'only').sort((a, b) => {
         const ia = sc.info.get(a), ib = sc.info.get(b);
         return (doms.indexOf(ia.dom) - doms.indexOf(ib.dom)) || (ia.col - ib.col) || (a - b);
@@ -17757,23 +17872,22 @@ App.registerTab((function () {
         onlyStds.forEach((si, idx) => {
           const u = k === 1 ? 0.5 : idx / (k - 1);
           const ang = Math.PI + (u - 0.5) * Math.min(0.86, 0.28 * k);
-          const r = lerp(178, 192, uConstGrow) + (idx % 2 === 1 ? 18 : -8);
+          const r = (178 + 14 * uConstGrow) + (idx % 2 === 1 ? 18 : -8);
           const tz = centerZ + Math.cos(ang) * r * scaleZ;
           const ty = centerY + Math.sin(ang) * r * scaleY;
           seeds.push({ si, secIdx: -1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
         });
       }
 
-      const orderedDoms = doms.map((d, r) => ({ d, r, ord: domSectorRank(d, r) }))
-        .sort((a, b) => a.ord - b.ord || a.r - b.r);
+      const orderedDoms = doms.map((d, r) => ({ d, r }));
       const activeDoms = orderedDoms.filter(o => mainStds.some(si => sc.info.get(si).dom === o.d));
       const startSpan = onlyStds.length ? -2.48 : -Math.PI + 0.08;
       const endSpan = onlyStds.length ? 2.48 : Math.PI - 0.08;
-      const gapRad = 0.145;
-      const totalAvail = (endSpan - startSpan) - gapRad * Math.max(0, activeDoms.length - 1);
+      const gapRad = Math.min(0.145, 0.72 / Math.max(1, activeDoms.length));
+      const totalAvail = Math.max(0.5, (endSpan - startSpan) - gapRad * Math.max(0, activeDoms.length - 1));
       const weights = activeDoms.map(o => {
         const cnt = mainStds.filter(si => sc.info.get(si).dom === o.d).length;
-        return Math.pow(Math.max(3, cnt), 0.78);
+        return Math.pow(Math.max(2.5, cnt), 0.78);
       });
       const wSum = weights.reduce((a, b) => a + b, 0) || 1;
 
@@ -17794,8 +17908,12 @@ App.registerTab((function () {
         domRimHeaders.push({
           dom: o.d,
           row: o.r,
+          secIdx: idx,
+          a0,
+          a1,
           count: allDomCnt,
           text: t('grDomStarCntTpl', { dom: o.d, n: fmt(allDomCnt) }),
+          shortText: o.d,
           ang: midA,
           x3: 32,
           y3: hy,
@@ -17840,15 +17958,16 @@ App.registerTab((function () {
           const rIdx = rankMap.get(si) || 0;
           const uQuant = Math.sqrt((rIdx + 0.45) / Math.max(1, m));
           const uBlend = 0.72 * uQuant + 0.28 * (1 - pr);
-          const rTarget = lerp(38, 22, uConstGrow) + lerp(160, 200, uConstGrow) * uBlend;
+          const rInner = Math.max(16, 38 - 16 * Math.min(1.35, uConstGrow));
+          const rTarget = rInner + (160 + 40 * uConstGrow) * uBlend;
           const tz = centerZ + Math.cos(ang) * rTarget * scaleZ;
           const ty = centerY + Math.sin(ang) * rTarget * scaleY;
           seeds.push({ si, secIdx: idx, compId: compOfSi.get(si) ?? -1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
         });
       });
 
-      const minStarDist = 35.4;
-      const minStarWorld = lerp(21.5, 26.4, uConstGrow);
+      const minStarDist = uConstExtra > 0 ? Math.max(29.0, 35.4 - 4.2 * uConstExtra) : 36.2;
+      const minStarWorld = uConstExtra > 0 ? Math.max(19.5, 24.0 - 2.6 * uConstExtra) : lerp(21.5, 26.4, uConstBase);
       for (let iter = 0; iter < 185; iter++) {
         const pull = iter < 90 ? 0.072 : 0.030;
         seeds.forEach(s => {
@@ -17901,8 +18020,10 @@ App.registerTab((function () {
         }
         seeds.forEach(s => {
           if (s.secIdx === -1) {
-            s.z = Math.max(-lerp(246, 262, uConstGrow), Math.min(-138, s.z));
-            s.y = Math.max(-lerp(124, 142, uConstGrow), Math.min(lerp(124, 142, uConstGrow), s.y));
+            const onlyOuterZ = 246 + 16 * uConstGrow;
+            const onlyOuterY = 124 + 18 * uConstGrow;
+            s.z = Math.max(-onlyOuterZ, Math.min(-138, s.z));
+            s.y = Math.max(-onlyOuterY, Math.min(onlyOuterY, s.y));
           } else {
             const nz = (s.z - centerZ) / (rimR * scaleZ);
             const ny = (s.y - centerY) / (rimRY * scaleY);
@@ -17915,44 +18036,7 @@ App.registerTab((function () {
               s.y = s.y >= 0 ? 88 : -88;
             }
           }
-          if (nP <= 2) {
-            l1.forEach(p1 => {
-              let dz = s.z - p1.z3, dy = s.y - p1.y3;
-              let d = Math.hypot(dz, dy);
-              if (d < 48) {
-                if (d < 0.01) { dz = 1; dy = 0; d = 1; }
-                const push = (48 - d) * 0.65;
-                s.z += (dz / d) * push; s.y += (dy / d) * push;
-              }
-            });
-          } else {
-            l1.forEach(p1 => {
-              let dz = s.z - p1.z3, dy = s.y - p1.y3;
-              let d = Math.hypot(dz, dy);
-              if (d < 46) {
-                if (d < 0.01) { dz = 1; dy = 0; d = 1; }
-                const push = (46 - d) * 0.62;
-                s.z += (dz / d) * push; s.y += (dy / d) * push;
-              }
-              let fdz = s.z - p1.fz3, fdy = s.y - p1.fy3;
-              let fd = Math.hypot(fdz, fdy);
-              if (fd < 42) {
-                if (fd < 0.01) { fdz = 1; fdy = 0; fd = 1; }
-                const fpush = (42 - fd) * 0.55;
-                s.z += (fdz / fd) * fpush; s.y += (fdy / fd) * fpush;
-              }
-            });
-            const [sxIso, syIso] = isoScreenXY(s.vx, s.y, s.z);
-            l1IsoPts.forEach(p1 => {
-              let dx = sxIso - p1.ix, dy = syIso - p1.iy;
-              let d = Math.hypot(dx, dy);
-              if (d < 48) {
-                if (d < 0.01) { dx = 1; dy = 0; d = 1; }
-                const push = (48 - d) * 0.72;
-                s.z += (dx / d) * push; s.y += (dy / d) * push;
-              }
-            });
-          }
+          repelFromL1(s);
         });
       }
 
@@ -17962,7 +18046,7 @@ App.registerTab((function () {
         l2BySi.set(s.si, nd);
       });
     } else {
-      // 안 D+: L1과 상하 축을 일치시킨 생손보 비교 매트릭스(담보 수 비례 열 폭/간격 계산, 위=생보 편향, 중앙=균형, 아래=손보 편향)
+      // 안 D+: L1과 상하 축을 일치시킨 생손보 비교 매트릭스(그려진 대분류 열 + 담보 수 비포화 폭/간격 계산)
       const mainStdsSpec = sc.stds.filter(si => sc.info.get(si).cls !== 'only');
       const onlyStdsSpec = sc.stds.filter(si => sc.info.get(si).cls === 'only').sort((a, b) => {
         const ia = sc.info.get(a), ib = sc.info.get(b);
@@ -17971,32 +18055,40 @@ App.registerTab((function () {
       const nTotalSpec = sc.stds.length;
       const nOnlySpec = onlyStdsSpec.length;
       const nMainSpec = mainStdsSpec.length;
-      const uGrow = Math.max(0, Math.min(1, (nTotalSpec - 80) / 95));
-
-      const onlyCols = nOnlySpec >= 7 ? 2 : 1;
-      const onlyLeftZ = -lerp(248, 266, uGrow);
-      const onlyRightZ = onlyLeftZ + (onlyCols > 1 ? 52 : 38);
-      const leftLimZ = nOnlySpec > 0 ? (onlyRightZ + 14) : -lerp(208, 244, uGrow);
-      const rightLimZ = lerp(196, 248, uGrow);
-      const topLimY = -lerp(138, 162, uGrow);
-      const botLimY = lerp(150, 188, uGrow);
-      const availY = botLimY - topLimY;
-      specZRange = [leftLimZ - 14, rightLimZ + 12];
+      const uSpecBase = Math.max(0, Math.min(1, (nTotalSpec - LAYOUT_CFG.growth.specBase) / LAYOUT_CFG.growth.specSpan));
+      const uSpecExtra = nTotalSpec > 175 ? Math.min(LAYOUT_CFG.growth.extraCap, Math.sqrt((nTotalSpec - 175) / LAYOUT_CFG.growth.extraRef)) : 0;
+      const uGrow = uSpecBase + uSpecExtra;
 
       const domCntsAll = doms.map(d => sc.stds.filter(si => sc.info.get(si).dom === d).length);
       const domCntsMain = doms.map(d => mainStdsSpec.filter(si => sc.info.get(si).dom === d).length);
-      const colWeights = domCntsMain.map(cnt => Math.pow(Math.max(4, cnt), 0.84));
-      const wTotal = colWeights.reduce((a, b) => a + b, 0) || Math.max(1, doms.length);
-      const colGapZ = 7;
-      const availZ = (rightLimZ - leftLimZ) - colGapZ * Math.max(0, doms.length - 1);
+      let activeSpecRows = doms.map((d, r) => ({ d, r, cntAll: domCntsAll[r], cntMain: domCntsMain[r] })).filter(o => o.cntAll > 0);
+      if (!activeSpecRows.length) activeSpecRows = doms.slice(0, 1).map((d, r) => ({ d, r, cntAll: 0, cntMain: 0 }));
+
+      const extraDomSpan = Math.max(0, activeSpecRows.length - 5) * 32;
+      const onlyCols = Math.max(1, Math.min(3, Math.ceil(nOnlySpec / 7)));
+      const onlyLeftZ = -(248 + 18 * uGrow);
+      const onlyRightZ = onlyLeftZ + (onlyCols > 1 ? 38 + 14 * (onlyCols - 1) : 38);
+      const leftLimZ = nOnlySpec > 0 ? (onlyRightZ + 14) : -(208 + 36 * uGrow);
+      const rightLimZ = 196 + 52 * uGrow + extraDomSpan;
+      const topLimY = -(138 + 24 * uGrow);
+      const botLimY = 150 + 38 * uGrow;
+      const availY = botLimY - topLimY;
+      specZRange = [leftLimZ - 14, rightLimZ + 12];
+
+      const minColFloor = activeSpecRows.length > 5 ? 7.5 : 3.5;
+      const colWeights = activeSpecRows.map(o => Math.pow(Math.max(o.cntMain > 0 ? minColFloor : 2.6, o.cntMain), 0.78));
+      const wTotal = colWeights.reduce((a, b) => a + b, 0) || Math.max(1, activeSpecRows.length);
+      const colGapZ = activeSpecRows.length > 6 ? Math.max(4.5, 35 / activeSpecRows.length) : 7;
+      const availZ = Math.max(80, (rightLimZ - leftLimZ) - colGapZ * Math.max(0, activeSpecRows.length - 1));
       let accZ = leftLimZ;
-      const colBounds = colWeights.map(cw => {
-        const w = availZ * (cw / wTotal);
+      const colBoundByRow = new Map();
+      activeSpecRows.forEach((o, cIdx) => {
+        const w = availZ * (colWeights[cIdx] / wTotal);
         const z0 = accZ, z1 = accZ + w, cz = accZ + w * 0.5;
         accZ += w + colGapZ;
-        return { z0, z1, cz, w };
+        colBoundByRow.set(o.r, { z0, z1, cz, w, colIdx: cIdx });
       });
-      specColZ = colBounds.map(b => b.cz);
+      specColZ = activeSpecRows.map(o => colBoundByRow.get(o.r).cz);
       specBandY = [Math.round(topLimY * 0.78), 0, Math.round(botLimY * 0.72)];
 
       const seeds = [];
@@ -18008,7 +18100,8 @@ App.registerTab((function () {
         const uZ = onlyCols === 1 ? 0.5 : cIdx / (onlyCols - 1);
         const tz = lerp(onlyLeftZ + 10, onlyRightZ - 10, uZ) + (onlyCols === 1 ? ((idx % 2 === 0 ? -1 : 1) * 7) : 0);
         const ty = nRowsO === 1 ? 0 : lerp(topLimY + 18, botLimY - 18, uY);
-        const rDom = Math.max(0, doms.indexOf(sc.info.get(si).dom));
+        const ri = doms.indexOf(sc.info.get(si).dom);
+        const rDom = ri < 0 ? Math.max(0, mDoms - 1) : ri;
         seeds.push({ si, row: rDom, only: true, pr: 1, vx: volDepthX(si, ty, tz), tz, ty, z: tz, y: ty });
       });
 
@@ -18016,7 +18109,7 @@ App.registerTab((function () {
       mainStdsSpec.forEach(si => {
         const it = sc.info.get(si);
         const ri = doms.indexOf(it.dom);
-        const row = ri < 0 ? Math.max(0, doms.length - 1) : Math.min(ri, doms.length - 1);
+        const row = ri < 0 ? Math.max(0, mDoms - 1) : ri;
         let kpL = 0, kpN = 0;
         it.slots.forEach(s => {
           if (s === 0) return;
@@ -18028,19 +18121,21 @@ App.registerTab((function () {
         const rL = nLifePeers > 0 ? kpL / nLifePeers : 0;
         const rN = nNonlifePeers > 0 ? kpN / nNonlifePeers : 0;
         const pr = sc.nPeer > 0 ? it.kp / sc.nPeer : (it.ours ? 1 : 0);
-        const bias = (nLifePeers > 0 && nNonlifePeers > 0) ? (rN - rL) : ((it.col - 2) * 0.25);
+        const colBias = midCol > 0 ? ((it.col - midCol) / midCol) * 0.5 : 0;
+        const bias = (nLifePeers > 0 && nNonlifePeers > 0) ? (rN - rL) : colBias;
         byCol[row].push({ si, row, cls: it.cls, col: it.col, pr, bias });
       });
 
+      const fallbackBound = colBoundByRow.get(activeSpecRows[activeSpecRows.length - 1].r);
       byCol.forEach((colItems, row) => {
         if (!colItems.length) return;
         colItems.sort((a, b) => (a.bias - b.bias) || (a.col - b.col) || (b.pr - a.pr) || (a.si - b.si));
         const mCol = colItems.length;
-        const cb = colBounds[row];
-        const usableW = Math.max(14, cb.w - 12);
-        const nLanes = Math.max(2, Math.min(6, Math.round(usableW / 23)));
+        const cb = colBoundByRow.get(row) || fallbackBound;
+        const usableW = Math.max(10, cb.w - 10);
+        const nLanes = Math.max(1, Math.min(7, Math.round(usableW / 21)));
         const nRowsInCol = Math.max(1, Math.ceil(mCol / nLanes));
-        const blend = mCol >= 28 ? 0.64 : (mCol >= 14 ? 0.48 : 0.30);
+        const blend = Math.max(0.28, Math.min(0.68, 0.24 + (mCol / 48) * 0.42));
         colItems.forEach((item, idx) => {
           const laneIdx = idx % nLanes;
           const rowIdx = Math.floor(idx / nLanes);
@@ -18050,14 +18145,16 @@ App.registerTab((function () {
           const rankY = lerp(topLimY + 12, botLimY - 12, rankU);
           const jitY = ((fnvHash(g.N[item.si].id + '|sy') % 100) / 100 - 0.5) * 8;
           const clsOff = item.cls === 'peer' ? Math.min(5, usableW * 0.06) : -Math.min(4, usableW * 0.05);
-          const tz = Math.max(cb.z0 + 6, Math.min(cb.z1 - 6, cb.cz + laneU * (usableW * 0.44) + clsOff));
+          const padCol = Math.min(5.5, cb.w * 0.16);
+          const tz = Math.max(cb.z0 + padCol, Math.min(cb.z1 - padCol, cb.cz + laneU * (usableW * 0.44) + clsOff));
           const ty = Math.max(topLimY + 8, Math.min(botLimY - 8, lerp(biasY, rankY, blend) + jitY));
           seeds.push({ si: item.si, row, only: false, pr: item.pr, vx: volDepthX(item.si, ty, tz), tz, ty, z: tz, y: ty });
         });
       });
 
-      const minSpecDist = Math.max(21.0, Math.min(35.0, Math.sqrt((availZ * availY) / Math.max(1, nMainSpec)) * 0.86));
-      const minSpecWorld = Math.max(16.8, minSpecDist * 0.85);
+      const minSpecFloor = lerp(21.0, 19.5, Math.min(1, uSpecExtra));
+      const minSpecDist = Math.max(minSpecFloor, Math.min(35.0, Math.sqrt((availZ * availY) / Math.max(1, nMainSpec)) * 0.86));
+      const minSpecWorld = Math.max(lerp(16.8, 15.6, Math.min(1, uSpecExtra)), minSpecDist * 0.85);
       for (let iter = 0; iter < 210; iter++) {
         const pullZ = iter < 90 ? 0.088 : 0.036;
         const pullY = iter < 90 ? 0.074 : 0.032;
@@ -18100,48 +18197,12 @@ App.registerTab((function () {
             s.z = Math.max(onlyLeftZ, Math.min(onlyRightZ, s.z));
             s.y = Math.max(topLimY + 6, Math.min(botLimY - 6, s.y));
           } else {
-            const cb = colBounds[s.row];
-            s.z = Math.max(cb.z0 + 3.5, Math.min(cb.z1 - 3.5, s.z));
+            const cb = colBoundByRow.get(s.row) || fallbackBound;
+            const padCol = Math.min(3.5, cb.w * 0.14);
+            s.z = Math.max(cb.z0 + padCol, Math.min(cb.z1 - padCol, s.z));
             s.y = Math.max(topLimY, Math.min(botLimY, s.y));
           }
-          if (nP <= 2) {
-            l1.forEach(p1 => {
-              let dz = s.z - p1.z3, dy = s.y - p1.y3;
-              let d = Math.hypot(dz, dy);
-              if (d < 48) {
-                if (d < 0.01) { dz = 1; dy = 0; d = 1; }
-                const push = (48 - d) * 0.65;
-                s.z += (dz / d) * push; s.y += (dy / d) * push;
-              }
-            });
-          } else {
-            l1.forEach(p1 => {
-              let dz = s.z - p1.z3, dy = s.y - p1.y3;
-              let d = Math.hypot(dz, dy);
-              if (d < 46) {
-                if (d < 0.01) { dz = 1; dy = 0; d = 1; }
-                const push = (46 - d) * 0.62;
-                s.z += (dz / d) * push; s.y += (dy / d) * push;
-              }
-              let fdz = s.z - p1.fz3, fdy = s.y - p1.fy3;
-              let fd = Math.hypot(fdz, fdy);
-              if (fd < 42) {
-                if (fd < 0.01) { fdz = 1; fdy = 0; fd = 1; }
-                const fpush = (42 - fd) * 0.55;
-                s.z += (fdz / fd) * fpush; s.y += (fdy / fd) * fpush;
-              }
-            });
-            const [sxIso, syIso] = isoScreenXY(s.vx, s.y, s.z);
-            l1IsoPts.forEach(p1 => {
-              let dx = sxIso - p1.ix, dy = syIso - p1.iy;
-              let d = Math.hypot(dx, dy);
-              if (d < 48) {
-                if (d < 0.01) { dx = 1; dy = 0; d = 1; }
-                const push = (48 - d) * 0.72;
-                s.z += (dx / d) * push; s.y += (dy / d) * push;
-              }
-            });
-          }
+          repelFromL1(s);
         });
       }
 
@@ -18151,26 +18212,27 @@ App.registerTab((function () {
         l2BySi.set(s.si, nd);
       });
 
-      doms.forEach((d, r) => {
-        const cnt = domCntsAll[r];
-        if (!cnt) return;
-        const hy = r % 2 === 0 ? (topLimY - 30) : (topLimY - 12);
-        const botHy = r % 2 === 0 ? (botLimY + 20) : (botLimY + 38);
-        const hz = specColZ[r];
+      const nActSpec = activeSpecRows.length;
+      activeSpecRows.forEach((o, cIdx) => {
+        const cb = colBoundByRow.get(o.r);
+        const hy = cIdx % 2 === 0 ? (topLimY - 26) : (topLimY - 10);
+        const botHy = cIdx % 2 === 0 ? (botLimY + 18) : (botLimY + 34);
         domRimHeaders.push({
-          dom: d,
-          row: r,
-          count: cnt,
-          text: t('grDomStarCntTpl', { dom: d, n: fmt(cnt) }),
-          shortText: d,
+          dom: o.d,
+          row: o.r,
+          colIdx: cIdx,
+          nCols: nActSpec,
+          count: o.cntAll,
+          text: t('grDomStarCntTpl', { dom: o.d, n: fmt(o.cntAll) }),
+          shortText: o.d,
           ang: -Math.PI * 0.5,
           x3: 32,
           y3: hy,
           botY3: botHy,
-          z3: hz,
+          z3: cb.cz,
         });
       });
-      const axisZ = rightLimZ + 18;
+      const axisZ = rightLimZ + 14;
       [
         ['SPEC:life', t('grSpecAxisLife'), 36, specBandY[0], axisZ],
         ['SPEC:mid', t('grSpecAxisMid'), 42, specBandY[1], axisZ],
@@ -18184,7 +18246,7 @@ App.registerTab((function () {
     if (l2.length > 1) {
       const cyS = Math.cos(CAM_PRESETS.side.yaw), syS = Math.sin(CAM_PRESETS.side.yaw);
       const cpS = Math.cos(CAM_PRESETS.side.pitch), spS = Math.sin(CAM_PRESETS.side.pitch);
-      const minSideDist = l2.length > 50 ? 23.5 : 25.0;
+      const minSideDist = Math.max(19.5, Math.min(25.0, 26.8 - Math.sqrt(l2.length) * 0.25));
       for (let sIter = 0; sIter < 48; sIter++) {
         let anyPush = false;
         for (let i = 0; i < l2.length; i++) {
@@ -18201,7 +18263,6 @@ App.registerTab((function () {
             if (d < minSideDist) {
               const dir = Math.abs(dx) > 0.25 ? Math.sign(dx) : (((fnvHash(a.id + '~' + b.id) % 2) === 0) ? 1 : -1);
               const pushX = (minSideDist - d) * 0.58;
-              // syS < 0 이므로 +x3 이동은 +rx 방향 이동과 동일
               a.x3 = Math.max(a.tierMin, Math.min(a.tierMax, a.x3 - dir * pushX));
               b.x3 = Math.max(b.tierMin, Math.min(b.tierMax, b.x3 + dir * pushX));
               anyPush = true;
@@ -18210,16 +18271,11 @@ App.registerTab((function () {
         }
         if (!anyPush) break;
       }
-      for (let i = 0; i < l2.length; i++) {
-        const nd = l2[i];
-        nd.xBase = Math.max(nd.tierBase, nd.x3 - 26);
-        nd.pinH = nd.x3 - nd.xBase;
-        nd.prismH = Math.max(12, nd.x3 + 250);
-      }
+      for (let i = 0; i < l2.length; i++) syncNodePrism(l2[i]);
     }
 
-    // 다기관 모드(L1 4곳 이상)에서 모든 배치 방식의 L1-L2 투영 원 무겹침 최종 보장
-    if (nP >= 3 && l2.length) {
+    // 모든 회사 수와 배치 방식에서 L1-L2 투영 원 무겹침 최종 보장
+    if (l1.length && l2.length) {
       for (let cStep = 0; cStep < 28; cStep++) {
         let moved = false;
         for (let i = 0; i < l2.length; i++) {
@@ -18252,12 +18308,7 @@ App.registerTab((function () {
             }
           }
         }
-        for (let i = 0; i < l2.length; i++) {
-          const nd = l2[i];
-          nd.xBase = Math.max(nd.tierBase, nd.x3 - 26);
-          nd.pinH = nd.x3 - nd.xBase;
-          nd.prismH = Math.max(12, nd.x3 + 250);
-        }
+        for (let i = 0; i < l2.length; i++) syncNodePrism(l2[i]);
       }
     }
 
@@ -18324,9 +18375,11 @@ App.registerTab((function () {
     // 4. L1 -> L2 실크 트렁크 및 개별 광섬유 경로 생성
     const trunkMap = new Map();
     const fibersL12 = [];
+    const hubHalfSpan = Math.min(LAYOUT_CFG.hub.maxHalfY, LAYOUT_CFG.hub.baseHalfY + Math.max(0, mDoms - 5) * LAYOUT_CFG.hub.extraPerDom);
     const domHubAnchors = doms.map((d, r) => {
       const domNodes = l2.filter(n => n.row === r && n.cls !== 'only');
-      if (!domNodes.length) return { y: -140 + r * 70, z: -18, x: 40 };
+      const fallbackY = mDoms > 1 ? lerp(-hubHalfSpan * 0.82, hubHalfSpan * 0.82, r / (mDoms - 1)) : 0;
+      if (!domNodes.length) return { y: fallbackY, z: -18, x: 40 };
       const my = domNodes.reduce((s, n) => s + n.y3, 0) / domNodes.length;
       const mz = domNodes.reduce((s, n) => s + n.z3, 0) / domNodes.length;
       const mx = domNodes.reduce((s, n) => s + n.x3, 0) / domNodes.length;
@@ -18415,7 +18468,7 @@ App.registerTab((function () {
     });
     const trunksL12 = Array.from(trunkMap.values());
 
-    // 5. L3 동측 곡면 계보 아크(미선택 시 5대 대분류 허브 / 다기관 담보 선택 시 계층형 업권 허브 및 특약 계보)
+    // 5. L3 동측 곡면 계보 아크(미선택 시 대분류별 m개 허브 / 담보 선택 시 계층형 업권 허브 및 특약 계보)
     const activeStd = state.selStd != null && sc.info.has(state.selStd) ? state.selStd : null;
     const l3 = [];
     const fibersL23 = [];
@@ -18423,6 +18476,9 @@ App.registerTab((function () {
     let l3Mode = 'hubs';
 
     if (activeStd == null) {
+      const maxL2Z = l2.length ? Math.max(...l2.map(n => n.z3)) : 248;
+      const hubOutGap = LAYOUT_CFG.hub.zOutGap + Math.max(0, mDoms - 5) * 12;
+      const hubBaseZ = Math.max(LAYOUT_CFG.hub.baseZ, maxL2Z + hubOutGap);
       doms.forEach((d, r) => {
         const rSet = new Set(), bSet = new Set();
         const domStdsInScene = l2.filter(nd => nd.row === r);
@@ -18435,9 +18491,9 @@ App.registerTab((function () {
             });
           });
         });
-        const hubY = -170 + r * 85;
-        const arcNorm = hubY / 170;
-        const hubZ = 336 - 24 * arcNorm * arcNorm;
+        const hubY = mDoms > 1 ? lerp(-hubHalfSpan, hubHalfSpan, r / (mDoms - 1)) : 0;
+        const arcNorm = hubHalfSpan > 0 ? hubY / hubHalfSpan : 0;
+        const hubZ = hubBaseZ - 24 * arcNorm * arcNorm;
         const hubX = 250 - 14 * arcNorm * arcNorm;
         const hub = {
           kind: 'hub',
@@ -18765,7 +18821,28 @@ App.registerTab((function () {
     return s.length > 11 ? s.slice(0, 10) + '…' : s;
   }
 
-  // 원근 투영(전 회전 각도와 해상도에서 여백과 전체 수용을 자동 보장하는 정규화 투영기)
+  function isNodeOnScreen(sx, sy, W, H) {
+    return sx >= 0 && sx <= W && sy >= 0 && sy <= H;
+  }
+
+  function measureHudCanvasBox(W, H) {
+    const canvasEl = tensor.canvas || (lastCenterEl && lastCenterEl.querySelector('#gr-tensor-canvas')) || document.getElementById('gr-tensor-canvas');
+    const hudEl = (lastCenterEl && lastCenterEl.querySelector('#gr-nav-hud')) || document.getElementById('gr-nav-hud');
+    if (!canvasEl || !hudEl) return null;
+    const cr = canvasEl.getBoundingClientRect();
+    const hr = hudEl.getBoundingClientRect();
+    if (!(cr.width > 0 && cr.height > 0 && hr.width > 0 && hr.height > 0)) return null;
+    const sx = W / cr.width, sy = H / cr.height;
+    const pad = 1.5;
+    const bx0 = Math.max(0, (hr.left - cr.left) * sx - pad);
+    const by0 = Math.max(0, (hr.top - cr.top) * sy - pad);
+    const bx1 = Math.min(W, (hr.right - cr.left) * sx + pad);
+    const by1 = Math.min(H, (hr.bottom - cr.top) * sy + pad);
+    if (bx1 <= bx0 || by1 <= by0) return null;
+    return [bx0, by0, bx1, by1];
+  }
+
+  // 원근 투영(전 회전 각도와 해상도에서 이름표와 조작 바 여백, 전체 수용을 계산하는 정규화 투영기)
   function makeProjector(W, H, lay) {
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -18794,25 +18871,50 @@ App.registerTab((function () {
       };
       lay.l1.forEach(n => {
         const [wx, wy, wz] = l1WorldAt(n, rig);
-        acc(wx, wy, wz, lay.l1.length <= 3 ? 26 : 28);
+        const l1Pad = (lay.l1.length > 9 && wy > 100) ? 46 : (((lay.l2.length > 200 || lay.l1.length > 9) && Math.abs(wy) > 100) ? 40 : 27);
+        acc(wx, wy, wz, l1Pad);
       });
       lay.l2.forEach(n => acc(n.x3 * rig.l2Mul, n.y3, n.z3, 22));
-      if (lay.domRimHeaders) lay.domRimHeaders.forEach(h => acc(h.x3 * rig.l2Mul, h.y3, h.z3, 22));
+      if (lay.domRimHeaders) {
+        const extraSpecPad = (lay.layoutMode === 'spectrum' && lay.domRimHeaders.length > 7) ? 20 : 0;
+        lay.domRimHeaders.forEach(h => {
+          acc(h.x3 * rig.l2Mul, h.y3, h.z3, 22 + extraSpecPad);
+          if (extraSpecPad > 0 && h.botY3 != null) acc(h.x3 * rig.l2Mul, h.botY3, h.z3, 18 + extraSpecPad);
+        });
+      }
       if (lay.specAxisHeaders) lay.specAxisHeaders.forEach(h => acc(h.x3 * rig.l2Mul, h.y3, h.z3, 22));
-      [-192, -96, 0, 96, 192].forEach(hy => {
-        const u = hy / 192;
+      const mDomsProj = (lay.doms && lay.doms.length) ? lay.doms.length : 5;
+      const hubSpanProj = Math.min(
+        LAYOUT_CFG.hub.maxHalfY,
+        LAYOUT_CFG.hub.baseHalfY + Math.max(0, mDomsProj - 5) * LAYOUT_CFG.hub.extraPerDom,
+      );
+      const maxL2ZProj = lay.l2.length ? Math.max(...lay.l2.map(n => n.z3)) : 248;
+      const hubOutGapProj = LAYOUT_CFG.hub.zOutGap + Math.max(0, mDomsProj - 5) * 12;
+      const hubBaseZProj = Math.max(LAYOUT_CFG.hub.baseZ, maxL2ZProj + hubOutGapProj);
+      [-1, -0.5, 0, 0.5, 1].forEach(u => {
+        const hy = u * (hubSpanProj + 22);
         const drop = 16 * u * u;
-        acc((244 - drop * 0.5) + rig.l3Shift, hy, 318 - drop, 22);
-        if (W >= 560) acc((266 - drop * 0.5) + rig.l3Shift, hy, 364 - drop, 26);
+        const hx = (244 - drop * 0.5) + rig.l3Shift;
+        const hz = (hubBaseZProj - 18) - drop;
+        acc(hx, hy, hz, 22);
+        if (W >= 560) acc((266 - drop * 0.5) + rig.l3Shift, hy, (hubBaseZProj + 28) - drop, 26);
       });
       acc(36 * rig.l2Mul, -244, -20, 16);
       acc(36 * rig.l2Mul, 244, -20, 16);
     }
 
-    const padL = W >= 920 ? 104 : (W >= 560 ? 74 : 16);
-    const padR = W >= 860 ? 176 : (W >= 620 ? 148 : (W >= 560 ? 112 : 20));
+    const hudBox = measureHudCanvasBox(W, H);
+    const hudH = hudBox ? Math.max(0, H - hudBox[1]) : 0;
+    const oursW = (lay && lay.l1.length) ? Math.max(104, textW(`${lay.l1[0].org}(기준)`, 600) + 20) : 104;
+    const hubW = (lay && lay.doms && lay.doms.length)
+      ? Math.min(180, Math.max(176, ...lay.doms.slice(0, 8).map(d => textW(d || '', 600) + 56)))
+      : 176;
+    const padL = W >= 920 ? oursW : (W >= 560 ? Math.max(74, Math.round(oursW * 0.71)) : 16);
+    const padR = W >= 860 ? hubW : (W >= 620 ? 148 : (W >= 560 ? 112 : 20));
     const padT = W < 560 ? 20 : 36;
-    const padB = W < 560 ? 34 : (lay && lay.l1.length >= 4 ? (H < 460 ? 52 : 44) : 28);
+    const padB = W < 560
+      ? Math.max(30, hudH > 0 ? Math.min(50, Math.round(hudH + 4)) : 34)
+      : (hudH > 0 ? Math.max(44, Math.min(52, Math.round(hudH + (H < 460 ? 9 : 2)))) : (H < 460 ? 52 : 44));
     const availW = Math.max(160, W - padL - padR);
     const availH = Math.max(160, H - padT - padB);
     const spanX = Math.max(360, maxX - minX);
@@ -18826,7 +18928,7 @@ App.registerTab((function () {
     const cx = cx0 - midUnitX * baseScale + cam.panX;
     const cyScreen = cy0 - midUnitY * baseScale + cam.panY;
     tensor.lastScale = baseScale;
-    tensor.lastProjMeta = { cx0, cy0, availW, availH, fitScale, midUnitX, midUnitY };
+    tensor.lastProjMeta = { cx0, cy0, availW, availH, fitScale, midUnitX, midUnitY, padL, padR, padT, padB };
 
     return {
       frontness,
@@ -18922,8 +19024,10 @@ App.registerTab((function () {
     const rig = prj.rig || evalDepthRig(cam.yaw, cam.pitch);
     const l2Mul = rig.l2Mul;
     const centerZ = lay.layoutMode === 'constellation' ? -12 : -20;
-    const outerRZ = lay.layoutMode === 'spectrum' ? 236 : (lay.layoutMode === 'constellation' ? 248 : 244);
-    const outerRY = lay.layoutMode === 'constellation' ? 214 : 218;
+    const l2MaxAbsZ = lay.l2.length ? Math.max(220, ...lay.l2.map(n => Math.abs(n.z3 - centerZ))) : 244;
+    const l2MaxAbsY = lay.l2.length ? Math.max(198, ...lay.l2.map(n => Math.abs(n.y3))) : 214;
+    const outerRZ = lay.layoutMode === 'spectrum' ? Math.max(236, l2MaxAbsZ) : Math.max(248, l2MaxAbsZ + 8);
+    const outerRY = Math.max(214, l2MaxAbsY + 8);
     const segs = 72;
 
     const cMid = prj.proj(32 * l2Mul, 0, centerZ);
@@ -19026,7 +19130,7 @@ App.registerTab((function () {
       ctx.lineWidth = 0.8;
       ctx.stroke();
 
-      // 별자리 모드 전용: 5대 대분류 성좌 경계 채널 광선 + 서측 단독 보유 골드 포켓 아크
+      // 별자리 모드 전용: 대분류별 성좌 경계 채널 광선 + 서측 단독 보유 골드 포켓 아크
       if (lay.layoutMode === 'constellation' && lay.sectorWedges.length) {
         ctx.save();
         ctx.setLineDash([3, 5]);
@@ -19134,10 +19238,10 @@ App.registerTab((function () {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // L1 기관 자오선 곡면 궤도 아크(다기관 시 복선 궤도 가이드 포함)
-    if (lay.l1.length >= 2) {
+    // L1 기관 자오선 곡면 궤도 가이드(실제 배치된 회사 좌표에서 연속 계산)
+    if (lay.l1.length > 1) {
       ctx.save();
-      const drawPeerTrack = (peers) => {
+      const drawPeerTrack = peers => {
         if (peers.length < 2) return;
         const sorted = peers.slice().sort((a, b) => a.z3 - b.z3);
         ctx.beginPath();
@@ -19152,48 +19256,48 @@ App.registerTab((function () {
         ctx.stroke();
         ctx.setLineDash([]);
       };
-      if (lay.l1.length >= 4) {
-        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 < 0 && n.trackIdx === 0));
-        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 < 0 && n.trackIdx === 1));
-        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 > 0 && n.trackIdx === 0));
-        drawPeerTrack(lay.l1.filter(n => n.slot > 0 && n.y3 > 0 && n.trackIdx === 1));
-      } else {
-        ctx.beginPath();
-        for (let i = 0; i <= 44; i++) {
-          const a = Math.PI - (i / 44) * Math.PI * 1.48;
-          const z = -92 + 244 * Math.cos(a);
-          const y = -296 * Math.sin(a);
-          const x = (-226 + 8 * Math.cos(a)) + rig.l1Shift;
-          const p = prj.proj(x, y, z);
-          if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
-        }
-        if (lay.l1.length >= 3) {
-          for (let i = 0; i <= 44; i++) {
-            const a = Math.PI + (i / 44) * Math.PI * 1.48;
-            const z = -90 + 246 * Math.cos(a);
-            const y = -224 * Math.sin(a);
-            const x = (-226 + 8 * Math.cos(a)) + rig.l1Shift;
-            const p = prj.proj(x, y, z);
-            if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
+      const oursNd = lay.l1[0];
+      const peersAll = lay.l1.slice(1);
+      const north0 = peersAll.filter(n => n.y3 < 0 && n.trackIdx === 0);
+      const north1 = peersAll.filter(n => n.y3 < 0 && n.trackIdx === 1);
+      const south0 = peersAll.filter(n => n.y3 >= 0 && n.trackIdx === 0);
+      const south1 = peersAll.filter(n => n.y3 >= 0 && n.trackIdx === 1);
+      [north0, north1, south0, south1].forEach(arr => {
+        if (arr.length >= 2) {
+          drawPeerTrack(arr);
+        } else if (arr.length === 1 && oursNd) {
+          const [ox, oy, oz] = l1WorldAt(oursNd, rig);
+          const [px, py, pz] = l1WorldAt(arr[0], rig);
+          ctx.beginPath();
+          for (let i = 0; i <= 28; i++) {
+            const u = i / 28;
+            const mx = lerp(ox, px, u);
+            const mz = lerp(oz, pz, u);
+            const my = lerp(oy, py, Math.sin(u * Math.PI * 0.5)) + Math.sin(u * Math.PI) * (py < 0 ? -24 : 24);
+            const pt = prj.proj(mx, my, mz);
+            if (i) ctx.lineTo(pt.sx, pt.sy); else ctx.moveTo(pt.sx, pt.sy);
           }
+          ctx.strokeStyle = th.line2;
+          ctx.lineWidth = 0.95;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
-        ctx.strokeStyle = th.specRim;
-        ctx.lineWidth = 1.7;
-        ctx.stroke();
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = th.line2;
-        ctx.lineWidth = 0.95;
-        ctx.stroke();
-      }
+      });
       ctx.restore();
     }
 
-    // L3 계보 자오선 곡면 아크
+    // L3 계보 자오선 곡면 아크(실제 L3 허브와 계보 좌표 범위에서 계산)
+    const l3Ys = lay.l3.length ? lay.l3.map(n => n.y3) : [-170, 170];
+    const arcMinY = Math.min(-170, ...l3Ys) - 16;
+    const arcMaxY = Math.max(170, ...l3Ys) + 16;
+    const arcHalfY = Math.max(170, Math.max(Math.abs(arcMinY), Math.abs(arcMaxY)) - 16);
+    const arcBaseZ = lay.l3.length ? Math.max(...lay.l3.map(n => n.z3)) : LAYOUT_CFG.hub.baseZ;
     ctx.beginPath();
-    for (let i = 0; i <= 28; i++) {
-      const ry = -186 + (i / 28) * 372;
-      const u = ry / 170;
-      const hz = 336 - 24 * u * u;
+    for (let i = 0; i <= 32; i++) {
+      const ry = lerp(arcMinY, arcMaxY, i / 32);
+      const u = ry / arcHalfY;
+      const hz = arcBaseZ - 24 * u * u;
       const hx = (250 - 14 * u * u) + rig.l3Shift;
       const p = prj.proj(hx, ry, hz);
       if (i) ctx.lineTo(p.sx, p.sy); else ctx.moveTo(p.sx, p.sy);
@@ -19206,14 +19310,14 @@ App.registerTab((function () {
     ctx.stroke();
     ctx.restore();
 
-    const pL1Head = lay.l1.length <= 3
-      ? (lay.l1.length ? prj.proj(lay.l1[0].x3 + rig.l1Shift, -196, lay.l1[0].z3 + 38) : prj.proj(-236 + rig.l1Shift, -196, -296))
-      : (() => {
+    const pL1Head = lay.l1.length
+      ? (() => {
         const p0w = l1WorldAt(lay.l1[0], rig);
-        return prj.proj(p0w[0], lerp(-208, -242, prj.frontness), p0w[2] + 36);
-      })();
+        return prj.proj(p0w[0], lerp(-204, -238, prj.frontness), p0w[2] + 36);
+      })()
+      : prj.proj(-236 + rig.l1Shift, -196, -296);
     const pL2Head = prj.proj(32 * l2Mul, -outerRY - 22, centerZ);
-    const pL3Head = prj.proj(250 + rig.l3Shift, -218, 322);
+    const pL3Head = prj.proj(250 + rig.l3Shift, arcMinY - 26, arcBaseZ - 14);
     return { L1: pL1Head, L2: pL2Head, L3: pL3Head };
   }
 
@@ -19307,11 +19411,18 @@ App.registerTab((function () {
     const kScale = Math.max(0.80, Math.min(1.16, tip.k));
     const narrowOverview = tensor.W < 580 && cam.zoom < 1.35 && !isSel && !isHov && !isFltOn;
     const compactCanvas = tensor.W < 780 && cam.zoom <= 1.15;
-    const sr = narrowOverview
+    const nL2Cur = (tensor.lay && tensor.lay.l2) ? tensor.lay.l2.length : 0;
+    const nOrgsCur = (tensor.lay && tensor.lay.l1) ? tensor.lay.l1.length : 0;
+    const uScaleFit = Math.min(1, (tensor.lastScale || 1.1) / 1.15, (tensor.H || 600) / 520);
+    const stdDensMul = ((nL2Cur > 185 || nOrgsCur > 8) && !isSel && !isHov)
+      ? Math.max(0.64, Math.min(1, Math.sqrt(185 / Math.max(185, nL2Cur)) * Math.sqrt(8 / Math.max(8, nOrgsCur)) * Math.pow(uScaleFit, 0.45)))
+      : 1;
+    const rawSr = narrowOverview
       ? Math.max(2.4, Math.min(3.6, nd.baseR * 0.56 * kScale * Math.max(0.92, cam.zoom)))
       : showCorona
         ? (compactCanvas ? Math.max(3.3, Math.min(4.8, nd.baseR * 0.70 * kScale)) : Math.max(4.0, Math.min(6.4, nd.baseR * 0.84 * kScale)))
         : Math.max(4.6, Math.min(8.2, nd.baseR * kScale));
+    const sr = rawSr * stdDensMul;
 
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -19492,7 +19603,7 @@ App.registerTab((function () {
       sy: tip.sy,
       tipX: tip.sx,
       tipY: tip.sy,
-      sr: Math.max(5.2, sr + (showCorona ? (compactCanvas ? 1.65 : 2.1) : 1.5)),
+      sr: Math.max(5.2 * stdDensMul, sr + (showCorona ? (compactCanvas ? 1.65 : 2.1) : 1.5) * stdDensMul),
       rz: tip.rz,
     };
   }
@@ -19720,13 +19831,21 @@ App.registerTab((function () {
 
   // 라벨 충돌 검사(겹침 0건 및 여유 여백 보장)
   const boxOv = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const boxCircleOv = (b, c) => {
+    const cx = Math.max(b[0], Math.min(c[0], b[2]));
+    const cy = Math.max(b[1], Math.min(c[1], b[3]));
+    const dx = c[0] - cx, dy = c[1] - cy;
+    return dx * dx + dy * dy < c[2] * c[2];
+  };
+  const obsHit = (b, o) => (o.circle ? boxCircleOv(b, o.circle) : boxOv(b, o.box));
 
-  function tryPlaceCanvasLabel(placed, nodeObstacles, W, H, cands, ownKey, marginX = 6, marginY = 4) {
+  function tryPlaceCanvasLabel(placed, nodeObstacles, W, H, cands, ownKey, marginX = 6, marginY = 4, leaderSegs = null) {
     for (let i = 0; i < cands.length; i++) {
       const b = cands[i];
       if (b[0] < 3 || b[1] < 3 || b[2] > W - 3 || b[3] > H - 3) continue;
       if (placed.some(q => (b[0] - marginX) < q[2] && (q[0] - marginX) < b[2] && (b[1] - marginY) < q[3] && (q[1] - marginY) < b[3])) continue;
-      if (nodeObstacles.some(o => o.key !== ownKey && boxOv(b, o.box))) continue;
+      if (nodeObstacles.some(o => o.key !== ownKey && obsHit(b, o))) continue;
+      if (leaderSegs && leaderSegs.length && leaderSegs.some(s => segBox([s[0], s[1]], [s[2], s[3]], b))) continue;
       placed.push(b);
       return b;
     }
@@ -19827,7 +19946,7 @@ App.registerTab((function () {
     const prj = makeProjector(W, H, lay);
     const beta = cam.beta;
     const isConstOrSpec = lay.layoutMode !== 'venn';
-    const showCorona = lay.sc.nPeer > 3 || isConstOrSpec;
+    const showCorona = usePrevalenceBins(lay.sc.nPeer) || isConstOrSpec;
 
     let morphU = 1;
     if (tensor.prevPos && tensor.morphDur > 0) {
@@ -19844,7 +19963,7 @@ App.registerTab((function () {
     ctx.clearRect(0, 0, W, H);
 
     const fc = computeTensorFocus(g, lay);
-    const fzSpot = (lay.l1.length >= 4 && fc.mode === 'none') ? tensor.focusZone : null;
+    const fzSpot = fc.mode === 'none' ? tensor.focusZone : null;
     const zoneMul = (zk) => {
       if (!fzSpot || fzSpot === zk) return 1;
       if (fzSpot === 'l1') return zk === 'l2' ? 0.38 : 0.26;
@@ -19893,8 +20012,9 @@ App.registerTab((function () {
 
     const narrowMob = W < 680;
     const narrowOverview = narrowMob && cam.zoom < 1.35;
+    tensor.lastNarrowOverview = narrowOverview;
 
-    const drawBgFilaments = !isConstOrSpec && lay.l1.length <= 5 && !narrowOverview;
+    const drawBgFilaments = !isConstOrSpec && !usePrevalenceBins(lay.sc.nPeer) && !narrowOverview;
     const bgFilamentAlpha = fc.mode === 'none'
       ? (beta > 0.5 ? 0.10 : 0.22)
       : 0.03;
@@ -19946,7 +20066,7 @@ App.registerTab((function () {
     if (drawBgFilaments) ctx.stroke();
     ctx.restore();
 
-    // 별자리/스펙트럼 미선택 시 동측 5대 계보 허브로 이어지는 은은한 성좌 가이드선 5가닥만 표시
+    // 별자리/스펙트럼 미선택 시 동측 대분류 허브로 이어지는 은은한 성좌 가이드선 표시
     if (isConstOrSpec && fc.mode === 'none' && lay.l3Mode === 'hubs') {
       ctx.save();
       lay.l3.forEach(hub => {
@@ -20038,14 +20158,17 @@ App.registerTab((function () {
 
     // 4. L1, L2, L3 모든 노드를 깊이(rz) 순으로 정렬해 그리기
     const drawables = [];
+    const rc = LAYOUT_CFG.l1Radius;
+    const peerSrMob = Math.max(rc.peerMobMin, Math.min(rc.peerMobMax, rc.peerMobBase - lay.l1.length * rc.peerMobSlope));
+    const peerSrDesk = Math.max(rc.peerDeskMin, Math.min(rc.peerDeskMax, rc.peerDeskBase - lay.l1.length * rc.peerDeskSlope));
     lay.l1.forEach(nd => {
       const [wx, wy, wz] = l1WorldAt(nd, rig);
       const p = prj.proj(wx, wy, wz);
       nd._wx = wx; nd._wy = wy; nd._wz = wz;
       nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
       nd.sr = W < 580
-        ? (nd.slot === 0 ? 8.8 : (lay.l1.length > 10 ? 6.0 : 7.0))
-        : (nd.slot === 0 ? 11.6 : (lay.l1.length > 10 ? 7.6 : 9.8));
+        ? (nd.slot === 0 ? rc.oursMob : peerSrMob)
+        : (nd.slot === 0 ? rc.oursDesk : peerSrDesk);
       drawables.push({ kind: 'l1', nd, rz: p.rz });
     });
     lay.l2.forEach(nd => {
@@ -20064,14 +20187,27 @@ App.registerTab((function () {
       nd.rz = p.rz;
       drawables.push({ kind: 'l2', nd, rz: p.rz });
     });
+    let hubMaxSr = Infinity;
+    if (lay.l3Mode === 'hubs' && lay.l3.length > 5) {
+      let minHubGap = Infinity;
+      const hubPts = lay.l3.map(h => prj.proj(h.x3 + rig.l3Shift, h.y3, h.z3));
+      for (let i = 0; i < hubPts.length; i++) {
+        for (let j = i + 1; j < hubPts.length; j++) {
+          const hd = Math.hypot(hubPts[i].sx - hubPts[j].sx, hubPts[i].sy - hubPts[j].sy);
+          if (hd < minHubGap) minHubGap = hd;
+        }
+      }
+      if (Number.isFinite(minHubGap)) hubMaxSr = Math.max(4.8, minHubGap * 0.44);
+    }
     lay.l3.forEach(nd => {
       const wx = nd.x3 + rig.l3Shift;
       const p = prj.proj(wx, nd.y3, nd.z3);
       nd._wx = wx;
       nd.sx = p.sx; nd.sy = p.sy; nd.rz = p.rz;
-      nd.sr = W < 580
+      const baseHubSr = W < 580
         ? (nd.kind === 'hub' || nd.kind === 'secHub' ? 7.2 : nd.kind === 'rider' ? 5.8 : 5.0)
         : (nd.kind === 'hub' || nd.kind === 'secHub' ? 9.6 : nd.kind === 'rider' ? 7.2 : 6.2);
+      nd.sr = (nd.kind === 'hub') ? Math.min(hubMaxSr, baseHubSr) : baseHubSr;
       drawables.push({ kind: 'l3', nd, rz: p.rz });
     });
     drawables.sort((a, b) => b.rz - a.rz);
@@ -20103,8 +20239,9 @@ App.registerTab((function () {
           || (nd.ni != null && tensor.hover.kind === 'l3Node' && tensor.hover.ni === nd.ni)
           || ((nd.kind === 'more' || nd.kind === 'secMore') && tensor.hover.kind === 'l3More' && tensor.hover.id === nd.id));
         const isKeep = fc.mode === 'none' || fc.keepL3.has(nd.id);
+        const emptyHubMul = (nd.kind === 'hub' && nd.stdCount === 0) ? 0.44 : 1;
         ctx.save();
-        const baseAlpha = isSel || isHov ? 1 : isKeep ? 0.96 : 0.24;
+        const baseAlpha = (isSel || isHov ? 1 : isKeep ? 0.96 : 0.24) * emptyHubMul;
         ctx.globalAlpha = isSel || isHov ? 1 : baseAlpha * zoneMul('l3');
         const r = nd.sr;
         if (nd.kind === 'hub' || nd.kind === 'secHub') {
@@ -20300,16 +20437,28 @@ App.registerTab((function () {
     const placed = [];
     const drawnLabels = [];
     const drawnHeaders = [];
+    const leaderSegs = [];
     const nodeObs = [];
-    lay.l1.forEach(n => nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 2, n.sy - n.sr - 2, n.sx + n.sr + 2, n.sy + n.sr + 2] }));
+    const allCircleObs = [];
+    lay.l1.forEach(n => {
+      nodeObs.push({ key: 'l1:' + n.id, box: [n.sx - n.sr - 1.2, n.sy - n.sr - 1.2, n.sx + n.sr + 1.2, n.sy + n.sr + 1.2], circle: [n.sx, n.sy, n.sr + 0.4] });
+      allCircleObs.push({ key: 'l1:' + n.id, sx: n.sx, sy: n.sy, sr: n.sr + 0.4 });
+    });
     lay.l2.forEach(n => {
       if (lay.l3Mode === 'chain' && fc.mode !== 'none' && !fc.keepL2.has(n.si)) return;
-      nodeObs.push({ key: 'l2:' + n.id, box: [n.sx - n.sr - 1.5, n.sy - n.sr - 1.5, n.sx + n.sr + 1.5, n.sy + n.sr + 1.5] });
+      nodeObs.push({ key: 'l2:' + n.id, box: [n.sx - n.sr - 0.6, n.sy - n.sr - 0.6, n.sx + n.sr + 0.6, n.sy + n.sr + 0.6], circle: [n.sx, n.sy, Math.max(0.5, n.sr - 0.4)] });
+      allCircleObs.push({ key: 'l2:' + n.id, sx: n.sx, sy: n.sy, sr: n.sr + 0.2 });
     });
-    lay.l3.forEach(n => nodeObs.push({ key: 'l3:' + n.id, box: [n.sx - n.sr - 2, n.sy - n.sr - 2, n.sx + n.sr + 2, n.sy + n.sr + 2] }));
+    lay.l3.forEach(n => {
+      nodeObs.push({ key: 'l3:' + n.id, box: [n.sx - n.sr - 1.2, n.sy - n.sr - 1.2, n.sx + n.sr + 1.2, n.sy + n.sr + 1.2] });
+      allCircleObs.push({ key: 'l3:' + n.id, sx: n.sx, sy: n.sy, sr: n.sr + 0.4 });
+    });
+
+    const hudGuardBox = measureHudCanvasBox(W, H);
+    if (hudGuardBox) placed.push([hudGuardBox[0], hudGuardBox[1] + 0.8, hudGuardBox[2], hudGuardBox[3]]);
 
     const pushLabel = (type, forId, lines, cands, ownKey, styleOpts = {}, headerMeta = null, marginX = 6, marginY = 4) => {
-      const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey, marginX, marginY);
+      const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey, marginX, marginY, leaderSegs);
       if (!b) return null;
       drawAnimusLabel(ctx, b, lines, th, styleOpts);
       const rec = { type, for: forId, text: lines.join(' | '), box: b.map(f1), fs: NET_FS };
@@ -20319,7 +20468,262 @@ App.registerTab((function () {
       return b;
     };
 
-    // 6.1 선택 항목 글래스 리드아웃 칩 최우선 배치(타 노드 원과도 절대 겹치지 않는 다단계 후보 탐색)
+    const gapToL1Node = (b, n) => {
+      const bx0 = f1(b[0]), by0 = f1(b[1]), bx1 = f1(b[2]), by1 = f1(b[3]);
+      const nx = f1(n.sx), ny = f1(n.sy), nr = f1(n.sr);
+      const dx = Math.max(bx0 - nx, 0, nx - bx1);
+      const dy = Math.max(by0 - ny, 0, ny - by1);
+      return Math.max(0, Math.hypot(dx, dy) - nr);
+    };
+
+    const isNearestOwnL1 = (b, nd) => {
+      const own = gapToL1Node(b, nd);
+      return lay.l1.every(o => o.id === nd.id || own <= gapToL1Node(b, o) - LAYOUT_CFG.label.nearMargin);
+    };
+
+    const northPeersOn = lay.l1.filter(n => n.slot > 0 && n.y3 < 0 && isNodeOnScreen(n.sx, n.sy, W, H)).sort((a, b) => a.sx - b.sx);
+    const southPeersOn = lay.l1.filter(n => n.slot > 0 && n.y3 >= 0 && isNodeOnScreen(n.sx, n.sy, W, H)).sort((a, b) => a.sx - b.sx);
+    const medSxOf = arr => {
+      if (!arr.length) return W * 0.45;
+      return (arr[Math.floor((arr.length - 1) * 0.5)].sx + arr[Math.ceil((arr.length - 1) * 0.5)].sx) * 0.5;
+    };
+    const northMedSx = medSxOf(northPeersOn);
+    const southMedSx = medSxOf(southPeersOn);
+
+    const buildNearL1Cands = (nd, w, h) => {
+      const out = [];
+      const crownArr = nd.y3 < 0 ? northPeersOn : southPeersOn;
+      const refMedSx = nd.y3 < 0 ? northMedSx : southMedSx;
+      const isRightSide = nd.sx >= refMedSx;
+      const isOuterLeftEdge = nd.slot > 0 && crownArr.length >= 3 && crownArr[0].id === nd.id;
+      const isOuterRightEdge = nd.slot > 0 && crownArr.length >= 3 && crownArr[crownArr.length - 1].id === nd.id;
+      const oursTightLeft = nd.slot === 0 && (W < 580 || nd.sx - nd.sr - w < 6);
+      const baseAng = nd.slot === 0
+        ? (oursTightLeft ? 0 : Math.PI)
+        : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      const slides = isOuterLeftEdge
+        ? [-0.45, -0.34, -0.56, -0.22, -0.10, 0, -0.70, 0.10, -0.84, 0.22, -0.98, 0.36]
+        : isOuterRightEdge
+          ? [0.45, 0.34, 0.56, 0.22, 0.10, 0, 0.70, -0.10, 0.84, -0.22, 0.98, -0.36]
+          : isRightSide
+            ? [0, 0.05, -0.05, 0.11, -0.11, 0.18, -0.18, 0.26, -0.26, 0.36, -0.36, 0.48, -0.48, 0.62, -0.62, 0.78, -0.78, 0.96, -0.96]
+            : [0, -0.05, 0.05, -0.11, 0.11, -0.18, 0.18, -0.26, 0.26, -0.36, 0.36, -0.48, 0.48, -0.62, 0.62, -0.78, 0.78, -0.96, 0.96];
+      const vfs = [-0.5, -0.42, -0.58, -0.34, -0.68, -0.26, -0.80, -0.18, -0.94, -1.08, -1.20, -0.08, 0.04];
+      const drs = [0.5, 1.4, 2.6, 4.2, 6.2, 8.6, 11.2, 14.0, 16.8, 19.5, 21.5, 23.0];
+      const pushClamped = (bx0, by0) => {
+        const cx0 = Math.max(3.2, Math.min(W - 3.2 - w, bx0));
+        const cy0 = Math.max(3.2, Math.min(H - 3.2 - h, by0));
+        out.push([cx0, cy0, cx0 + w, cy0 + h]);
+      };
+      if (nd.y3 < 0 && nd.sy - nd.sr - 1.8 - h < 3.2) {
+        slides.forEach(sf => {
+          const cx = nd.sx + sf * w;
+          pushClamped(cx - w * 0.5, 3.2);
+        });
+      }
+      drs.forEach(dr => {
+        if (nd.slot === 0 && !oursTightLeft) {
+          vfs.forEach(vf => {
+            const bx1 = nd.sx - nd.sr - dr;
+            const by0 = nd.sy + vf * h;
+            pushClamped(bx1 - w, by0);
+          });
+        } else if (nd.slot === 0 && oursTightLeft) {
+          vfs.forEach(vf => {
+            const bx0 = nd.sx + nd.sr + dr;
+            const by0 = nd.sy + vf * h;
+            pushClamped(bx0, by0);
+          });
+        }
+        const yUp = nd.sy - nd.sr - dr - h;
+        const yDn = nd.sy + nd.sr + dr;
+        const firstY = nd.y3 < 0 ? [yUp, yDn] : [yDn, yUp];
+        firstY.forEach((by0, yi) => {
+          slides.forEach(sf => {
+            const cx = nd.sx + sf * w;
+            pushClamped(cx - w * 0.5, by0);
+          });
+          // 외곽 상하 직후 좌우 측면 밀착 후보(조작 바 직상단 및 최상단 인접 타사 노드 수용)
+          if (yi === 0) {
+            const sideDirs = nd.slot === 0 ? (oursTightLeft ? [1, -1] : [-1, 1]) : (isRightSide ? [1, -1] : [-1, 1]);
+            sideDirs.forEach(sd => {
+              vfs.forEach(vf => {
+                const bx0 = sd > 0 ? (nd.sx + nd.sr + dr) : (nd.sx - nd.sr - dr - w);
+                const sby0 = nd.sy + vf * h;
+                pushClamped(bx0, sby0);
+              });
+            });
+          }
+        });
+        for (let ai = 0; ai < 28; ai++) {
+          const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 14));
+          const ang = baseAng + step;
+          const ux = Math.cos(ang), uy = Math.sin(ang);
+          const cx = nd.sx + ux * (nd.sr + dr + Math.abs(ux) * w * 0.5);
+          const cy = nd.sy + uy * (nd.sr + dr + Math.abs(uy) * h * 0.5);
+          pushClamped(cx - w * 0.5, cy - h * 0.5);
+        }
+      });
+      return out.filter(b => gapToL1Node(b, nd) <= LAYOUT_CFG.label.maxL1Gap && isNearestOwnL1(b, nd));
+    };
+
+    const placeSingleL1Label = (nd, isSelChip) => {
+      if (!isNodeOnScreen(nd.sx, nd.sy, W, H)) return null;
+      const isL1Hov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
+      const useCompactPeer = usePrevalenceBins(lay.sc.nPeer) || lay.l1.length > 3 || narrowOverview;
+      const baseName = nd.slot === 0 ? `${nd.org}(기준)` : nd.org;
+      const fullLines = (isSelChip || !useCompactPeer)
+        ? [nd.slot === 0 && !isSelChip ? `${nd.org}(기준)` : nd.org, `${nd.shortVar} (${fmt(nd.heldCount)})`]
+        : [baseName];
+      const shortLines = [baseName];
+      const styleOpts = isSelChip
+        ? { sel: true, chip: true }
+        : {
+          grpPill: !isL1Hov && (!useCompactPeer || nd.slot === 0),
+          chip: isL1Hov,
+          underbar: useCompactPeer && nd.slot !== 0 && !isL1Hov,
+          gold: nd.slot === 0,
+        };
+      const ownKey = 'l1:' + nd.id;
+      const variants = [fullLines];
+      if (fullLines.length > 1) variants.push(shortLines);
+      if (nd.slot === 0 && baseName !== nd.org) variants.push([nd.org]);
+
+      const tryNearLines = lns => {
+        const padExtra = (isSelChip || lns.length > 1 || nd.slot === 0 || isL1Hov) ? 14 : 8;
+        const w = Math.max(...lns.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
+        const h = lns.length === 1 ? LAYOUT_CFG.label.l1H1 : LAYOUT_CFG.label.l1H2;
+        const nearCands = buildNearL1Cands(nd, w, h);
+        const hit1 = pushLabel('l1', nd.id, lns, nearCands, ownKey, styleOpts, null, 4.0, 2.0);
+        if (hit1) return hit1;
+        return pushLabel('l1', nd.id, lns, nearCands, ownKey, styleOpts, null, 0.8, 0.6);
+      };
+
+      const tryLeaderLines = (lns, noLeaderOnly = false) => {
+        const padExtra = (isSelChip || lns.length > 1 || nd.slot === 0 || isL1Hov) ? 14 : (noLeaderOnly ? 8 : 12);
+        const w = Math.max(...lns.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
+        const h = lns.length === 1 ? LAYOUT_CFG.label.l1H1 : LAYOUT_CFG.label.l1H2;
+        const baseAng = nd.slot === 0 ? ((W < 580 || nd.sx - nd.sr - w < 6) ? 0 : Math.PI) : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+        const rimOffsets = [0, 0.34, -0.34, 0.68, -0.68, 1.02, -1.02];
+        const leaderCands = [];
+        if (!noLeaderOnly) {
+          for (const dr of [25, 30, 36, 43, 52, 62, 74, 88, 104, 122, 142, 166, 194]) {
+            for (let ai = 0; ai < 72; ai++) {
+              const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 36));
+              const ang = baseAng + step;
+              const ux = Math.cos(ang), uy = Math.sin(ang);
+              const cx = Math.max(3.2 + w * 0.5, Math.min(W - 3.2 - w * 0.5, nd.sx + ux * (nd.sr + dr + Math.abs(ux) * w * 0.5)));
+              const cy = Math.max(3.2 + h * 0.5, Math.min(H - 3.2 - h * 0.5, nd.sy + uy * (nd.sr + dr + Math.abs(uy) * h * 0.5)));
+              leaderCands.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]);
+            }
+          }
+        }
+        // 캔버스 경계 및 좁은 틈새 수용을 위한 2D 격자 후보 보강(거리 오름차순 정렬)
+        const gLim = noLeaderOnly ? 48 : 128;
+        const gStepY = noLeaderOnly ? 2 : 5;
+        const gStepX = noLeaderOnly ? 3 : 6;
+        for (let dy = -gLim; dy <= gLim; dy += gStepY) {
+          const by0 = Math.max(3.2, Math.min(H - 3.2 - h, nd.sy + dy - h * 0.5));
+          for (let dx = -gLim; dx <= gLim; dx += gStepX) {
+            const bx0 = Math.max(3.2, Math.min(W - 3.2 - w, nd.sx + dx - w * 0.5));
+            leaderCands.push([bx0, by0, bx0 + w, by0 + h]);
+          }
+        }
+        leaderCands.sort((a, b) => gapToL1Node(a, nd) - gapToL1Node(b, nd));
+        const mX = noLeaderOnly ? 0.6 : 1.0;
+        const mY = noLeaderOnly ? 0.6 : 0.8;
+        const maxNoLeaderGap = noLeaderOnly ? 23.95 : LAYOUT_CFG.label.maxL1Gap;
+        for (let ci = 0; ci < leaderCands.length; ci++) {
+          const b = leaderCands[ci];
+          if (b[0] < 3 || b[1] < 3 || b[2] > W - 3 || b[3] > H - 3) continue;
+          const gDist = gapToL1Node(b, nd);
+          if (noLeaderOnly && gDist > maxNoLeaderGap) break;
+          if (!isNearestOwnL1(b, nd)) continue;
+          if (placed.some(q => (b[0] - mX) < q[2] && (q[0] - mX) < b[2] && (b[1] - mY) < q[3] && (q[1] - mY) < b[3])) continue;
+          if (nodeObs.some(o => o.key !== ownKey && obsHit(b, o))) continue;
+          if (leaderSegs.some(s => segBox([s[0], s[1]], [s[2], s[3]], b))) continue;
+          if (gDist <= maxNoLeaderGap) {
+            placed.push(b);
+            drawAnimusLabel(ctx, b, lns, th, styleOpts);
+            drawnLabels.push({ type: 'l1', for: nd.id, text: lns.join(' | '), box: b.map(f1), fs: NET_FS });
+            return b;
+          }
+          if (noLeaderOnly) continue;
+          const qx0 = Math.max(b[0], Math.min(nd.sx, b[2]));
+          const qy0 = Math.max(b[1], Math.min(nd.sy, b[3]));
+          const attachPts = [
+            [qx0, qy0],
+            [b[0] + w * 0.25, qy0],
+            [b[0] + w * 0.50, qy0],
+            [b[0] + w * 0.75, qy0],
+            [b[0] + 2, qy0],
+            [b[2] - 2, qy0],
+            [qx0, b[1] + 2],
+            [qx0, (b[1] + b[3]) * 0.5],
+            [qx0, b[3] - 2],
+          ];
+          let chosenSeg = null;
+          for (let pi = 0; pi < attachPts.length && !chosenSeg; pi++) {
+            const [qx, qy] = attachPts[pi];
+            const baseRay = Math.atan2(qy - nd.sy, qx - nd.sx);
+            for (let ri = 0; ri < rimOffsets.length; ri++) {
+              const rayA = baseRay + rimOffsets[ri];
+              const rx1 = nd.sx + Math.cos(rayA) * (nd.sr + 1.0);
+              const ry1 = nd.sy + Math.sin(rayA) * (nd.sr + 1.0);
+              const pA = [rx1, ry1], pB = [qx, qy];
+              if (allCircleObs.some(c => c.key !== ownKey && segCircleDist(pA, pB, [c.sx, c.sy]) < c.sr)) continue;
+              if (placed.some(q => segBox(pA, pB, [q[0] + 0.4, q[1] + 0.4, q[2] - 0.4, q[3] - 0.4]))) continue;
+              if (leaderSegs.some(s => segX(pA, pB, [s[0], s[1]], [s[2], s[3]]))) continue;
+              chosenSeg = [rx1, ry1, qx, qy];
+              break;
+            }
+          }
+          if (!chosenSeg) continue;
+          const [rx1, ry1, rx2, ry2] = chosenSeg;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(rx1, ry1);
+          ctx.lineTo(rx2, ry2);
+          ctx.strokeStyle = nd.slot === 0 ? th.goldLine : th.ink2;
+          ctx.lineWidth = 1.05;
+          ctx.stroke();
+          ctx.restore();
+          placed.push(b);
+          leaderSegs.push([rx1, ry1, rx2, ry2]);
+          drawAnimusLabel(ctx, b, lns, th, styleOpts);
+          const rec = {
+            type: 'l1',
+            for: nd.id,
+            text: lns.join(' | '),
+            box: b.map(f1),
+            fs: NET_FS,
+            leader: [f1(rx1), f1(ry1), f1(rx2), f1(ry2)],
+          };
+          drawnLabels.push(rec);
+          return b;
+        }
+        return null;
+      };
+
+      const hitFullNear = tryNearLines(fullLines);
+      if (hitFullNear) return hitFullNear;
+      if (!narrowOverview && fullLines.length > 1) {
+        const hitFullLeader = tryLeaderLines(fullLines);
+        if (hitFullLeader) return hitFullLeader;
+      }
+      for (let vi = 1; vi < variants.length; vi++) {
+        const hitShortNear = tryNearLines(variants[vi]);
+        if (hitShortNear) return hitShortNear;
+      }
+      if (narrowOverview) {
+        const fallbackNarrow = nd.slot === 0 ? [nd.org] : shortLines;
+        return tryLeaderLines(fallbackNarrow, true);
+      }
+      const fallbackLns = nd.slot === 0 ? [nd.org] : shortLines;
+      return tryLeaderLines(fallbackLns);
+    };
+
+    // 6.1 선택 항목 글래스 리드아웃 칩 최우선 배치(조작 바와 타 노드 원과 무겹침)
     if (lay.activeStd != null) {
       const nd = lay.l2BySi.get(lay.activeStd);
       if (nd) {
@@ -20333,11 +20737,7 @@ App.registerTab((function () {
     }
     if (state.selNode != null) {
       const l1Hit = lay.l1.find(n => n.vi === state.selNode);
-      if (l1Hit) {
-        const lines = [l1Hit.org, `${l1Hit.shortVar} (${fmt(l1Hit.heldCount)})`];
-        const w = Math.max(textW(lines[0], 600), textW(lines[1], 400)) + 16, h = 35;
-        pushLabel('l1', l1Hit.id, lines, candsAroundPoint(l1Hit.sx, l1Hit.sy, l1Hit.sr, w, h, l1Hit.slot === 0 ? 'left' : 'right'), 'l1:' + l1Hit.id, { sel: true, chip: true }, null, 6, 4);
-      }
+      if (l1Hit) placeSingleL1Label(l1Hit, true);
       const l3Hit = lay.l3.find(n => n.ni === state.selNode);
       if (l3Hit) {
         const lines = [l3Hit.name, l3Hit.org];
@@ -20346,105 +20746,30 @@ App.registerTab((function () {
       }
     }
 
-    const multiL1 = lay.l1.length >= 4 || narrowOverview;
-    const placeL1Labels = () => {
-      lay.l1.forEach(nd => {
-        if (state.selNode === nd.vi) return;
-        const isL1Hov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
-        const lines = nd.slot === 0
-          ? ((lay.l1.length >= 4 || narrowOverview) ? [`${nd.org}(기준)`] : [`${nd.org}(기준)`, `${nd.shortVar} (${fmt(nd.heldCount)})`])
-          : multiL1
-            ? [nd.org]
-            : [nd.org, `${nd.shortVar} (${fmt(nd.heldCount)})`];
-        const padExtra = (!multiL1 || nd.slot === 0 || isL1Hov) ? 14 : 11;
-        const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + padExtra;
-        const h = lines.length === 1 ? 20 : 35;
-        const pref = nd.slot === 0
-          ? (W < 580 ? 'right' : 'left')
-          : lay.l1.length >= 4
-            ? (nd.y3 < 0 ? 'top' : 'bot')
-            : multiL1
-              ? (nd.y3 < 0 ? (nd.trackIdx === 1 ? 'top' : 'bot') : (nd.trackIdx === 1 ? 'bot' : 'top'))
-              : (nd.y3 < -60 ? 'top' : nd.y3 > 60 ? 'bot' : 'right');
-        let cands;
-        if (lay.l1.length >= 4) {
-          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref)
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 14, w, h, pref))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 26, w, h, pref))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 38, w, h, pref))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 8, w, h, null))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 20, w, h, null))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 34, w, h, null))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 48, w, h, null));
-          const baseAng = nd.slot === 0 ? Math.PI : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-          [12, 24, 38, 54].forEach(dr => {
-            const rad = nd.sr + dr;
-            for (let ai = 0; ai < 16; ai++) {
-              const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 8));
-              const ang = baseAng + step;
-              const cx = nd.sx + Math.cos(ang) * (rad + w * 0.42);
-              const cy = nd.sy + Math.sin(ang) * (rad + h * 0.46);
-              cands.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]);
-            }
-          });
-        } else {
-          cands = candsAroundPoint(nd.sx, nd.sy, nd.sr + 3, w, h, pref)
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 14, w, h, pref))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 26, w, h, pref))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 8, w, h, null))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 22, w, h, null))
-            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 36, w, h, null));
-          const baseAng3 = nd.slot === 0 ? Math.PI : (nd.y3 < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-          [10, 22, 36].forEach(dr => {
-            const rad = nd.sr + dr;
-            for (let ai = 0; ai < 12; ai++) {
-              const step = ai === 0 ? 0 : (Math.ceil(ai / 2) * (ai % 2 === 1 ? 1 : -1) * (Math.PI / 6));
-              const ang = baseAng3 + step;
-              const cx = nd.sx + Math.cos(ang) * (rad + w * 0.44);
-              const cy = nd.sy + Math.sin(ang) * (rad + h * 0.46);
-              cands.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]);
-            }
-          });
-        }
-        pushLabel('l1', nd.id, lines, cands, 'l1:' + nd.id, {
-          grpPill: !isL1Hov && (!multiL1 || nd.slot === 0),
-          chip: isL1Hov,
-          underbar: multiL1 && nd.slot !== 0 && !isL1Hov,
-          gold: nd.slot === 0,
-        }, null, lay.l1.length >= 4 ? 5 : (multiL1 ? 8 : 6), lay.l1.length >= 4 ? 3 : 4);
-      });
+    // 6.1b 화면 안 회사(L1) 이름표 배치: 조작 바 인접 및 안쪽 궤도 제약 회사를 먼저 배치한 뒤 외곽 회사 배치
+    const l1ConstraintPrio = nd => {
+      const nearHud = !!(hudGuardBox && nd.sx > hudGuardBox[0] - 64 && nd.sx < hudGuardBox[2] + 40 && nd.sy > hudGuardBox[1] - 46);
+      if (nearHud) return 0;
+      if (nd.slot > 0 && (nd.sy < 38 || H - nd.sy < 38)) return 0.5;
+      if (nd.slot > 0 && lay.l1.length >= 6 && nd.trackIdx === 0) return 1;
+      if (nd.slot > 0 && textW(nd.org || '', 600) > 60) return 1.5;
+      return 2;
     };
+    lay.l1
+      .filter(nd => state.selNode !== nd.vi && isNodeOnScreen(nd.sx, nd.sy, W, H))
+      .slice()
+      .sort((a, b) => {
+        const pa = l1ConstraintPrio(a), pb = l1ConstraintPrio(b);
+        if (pa !== pb) return pa - pb;
+        const edgeA = Math.min(a.sx, W - a.sx, a.sy, (hudGuardBox && a.sx > hudGuardBox[0] - 80 ? hudGuardBox[1] : H) - a.sy);
+        const edgeB = Math.min(b.sx, W - b.sx, b.sy, (hudGuardBox && b.sx > hudGuardBox[0] - 80 ? hudGuardBox[1] : H) - b.sy);
+        return edgeA - edgeB || a.slot - b.slot;
+      })
+      .forEach(nd => placeSingleL1Label(nd, false));
 
-    {
-      let hudGuardBox = null;
-      const hudEl = (lastCenterEl && lastCenterEl.querySelector('#gr-nav-hud')) || document.getElementById('gr-nav-hud');
-      if (hudEl) {
-        const cr = canvas.getBoundingClientRect();
-        const hr = hudEl.getBoundingClientRect();
-        if (cr.width > 0 && cr.height > 0 && hr.width > 0 && hr.height > 0) {
-          const sx = W / cr.width, sy = H / cr.height;
-          const pad = 3;
-          hudGuardBox = [
-            Math.max(0, (hr.left - cr.left) * sx - pad),
-            Math.max(0, (hr.top - cr.top) * sy - pad),
-            Math.min(W, (hr.right - cr.left) * sx + pad),
-            Math.min(H, (hr.bottom - cr.top) * sy + pad),
-          ];
-        }
-      }
-      if (!hudGuardBox) {
-        hudGuardBox = W >= 620
-          ? [Math.max(0, W - (lay.l1.length >= 4 ? 490 : 392)), Math.max(0, H - (lay.l1.length >= 4 ? 44 : 38)), W, H]
-          : [Math.max(0, W - 196), Math.max(0, H - 32), W, H];
-      }
-      placed.push(hudGuardBox);
-      placeL1Labels();
-    }
-
-    // 6.2a 생손보 비교 모드: 대분류 열 머리(5개) 상하 교차 후보 우선 배치(모든 해상도 등각 시점 5/5 보장)
+    // 6.2a 생손보 비교 모드: 실제 투영된 열 담보의 가로와 세로 범위 안에서 열 머리 배치(out_x = 0, v_gap <= 50 우선)
     const placeDomHeaderItem = (rh, isSpectrum) => {
       const p = prj.proj(rh.x3 * l2Mul, rh.y3, rh.z3);
-      const pBot = (isSpectrum && rh.botY3 != null) ? prj.proj(rh.x3 * l2Mul, rh.botY3, rh.z3) : null;
       const isDomOn = state.filter === 'dom:' + rh.dom;
       const isDomHov = tensor.hover && tensor.hover.kind === 'domHead' && tensor.hover.dom === rh.dom;
       const styleOpts = {
@@ -20453,120 +20778,225 @@ App.registerTab((function () {
         grpPill: !isDomOn && !isDomHov,
         chip: isDomHov && !isDomOn,
       };
-      const buildCandsFor = (w, h) => {
-        if (!isSpectrum) {
-          return [
-            [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
-            [p.sx - w / 2, p.sy - h - 6, p.sx + w / 2, p.sy - 6],
-            [p.sx - w / 2, p.sy + 6, p.sx + w / 2, p.sy + h + 6],
-            [p.sx - w - 6, p.sy - h / 2, p.sx - 6, p.sy + h / 2],
-            [p.sx + 6, p.sy - h / 2, p.sx + w + 6, p.sy + h / 2],
-            [p.sx - w * 0.85, p.sy - h - 14, p.sx + w * 0.15, p.sy - 14],
-            [p.sx - w * 0.15, p.sy - h - 14, p.sx + w * 0.85, p.sy - 14],
-            [p.sx - w * 0.85, p.sy + 14, p.sx + w * 0.15, p.sy + h + 14],
-            [p.sx - w * 0.15, p.sy + 14, p.sx + w * 0.85, p.sy + h + 14],
-          ];
-        }
-        const topGroup = [];
-        const botGroup = [];
-        const dxs = [0, -10, 10, -22, 22, -34, 34, -48, 48, -64, 64];
-        [0, 10, -10, 20, -20, 30, -30, 40, -42, 50, -54].forEach(dy => {
-          dxs.forEach(dx => {
-            topGroup.push([p.sx - w / 2 + dx, p.sy - h / 2 + dy, p.sx + w / 2 + dx, p.sy + h / 2 + dy]);
+      const nsKeep = lay.l2.filter(n => n.dom === rh.dom && (fc.mode === 'none' || fc.keepL2.has(n.si)));
+      const ns = nsKeep.length ? nsKeep : lay.l2.filter(n => n.dom === rh.dom);
+
+      const buildConstCandsFor = (w, h) => {
+        const out = [
+          [p.sx - w / 2, p.sy - h / 2, p.sx + w / 2, p.sy + h / 2],
+          [p.sx - w / 2, p.sy - h - 6, p.sx + w / 2, p.sy - 6],
+          [p.sx - w / 2, p.sy + 6, p.sx + w / 2, p.sy + h + 6],
+          [p.sx - w - 6, p.sy - h / 2, p.sx - 6, p.sy + h / 2],
+          [p.sx + 6, p.sy - h / 2, p.sx + w + 6, p.sy + h / 2],
+        ];
+        const cxMid = prj.proj(32 * l2Mul, 0, -12);
+        const dxM = p.sx - cxMid.sx, dyM = p.sy - cxMid.sy;
+        const baseA = Math.atan2(dyM, dxM);
+        const rBase = Math.max(40, Math.hypot(dxM, dyM));
+        if (ns.length) {
+          let maxEnv = 0;
+          ns.forEach(n => {
+            const projD = (n.sx - cxMid.sx) * Math.cos(baseA) + (n.sy - cxMid.sy) * Math.sin(baseA) + n.sr;
+            if (projD > maxEnv) maxEnv = projD;
           });
-        });
-        [4, 25].forEach(ry => {
-          dxs.forEach(dx => {
-            topGroup.push([p.sx - w / 2 + dx, ry, p.sx + w / 2 + dx, ry + h]);
-          });
-        });
-        if (pBot) {
-          [0, -10, 10, -20, 20, -30, 30, -40, 40, -50].forEach(dy => {
-            dxs.forEach(dx => {
-              botGroup.push([pBot.sx - w / 2 + dx, pBot.sy - h / 2 + dy, pBot.sx + w / 2 + dx, pBot.sy + h / 2 + dy]);
-            });
-          });
-          [Math.max(4, H - h - 46), Math.max(4, H - h - 24), Math.max(4, H - h - 6)].forEach(ry => {
-            dxs.forEach(dx => {
-              botGroup.push([pBot.sx - w / 2 + dx, ry, pBot.sx + w / 2 + dx, ry + h]);
+          const envR = Math.max(rBase * 0.92, maxEnv + 12);
+          [-0.24, -0.12, 0, 0.12, 0.24, -0.36, 0.36].forEach(da => {
+            [0, 14, -14, 28, -26, 42].forEach(dr => {
+              const a = baseA + da;
+              const rr = Math.max(28, envR + dr);
+              const cx = Math.max(4 + w * 0.5, Math.min(W - 4 - w * 0.5, cxMid.sx + Math.cos(a) * rr));
+              const cy = Math.max(4 + h * 0.5, Math.min(H - 4 - h * 0.5, cxMid.sy + Math.sin(a) * rr));
+              out.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]);
             });
           });
         }
-        return (rh.row % 2 === 1 && botGroup.length) ? botGroup.concat(topGroup) : topGroup.concat(botGroup);
+        return out;
       };
 
-      const wFull = textW(rh.text, 600) + 14, h = 20;
-      const hitFull = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], buildCandsFor(wFull, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, isSpectrum ? 4 : 8, isSpectrum ? 2 : 5);
-      if (hitFull || !isSpectrum || !rh.shortText) return hitFull;
+      const buildSpecBands = (w, h) => {
+        if (!ns.length) return { primary: [], secondary: [] };
+        const sxs = ns.map(n => f1(n.sx)).sort((a, b) => a - b);
+        const minSx = sxs[0];
+        const maxSx = sxs[sxs.length - 1];
+        const medSx = sxs[Math.floor(sxs.length * 0.5)];
+        const topEdge = Math.min(...ns.map(n => f1(n.sy) - f1(n.sr)));
+        const botEdge = Math.max(...ns.map(n => f1(n.sy) + f1(n.sr)));
 
-      // 폭이나 높이가 좁아 건수 포함 전체 표기가 들어갈 빈 자리가 없을 때만 대분류 이름 단독 표기 사용
-      const wShort = textW(rh.shortText, 600) + 12;
-      return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], buildCandsFor(wShort, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 3, 2);
+        const xSamples = [];
+        const spanX = maxSx - minSx;
+        const epsIn = spanX > 0.04 ? 0.02 : 0;
+        const loCx = minSx + epsIn;
+        const hiCx = maxSx - epsIn;
+        if (spanX < 0.2) {
+          xSamples.push(f1((loCx + hiCx) * 0.5));
+        } else {
+          xSamples.push(medSx, (minSx + maxSx) * 0.5);
+          for (let dx = 2; dx <= spanX + 2; dx += 2.2) {
+            if (medSx - dx >= loCx) xSamples.push(medSx - dx);
+            if (medSx + dx <= hiCx) xSamples.push(medSx + dx);
+          }
+          xSamples.push(loCx, hiCx);
+        }
+        const validCx = [];
+        xSamples.forEach(rawCx => {
+          const cx = f1(Math.max(loCx, Math.min(hiCx, rawCx)));
+          const rMid = (f1(cx - w * 0.5) + f1(cx + w * 0.5)) * 0.5;
+          if (rMid < minSx || rMid > maxSx) return;
+          if (!validCx.some(v => Math.abs(v - cx) < 0.2)) validCx.push(cx);
+        });
+        if (!validCx.length) validCx.push(f1((minSx + maxSx) * 0.5));
+
+        const buildBand = vgs => {
+          const topG = [], botG = [];
+          vgs.forEach(vg => {
+            validCx.forEach(cx => {
+              const ty1 = topEdge - vg;
+              topG.push([cx - w * 0.5, ty1 - h, cx + w * 0.5, ty1]);
+              const by0 = botEdge + vg;
+              botG.push([cx - w * 0.5, by0, cx + w * 0.5, by0 + h]);
+            });
+          });
+          return ((rh.colIdx ?? rh.row) % 2 === 1) ? botG.concat(topG) : topG.concat(botG);
+        };
+
+        const nearVgs = [];
+        for (let vg = 1.5; vg <= 49.6; vg += 1.5) nearVgs.push(Number(vg.toFixed(1)));
+        const midVgs = [];
+        for (let vg = 51.0; vg <= 99.6; vg += 1.5) midVgs.push(Number(vg.toFixed(1)));
+        const nearBand = buildBand(nearVgs);
+        const midBand = buildBand(midVgs);
+        const buildFineBand = (lo, hi) => {
+          const fv = [];
+          for (let vg = lo; vg <= hi; vg += 0.5) fv.push(Number(vg.toFixed(1)));
+          return buildBand(fv);
+        };
+        const insideBand = [];
+        const yLo = topEdge + h * 0.5 + 1, yHi = botEdge - h * 0.5 - 1;
+        if (yHi >= yLo) {
+          const yCands = [];
+          for (let cy = yLo; cy <= yHi + 0.1; cy += 3) yCands.push(cy);
+          yCands.sort((a, b) => Math.min(a - yLo, yHi - a) - Math.min(b - yLo, yHi - b));
+          yCands.forEach(cy => {
+            validCx.forEach(cx => insideBand.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]));
+          });
+        }
+        return { primary: nearBand.concat(insideBand), secondary: midBand, buildFineBand };
+      };
+
+      const wFull = Math.ceil((textW(rh.text, 600) + 14) / 2) * 2;
+      const h = 20;
+      if (!isSpectrum) {
+        const hitFullC = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], buildConstCandsFor(wFull, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 6, 4);
+        if (hitFullC) return hitFullC;
+        if (rh.shortText) {
+          const wShortC = Math.ceil((textW(rh.shortText, 600) + 12) / 2) * 2;
+          return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], buildConstCandsFor(wShortC, h), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 4, 1.5);
+        }
+        return null;
+      }
+
+      const denseSpecCols = (rh.nCols || lay.domRimHeaders.length) > 7 && (W < 860 || H < 520);
+      const fullBands = denseSpecCols ? null : buildSpecBands(wFull, h);
+      if (fullBands) {
+        const hitFull1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], fullBands.primary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 2, 1.5);
+        if (hitFull1) return hitFull1;
+      }
+
+      if (rh.shortText) {
+        const wShort = Math.ceil((textW(rh.shortText, 600) + 12) / 2) * 2;
+        const shortBands = (denseSpecCols && H < 420) ? null : buildSpecBands(wShort, h);
+        if (shortBands) {
+          const hitShort1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], shortBands.primary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 1.5, 1.2);
+          if (hitShort1) return hitShort1;
+        }
+
+        const wCompact = Math.ceil((textW(rh.shortText, 600) + 4) / 2) * 2;
+        const compactBands = buildSpecBands(wCompact, 18);
+        const hitCompact1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.primary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.6, 0.5);
+        if (hitCompact1) return hitCompact1;
+
+        if (fullBands) {
+          const hitFull2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], fullBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 1.6, 1.2);
+          if (hitFull2) return hitFull2;
+        }
+        if (shortBands) {
+          const hitShort2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], shortBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 1.0, 0.8);
+          if (hitShort2) return hitShort2;
+        }
+        const hitCompact2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.6, 0.5);
+        if (hitCompact2) return hitCompact2;
+        if (compactBands.buildFineBand) {
+          const hitTight1 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.buildFineBand(1.5, 49.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight1) return hitTight1;
+          const hitTight2 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], compactBands.buildFineBand(50.0, 99.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight2) return hitTight2;
+          const tightBands = buildSpecBands(wCompact, 16);
+          const hitTight3 = pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], tightBands.buildFineBand(1.5, 49.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+          if (hitTight3) return hitTight3;
+          return pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.shortText], tightBands.buildFineBand(50.0, 99.5), 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 0.15, 0.1);
+        }
+        return null;
+      }
+      return fullBands ? pushLabel('rowHead', 'DOMHEAD:' + rh.dom, [rh.text], fullBands.secondary, 'domHead:' + rh.dom, styleOpts, { headerKind: 'domRim', dom: rh.dom }, 2, 1.5) : null;
     };
 
     const isSpecHubMode = Math.abs(cam.yaw) < 1.08 && lay.layoutMode === 'spectrum' && lay.l3Mode === 'hubs';
     if (isSpecHubMode) {
-      lay.domRimHeaders.slice().sort((a, b) => Math.abs(a.row - 2) - Math.abs(b.row - 2) || a.row - b.row)
-        .forEach(rh => placeDomHeaderItem(rh, true));
+      const spanOfSpecHead = rh => {
+        const nsKeep = lay.l2.filter(n => n.dom === rh.dom && (fc.mode === 'none' || fc.keepL2.has(n.si)));
+        const ns = nsKeep.length ? nsKeep : lay.l2.filter(n => n.dom === rh.dom);
+        if (!ns.length) return 1e6;
+        const sxs = ns.map(n => n.sx);
+        return (nsKeep.length ? 0 : 1e5) + (Math.max(...sxs) - Math.min(...sxs));
+      };
+      lay.domRimHeaders.slice().sort((a, b) => {
+        const sa = spanOfSpecHead(a), sb = spanOfSpecHead(b);
+        if (Math.abs(sa - sb) > 4) return sa - sb;
+        const midC = ((a.nCols || lay.domRimHeaders.length) - 1) * 0.5;
+        return Math.abs((a.colIdx ?? a.row) - midC) - Math.abs((b.colIdx ?? b.row) - midC) || a.row - b.row;
+      }).forEach(rh => placeDomHeaderItem(rh, true));
     }
 
-    // 6.2 3계층 최상단 섹션 타이틀(다단계 수평/수직 후보 탐색으로 회사 이름표와 열 머리 무겹침 공존 보장)
-    const l2TitleKey = lay.layoutMode === 'constellation' ? 'grLayerL2Const' : lay.layoutMode === 'spectrum' ? 'grLayerL2Spec' : 'grLayerL2';
-    if (!narrowOverview) {
-      [
-        ['L1', layerHeads.L1, t('grLayerL1')],
-        ['L2', layerHeads.L2, t(l2TitleKey)],
-        ['L3', layerHeads.L3, lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grLayerL3Hub')],
-      ].forEach(([sid, pt, tx]) => {
-        if (!pt) return;
-        const w = textW(tx, 600) + 10, h = 19;
-        const clampX = x => Math.max(6, Math.min(W - 6 - w, x));
-        const clampY = y => Math.max(4, Math.min(H - 24, y));
-        const ax = clampX(pt.sx - w / 2);
-        const ay = clampY(pt.sy - h - 4);
-        const lCands = [];
-        [0, -16, 18, -32, 34, 50].forEach(dy => {
-          [0, 52, -52, 104, -104, 156, -156, 208, -208].forEach(dx => {
-            const cx0 = clampX(ax + dx), cy0 = clampY(ay + dy);
-            lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
-          });
-        });
-        [4, 24, 45].forEach(topY => {
-          [0, 68, -68, 136, -136, 204, -204, 272, -272].forEach(dx => {
-            const cx0 = clampX(ax + dx), cy0 = clampY(topY);
-            lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
-          });
-        });
-        pushLabel('layer', sid, [tx], lCands, 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer' }, 5, 3);
-      });
-    }
-
-    if (isSpecHubMode) {
-      lay.specAxisHeaders.forEach(ah => {
-        const p = prj.proj(ah.x3 * l2Mul, ah.y3, ah.z3);
-        const w = textW(ah.text, 600) + 10, h = 19;
-        const axisCands = [
-          [p.sx - w * 0.5, p.sy - h * 0.5, p.sx + w * 0.5, p.sy + h * 0.5],
-          [p.sx - 2, p.sy - h * 0.5, p.sx + w - 2, p.sy + h * 0.5],
-          [p.sx - w * 0.5, p.sy - h - 5, p.sx + w * 0.5, p.sy - 5],
-          [p.sx - w * 0.5, p.sy + 5, p.sx + w * 0.5, p.sy + h + 5],
-          [p.sx - w + 4, p.sy - h - 6, p.sx + 4, p.sy - 6],
-          [p.sx - w + 4, p.sy + 6, p.sx + 4, p.sy + h + 6],
-        ].concat(candsAroundPoint(p.sx, p.sy, 8, w, h, 'right'));
-        pushLabel('axis', ah.id, [ah.text], axisCands, 'axis:' + ah.id, { align: 'center', underbar: true, gold: ah.id === 'SPEC:mid' }, { headerKind: 'specAxis' }, 5, 3);
-      });
-    }
-
-    // 6.3 L3 허브 및 계보 노드 라벨(구조 축 우선 배치, 좁은 모바일 1배율에서는 1줄 대분류명 요약)
+    // 6.2b L3 허브 및 계보 노드 라벨(축 보조 표기보다 먼저 배치해 허브 누락 방지 + 좁은 공간 1줄 대분류명 축약)
     lay.l3.forEach(nd => {
       if (nd.ni != null && state.selNode === nd.ni) return;
       if (nd.kind === 'hub' || nd.kind === 'secHub') {
         const isOn = nd.kind === 'hub' ? state.filter === 'dom:' + nd.dom : !!nd.expanded;
-        const lines = (narrowOverview && !isOn) ? [nd.dom || nd.name] : [nd.name, nd.sub];
-        const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + (isOn ? 15 : 10);
-        const h = lines.length === 1 ? 20 : 34;
-        const prefDir = W < 580 ? 'left' : 'right';
-        pushLabel(nd.kind === 'secHub' ? 'secHub' : 'l3Hub', nd.id, lines, candsAroundPoint(nd.sx, nd.sy, nd.sr, w, h, prefDir), 'l3:' + nd.id, { sel: isOn }, null, 4, 3);
+        const preferShort = narrowOverview || (nd.kind === 'hub' && (lay.l3.length > 9 || H < 430 || nd.stdCount === 0) && !isOn);
+        const fullLines = [nd.name, nd.sub];
+        const shortLines = [nd.dom || nd.name];
+        const variants = preferShort ? [shortLines] : [fullLines, shortLines];
+        const prefDir = (W < 580 || nd.sx + 90 > W) ? 'left' : 'right';
+        const denseHubArc = lay.l3.length > 8 && H < 480;
+        for (let vi = 0; vi < variants.length; vi++) {
+          const lines = variants[vi];
+          const w = Math.max(...lines.map((s, i) => textW(s, i === 0 ? 600 : 400))) + (isOn ? 14 : 10);
+          const h = lines.length === 1 ? 18 : 34;
+          const slideHubCands = [];
+          const dirOrder = prefDir === 'left' ? [-1, 1] : [1, -1];
+          const col2Base = w + 7;
+          const drList = (denseHubArc && (nd.row % 2 === 1))
+            ? [col2Base, col2Base + 10, col2Base + 22, 2.5, 8, 16, 28, 44, col2Base + 36]
+            : [2.5, 8, 16, 26, 40, col2Base, col2Base + 12, col2Base + 26];
+          const vfList = [-0.5, -0.66, -0.34, -0.84, -0.16, -1.04, 0.04, -1.24, 0.24];
+          dirOrder.forEach(sd => {
+            drList.forEach(dr => {
+              vfList.forEach(vf => {
+                const bx0 = sd > 0 ? (nd.sx + nd.sr + dr) : (nd.sx - nd.sr - dr - w);
+                const by0 = nd.sy + vf * h;
+                slideHubCands.push([bx0, by0, bx0 + w, by0 + h]);
+              });
+            });
+          });
+          const cands = slideHubCands
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 2, w, h, prefDir))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 10, w, h, prefDir))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 20, w, h, null))
+            .concat(candsAroundPoint(nd.sx, nd.sy, nd.sr + 32, w, h, null));
+          const hit = pushLabel(nd.kind === 'secHub' ? 'secHub' : 'l3Hub', nd.id, lines, cands, 'l3:' + nd.id, { sel: isOn }, { short: lines.length === 1 && !preferShort }, 2.5, 1.5)
+            || pushLabel(nd.kind === 'secHub' ? 'secHub' : 'l3Hub', nd.id, lines, cands, 'l3:' + nd.id, { sel: isOn }, { short: lines.length === 1 && !preferShort }, 0.7, 0.5);
+          if (hit) break;
+        }
       } else if (nd.kind === 'rider') {
         const tx = nd.firstInOrg ? `${nd.org}: ${nd.name}` : nd.name;
         const w = textW(tx, 600) + 10, h = 19;
@@ -20591,7 +21021,63 @@ App.registerTab((function () {
       }
     });
 
-    // 6.4 L2 구역 헤더(보유 그룹별 모드 = 그룹 배지 / 대분류 분포 미선택 시 = 외곽 5대 대분류 림 타이틀)
+    // 6.3 3계층 최상단 섹션 타이틀(전체 표기 81후보 탐색 뒤 실패 시 짧은 계층 표기 대체로 누락 0건 보장)
+    const l2TitleKey = lay.layoutMode === 'constellation' ? 'grLayerL2Const' : lay.layoutMode === 'spectrum' ? 'grLayerL2Spec' : 'grLayerL2';
+    if (!narrowOverview) {
+      [
+        ['L1', layerHeads.L1, t('grLayerL1'), t('grNavFocusL1')],
+        ['L2', layerHeads.L2, t(l2TitleKey), t('grNavFocusL2')],
+        ['L3', layerHeads.L3, lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grLayerL3Hub'), t('grNavFocusL3')],
+      ].forEach(([sid, pt, tx, shortTx]) => {
+        if (!pt) return;
+        const buildLayerCands = (w, h) => {
+          const clampX = x => Math.max(6, Math.min(W - 6 - w, x));
+          const clampY = y => Math.max(4, Math.min(H - 24, y));
+          const ax = clampX(pt.sx - w / 2);
+          const ay = clampY(pt.sy - h - 4);
+          const lCands = [];
+          [0, -16, 18, -32, 34, 50].forEach(dy => {
+            [0, 52, -52, 104, -104, 156, -156, 208, -208].forEach(dx => {
+              const cx0 = clampX(ax + dx), cy0 = clampY(ay + dy);
+              lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
+            });
+          });
+          [4, 24, 45, 66].forEach(topY => {
+            [0, 56, -56, 112, -112, 168, -168, 224, -224, 280, -280].forEach(dx => {
+              const cx0 = clampX(ax + dx), cy0 = clampY(topY);
+              lCands.push([cx0, cy0, cx0 + w, cy0 + h]);
+            });
+          });
+          return lCands;
+        };
+        const wFull = textW(tx, 600) + 10, h = 19;
+        const hitFull = pushLabel('layer', sid, [tx], buildLayerCands(wFull, h), 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer', short: false }, 4, 3);
+        if (!hitFull && shortTx && shortTx !== tx) {
+          const wShort = textW(shortTx, 600) + 10;
+          pushLabel('layer', sid, [shortTx], buildLayerCands(wShort, h), 'slab:' + sid, { align: 'center', underbar: true }, { headerKind: 'layer', short: true }, 3, 2);
+        }
+      });
+    }
+
+    if (isSpecHubMode) {
+      lay.specAxisHeaders.forEach(ah => {
+        const p = prj.proj(ah.x3 * l2Mul, ah.y3, ah.z3);
+        const w = textW(ah.text, 600) + 10, h = 19;
+        const axisCands = [
+          [p.sx - w * 0.5, p.sy - h * 0.5, p.sx + w * 0.5, p.sy + h * 0.5],
+          [p.sx - w - 4, p.sy - h * 0.5, p.sx - 4, p.sy + h * 0.5],
+          [p.sx - 2, p.sy - h * 0.5, p.sx + w - 2, p.sy + h * 0.5],
+          [p.sx - w * 0.5, p.sy - h - 5, p.sx + w * 0.5, p.sy - 5],
+          [p.sx - w * 0.5, p.sy + 5, p.sx + w * 0.5, p.sy + h + 5],
+          [p.sx - w + 4, p.sy - h - 6, p.sx + 4, p.sy - 6],
+          [p.sx - w + 4, p.sy + 6, p.sx + 4, p.sy + h + 6],
+        ].concat(candsAroundPoint(p.sx, p.sy, 8, w, h, 'left'))
+          .concat(candsAroundPoint(p.sx, p.sy, 16, w, h, 'right'));
+        pushLabel('axis', ah.id, [ah.text], axisCands, 'axis:' + ah.id, { align: 'center', underbar: true, gold: ah.id === 'SPEC:mid' }, { headerKind: 'specAxis' }, 4, 2);
+      });
+    }
+
+    // 6.4 L2 구역 헤더(보유 그룹별 모드 = 그룹 배지 / 대분류 분포 미선택 시 = 외곽 대분류 림 타이틀)
     if (Math.abs(cam.yaw) < 1.08) {
       if (lay.layoutMode === 'venn') {
         const grpRank = cl => {
@@ -20608,12 +21094,36 @@ App.registerTab((function () {
           const cands = [
             [cl.topX - w / 2, cl.topY - h - 5, cl.topX + w / 2, cl.topY - 5],
             [cl.topX - w * 0.25, cl.topY - h - 6, cl.topX + w * 0.75, cl.topY - 6],
+            [cl.topX - w * 0.75, cl.topY - h - 6, cl.topX + w * 0.25, cl.topY - 6],
             [cl.sx - cl.sr - 4 - w * 0.68, cl.sy + cl.sr * 0.34, cl.sx - cl.sr - 4 + w * 0.32, cl.sy + cl.sr * 0.34 + h],
             [cl.sx - cl.sr - 4 - w * 0.68, cl.topY - h + 2, cl.sx - cl.sr - 4 + w * 0.32, cl.topY + 2],
             [cl.sx + cl.sr + 6, cl.sy - h / 2, cl.sx + cl.sr + 6 + w, cl.sy + h / 2],
+            [cl.sx - cl.sr - 6 - w, cl.sy - h / 2, cl.sx - cl.sr - 6, cl.sy + h / 2],
             [cl.sx - w / 2, cl.sy + cl.sr + 4, cl.sx + w / 2, cl.sy + cl.sr + 4 + h],
             [cl.topX - w / 2, cl.topY - h - 18, cl.topX + w / 2, cl.topY - 18],
           ];
+          const visMem = cl.members.map(si => lay.l2BySi.get(si)).filter(n => n && isNodeOnScreen(n.sx, n.sy, W, H));
+          if (visMem.length) {
+            const vx0 = Math.min(...visMem.map(n => n.sx - n.sr));
+            const vx1 = Math.max(...visMem.map(n => n.sx + n.sr));
+            const vy0 = Math.min(...visMem.map(n => n.sy - n.sr));
+            const vy1 = Math.max(...visMem.map(n => n.sy + n.sr));
+            const vmx = (vx0 + vx1) * 0.5, vmy = (vy0 + vy1) * 0.5;
+            [6, 16, 28].forEach(pad => {
+              cands.push(
+                [vmx - w * 0.5, vy0 - pad - h, vmx + w * 0.5, vy0 - pad],
+                [vmx - w * 0.5, vy1 + pad, vmx + w * 0.5, vy1 + pad + h],
+                [vx1 + pad, vmy - h * 0.5, vx1 + pad + w, vmy + h * 0.5],
+                [vx0 - pad - w, vmy - h * 0.5, vx0 - pad, vmy + h * 0.5],
+              );
+            });
+          }
+          for (let ai = 0; ai < 12; ai++) {
+            const ang = -Math.PI * 0.5 + (ai * Math.PI) / 6;
+            const cx = cl.sx + Math.cos(ang) * (cl.sr + 10 + Math.abs(Math.cos(ang)) * w * 0.5);
+            const cy = cl.sy + Math.sin(ang) * (cl.sr + 8 + Math.abs(Math.sin(ang)) * h * 0.5);
+            cands.push([cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5]);
+          }
           pushLabel('grp', cl.key, [tx], cands, 'grp:' + cl.key, {
             align: 'center',
             sel: isGrpSel,
@@ -20622,7 +21132,7 @@ App.registerTab((function () {
             gold: cl.cls === 'only',
             red: cl.cls === 'peer',
             dashed: cl.cls === 'peer',
-          }, { headerKind: 'cluster', groupKey: cl.key }, 6, 4);
+          }, { headerKind: 'cluster', groupKey: cl.key }, 4, 3);
         });
       } else if (lay.layoutMode === 'constellation' && lay.l3Mode === 'hubs') {
         lay.domRimHeaders.forEach(rh => placeDomHeaderItem(rh, false));
@@ -20697,56 +21207,38 @@ App.registerTab((function () {
 
   // 확대 및 이동 시 화면 밖 주요 궤도/선택 노드를 테두리에 절제된 애니머스 전술 비콘으로 표시(클릭 시 해당 지점으로 시점 이동)
   function drawOffscreenWaypoints(ctx, lay, fc, th, W, H, drawnLabels) {
-    if (cam.zoom <= 1.06 && Math.hypot(cam.panX, cam.panY) <= 18) return [];
-    const inView = (sx, sy) => sx >= -6 && sx <= W + 6 && sy >= -6 && sy <= H + 6;
+    const inView = (sx, sy) => isNodeOnScreen(sx, sy, W, H);
+    const anyOffL1 = lay.l1.some(n => !inView(n.sx, n.sy));
+    if (!anyOffL1 && cam.zoom <= 1.06 && Math.hypot(cam.panX, cam.panY) <= 18) return [];
     const raw = [];
 
     if (lay.activeStd != null) {
       const sn = lay.l2BySi.get(lay.activeStd);
       if (sn && !inView(sn.tipX, sn.tipY)) {
-        raw.push({ id: 'WP:STD:' + sn.id, label: sn.name, sx: sn.tipX, sy: sn.tipY, x3: sn._xTip ?? sn.x3, y3: sn._y3 ?? sn.y3, z3: sn._z3 ?? sn.z3, tone: 'red', prio: 0, showTag: true });
+        raw.push({ id: 'WP:STD:' + sn.id, forId: sn.id, label: sn.name, sx: sn.tipX, sy: sn.tipY, x3: sn._xTip ?? sn.x3, y3: sn._y3 ?? sn.y3, z3: sn._z3 ?? sn.z3, tone: 'red', prio: 0, showTag: true, mustL1: false });
       }
     }
 
     if (lay.l1.length) {
-      const n0 = lay.l1[0];
-      if (!inView(n0.sx, n0.sy)) {
-        raw.push({ id: 'WP:OURS', label: `${n0.org}(기준)`, sx: n0.sx, sy: n0.sy, x3: n0._wx ?? n0.x3, y3: n0._wy ?? n0.y3, z3: n0._wz ?? n0.z3, tone: 'gold', prio: 1, showTag: true });
-      }
-      const peers = lay.l1.slice(1);
-      if (peers.length <= 4) {
-        peers.forEach(p => {
-          if (!inView(p.sx, p.sy)) {
-            raw.push({
-              id: 'WP:L1:' + p.id,
-              label: p.org,
-              sx: p.sx,
-              sy: p.sy,
-              x3: p._wx ?? p.x3,
-              y3: p._wy ?? p.y3,
-              z3: p._wz ?? p.z3,
-              tone: p.sec === 'life' ? 'life' : 'nonlife',
-              prio: fc.keepL1.has(p.slot) ? 1 : 2,
-              showTag: true,
-            });
-          }
-        });
-      } else {
-        [['life', t('grWpLifeOrbit')], ['nonlife', t('grWpNonlifeOrbit')]].forEach(([secKey, lbl]) => {
-          const secArr = peers.filter(p => p.sec === secKey);
-          const offArr = secArr.filter(p => !inView(p.sx, p.sy));
-          if (offArr.length >= Math.max(2, Math.ceil(secArr.length * 0.65))) {
-            const pickArr = offArr.filter(p => fc.keepL1.has(p.slot));
-            const src = pickArr.length ? pickArr : offArr;
-            const mx = src.reduce((s, n) => s + n.sx, 0) / src.length;
-            const my = src.reduce((s, n) => s + n.sy, 0) / src.length;
-            const x3 = src.reduce((s, n) => s + (n._wx ?? n.x3), 0) / src.length;
-            const y3 = src.reduce((s, n) => s + (n._wy ?? n.y3), 0) / src.length;
-            const z3 = src.reduce((s, n) => s + (n._wz ?? n.z3), 0) / src.length;
-            raw.push({ id: 'WP:SEC:' + secKey, label: lbl, sx: mx, sy: my, x3, y3, z3, tone: secKey, prio: pickArr.length ? 1 : 2, showTag: true });
-          }
-        });
-      }
+      lay.l1.forEach(p => {
+        if (!inView(p.sx, p.sy)) {
+          const isKeep = fc.mode === 'none' || fc.keepL1.has(p.slot);
+          raw.push({
+            id: p.slot === 0 ? 'WP:OURS' : ('WP:L1:' + p.id),
+            forId: p.id,
+            label: p.slot === 0 ? `${p.org}(기준)` : p.org,
+            sx: p.sx,
+            sy: p.sy,
+            x3: p._wx ?? p.x3,
+            y3: p._wy ?? p.y3,
+            z3: p._wz ?? p.z3,
+            tone: p.slot === 0 ? 'gold' : (p.sec === 'life' ? 'life' : 'nonlife'),
+            prio: p.slot === 0 ? 0.5 : (isKeep ? 1 : 2),
+            showTag: isKeep,
+            mustL1: isKeep,
+          });
+        }
+      });
     }
 
     const offL3 = lay.l3.filter(n => !inView(n.sx, n.sy));
@@ -20759,6 +21251,7 @@ App.registerTab((function () {
         const z3 = offL3.reduce((s, n) => s + n.z3, 0) / offL3.length;
         raw.push({
           id: 'WP:L3GRP',
+          forId: '',
           label: lay.l3Mode === 'chain' ? t('grLayerL3Chain') : t('grWpL3Arc'),
           sx: mx,
           sy: my,
@@ -20766,12 +21259,13 @@ App.registerTab((function () {
           y3,
           z3,
           tone: lay.l3Mode === 'chain' ? 'red' : 'slate',
-          prio: lay.l3Mode === 'chain' ? 1 : 3,
+          prio: lay.l3Mode === 'chain' ? 1.5 : 3,
           showTag: true,
+          mustL1: false,
         });
       } else {
         offL3.slice(0, 2).forEach(n => {
-          raw.push({ id: 'WP:L3:' + n.id, label: n.dom || n.name, sx: n.sx, sy: n.sy, x3: n._wx ?? n.x3, y3: n.y3, z3: n.z3, tone: 'slate', prio: 3, showTag: false });
+          raw.push({ id: 'WP:L3:' + n.id, forId: n.id, label: n.dom || n.name, sx: n.sx, sy: n.sy, x3: n._wx ?? n.x3, y3: n.y3, z3: n.z3, tone: 'slate', prio: 3, showTag: false, mustL1: false });
         });
       }
     }
@@ -20783,6 +21277,7 @@ App.registerTab((function () {
     keyOffStds.forEach((sn, idx) => {
       raw.push({
         id: 'WP:KEY:' + sn.id,
+        forId: sn.id,
         label: sn.name,
         sx: sn.tipX,
         sy: sn.tipY,
@@ -20790,8 +21285,9 @@ App.registerTab((function () {
         y3: sn._y3 ?? sn.y3,
         z3: sn._z3 ?? sn.z3,
         tone: sn.role === 'gold' ? 'gold' : 'red',
-        prio: 2 + idx,
+        prio: 2.5 + idx,
         showTag: idx === 0,
+        mustL1: false,
       });
     });
 
@@ -20799,14 +21295,17 @@ App.registerTab((function () {
 
     const cx = W * 0.5, cy = H * 0.5;
     const minBx = 16, maxBx = W - 16, minBy = 16, maxBy = H - 16;
-    const hudLeft = W - 360, hudTop = H - 46;
+    const hudBox = measureHudCanvasBox(W, H);
+    const hudLeft = hudBox ? hudBox[0] - 8 : W + 100;
+    const hudTop = hudBox ? hudBox[1] - 8 : H + 100;
     const placedWps = [];
     let tagCount = 0;
+    let optCount = 0;
 
     raw.sort((a, b) => a.prio - b.prio).forEach(cand => {
-      if (placedWps.length >= 6) return;
-      const dx = cand.sx - cx, dy = cand.sy - cy;
-      if (Math.hypot(dx, dy) < 8) return;
+      if (!cand.mustL1 && optCount >= 4 && placedWps.length >= 6) return;
+      let dx = cand.sx - cx, dy = cand.sy - cy;
+      if (Math.hypot(dx, dy) < 1) { dx = -1; dy = 0; }
       let tx = Infinity, ty = Infinity;
       if (dx > 0.001) tx = (maxBx - cx) / dx;
       else if (dx < -0.001) tx = (minBx - cx) / dx;
@@ -20814,15 +21313,35 @@ App.registerTab((function () {
       else if (dy < -0.001) ty = (minBy - cy) / dy;
       const tHit = Math.min(tx, ty);
       if (!Number.isFinite(tHit) || tHit <= 0) return;
-      let ex = cx + dx * tHit;
-      let ey = cy + dy * tHit;
-      if (ex > hudLeft && ey > hudTop) ey = hudTop - 6;
-      ex = Math.max(minBx, Math.min(maxBx, ex));
-      ey = Math.max(minBy, Math.min(maxBy, ey));
-      if (placedWps.some(p => Math.hypot(p.ex - ex, p.ey - ey) < 54)) return;
+      let ex0 = cx + dx * tHit;
+      let ey0 = cy + dy * tHit;
+      if (ex0 > hudLeft && ey0 > hudTop) ey0 = Math.max(minBy, hudTop - 6);
+      ex0 = Math.max(minBx, Math.min(maxBx, ex0));
+      ey0 = Math.max(minBy, Math.min(maxBy, ey0));
+
+      const minSep = cand.mustL1 ? 24 : 50;
+      let ex = ex0, ey = ey0, okPos = !placedWps.some(p => Math.hypot(p.ex - ex, p.ey - ey) < minSep);
+      if (!okPos && cand.mustL1) {
+        const alongX = Math.abs(ey0 - minBy) < 2 || Math.abs(ey0 - maxBy) < 2;
+        for (let step = 1; step <= 14 && !okPos; step++) {
+          for (const sg of [1, -1]) {
+            const delta = step * 26 * sg;
+            let nx = alongX ? ex0 + delta : ex0;
+            let ny = alongX ? ey0 : ey0 + delta;
+            if (nx > hudLeft && ny > hudTop) ny = Math.max(minBy, hudTop - 6);
+            nx = Math.max(minBx, Math.min(maxBx, nx));
+            ny = Math.max(minBy, Math.min(maxBy, ny));
+            if (!placedWps.some(p => Math.hypot(p.ex - nx, p.ey - ny) < 22)) {
+              ex = nx; ey = ny; okPos = true; break;
+            }
+          }
+        }
+      }
+      if (!okPos && !cand.mustL1) return;
       const ang = Math.atan2(dy, dx);
-      const withTag = cand.showTag && tagCount < 4;
+      const withTag = cand.showTag && tagCount < 5;
       if (withTag) tagCount++;
+      if (!cand.mustL1) optCount++;
       placedWps.push(Object.assign({}, cand, { ex, ey, ang, withTag }));
     });
 
@@ -21020,8 +21539,7 @@ App.registerTab((function () {
 
   function setFocusZone(zone) {
     tensor.autoSpin = false;
-    const isMulti = tensor.lay ? tensor.lay.l1.length >= 4 : sceneOf(ensureGraph(), App.ctx()).nPeer >= 3;
-    if (isMulti ? (!zone || tensor.focusZone === zone) : (tensor.focusZone === zone)) {
+    if (!zone || tensor.focusZone === zone) {
       tensor.focusZone = null;
       setCamPreset('reset');
       return;
@@ -21029,46 +21547,40 @@ App.registerTab((function () {
     tensor.focusZone = zone;
     cam.mode = 'free';
     const W = tensor.W || 900;
-    if (isMulti) {
-      if (zone === 'l1') {
-        cam.targetYaw = -0.58;
-        cam.targetPitch = 0.18;
-        cam.targetZoom = 1.18;
-        cam.targetPanX = Math.round(W * 0.12);
-        cam.targetPanY = 0;
-      } else if (zone === 'l2') {
-        cam.targetYaw = -0.92;
-        cam.targetPitch = 0.16;
-        cam.targetZoom = 1.14;
-        cam.targetPanX = 0;
-        cam.targetPanY = 0;
-      } else if (zone === 'l3') {
-        cam.targetYaw = -0.56;
-        cam.targetPitch = 0.14;
-        cam.targetZoom = 1.18;
-        cam.targetPanX = -Math.round(W * 0.13);
-        cam.targetPanY = 0;
-      }
-    } else {
-      if (zone === 'l1') {
-        cam.targetYaw = -0.22;
-        cam.targetPitch = 0.22;
-        cam.targetZoom = 1.28;
-        cam.targetPanX = Math.round(W * 0.16);
-        cam.targetPanY = 0;
-      } else if (zone === 'l2') {
-        cam.targetYaw = -0.34;
-        cam.targetPitch = 0.25;
-        cam.targetZoom = 1.38;
-        cam.targetPanX = Math.round(W * 0.02);
-        cam.targetPanY = 0;
-      } else if (zone === 'l3') {
-        cam.targetYaw = -0.46;
-        cam.targetPitch = 0.16;
-        cam.targetZoom = 1.30;
-        cam.targetPanX = -Math.round(W * 0.17);
-        cam.targetPanY = 0;
-      }
+    const H = tensor.H || 600;
+    const lay = tensor.lay;
+    const nOrgs = lay ? lay.l1.length : (sceneOf(ensureGraph(), App.ctx()).types.length || 2);
+    const uDensity = Math.max(0, Math.min(1, (nOrgs - 2.5) / 1.5));
+    const uMany = Math.max(0, Math.min(1, (nOrgs - 8) / 4));
+
+    const hudBoxFocus = measureHudCanvasBox(W, H);
+    const hudLiftL2 = hudBoxFocus ? -Math.round(Math.max(0, Math.min(6, (410 - H) * 0.10))) : 0;
+
+    const uShortL1 = Math.max(0, Math.min(1, (410 - H) / 70));
+    const zShortL1 = 1 - 0.11 * uShortL1;
+    const vennZoomBoost = (lay && lay.layoutMode === 'venn' && uMany === 0) ? 0.04 * uDensity : 0;
+    const vennZoomBoostL1 = vennZoomBoost * (1 - uShortL1);
+    if (zone === 'l1') {
+      cam.targetYaw = lerp(-0.22, -0.58, uDensity);
+      cam.targetPitch = lerp(0.22, 0.18, uDensity);
+      cam.targetZoom = lerp((lerp(1.28, 1.18, uDensity) + vennZoomBoostL1) * zShortL1, 1.05, uMany);
+      cam.targetPanX = Math.round(W * lerp(lerp(0.16, 0.12, uDensity), 0.08, uMany));
+      cam.targetPanY = 0;
+    } else if (zone === 'l2') {
+      const isSpec = !!(lay && lay.layoutMode === 'spectrum');
+      const uShortH = Math.max(0, Math.min(1, (430 - H) / 80));
+      const zShort = lerp(1 - 0.07 * uShortH, 1, uDensity);
+      cam.targetYaw = isSpec ? lerp(-0.34, -0.54, uDensity) : lerp(-0.34, -0.92, uDensity);
+      cam.targetPitch = lerp(0.25, 0.16, uDensity);
+      cam.targetZoom = lerp(lerp(1.38, 1.14, uDensity) * zShort, 1.05, uMany);
+      cam.targetPanX = Math.round(W * lerp(0.02, 0, uDensity));
+      cam.targetPanY = hudLiftL2;
+    } else if (zone === 'l3') {
+      cam.targetYaw = lerp(-0.46, -0.56, uDensity);
+      cam.targetPitch = lerp(0.16, 0.14, uDensity);
+      cam.targetZoom = lerp(lerp(1.30, 1.18, uDensity) + vennZoomBoost, 1.10, uMany);
+      cam.targetPanX = -Math.round(W * lerp(0.17, 0.13, uDensity));
+      cam.targetPanY = 0;
     }
     if ((document.documentElement.dataset.motion || 'on') === 'off') {
       cam.yaw = cam.targetYaw; cam.pitch = cam.targetPitch;
@@ -21078,18 +21590,6 @@ App.registerTab((function () {
     } else {
       syncCamBar();
       scheduleTensorTick(true);
-    }
-  }
-
-  function stepRevolveZone() {
-    const seq = ['l1', 'l2', 'l3', null];
-    const idx = seq.indexOf(tensor.focusZone || null);
-    const next = seq[(idx + 1) % seq.length];
-    if (!next) {
-      tensor.focusZone = null;
-      setCamPreset('reset');
-    } else {
-      setFocusZone(next);
     }
   }
 
@@ -21155,8 +21655,6 @@ App.registerTab((function () {
       spinBtn.classList.toggle('is-on', !!tensor.autoSpin);
       spinBtn.setAttribute('aria-pressed', String(!!tensor.autoSpin));
     }
-    const revBtn = hud.querySelector('[data-gr-orbit="revolve"]');
-    if (revBtn) revBtn.classList.toggle('is-on', !!tensor.focusZone);
     hud.querySelectorAll('[data-gr-focus-zone]').forEach(b => {
       const on = b.dataset.grFocusZone === tensor.focusZone;
       b.classList.toggle('is-on', on);
@@ -21405,7 +21903,7 @@ App.registerTab((function () {
       sx = nd.tipX ?? nd.sx; sy = nd.tipY ?? nd.sy; sr = nd.sr;
       title = nd.name;
       const grpName = groupLines(lay.sc, lay.sc.groupMap.get(nd.group))[0];
-      const coronaTx = (nd.nPeer > 3 || lay.layoutMode !== 'venn') && (nd.nLifePeers > 0 || nd.nNonlifePeers > 0)
+      const coronaTx = (usePrevalenceBins(nd.nPeer) || lay.layoutMode !== 'venn') && (nd.nLifePeers > 0 || nd.nNonlifePeers > 0)
         ? t('grCoronaRingTpl', { lk: fmt(nd.kpLife), ln: fmt(nd.nLifePeers), nk: fmt(nd.kpNonlife), nn: fmt(nd.nNonlifePeers) })
         : '';
       sub = [nd.dom, nd.btype, grpName, coronaTx].concat(markLines(g, c, lay.sc, lay.jd.per, nd.si)).filter(Boolean).join(' / ');
@@ -22116,6 +22614,17 @@ App.registerTab((function () {
       relArcPairs: (tensor.lastRelArcs || []).map(a => [g.N[g.E[a.eIdx].s].id, g.N[g.E[a.eIdx].t].id]),
       morphing: !!(tensor.morphDur > 0 && (performance.now() - tensor.morphStart) < tensor.morphDur),
       camTweening: !!tensor.camTween,
+      narrowOverview: !!tensor.lastNarrowOverview,
+      waypoints: (tensor.lastWaypoints || []).map(w => ({
+        id: w.id,
+        for: w.forId || '',
+        label: w.label,
+        sx: f1(w.sx),
+        sy: f1(w.sy),
+        ex: f1(w.ex),
+        ey: f1(w.ey),
+        withTag: !!w.withTag,
+      })),
       labels: tensor.lastDrawnLabels,
       headers: tensor.lastDrawnHeaders,
       flt: fltBtns,
@@ -22171,19 +22680,26 @@ App.registerTab((function () {
     if (App.state.tab === 'graph' && App.syncPath) App.syncPath();
   }
 
-  // 1,000px 미만 모바일 카드 목록(기존 구조 유지 및 보강)
+  // 1,000px 미만 모바일 카드 목록(대분류 m개 구간 막대 + 대분류별 접기로 문서 높이 유지)
   const NL_CLS = ['only', 'shared', 'peer'];
   function nlDomBarHTML(g, members) {
     const doms = domOrder(g);
     const cnt = doms.map(() => 0);
-    members.forEach(si => { const i = doms.indexOf(domOf(g, si)); cnt[i < 0 ? 4 : Math.min(i, 4)] += 1; });
+    members.forEach(si => { cnt[domIdxOf(g, domOf(g, si))] += 1; });
     const tx = domCountText(g, members);
-    return `<div class="gr-nl-bar" role="img" aria-label="${esc(tx)}">${cnt.map((n, i) => n ? `<span style="flex-grow:${n};background:var(--gr-dom-${i})"></span>` : '').join('')}</div><div class="gr-nl-dc">${esc(tx)}</div>`;
+    return `<div class="gr-nl-bar" role="img" aria-label="${esc(tx)}">${cnt.map((n, i) => {
+      if (!n) return '';
+      const slot = Math.min(13, i);
+      const pat = domSwatchMarkKind(i);
+      const fgStyle = pat ? `;--dom-fg:var(--gr-dom-fg-${slot})` : '';
+      return `<span${pat ? ` data-dom-pat="${pat}"` : ''} style="flex-grow:${n};background:var(--gr-dom-${slot})${fgStyle}"></span>`;
+    }).join('')}</div><div class="gr-nl-dc">${esc(tx)}</div>`;
   }
   function nlChipHTML(g, si, marks, dom, on) {
     const glyphs = marks.filter(m => m !== 'wait');
     const wait = marks.includes('wait');
-    const sw = `<svg class="gr-nl-sw" width="24" height="22" viewBox="-11 -11 24 22" aria-hidden="true"><g class="gr-n${wait ? ' is-wait' : ''}"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-${dom})"/>${glyphs.map(m => markGlyph(m, 5)).join('')}</g></svg>`;
+    const slot = Math.min(13, dom);
+    const sw = `<svg class="gr-nl-sw" width="24" height="22" viewBox="-11 -11 24 22" aria-hidden="true"><g class="gr-n${wait ? ' is-wait' : ''}"><circle class="gr-n-c" r="5" style="fill:var(--gr-dom-${slot})"/>${domSwatchInnerSVG(dom, 5, 0, 0)}${glyphs.map(m => markGlyph(m, 5)).join('')}</g></svg>`;
     const mk = marks.map(m => t(MARK_KEY[m])).join(', ');
     return `<button type="button" class="gr-nl-chip${on ? ' is-sel' : ''}" data-gr-node="${esc(g.N[si].id)}" data-gr-idx="${si}" aria-expanded="${on}"${mk ? ` data-tip-title="${esc(g.N[si].l)}" data-tip-sub="${esc(mk)}"` : ''}>${sw}<span>${esc(g.N[si].l)}</span>${mk ? `<span class="gr-nl-mk">${esc(mk)}</span>` : ''}</button>`;
   }
@@ -22202,14 +22718,26 @@ App.registerTab((function () {
     const sc = sceneOf(g, c);
     const jd = judgeOf(g, c, sc);
     const doms = domOrder(g);
-    const domIdx = si => { const i = doms.indexOf(sc.info.get(si).dom); return i < 0 ? 4 : Math.min(i, 4); };
+    const domIdx = si => domIdxOf(g, sc.info.get(si).dom);
     const groups = sc.groups.slice().sort((a, b) => NL_CLS.indexOf(a.cls) - NL_CLS.indexOf(b.cls));
     return groups.map(grp => {
       const lines = groupLines(sc, grp);
-      const chips = grp.members.map(si => nlChipHTML(g, si, jd.per.get(si).marks, domIdx(si), state.selStd === si)
-        + (state.selStd === si ? nlExpandHTML(g, sc, si) : '')).join('');
+      let bodyHTML;
+      if (grp.members.length <= 4) {
+        const chips = grp.members.map(si => nlChipHTML(g, si, jd.per.get(si).marks, domIdx(si), state.selStd === si)
+          + (state.selStd === si ? nlExpandHTML(g, sc, si) : '')).join('');
+        bodyHTML = `<div class="gr-nl-chips">${chips}</div>`;
+      } else {
+        const byDom = doms.map((d, di) => [d, di, grp.members.filter(si => domIdx(si) === di)]).filter(x => x[2].length);
+        bodyHTML = `<div class="gr-nl-doms">${byDom.map(([d, di, list]) => {
+          const hasSel = state.selStd != null && list.includes(state.selStd);
+          const chips = list.map(si => nlChipHTML(g, si, jd.per.get(si).marks, di, state.selStd === si)
+            + (state.selStd === si ? nlExpandHTML(g, sc, si) : '')).join('');
+          return `<details class="gr-nl-dom"${hasSel ? ' open' : ''}><summary class="gr-nl-dom-sum"><span>${esc(d)}</span><span class="num">${esc(t('grGrpCntTpl', { n: fmt(list.length) }))}</span></summary><div class="gr-nl-chips">${chips}</div></details>`;
+        }).join('')}</div>`;
+      }
       return `<section class="gr-nl-card gr-nl-${grp.cls}" data-gr-group="${esc(grp.key)}"><div class="gr-nl-hd"><span class="gl-1">${esc(lines[0])}</span><span>${esc(lines[1])}</span></div>
-        ${nlDomBarHTML(g, grp.members)}<div class="gr-nl-chips">${chips}</div></section>`;
+        ${nlDomBarHTML(g, grp.members)}${bodyHTML}</section>`;
     }).join('');
   }
 
@@ -22289,7 +22817,7 @@ App.registerTab((function () {
     const n = g.N[si];
     const jd = jdAll.per.get(si);
     const grpName = groupLines(sc, sc.groupMap.get(it.key))[0];
-    const btype = btypeNames()[it.col];
+    const btype = it.btype || btypeOf(g, si);
     const marks = markLines(g, c, sc, jdAll.per, si);
     const renderVerdItem = x => {
       const org = orgOf((txt.vinfo(x.peer) || {})['기관코드']);
@@ -22975,26 +23503,6 @@ App.registerTab((function () {
     return out;
   }
 
-  function sectorTable(g) {
-    if (g.vtSectors) return g.vtSectors;
-    const doms = domOrder(g);
-    const lists = new Map(doms.map(d => [d, []]));
-    g.N.forEach(n => { if (n.k === NK['표준담보']) { const d = domOf(g, n.i); if (lists.has(d)) lists.get(d).push(n.i); } });
-    const w = doms.map(d => Math.max(lists.get(d).length, VT_SECTOR_MIN) + VT_SECTOR_PAD);
-    const tot = w.reduce((a, b) => a + b, 0) || 1;
-    const sectors = [], target = new Map();
-    let a = 0;
-    doms.forEach((d, i) => {
-      const b = a + w[i] / tot;
-      sectors.push({ dom: d, a, b });
-      const ss = lists.get(d);
-      ss.forEach((si, k) => target.set(si, a + (b - a) * (k + 1) / (ss.length + 1)));
-      a = b;
-    });
-    g.vtSectors = { sectors, target };
-    return g.vtSectors;
-  }
-
   const eOf = (g, s, tIdx, ek) => { const x = g.adj[s].find(y => y.isOut && y.j === tIdx && y.ek === ek); return x ? x.e : -1; };
   function revOf(g, vi) {
     if (vi == null) return null;
@@ -23171,20 +23679,54 @@ App.registerTab((function () {
     if (vtCache.has(key)) return vtCache.get(key);
     const t0 = performance.now();
     const ring = ringOf(W, H);
-    const { sectors, target } = sectorTable(g);
+    const domsAll = domOrder(g);
     let riders = vtRiders(g, vi);
     const rIdx = new Map(riders.map((r, i) => [r, i]));
     const benRider = new Map();
     let bens = [];
     riders.forEach(r => (g.riderBens.get(r) || []).forEach(b => { if (!benRider.has(b)) { benRider.set(b, r); bens.push(b); } }));
-    const stdsOf = b => (g.benStds.get(b) || []).map(x => x.std).filter(s => target.has(s));
-    let stds = Array.from(new Set(bens.flatMap(stdsOf))).sort((a, b) => target.get(a) - target.get(b) || a - b);
+    const domSet = new Set(domsAll);
+    const stdsOf = b => (g.benStds.get(b) || []).map(x => x.std).filter(s => domSet.has(domOf(g, s)));
+    let stds = Array.from(new Set(bens.flatMap(stdsOf)));
+
+    // 종형 내 실제 담보 수에 비례한 대분류 부채꼴 배분(14대분류 확장 시 빈 대분류가 둘레를 잠식하지 않도록 가중치 조정)
+    const listsByDom = new Map(domsAll.map(d => [d, []]));
+    stds.forEach(s => { const d = domOf(g, s); if (listsByDom.has(d)) listsByDom.get(d).push(s); });
+    const nSec = Math.max(1, domsAll.length);
+    const emptyW = nSec > 6 ? 0.55 : (VT_SECTOR_MIN + VT_SECTOR_PAD);
+    const activePad = nSec > 6 ? 1.1 : VT_SECTOR_PAD;
+    const secW = domsAll.map(d => {
+      const cnt = listsByDom.get(d).length;
+      return cnt > 0 ? (Math.max(cnt, nSec > 6 ? 1.5 : VT_SECTOR_MIN) + activePad) : emptyW;
+    });
+    const totW = secW.reduce((a, b) => a + b, 0) || 1;
+    const sectors = [];
+    const domMidT = new Map();
+    let curA = 0;
+    domsAll.forEach((d, i) => {
+      const b = curA + secW[i] / totW;
+      sectors.push({ dom: d, a: curA, b });
+      domMidT.set(d, (curA + b) / 2);
+      curA = b;
+    });
 
     const capR = Math.floor(ring.P * 0.36 / VT_GAP), capB = Math.floor(ring.P * 0.63 / VT_GAP);
     let kLim = null;
     const more = new Map();
     if (riders.length > capR || bens.length > capB) {
-      const ordered = vf.main ? bens.slice().sort((a, b) => ((benRole(g, benRider.get(a), a) === '주급부' ? 0 : 1) - (benRole(g, benRider.get(b), b) === '주급부' ? 0 : 1)) || (rIdx.get(benRider.get(a)) - rIdx.get(benRider.get(b)))) : bens;
+      const riderDomSpread = new Map();
+      riders.forEach(r => {
+        const dSet = new Set((g.riderBens.get(r) || []).flatMap(b => stdsOf(b)).map(s => domOf(g, s)).filter(Boolean));
+        riderDomSpread.set(r, dSet.size || 99);
+      });
+      const ordered = bens.slice().sort((a, b) => {
+        const ra = benRider.get(a), rb = benRider.get(b);
+        const ma = benRole(g, ra, a) === '주급부' ? 0 : 1;
+        const mb = benRole(g, rb, b) === '주급부' ? 0 : 1;
+        if (vf.main && ma !== mb) return ma - mb;
+        const sa = riderDomSpread.get(ra) || 99, sb = riderDomSpread.get(rb) || 99;
+        return (sa - sb) || (ma - mb) || ((rIdx.get(ra) || 0) - (rIdx.get(rb) || 0)) || (a - b);
+      });
       const perStd = new Map();
       ordered.forEach(b => stdsOf(b).forEach(s => { if (!perStd.has(s)) perStd.set(s, []); perStd.get(s).push(b); }));
       kLim = 1;
@@ -23197,24 +23739,255 @@ App.registerTab((function () {
         if ((shown.size <= capB && rs.size <= capR) || kLim <= 1) break;
         kLim--;
       }
+      // kLim === 1 일 때도 표준담보마다 대표 급부 1개 이상을 유지하되, 이미 뽑힌 특약(단일과 인접 대분류 우선)을 공유해 특약 수와 교차를 최소화
+      if (kLim <= 1 && perStd.size > 0) {
+        const stdCands = new Map();
+        const rCovers = new Map();
+        perStd.forEach((v, s) => {
+          const byR = new Map();
+          v.forEach(b => {
+            const r = benRider.get(b);
+            if (!byR.has(r)) byR.set(r, b);
+          });
+          stdCands.set(s, byR);
+          byR.forEach((_, r) => {
+            if (!rCovers.has(r)) rCovers.set(r, []);
+            rCovers.get(r).push(s);
+          });
+        });
+        const uncov = new Set(perStd.keys());
+        const chosenBen = new Map();
+        const chosenRs = new Set();
+        while (uncov.size > 0) {
+          let bestR = null, bestScore = -1, bestSpread = 999, bestIdx = 1e9;
+          rCovers.forEach((ss, r) => {
+            let cnt = 0;
+            const dSet = new Set();
+            ss.forEach(s => {
+              if (uncov.has(s)) {
+                cnt++;
+                const dm = domOf(g, s);
+                if (dm) dSet.add(dm);
+              }
+            });
+            if (!cnt) return;
+            const doms = Math.max(1, dSet.size);
+            const score = cnt / (doms * 1.5 - 0.5);
+            const sp = riderDomSpread.get(r) || 99;
+            const ri = rIdx.get(r) || 0;
+            if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && (sp < bestSpread || (sp === bestSpread && ri < bestIdx)))) {
+              bestR = r; bestScore = score; bestSpread = sp; bestIdx = ri;
+            }
+          });
+          if (bestR == null) break;
+          chosenRs.add(bestR);
+          (rCovers.get(bestR) || []).forEach(s => {
+            if (uncov.has(s)) {
+              chosenBen.set(s, stdCands.get(s).get(bestR));
+              uncov.delete(s);
+            }
+          });
+        }
+        const circDelta = (a, b) => {
+          let d = ((a - b) % 1 + 1) % 1;
+          return d > 0.5 ? d - 1 : d;
+        };
+        for (let pass = 0; pass < 3; pass++) {
+          const rMeanT = new Map();
+          const rCurStds = new Map();
+          chosenBen.forEach((b, s) => {
+            const r = benRider.get(b);
+            if (!rCurStds.has(r)) rCurStds.set(r, []);
+            rCurStds.get(r).push(s);
+          });
+          rCurStds.forEach((ss, r) => {
+            const ts = ss.map(s => domMidT.get(domOf(g, s))).filter(x => x != null);
+            if (ts.length) rMeanT.set(r, circMean(ts));
+          });
+          let changed = false;
+          chosenBen.forEach((curB, s) => {
+            const sT = domMidT.get(domOf(g, s));
+            if (sT == null) return;
+            const curR = benRider.get(curB);
+            const curD = rMeanT.has(curR) ? Math.abs(circDelta(rMeanT.get(curR), sT)) : 0.5;
+            let bestR = curR, bestD = curD;
+            stdCands.get(s).forEach((_, r) => {
+              if (!rMeanT.has(r) || r === curR) return;
+              const d = Math.abs(circDelta(rMeanT.get(r), sT));
+              if (d < bestD - 1e-6) { bestD = d; bestR = r; }
+            });
+            if (bestR !== curR) {
+              chosenBen.set(s, stdCands.get(s).get(bestR));
+              changed = true;
+            }
+          });
+          if (!changed) break;
+        }
+        shown = new Set(chosenBen.values());
+        rs = new Set(Array.from(shown).map(b => benRider.get(b)));
+      }
       perStd.forEach((v, s) => { const n = v.filter(b => !shown.has(b)).length; if (n) more.set(s, n); });
       bens = bens.filter(b => shown.has(b));
       riders = riders.filter(r => rs.has(r));
     }
 
+    const circDiff = (a, b) => {
+      let d = ((a - b) % 1 + 1) % 1;
+      return d > 0.5 ? d - 1 : d;
+    };
+    const stdPrimaryR = new Map();
+    const riderShownStds = new Map();
+    bens.forEach(b => {
+      const r = benRider.get(b);
+      stdsOf(b).forEach(s => {
+        if (!stdPrimaryR.has(s)) stdPrimaryR.set(s, r);
+        if (!riderShownStds.has(r)) riderShownStds.set(r, new Set());
+        riderShownStds.get(r).add(s);
+      });
+    });
+
+    const target = new Map();
+    sectors.forEach(({ dom, a, b }) => {
+      const ss = listsByDom.get(dom).slice();
+      const ssSet = new Set(ss);
+      const dMid = (a + b) / 2;
+      let orderedSs = [];
+      if (kLim != null && kLim <= 1 && ss.length > 2) {
+        const groups = new Map();
+        ss.sort((x, y) => x - y).forEach(s => {
+          const gk = stdPrimaryR.has(s) ? stdPrimaryR.get(s) : (-1 - s);
+          if (!groups.has(gk)) groups.set(gk, []);
+          groups.get(gk).push(s);
+        });
+        const gKeys = Array.from(groups.keys());
+        const gAdj = new Map(gKeys.map(k => [k, new Set()]));
+        const gPull = new Map();
+        gKeys.forEach(gk => {
+          const mem = groups.get(gk);
+          let pullSum = 0, pullCnt = 0;
+          if (gk >= 0 && riderShownStds.has(gk)) {
+            riderShownStds.get(gk).forEach(os => {
+              const od = domOf(g, os);
+              if (od && od !== dom && domMidT.has(od)) {
+                pullSum += circDiff(domMidT.get(od), dMid) * 1.4;
+                pullCnt++;
+              }
+            });
+          }
+          mem.forEach(s => {
+            (g.stdRels.get(s) || []).forEach(rl => {
+              if (ssSet.has(rl.other)) {
+                const ogk = stdPrimaryR.has(rl.other) ? stdPrimaryR.get(rl.other) : (-1 - rl.other);
+                if (ogk !== gk) { gAdj.get(gk).add(ogk); gAdj.get(ogk).add(gk); }
+              } else {
+                const od = domOf(g, rl.other);
+                if (od && od !== dom && domMidT.has(od)) {
+                  pullSum += circDiff(domMidT.get(od), dMid);
+                  pullCnt++;
+                }
+              }
+            });
+          });
+          gPull.set(gk, pullCnt ? pullSum / pullCnt : 0);
+        });
+        const gVis = new Set();
+        const comps = [];
+        gKeys.sort((x, y) => (gPull.get(x) - gPull.get(y)) || (x - y)).forEach(g0 => {
+          if (gVis.has(g0)) return;
+          const q = [g0], comp = [];
+          gVis.add(g0);
+          while (q.length) {
+            const cur = q.shift();
+            comp.push(cur);
+            Array.from(gAdj.get(cur) || []).filter(nx => !gVis.has(nx))
+              .sort((x, y) => (gPull.get(x) - gPull.get(y)) || (x - y))
+              .forEach(nx => { gVis.add(nx); q.push(nx); });
+          }
+          const avgP = comp.reduce((acc, k) => acc + gPull.get(k), 0) / comp.length;
+          comps.push({ comp, avgP, first: comp[0] });
+        });
+        comps.sort((x, y) => (x.avgP - y.avgP) || (x.first - y.first));
+        comps.forEach(({ comp }) => {
+          comp.forEach(gk => {
+            const mem = groups.get(gk);
+            const mSet = new Set(mem);
+            const mVis = new Set();
+            mem.sort((x, y) => x - y).forEach(s0 => {
+              if (mVis.has(s0)) return;
+              const q = [s0]; mVis.add(s0);
+              while (q.length) {
+                const cur = q.shift();
+                orderedSs.push(cur);
+                (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => mSet.has(o) && !mVis.has(o)).sort((x, y) => x - y).forEach(nx => {
+                  mVis.add(nx); q.push(nx);
+                });
+              }
+            });
+          });
+        });
+      } else {
+        const visited = new Set();
+        ss.sort((x, y) => x - y).forEach(s0 => {
+          if (visited.has(s0)) return;
+          const q = [s0];
+          visited.add(s0);
+          while (q.length) {
+            const cur = q.shift();
+            orderedSs.push(cur);
+            (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => ssSet.has(o) && !visited.has(o)).sort((x, y) => x - y).forEach(nx => {
+              visited.add(nx);
+              q.push(nx);
+            });
+          }
+        });
+      }
+      orderedSs.forEach((si, k) => target.set(si, a + (b - a) * (k + 1) / (orderedSs.length + 1)));
+    });
+    stds.sort((a, b) => (target.get(a) ?? 0) - (target.get(b) ?? 0) || a - b);
+
     const PS = ring.P * VT_RHO.s;
+    const stdPad = nSec > 6 ? 2.5 : VT_STD_PAD;
     const st = new Map();
     sectors.forEach(({ dom, a, b }) => {
       const mem = stds.filter(s => domOf(g, s) === dom);
-      const [px, gp] = pavaSpread(mem.map(s => target.get(s) * PS), a * PS + VT_STD_PAD, b * PS - VT_STD_PAD, VT_STD_GAP);
-      const off = zigzag(gp, VT_STD_GAP);
-      mem.forEach((s, i) => st.set(s, [px[i] / PS, off ? (i % 2 ? off : -off) : 0]));
+      if (!mem.length) return;
+      const [px, gp] = pavaSpread(mem.map(s => target.get(s) * PS), a * PS + stdPad, b * PS - stdPad, VT_STD_GAP);
+      if (gp * 2 < VT_STD_GAP - 0.2) {
+        const g3 = VT_STD_GAP * 1.08;
+        const off3 = Math.min(11.5, Math.sqrt(Math.max(0, g3 * g3 - gp * gp)) * 0.62);
+        const lanes = [-off3, 0, off3];
+        mem.forEach((s, i) => st.set(s, [px[i] / PS, lanes[i % 3]]));
+      } else {
+        const off = zigzag(gp, VT_STD_GAP);
+        mem.forEach((s, i) => st.set(s, [px[i] / PS, off ? (i % 2 ? off : -off) : 0]));
+      }
     });
     stds = stds.filter(s => st.has(s));
 
     const btg = new Map(), rtg = new Map();
-    bens.forEach(b => { const ss = stdsOf(b).filter(s => st.has(s)); if (ss.length) btg.set(b, circMean(ss.map(s => st.get(s)[0]))); });
+    const bStdT = new Map();
+    bens.forEach(b => {
+      const ss = stdsOf(b).filter(s => st.has(s));
+      if (ss.length) {
+        const tm = circMean(ss.map(s => st.get(s)[0]));
+        bStdT.set(b, tm);
+        btg.set(b, tm);
+      }
+    });
     riders.forEach(r => { const ts = (g.riderBens.get(r) || []).filter(b => btg.has(b) && benRider.get(b) === r).map(b => btg.get(b)); if (ts.length) rtg.set(r, circMean(ts)); });
+    if (kLim != null && kLim <= 1) {
+      for (let sw = 0; sw < 4; sw++) {
+        bens.forEach(b => {
+          const sT = bStdT.get(b);
+          const rT = rtg.get(benRider.get(b));
+          if (sT != null && rT != null) btg.set(b, circMean([sT, rT]));
+        });
+        riders.forEach(r => {
+          const ts = (g.riderBens.get(r) || []).filter(b => btg.has(b) && benRider.get(b) === r).map(b => btg.get(b));
+          if (ts.length) rtg.set(r, circMean(ts));
+        });
+      }
+    }
     const lonely = riders.filter(r => !rtg.has(r));
     let outT = null;
     if (lonely.length) {
@@ -23229,7 +24002,12 @@ App.registerTab((function () {
     bens.forEach(b => { if (!btg.has(b)) btg.set(b, rtg.get(benRider.get(b))); });
 
     const spR = circSpread(riders.map((r, k) => [r, rtg.get(r) + 1e-6 * k]), ring.P * VT_RHO.r, VT_GAP);
-    const spB = circSpread(bens.map((b, k) => [b, btg.get(b) + 1e-6 * k]), ring.P * VT_RHO.b, VT_GAP);
+    const spB = circSpread(bens.map((b, k) => {
+      const bt = btg.get(b);
+      const stT = bStdT.get(b);
+      const tie = (kLim != null && kLim <= 1 && stT != null) ? circDiff(stT, bt) * 1e-4 : 0;
+      return [b, bt + tie + 1e-6 * k];
+    }), ring.P * VT_RHO.b, VT_GAP);
     const nodes = [], nmap = new Map(), edges = [];
     const add = (ni, kind, tt, off, rho, r) => {
       const [x, y] = ring.pt(tt, rho, off);
@@ -23241,6 +24019,27 @@ App.registerTab((function () {
     riders.forEach(r => { const [tt, off] = spR.get(r); add(r, 'r', tt, off, VT_RHO.r, VT_R.r); });
     bens.forEach(b => { const [tt, off] = spB.get(b); add(b, 'b', tt, off, VT_RHO.b, VT_R.b); });
     stds.forEach(s => { const [tt, off] = st.get(s); add(s, 's', tt, off, VT_RHO.s, VT_R.s); });
+    if (nSec > 6 && nodes.length > 1) {
+      for (let it = 0; it < 24; it++) {
+        let moved = false;
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = nodes[i], b = nodes[j];
+            let dx = b.x - a.x, dy = b.y - a.y;
+            let d = Math.hypot(dx, dy);
+            const need = a.r + b.r + 1.5;
+            if (d < need) {
+              if (d < 0.01) { dx = 1; dy = 0; d = 1; }
+              const push = (need - d) * 0.54;
+              a.x -= (dx / d) * push; a.y -= (dy / d) * push;
+              b.x += (dx / d) * push; b.y += (dy / d) * push;
+              moved = true;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+    }
 
     const fullNm = fullVarName(g, vi);
     const boxW = Math.min(Math.max(VT_BOX[0], Math.ceil(textW(fullNm, 600)) + 14 + VT_GO + 2), VT_BOX[0] + VT_BOX_XW);
@@ -23260,10 +24059,15 @@ App.registerTab((function () {
     const domMidMap = new Map(sectors.map(sc => [sc.dom, spineOfSector((sc.a + sc.b) / 2)]));
     const lonelySpine = outT != null ? spineOfSector(outT) : [cx, cy - hh - 16];
     const lonelySet = new Set(lonely);
+    const shownSet = new Set(bens);
 
     const riderSpine = r => {
       if (lonelySet.has(r)) return lonelySpine;
-      const mappedDoms = (g.riderBens.get(r) || []).flatMap(b => stdsOf(b)).map(s => domOf(g, s)).filter(Boolean);
+      const mappedDoms = Array.from(new Set((g.riderBens.get(r) || []).filter(b => shownSet.has(b)).flatMap(b => stdsOf(b)).map(s => domOf(g, s)).filter(Boolean)));
+      if (mappedDoms.length > 1) {
+        const ndR = nmap.get(r);
+        return ndR ? spineOfSector(ndR.t) : lonelySpine;
+      }
       const primaryDom = mappedDoms[0] || ((g.N[r].p['보장대분류'] || [])[0]) || sectors[0].dom;
       return domMidMap.get(primaryDom) || lonelySpine;
     };
@@ -23273,7 +24077,7 @@ App.registerTab((function () {
     riders.forEach(r => {
       const nd = nmap.get(r);
       const sp = riderSpine(r);
-      const indiv = ring.pt(nd.t, 0.21);
+      const indiv = spineOfSector(nd.t);
       const c1 = [indiv[0] * (1 - BETA_VT) + sp[0] * BETA_VT, indiv[1] * (1 - BETA_VT) + sp[1] * BETA_VT];
       const p0 = clipToBox(cx, cy, hw, hh, c1[0], c1[1]);
       const p3 = [nd.x, nd.y];
@@ -23324,7 +24128,7 @@ App.registerTab((function () {
       edges.push({ k: '결합제약', s: r, t: x.j, e: x.e, ctrl, pts: quadPts(p0, ctrl, p3, 12) });
     }));
 
-    // 5) 담보 관계(표준담보 -> 표준담보): 전부 2차 베지어 곡선 후보만 사용
+    // 5) 담보 관계(표준담보 -> 표준담보): 둘레 밀착 안팎 2차 베지어 곡선 다중 후보 탐색
     const rels = [];
     stds.forEach(s => (g.stdRels.get(s) || []).forEach(x => {
       if (x.dir !== 'out' || !nmap.has(x.other)) return;
@@ -23333,14 +24137,17 @@ App.registerTab((function () {
       const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
       const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, nxp = -(p1[1] - p0[1]) / L, nyp = (p1[0] - p0[0]) / L;
       const cands = [];
-      [0.18, 0.34, 0.48].forEach(k => [1, -1].forEach(sg => {
+      [0.10, 0.18, 0.28, 0.40, 0.52].forEach(k => [1, -1].forEach(sg => {
         const c = [mx + sg * k * L * nxp, my + sg * k * L * nyp];
         cands.push([c, quadPts(p0, c, p1, 12)]);
       }));
-      const A = ring.pt(circMean([p.t, q.t]), Math.max(0.2, VT_RHO.s - 0.12));
-      const ci = [2 * A[0] - mx, 2 * A[1] - my];
-      cands.push([ci, quadPts(p0, ci, p1, 12)]);
-      const ok = cands.filter(c => c[1].every(([x0, y0]) => x0 >= -1 && x0 <= W + 1 && y0 >= -1 && y0 <= H + 1));
+      const midT = circMean([p.t, q.t]);
+      [VT_RHO.s + 0.03, VT_RHO.s + 0.06, VT_RHO.s + 0.09, VT_RHO.s - 0.04, VT_RHO.s - 0.08, VT_RHO.s - 0.13, VT_RHO.s - 0.20].forEach(rr => {
+        const A = ring.pt(midT, Math.min(0.99, Math.max(0.2, rr)));
+        const ci = [2 * A[0] - mx, 2 * A[1] - my];
+        cands.push([ci, quadPts(p0, ci, p1, 12)]);
+      });
+      const ok = cands.filter(c => c[1].every(([x0, y0]) => x0 >= 1 && x0 <= W - 1 && y0 >= 1 && y0 <= H - 1));
       rels.push({ s, t2: x.other, e: x.e, rel: (g.E[x.e].p || {})['관계'] || '', cands: ok.length ? ok : cands.slice(0, 1), len: L });
     }));
     const fixed = edges.map(e => [e, ptsBox(e.pts)]);
@@ -23353,14 +24160,14 @@ App.registerTab((function () {
         if (boxOv(bb, box) && pts.some((p, i) => i > 0 && segBox(pts[i - 1], p, box))) thr++;
         fixed.forEach(([e, b]) => { if (e.s !== rl.s && e.t !== rl.s && e.s !== rl.t2 && e.t !== rl.t2 && boxOv(bb, b)) cr += polyCross(pts, e.pts); });
         for (let i = 1; i < pts.length; i++) ln += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        return thr * 100 + cr + ln * 0.01;
+        return thr * 100 + cr + ln * 0.004;
       });
       rl.bbs = rl.cands.map(([, pts]) => ptsBox(pts));
       rl.pick = 0;
     });
     const relOrder = rels.map((_, i) => i).sort((a, b) => rels[a].len - rels[b].len || a - b);
     const done = new Set();
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       relOrder.forEach(i => {
         const rl = rels[i];
         let best = 0, bv = Infinity;
@@ -23381,31 +24188,57 @@ App.registerTab((function () {
     rels.forEach(rl => { const [c, pts] = rl.cands[rl.pick]; edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, ctrl: c, pts }); });
 
     const secLines = sectors.map(sc => [ring.pt(sc.a, VT_RHO.b + 0.08), ring.pt(sc.a, 1.0)]);
-    const badges = [];
-    more.forEach((n, s) => {
-      const nd = nmap.get(s);
-      if (!nd) return;
-      const tx = '+' + fmt(n), w = textW(tx, 600) + 8, h = 16;
-      let bb = null;
-      for (let k = 0; k < 6 && !bb; k++) {
-        const d = nd.r + 2 + k * 17;
-        const bx = nd.x - nd.nx * (d + w / 2), by = nd.y - nd.ny * (d + h / 2);
-        const b = [bx - w / 2, by - h / 2, bx + w / 2, by + h / 2];
-        if (!badges.some(o => boxOv(b, o.box)) && !nodes.some(o => o.ni !== s && boxOv(b, cbox(o.x, o.y, o.r + 1)))) bb = b;
-      }
-      if (!bb) { const bx = nd.x - nd.nx * (nd.r + 2 + w / 2), by = nd.y - nd.ny * (nd.r + 2 + h / 2); bb = [bx - w / 2, by - h / 2, bx + w / 2, by + h / 2]; }
-      badges.push({ s, n, tx, box: bb });
-    });
-
-    const obstacles = nodes.map(n => ['n' + n.ni, cbox(n.x, n.y, n.r + 2)]).concat([['box', box]], badges.map(b => ['b' + b.s, b.box]));
     const rv = vf.rev ? revOf(g, vi) : null;
     let revLine = null;
     if (rv) {
       const tx = t('grRevLineTpl', { a: fmt(+(rv.p['신설'] || 0)), b: fmt(+(rv.p['변경'] || 0)), c: fmt(+(rv.p['종료'] || 0)), del: App.label('종료') });
       const w = textW(tx);
       revLine = { tx, box: [cx - w / 2, box[3] + 6, cx + w / 2, box[3] + 6 + VT_LBL_H] };
-      obstacles.push(['rev', revLine.box]);
     }
+    const badges = [];
+    more.forEach((n, s) => {
+      const nd = nmap.get(s);
+      if (!nd) return;
+      const tx = '+' + fmt(n), w = textW(tx, 600) + 8, h = 16;
+      const baseA = Math.atan2(-nd.ny, -nd.nx);
+      const outA = Math.atan2(nd.ny, nd.nx);
+      let bb = null;
+      const tryBadgeAt = (ang, d) => {
+        const bx = nd.x + Math.cos(ang) * (d + Math.abs(Math.cos(ang)) * w * 0.5);
+        const by = nd.y + Math.sin(ang) * (d + Math.abs(Math.sin(ang)) * h * 0.5);
+        const b = [bx - w / 2, by - h / 2, bx + w / 2, by + h / 2];
+        if (b[0] < 2 || b[1] < 2 || b[2] > W - 2 || b[3] > H - 2) return null;
+        if (boxOv(b, box)) return null;
+        if (revLine && boxOv(b, revLine.box)) return null;
+        if (badges.some(o => boxOv(b, o.box))) return null;
+        if (nodes.some(o => o.ni !== s && boxOv(b, cbox(o.x, o.y, o.r + 1.5)))) return null;
+        return b;
+      };
+      for (const dr of [3, 12, 22, 34, 48, 62, 78, 94]) {
+        for (const da of [0, 0.18, -0.18, 0.36, -0.36, 0.56, -0.56, 0.78, -0.78, 1.05, -1.05]) {
+          bb = tryBadgeAt(baseA + da, nd.r + dr);
+          if (bb) break;
+        }
+        if (bb) break;
+        for (const da of [0, 0.22, -0.22, 0.44, -0.44, 0.7, -0.7]) {
+          bb = tryBadgeAt(outA + da, nd.r + dr);
+          if (bb) break;
+        }
+        if (bb) break;
+      }
+      if (!bb) {
+        for (let gy = 6; gy <= H - h - 6 && !bb; gy += 9) {
+          for (let gx = 6; gx <= W - w - 6 && !bb; gx += 10) {
+            const b = [gx, gy, gx + w, gy + h];
+            if (!boxOv(b, box) && !(revLine && boxOv(b, revLine.box)) && !badges.some(o => boxOv(b, o.box)) && !nodes.some(o => boxOv(b, cbox(o.x, o.y, o.r + 1.5)))) bb = b;
+          }
+        }
+      }
+      if (bb) badges.push({ s, n, tx, box: bb });
+    });
+
+    const obstacles = nodes.map(n => ['n' + n.ni, cbox(n.x, n.y, n.r + 2)]).concat([['box', box]], badges.map(b => ['b' + b.s, b.box]));
+    if (revLine) obstacles.push(['rev', revLine.box]);
     const vs = g.summary && g.summary['종형'] && g.summary['종형'][g.N[vi].id];
     const secLabels = [];
     sectors.forEach(sc => {
@@ -23526,8 +24359,10 @@ App.registerTab((function () {
         else if (n.p['매핑상태']) sub.push(App.label(n.p['매핑상태']));
         if (n.o === 'EPOST') cls += ' is-ours';
       } else {
-        const d = domOf(g, nd.ni), di = doms.indexOf(d);
-        fill = ` style="fill:var(--gr-dom-${di < 0 ? 4 : Math.min(di, 4)})"`;
+        const d = domOf(g, nd.ni), di = domIdxOf(g, d);
+        const slot = Math.min(13, di);
+        fill = ` style="fill:var(--gr-dom-${slot})"`;
+        glyph += domSwatchInnerSVG(di, nd.r, 0, 0);
         sub.push(d);
         const bd = lay.badges.find(b => b.s === nd.ni);
         if (bd) sub.push(t('grMoreBenTpl', { n: fmt(bd.n) }));
@@ -24399,11 +25234,18 @@ App.registerTab((function () {
         on('catEdge') && row('<path class="gr-e gr-mc" d="M2,13 C8,13 14,5 20,5"/>', t('grMkCatEdge')),
       ]);
     }
-    const doms = domOrder(g).slice(0, 5);
+    const doms = domOrder(g);
+    const activeVtDoms = (alt.lay && alt.lay.kind === 'vt')
+      ? new Set(alt.lay.stds.map(si => domOf(g, si)))
+      : null;
+    const domItems = doms.map((d, i) => [d, i]).filter(([d]) => !activeVtDoms || activeVtDoms.has(d));
     return sec(' is-2col', t('grLgNodeHead'), [
       on('rider') && row('<g class="gr-v gr-v-r" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', g.kindLabels[NK['특약']]),
       on('ben') && row('<g class="gr-v gr-v-b" transform="translate(11 9)"><circle class="gr-v-c" r="4.5"/></g>', g.kindLabels[NK['급부']]),
-    ]) + sec(' is-2col', t('grPropDomain'), doms.map((d, i) => row(`<circle class="gr-v-c" cx="11" cy="9" r="6" style="fill:var(--gr-dom-${i})"/>`, d)))
+    ]) + sec(' is-2col', t('grPropDomain'), domItems.map(([d, i]) => {
+      const slot = Math.min(13, i);
+      return row(`<circle class="gr-v-c" cx="11" cy="9" r="6" style="fill:var(--gr-dom-${slot})"/>${domSwatchInnerSVG(i, 6, 11, 9)}`, d);
+    }))
       + sec(' is-2col', t('grLgMark'), [
         on('mwait') && row('<g class="gr-v gr-v-b is-mwait" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', App.label('대기')),
         on('wait') && row('<g class="gr-v gr-v-b is-wait" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', t('grMkWait')),
@@ -24425,7 +25267,7 @@ App.registerTab((function () {
     const held = g.heldBy.get(vi);
     const doms = domOrder(g);
     const stds = held ? Array.from(held.keys()).sort((a, b) => a - b) : [];
-    const secs = doms.map((d, i) => [d, i, stds.filter(si => { const k = doms.indexOf(domOf(g, si)); return (k < 0 ? 4 : Math.min(k, 4)) === i; })]).filter(x => x[2].length);
+    const secs = doms.map((d, i) => [d, i, stds.filter(si => domIdxOf(g, domOf(g, si)) === i)]).filter(x => x[2].length);
     const head = `<div class="gr-nl-hd"><span class="gl-1">${esc(fullVarName(g, vi))}</span><span>${esc(orgLabel(g.N[vi].o))}</span></div>`;
     return `<section class="gr-nl-card">${head}${nlDomBarHTML(g, stds)}</section>` + secs.map(([d, i, list]) => `<section class="gr-nl-card"><div class="gr-nl-hd"><span class="gl-1">${esc(d)}</span><span>${esc(t('grGrpCntTpl', { n: fmt(list.length) }))}</span></div>
       <div class="gr-nl-chips">${list.map(si => nlChipHTML(g, si, [], i, state.selNode === si)
@@ -24507,7 +25349,6 @@ App.registerTab((function () {
       else if (act === 'up') stepOrbit(0, -0.14);
       else if (act === 'down') stepOrbit(0, 0.14);
       else if (act === 'spin') toggleAutoSpin();
-      else if (act === 'revolve') stepRevolveZone();
       return;
     }
     const zmBtn = e.target.closest && e.target.closest('[data-gr-zoom-step]');
