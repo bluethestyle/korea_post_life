@@ -18,10 +18,12 @@ from pathlib import Path
 
 import pytest
 
+from postlife import config
 from postlife.site import console4 as C4
 from postlife.site import lineup
 from postlife.site import notice as NT
 from postlife.site import sales as SA
+from postlife.site import scope as SCOPE
 from postlife.site import screen as SCR
 from postlife.site.model import load
 
@@ -1222,7 +1224,9 @@ def test_notice_texts_and_cover_steps_follow_the_tables(made):
     assert any(x["고지중대질병목록"] for x in gate["종형정보"].values())
     assert {x["고지소견범위"] for x in gate["종형정보"].values()} == {None, *OPINION_SCOPES}
     steps = S["기준별"][S["기준종형"][0]["종형ID"]]["치료여정"]["열"]
-    assert steps == ["진단", "수술", "치료", "입원", "통원"]
+    # 치료 단계는 화면 범위(config.SCREEN_TYPES)의 급부유형을 화면 차례(scope.TYPE_ORDER)로 놓은 것이다(2026-12 기준 다섯)
+    assert steps == list(SCOPE.screen_types()) == list(data.screen_types)
+    assert steps == [t for t in SCOPE.TYPE_ORDER if t in config.SCREEN_TYPES] and set(steps) == set(config.SCREEN_TYPES)
     for bid, b in CV["b"].items():
         for r in b["rows"]:
             st, src = S["표준담보"][r[0]], data.std[r[0]]

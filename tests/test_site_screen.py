@@ -1,14 +1,18 @@
 """화면 비교 대상과 기본값(site/screen.py), 보장 범위 한정 종형(insights.coverage_scope)의 비교 범위, 기준 종형 차례(insights.order_bases),
 등급별 대표 종형(lineup.pick_lineup)의 우리 종형 고르기. 자료는 손으로 지어낸 회사다(test_site_sales 의 Book). 공시 원문은 옮기지 않는다.
 """
+from pathlib import Path
+
 import pytest
 
+from postlife.site import compare
 from postlife.site import console4 as C4
 from postlife.site import insights as I
 from postlife.site import lineup
 from postlife.site import sales as S
+from postlife.site import scope as SCOPE
 from postlife.site import screen as SC
-from postlife.site.model import Data
+from postlife.site.model import Data, load
 
 from test_site_sales import E1, E5, EG, H1, HG, NAMES, REL, S1, Book, fill, row, std
 
@@ -44,11 +48,20 @@ TITLE = {"EPOST_SIMPLE": "무배당 우체국간편한건강보험(20년갱신�
          "EPOST_MORESIMPLE_2CI": "무배당 우체국더간편건강보험(갱신형) 2504"}
 
 
-def make(extra=EXTRA, setting=None, wide_limited=False, gate=()) -> Data:
-    """Book 에 화면 구성 변경을 흉내 낸 종형을 더한 자료. H0 과 gate 의 종형은 관문전용(인수기준만 수집)이다."""
+LIVING = "STD_CM_LIVING_T"         # 공통보장의 생활자금 담보(건강관리자금 흉내. 생존 시 지급)
+LIVING_OTHER = "STD_CA_LIVING_T"   # 암보장의 생활자금 담보(공통보장이 아니므로 보장 범위를 정할 때 센다)
+
+
+def make(extra=EXTRA, setting=None, wide_limited=False, gate=(), living=False, living_only=False, living_other=False) -> Data:
+    """Book 에 화면 구성 변경을 흉내 낸 종형을 더한 자료. H0 과 gate 의 종형은 관문전용(인수기준만 수집)이다.
+    living 이 참이면 범위 한정 종형 EC, EB 와 타사 종형에 공통보장의 생활자금 담보(LIVING)를 더한다(화면 범위를 사전 전체로 넓힌
+    때의 더간편건강보험 2504 흉내). living_only 가 참이면 EC 는 암보장 담보 없이 LIVING 만 가진다. living_other 가 참이면 EB 에
+    암보장의 생활자금 담보(LIVING_OTHER)를 더한다."""
     b = Book(extra=extra)
     fill(b)
     b.t["hum_표준담보사전"].append(std("STD_CV_X", "뇌심장보장", "뇌심장 시험", "진단"))
+    b.t["hum_표준담보사전"].append(std(LIVING, "공통보장", "건강관리자금 시험", "생활자금"))
+    b.t["hum_표준담보사전"].append(std(LIVING_OTHER, "암보장", "암 생활자금 시험", "생활자금"))
     for r in b.t["sys_상품종형"]:
         vid = r["종형ID"]
         if vid in PRODUCT:
@@ -57,7 +70,7 @@ def make(extra=EXTRA, setting=None, wide_limited=False, gate=()) -> Data:
         if vid == H0 or vid in gate:
             r["비교역할구분"] = "관문전용"
     vids = {r["종형ID"] for r in b.t["sys_상품종형"]}
-    if EC in vids:
+    if EC in vids and not living_only:
         b.ben(EC, "STD_CA_B"); b.ben(EC, "STD_CA_U")                      # 암보장만
         if wide_limited:
             b.ben(EC, "STD_CM_WIDE")                                      # 공통보장 담보가 있으면 종합형
@@ -68,6 +81,13 @@ def make(extra=EXTRA, setting=None, wide_limited=False, gate=()) -> Data:
     if EO in vids:
         b.ben(EO, "STD_CM_WIDE")
     b.peers("STD_CV_X")                                                   # 타사만 가진 뇌심장보장 담보
+    if living or living_only:
+        for v in (EC, EB):
+            if v in vids:
+                b.ben(v, LIVING)                                          # 범위 한정 종형이 가진 공통보장 생활자금 담보
+        b.peers(LIVING)
+    if living_other and EB in vids:
+        b.ben(EB, LIVING_OTHER)
     if setting:
         b.t["hum_기준값"] = [row("hum_기준값", 기준키=k, 문자값=v) for k, v in setting.items()]
     return Data(b.t)
@@ -86,6 +106,83 @@ def test_coverage_scope_by_bracket_and_majors(data):
     assert I.coverage_scope(make(wide_limited=True), EC) is None                     # 공통보장 담보가 있으면 종합형
     bare = make(extra=[x for x in EXTRA if x[0] != EB])
     assert I.coverage_scope(bare, EC) == ["암보장"]
+
+
+def test_living_support_in_common_cover_does_not_make_a_limited_variant_general():
+    """공통보장의 생활자금 담보(건강관리자금 같은 생존, 납입 지원 급부)는 범위 한정 여부와 비교 범위를 정할 때 세지 않는다
+    (insights.scope_neutral). 공통보장의 다른 담보는 지금처럼 종합형으로 만들고, 다른 대분류의 생활자금 담보는 그 대분류로 센다."""
+    d = make(living=True)
+    assert LIVING in I.Holding(d, EC).has and LIVING in I.Holding(d, EB).has
+    assert I.scope_neutral(d.std[LIVING]) and I.SCOPE_NEUTRAL_TYPES == ("생활자금",)
+    assert not I.scope_neutral(d.std["STD_CM_WIDE"]) and not I.scope_neutral(d.std[LIVING_OTHER])
+    assert I.coverage_scope(d, EC) == ["암보장"]
+    assert I.coverage_scope(d, EB) == ["뇌혈관보장", "심장보장", "뇌심장보장"]
+    assert I.coverage_scope(d, E2) is None and I.coverage_scope(d, E1) is None     # 종합형은 그대로
+    assert I.coverage_scope(make(living=True, wide_limited=True), EC) is None       # 공통보장의 입원 담보가 있으면 종합형
+    # 생활자금 담보만 가진 범위 한정 종형은 가진 담보가 없는 것과 같다(종합형으로 둔다)
+    only = make(living_only=True)
+    assert I.Holding(only, EC).has == {LIVING} and I.coverage_scope(only, EC) is None
+    # 다른 대분류(암보장)의 생활자금 담보는 센다: 2대질병보장형이 가지면 암보장도 범위에 든다
+    other = make(living=True, living_other=True)
+    assert I.coverage_scope(other, EB) == ["암보장", "뇌혈관보장", "심장보장", "뇌심장보장"]
+
+
+def test_limited_base_with_living_support_keeps_its_label_rows_and_notes():
+    """생활자금 담보를 더해도 범위 한정 종형의 전용표시, 보장범위, 범위안내, 담보 비교 행, 고객군 지도의 전용 상품 칸이 그대로이고,
+    더한 담보는 비교 범위 밖 담보 수에만 들어간다."""
+    plain, living = make(), make(living=True)
+    out = {}
+    for name, d in (("plain", plain), ("living", living)):
+        analysis = I.analyze(d, REL)
+        sales_obj = S.export(d, analysis, REL)
+        out[name] = {"rows": {b["종형ID"]: b for b in sales_obj["기준종형"]}, "sales": sales_obj,
+                     "cover": C4.build_cover(d, sales_obj, REL, analysis), "ctx": S._Ctx(d, analysis, REL),
+                     "analysis": {r["종형ID"]: r for r in analysis["기준"]}}
+    for base in (EC, EB):
+        p, w = out["plain"]["rows"][base], out["living"]["rows"][base]
+        assert w["전용표시"] == p["전용표시"] == "암, 2대질병 전용 상품" and w["보장범위"] == p["보장범위"]
+        assert w["범위안내"] and "담보만 비교했습니다" in w["범위안내"]
+        assert [r[0] for r in out["living"]["cover"]["b"][base]["rows"]] == [r[0] for r in out["plain"]["cover"]["b"][base]["rows"]]
+        assert LIVING not in {x.get("표준담보ID") for x in out["living"]["analysis"][base]["시사점"]}
+        np_, nw = S.scope_note(out["plain"]["ctx"], base)[1], S.scope_note(out["living"]["ctx"], base)[1]
+        assert nw["범위밖수"] == np_["범위밖수"] + 1                                  # 더한 생활자금 담보 하나(공통보장)
+    # 종합형 기준 종형은 생활자금 담보도 비교 범위에 둔다
+    assert LIVING in {r[0] for r in out["living"]["cover"]["b"][E2]["rows"]}
+    # 고객군 지도: 전용 상품만 가입 가능한 칸과 보조 줄이 그대로다
+    cells = lambda o: [(i, j, c.get("우리전용만"), c["보조"]) for i, line in enumerate(o["sales"]["지도"]["전체"]["칸"])
+                       for j, c in enumerate(line)]
+    assert cells(out["living"]) == cells(out["plain"]) and any(c[2] for c in cells(out["living"]))
+
+
+SNAPSHOT = Path(__file__).resolve().parents[1] / "data" / "snapshot"
+# 더간편건강보험 2504 의 범위 한정 종형(판매 중): 1종과 2종의 [암보장형], [2대질병보장형]
+MORESIMPLE_LIMITED = {"EPOST_P610196_feb381": ["암보장"], "EPOST_P610197_cd2c91": ["뇌혈관보장", "심장보장", "뇌심장보장"],
+                      "EPOST_P610198_3819d8": ["암보장"], "EPOST_P610199_3501df": ["뇌혈관보장", "심장보장", "뇌심장보장"]}
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 스냅샷(data/snapshot)이 없다")
+@pytest.mark.parametrize("span", ["all", "dictionary"])
+def test_moresimple_limited_variants_stay_limited_when_the_scope_is_widened(span):
+    """주간 마감 자료를 사전 전체 범위로 읽어도(--scope all, 그리고 config 를 사전의 모든 대분류와 급부유형으로 넓힌 범위)
+    더간편건강보험 2504 의 [암보장형], [2대질병보장형] 종형은 범위 한정 종형이고, 보장범위와 전용표시와 범위안내가 기본 범위와
+    같은 뜻으로 나온다. 넓힌 범위에서는 이 종형들이 공통보장의 생활자금 담보(건강관리자금)를 가진다."""
+    wide = load(SNAPSHOT, scope="all" if span == "all" else SCOPE.Scope(tuple(compare.GROUP_ORDER), SCOPE.TYPE_ORDER))
+    narrow = load(SNAPSHOT)
+    _, bases = I.base_variants(wide)
+    assert set(MORESIMPLE_LIMITED) <= set(bases)
+    hold = {v: I.Holding(wide, v) for v in MORESIMPLE_LIMITED}
+    # 넓힌 범위에서 생기는 상황(공통보장의 생활자금 담보를 가진 범위 한정 종형)을 실제로 테스트하는지
+    assert any(I.scope_neutral(wide.std[s]) for h in hold.values() for s in h.possible if s in wide.std)
+    ctx = S._Ctx(wide, None, None)
+    for vid, expected in MORESIMPLE_LIMITED.items():
+        scope = I.coverage_scope(wide, vid, hold[vid])
+        assert scope == expected == I.coverage_scope(narrow, vid), vid
+        assert S.limited_label(wide, vid, scope) == "암, 2대질병 전용 상품"
+        note = S.scope_note_text(ctx, vid)
+        assert note and note.startswith(f"더간편건강보험 2504는 암, 2대질병 전용 상품이라 이 종형이 보장하는 {', '.join(expected)} 담보만"), vid
+    # 기준 종형 차례에서 범위 한정 종형은 끝에 놓인다
+    order = I.order_bases(wide, bases)
+    assert set(order[-len(MORESIMPLE_LIMITED):]) == set(MORESIMPLE_LIMITED)
 
 
 # ---------- 화면 비교에서 빼는 상품 ----------

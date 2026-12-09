@@ -1,14 +1,16 @@
 """화면에 싣는 표준담보의 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES)로 스냅샷을 거르는 일(src/postlife/site/scope.py)과
 미리보기 스냅샷 도구(scripts/dev/make_preview_snapshot.py).
 
-표준담보 사전이 시트와 스냅샷에 먼저 넓어져도(대분류 14개, 급부유형 10개) 화면 자료는 지금 범위(다섯과 다섯)만 싣는지 본다.
+표준담보 사전이 시트와 스냅샷에 먼저 넓어져도(대분류 14개, 급부유형 10개) 화면 자료는 화면 범위 안의 담보만 포함하는지 본다.
+범위 밖 담보가 있는 상황이 필요한 테스트는 config 기본값에 기대지 않고 대분류 다섯과 급부유형 다섯의 범위(FIVE)를 직접 넘긴다
+(config 의 화면 범위를 사전 전체로 넓혀도 범위 밖 담보를 거르는 규칙을 계속 테스트하려고).
 - 가상 표: 범위 밖 담보가 사전에서 빠지고, 그 담보에 매핑된 급부가 대상외로 바뀌어 검수 대기나 미매핑으로 세어지지 않는지.
   급부가 없는 담보(확정 매핑도 대기 추천도 없는 담보)가 사전에서 빠지는지.
 - 지금 스냅샷(사전 87행): 거르기가 급부가 없는 담보만 빼고, 만든 화면 자료가 커밋된 파일과 바이트까지 같은지. 빠진 담보가
-  화면 자료에 없고 --scope all 에서는 남는지. 치료 단계표의 열이 기본 범위에서 다섯, --scope all 에서 열 가지인지.
+  화면 자료에 없고 --scope all 에서는 남는지. 치료 단계표의 열이 기본 범위의 급부유형이고, --scope all 에서 열 가지인지.
 - 사전만 416행으로 바꾼 미리보기 스냅샷의 화면 자료(분석 화면 자료 일곱, 관계 그래프 자료, 초기 버전 화면)가 지금 스냅샷의
   화면 자료와 바이트까지 같은지(새 담보는 매핑이 없어 모두 급부가 없는 담보로 빠진다).
-- 미리보기 스냅샷(시험 안에서 임시 폴더에 만든다): 사전만 416행(A), 사전과 매핑 제안(B)에서 D.groups 와 D.types 가 다섯씩이고
+- 미리보기 스냅샷(시험 안에서 임시 폴더에 만든다): 사전만 416행(A), 사전과 매핑 제안(B)을 FIVE 로 거르면 D.groups 와 D.types 가 다섯씩이고
   범위 밖 담보ID 가 어느 자료 파일에도 없는지, B 로 분석 화면 빌드와 초기 버전 화면 빌드가 끝나는지, --scope all 이면 14개와
   10개가 나오는지.
 playwright, Pillow 없이 돈다(Actions 조건). 느린 자료는 모듈 범위 fixture 로 한 번만 만든다.
@@ -67,7 +69,10 @@ def row(tab: str, **values):
 # ---------- 가상 표 ----------
 VID = "EPOST_P1_aaaaaa"
 TID = f"{VID}_Trider"
-IN, DEATH, TEST = "STD_CA_DX", "STD_DT_GENERAL", "STD_CA_TEST"     # 범위 안, 대분류 밖, 급부유형 밖
+IN, DEATH, TEST = "STD_CA_DX", "STD_DT_GENERAL", "STD_CA_TEST"     # FIVE 의 범위 안, 대분류 밖, 급부유형 밖
+# 범위 밖 담보가 있는 상황을 만드는 화면 범위: 2026-12 기준 화면 범위(대분류 다섯, 급부유형 다섯). config 의 화면 범위를 넓혀도
+# 거르기 테스트가 범위 밖 담보를 가지도록 config 를 읽지 않고 값을 직접 적는다
+FIVE = SC.Scope(("암보장", "뇌혈관보장", "심장보장", "뇌심장보장", "공통보장"), ("진단", "수술", "치료", "입원", "통원"))
 
 
 def tables() -> dict[str, list[dict]]:
@@ -119,7 +124,7 @@ def test_parse_and_default():
 
 def test_filter_drops_dictionary_rows_and_turns_their_mapping_into_excluded():
     src = tables()
-    out = SC.filter_tables(src)
+    out = SC.filter_tables(src, FIVE)
     assert [r["표준담보ID"] for r in out["hum_표준담보사전"]] == [IN]
     m = {r["급부ID"].rsplit("_", 1)[1]: r for r in out["hum_담보매핑"]}
     assert m["Bin"] == src["hum_담보매핑"][0]                     # 범위 안은 그대로
@@ -128,14 +133,14 @@ def test_filter_drops_dictionary_rows_and_turns_their_mapping_into_excluded():
         assert m[k]["검토상태"] == "대상외", k
         assert m[k]["확정표준담보ID"] is None and m[k]["추천표준담보ID"] is None and m[k]["추천표준담보명"] is None, k
     assert m["Bdeath"]["매핑확률"] == 0.9                          # 다른 열은 그대로
-    assert SC.moved_benefits(src) == {f"{TID}_{k}" for k in ("Bdeath", "Btest", "Bwait")}
-    assert SC.out_of_scope(src) == {DEATH, TEST}
+    assert SC.moved_benefits(src, FIVE) == {f"{TID}_{k}" for k in ("Bdeath", "Btest", "Bwait")}
+    assert SC.out_of_scope(src, FIVE) == {DEATH, TEST}
     # 입력은 건드리지 않고, 다른 탭은 그대로
     assert src == tables()
     assert all(out[t] == src[t] for t in src if t not in ("hum_표준담보사전", "hum_담보매핑"))
     # all 이면 거르지 않는다. 넓힌 범위에서는 그 담보가 남는다
     assert SC.filter_tables(src, "all") == src
-    wide = SC.Scope((*config.SCREEN_GROUPS, "사망보장"), (*config.SCREEN_TYPES, "사망"))
+    wide = SC.Scope((*FIVE.groups, "사망보장"), (*FIVE.types, "사망"))
     assert [r["표준담보ID"] for r in SC.filter_tables(src, wide)["hum_표준담보사전"]] == [IN, DEATH]
     assert SC.moved_benefits(src, wide) == {f"{TID}_Btest"}
 
@@ -144,7 +149,7 @@ def test_moved_benefits_are_not_counted_as_waiting_or_unmapped():
     """범위 밖 담보에 매핑된 급부는 지금의 대상외 급부와 같다: 매핑 검수 대기(대기, 추천만 있는 대기)로도, 미매핑(매핑 없음,
     사전밖)으로도 세지 않는다."""
     src = tables()
-    data, every = Data(SC.filter_tables(src)), Data(SC.filter_tables(src, "all"))
+    data, every = Data(SC.filter_tables(src, FIVE)), Data(SC.filter_tables(src, "all"))
     views = {bid.rsplit("_", 1)[1]: data.benefit_view(bid) for bid in data.benefits}
     for k in ("Bdeath", "Btest", "Bwait", "Bout"):
         assert views[k]["state"] == "대상외" and views[k]["std"] is None and views[k]["rec"] is None, k
@@ -158,16 +163,20 @@ def test_moved_benefits_are_not_counted_as_waiting_or_unmapped():
     assert set(confirmed_all) == {IN, DEATH, TEST} and set(waiting_all) == {DEATH}
     assert overview.build(every)["counts"]["waiting"] == 1
     # 관계 그래프의 미연결사유도 대상외다(사전밖, 매핑없음이 아니다)
-    mapping = {r["급부ID"]: r for r in SC.filter_tables(src)["hum_담보매핑"]}
+    mapping = {r["급부ID"]: r for r in SC.filter_tables(src, FIVE)["hum_담보매핑"]}
     assert {G.unlinked_reason(mapping[f"{TID}_{k}"]) for k in ("Bdeath", "Btest", "Bwait")} == {"대상외"}
 
 
 def test_load_filters_by_default_and_fixes_dictionary_count(tmp_path):
     snap = tmp_path / "snapshot"
     write_snapshot(tables(), snap, datetime(2026, 12, 2, 10, tzinfo=KST))
-    data = load(snap)
+    data = load(snap, scope=FIVE)
     assert set(data.std) == {IN} and data.meta["row_counts"]["hum_표준담보사전"] == 1
     assert data.meta["row_counts"]["hum_담보매핑"] == 5 and data.meta["snapshot_at"] == "2026-12-02T10:00:00+09:00"
+    # scope 를 주지 않으면 config 의 화면 범위로 거른다(표의 세 담보는 모두 급부가 있으므로 범위만으로 정해진다)
+    default = load(snap)
+    kept = {r["표준담보ID"] for r in tables()["hum_표준담보사전"] if SC.parse(None).has(r)}
+    assert set(default.std) == kept and default.meta["row_counts"]["hum_표준담보사전"] == len(kept)
     every = load(snap, scope="all")
     assert set(every.std) == {IN, DEATH, TEST} and every.meta["row_counts"]["hum_표준담보사전"] == 3
 
@@ -200,15 +209,15 @@ def test_dictionary_rows_without_benefits_are_dropped():
     """급부가 없는 담보: 표의 급부 가운데 확정으로 매핑됐거나 대기 추천으로 이어진 급부가 하나도 없는 범위 안 담보는 사전에서
     빠진다. 대기 추천만 있는 담보는 남는다. 매핑 행은 바꾸지 않는다. --scope all 은 거르지 않는다."""
     src = tables_with_bare()
-    assert SC.without_benefits(src) == {BARE, OTHER}
-    out = SC.filter_tables(src)
+    assert SC.without_benefits(src, FIVE) == {BARE, OTHER}
+    out = SC.filter_tables(src, FIVE)
     assert [r["표준담보ID"] for r in out["hum_표준담보사전"]] == [IN, WAIT_ONLY]
     assert out["hum_담보매핑"][-2:] == src["hum_담보매핑"][-2:]
     assert src == tables_with_bare()
     assert SC.filter_tables(src, "all") == src and SC.without_benefits(src, "all") == set()
     # 매핑 탭이 없는 표 묶음(매핑을 알 수 없다)에는 이 규칙을 쓰지 않는다
     no_map = {k: v for k, v in src.items() if k != "hum_담보매핑"}
-    assert SC.without_benefits(no_map) == set()
+    assert SC.without_benefits(no_map, FIVE) == set()
     # 범위 밖 담보에 매핑된 급부를 대상외로 바꾼 뒤에도 남은 확정 급부가 있는 담보는 남는다
     data = Data(out)
     assert set(data.std) == {IN, WAIT_ONLY}
@@ -217,15 +226,18 @@ def test_dictionary_rows_without_benefits_are_dropped():
 def test_load_drops_dictionary_rows_without_benefits(tmp_path):
     snap = tmp_path / "snapshot"
     write_snapshot(tables_with_bare(), snap, datetime(2026, 12, 2, 10, tzinfo=KST))
-    data = load(snap)
+    data = load(snap, scope=FIVE)
     assert set(data.std) == {IN, WAIT_ONLY} and data.meta["row_counts"]["hum_표준담보사전"] == 2
     assert set(load(snap, scope="all").std) == {IN, DEATH, TEST, BARE, WAIT_ONLY, OTHER}
 
 
 def test_screen_types_follow_the_scope():
-    """치료 단계표의 열은 화면 범위의 급부유형이다: 기본 범위는 다섯, --scope all 은 열 가지(lineup.TYPES 차례)."""
+    """치료 단계표의 열은 화면 범위의 급부유형이다(TYPE_ORDER 차례): FIVE 는 다섯, 기본 범위는 config 의 급부유형,
+    --scope all 은 열 가지(lineup.TYPES 차례)."""
     assert SC.TYPE_ORDER == tuple(lineup.TYPES) and set(SC.TYPE_ORDER) == ALLOWED[("hum_표준담보사전", "급부유형")]
-    assert SC.screen_types() == ("진단", "수술", "치료", "입원", "통원") == S.JOURNEY_TYPES
+    assert SC.screen_types(FIVE) == ("진단", "수술", "치료", "입원", "통원") == S.JOURNEY_TYPES
+    assert SC.screen_types() == tuple(t for t in SC.TYPE_ORDER if t in config.SCREEN_TYPES)
+    assert set(SC.screen_types()) == set(config.SCREEN_TYPES)
     assert SC.screen_types("all") == tuple(lineup.TYPES) and len(SC.screen_types("all")) == 10
     assert SC.screen_types(SC.Scope(config.SCREEN_GROUPS, ("통원", "사망", "진단"))) == ("진단", "통원", "사망")
 
@@ -233,7 +245,7 @@ def test_screen_types_follow_the_scope():
 def test_journey_columns_follow_the_loaded_scope(tmp_path):
     snap = tmp_path / "snapshot"
     write_snapshot(tables(), snap, datetime(2026, 12, 2, 10, tzinfo=KST))
-    narrow, wide = load(snap), load(snap, scope="all")
+    narrow, wide = load(snap, scope=FIVE), load(snap, scope="all")
     assert narrow.screen_types == S.JOURNEY_TYPES and wide.screen_types == tuple(lineup.TYPES)
     grid = S.journey(narrow, VID, [])
     assert grid["열"] == list(S.JOURNEY_TYPES) and grid["종형"][0]["기타"] == 0
@@ -370,11 +382,11 @@ def test_dictionary_rows_without_benefits_are_not_in_the_screen_data(now):
 
 @REAL
 def test_journey_columns_on_the_current_snapshot(now):
-    """치료 단계표의 열: 기본 범위는 다섯(커밋된 sales.json 과 같다), --scope all 은 열 가지."""
+    """치료 단계표의 열: 기본 범위는 config 의 급부유형(커밋된 sales.json 과 같다), --scope all 은 열 가지."""
     sales = json.loads(now["texts"]["sales.json"])
     for b in sales["기준별"].values():
         grid = b["치료여정"]
-        assert grid["열"] == list(S.JOURNEY_TYPES) and all(r["기타"] == 0 for r in grid["종형"])
+        assert grid["열"] == list(SC.screen_types()) and all(r["기타"] == 0 for r in grid["종형"])
     every = load(SNAPSHOT, scope="all")
     ctx = S._Ctx(every, None, None)
     base = ctx.bases[0]
@@ -403,21 +415,23 @@ def built(snap: Path, scope=None) -> dict:
 
 @pytest.fixture(scope="module")
 def preview_a(tmp_path_factory):
-    """사전만 시드 416행으로 바꾼 스냅샷과 기본 범위로 만든 화면 자료, 초기 버전 화면."""
+    """사전만 시드 416행으로 바꾼 스냅샷과 기본 범위로 만든 화면 자료, 초기 버전 화면. "five" 는 FIVE 로 만든 화면 자료다
+    (기본 범위가 FIVE 와 같으면 다시 만들지 않고 기본 범위 자료를 쓴다)."""
     snap = make_preview(tmp_path_factory, "previewA", None)
     out = {"snap": snap, **built(snap)}
     html = tmp_path_factory.mktemp("previewA_v1") / "v1.html"
     build_site(snap, html)
     out["v1"] = html.read_text(encoding="utf-8")
+    out["five"] = {"snap": snap, **(built(snap) if SC.is_default(FIVE) else built(snap, FIVE))}
     return out
 
 
 @pytest.fixture(scope="module")
 def preview_b(tmp_path_factory):
-    """사전과 매핑 제안(data/proposals/담보매핑_6차행선지.jsonl)을 반영한 스냅샷과 기본 범위로 만든 화면 자료, 그 자료로 합친
+    """사전과 매핑 제안(data/proposals/담보매핑_6차행선지.jsonl)을 반영한 스냅샷과 FIVE 로 만든 화면 자료, 그 자료로 합친
     분석 화면과 초기 버전 화면."""
     snap = make_preview(tmp_path_factory, "previewB", PROPOSAL)
-    out = {"snap": snap, **built(snap)}
+    out = {"snap": snap, **built(snap, FIVE)}
     work = tmp_path_factory.mktemp("previewB_src")
     for f in SRC.iterdir():
         if f.is_file():
@@ -429,7 +443,7 @@ def preview_b(tmp_path_factory):
                          capture_output=True, text=True, encoding="utf-8", timeout=600)
     out["build"] = (run.returncode, run.stdout + run.stderr, page)
     html = work / "v1.html"
-    build_site(snap, html)
+    build_site(snap, html, scope=FIVE)
     out["v1"] = html.read_text(encoding="utf-8")
     return out
 
@@ -439,23 +453,24 @@ def graph_ids(graph_text: str, prefix: str) -> list[str]:
 
 
 def check_in_scope(made: dict, extra_texts: dict[str, str] | None = None) -> None:
-    gone = SC.out_of_scope(read_snapshot(made["snap"]))
+    """FIVE 로 만든 화면 자료(made)에 FIVE 밖의 담보가 없는지."""
+    gone = SC.out_of_scope(read_snapshot(made["snap"]), FIVE)
     assert len(gone) > 200                                       # 사전 416행 가운데 범위 밖 담보
     d = json.loads(made["texts"]["d.json"])
-    assert d["groups"] == [g for g in compare.GROUP_ORDER if g in config.SCREEN_GROUPS] and len(d["groups"]) == 5
-    assert d["types"] == [t for t in lineup.TYPES if t in config.SCREEN_TYPES] and len(d["types"]) == 5
-    assert all(d["std"][s]["group"] in config.SCREEN_GROUPS and d["std"][s]["type"] in config.SCREEN_TYPES for s in d["stds"])
-    assert made["data"].std and all(SC.parse(None).has(r) for r in made["data"].std.values())
+    assert d["groups"] == [g for g in compare.GROUP_ORDER if g in FIVE.groups] and len(d["groups"]) == 5
+    assert d["types"] == [t for t in lineup.TYPES if t in FIVE.types] and len(d["types"]) == 5
+    assert all(d["std"][s]["group"] in FIVE.groups and d["std"][s]["type"] in FIVE.types for s in d["stds"])
+    assert made["data"].std and all(FIVE.has(r) for r in made["data"].std.values())
     texts = {**made["texts"], "graph.json": made["graph"], **(extra_texts or {})}
     leaked = {name: sorted(std_tokens(t) & gone)[:5] for name, t in texts.items() if std_tokens(t) & gone}
     assert not leaked, f"범위 밖 담보ID 가 화면 자료에 있다: {leaked}"
-    assert sorted(x[4:] for x in graph_ids(made["graph"], "CAT:")) == sorted(config.SCREEN_GROUPS)
+    assert sorted(x[4:] for x in graph_ids(made["graph"], "CAT:")) == sorted(FIVE.groups)
     assert not set(graph_ids(made["graph"], "STD_")) & gone
 
 
 @REAL
 def test_dictionary_only_preview_keeps_five_groups_and_types(preview_a):
-    check_in_scope(preview_a)
+    check_in_scope(preview_a["five"])
 
 
 @REAL
@@ -480,7 +495,7 @@ def test_mapping_preview_keeps_five_groups_and_types_and_builds(preview_b):
 def test_moved_benefits_are_excluded_in_the_mapping_preview(preview_b):
     """범위 밖 담보에 매핑된 급부(매핑 제안으로 옮긴 급부)는 대상외로 다뤄져 검수 대기와 미매핑으로 세지 않는다."""
     raw = read_snapshot(preview_b["snap"])
-    moved = SC.moved_benefits(raw)
+    moved = SC.moved_benefits(raw, FIVE)
     assert len(moved) > 1000
     data = preview_b["data"]
     on_screen = moved & set(data.benefits)

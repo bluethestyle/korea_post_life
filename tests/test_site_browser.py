@@ -318,6 +318,19 @@ def doubled(tables):
     return out
 
 
+def main_only_stds(data):
+    """한화 일반가입형에서 주계약 급부에만 매핑된 표준담보(화면 4가 지급액을 묶는 표준담보, benefit_view 의 std). doubled 는 주계약을
+    복제하지 않으므로 이 담보에는 복제본이 생기지 않는다(화면 범위를 넓히면 일반사망보험금 같은 주계약 담보가 들어온다)."""
+    vid = wide_variant(data.tables)
+    main, other = set(), set()
+    for bid, b in data.benefits.items():
+        rider = data.riders.get(b["특약ID"])
+        std = data.benefit_view(bid)["std"] if rider and rider["종형ID"] == vid else None
+        if std:
+            (main if rider["담보구분"] == "주계약" else other).add(std)
+    return main - other
+
+
 def fill_wide(page):
     """화면 4에서 한화 일반가입형을 골라 특약을 모두 담는다."""
     page.click("#tab-s4")
@@ -391,8 +404,11 @@ def test_화면4는_특약과_표준담보가_두_배인_사본에서도_펼치�
     page = site(doubled(real.tables), real.meta, width=width)
     fill_wide(page)
     assert int(re.search(r"특약 (\d+)개 가운데", page.locator("#screen-s4 section.block > h3").first.inner_text()).group(1)) == 2 * riders
-    # 복제 특약에는 결합 제약을 붙이지 않았으므로 원래 특약보다 더 담길 수는 있어도 덜 담기지는 않는다
-    assert check_folding(page, width) >= 2 * total
+    # 복제 특약에는 결합 제약을 붙이지 않았으므로 원래 특약보다 더 담길 수는 있어도 덜 담기지는 않는다. 주계약에만 있는 표준담보는
+    # 복제본이 없으므로 두 배에서 뺀다
+    main_only = main_only_stds(real)
+    assert len(main_only) < total
+    assert check_folding(page, width) >= 2 * total - len(main_only)
 
 
 def more_buttons(page):

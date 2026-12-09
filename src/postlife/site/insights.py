@@ -406,19 +406,34 @@ class Holding:
 
 
 GENERAL_MAJOR = "공통보장"
+# 보장 범위를 정할 때 세지 않는 공통보장 담보의 급부유형. 사전에서 공통보장이면서 생활자금인 담보(건강관리자금, 보험료 납입지원금,
+# 통합생활지원비)는 질병을 보장하는 담보가 아니라 생존이나 보험료 납입을 지원하는 급부다(coverage_scope 의 설명)
+SCOPE_NEUTRAL_TYPES = ("생활자금",)
 COMBINED_MAJOR, COMBINED_PARTS = "뇌심장보장", ("뇌혈관보장", "심장보장")
 FOCUS_KIND = re.compile(r"\[([^\[\]]+?)보장형\]")      # 종형명의 보장형 표기("[암보장형]")
+
+
+def scope_neutral(row: dict[str, Any]) -> bool:
+    """보장 범위를 정할 때 세지 않는 표준담보인지: 보장대분류가 공통보장이고 급부유형이 SCOPE_NEUTRAL_TYPES 에 드는 담보."""
+    return row.get("보장대분류") == GENERAL_MAJOR and row.get("급부유형") in SCOPE_NEUTRAL_TYPES
 
 
 def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> list[str] | None:
     """보장 범위 한정 종형의 비교 범위(보장대분류 목록, compare.GROUP_ORDER 차례). 종합형이면 None.
 
     종형명에 "[…보장형]"(공시 종형명의 보장형 표기)이 있고, 종형이 가진 표준담보(Holding.possible: 확정과 추천이 있는 매핑 대기)의 보장대분류에 공통보장이 없으면 범위 한정 종형이다.
-    뇌혈관보장이나 심장보장이 있으면 둘을 함께 보장하는 뇌심장보장도 범위에 넣는다. 가진 표준담보가 없으면 None 이다."""
+    뇌혈관보장이나 심장보장이 있으면 둘을 함께 보장하는 뇌심장보장도 범위에 넣는다. 가진 표준담보가 없으면 None 이다.
+
+    공통보장 담보 가운데 급부유형이 생활자금인 담보(scope_neutral)는 범위 한정 여부와 비교 범위를 정할 때 세지 않는다. 이런 담보는
+    질병을 보장하는 담보가 아니라 생존 시 지급하는 건강관리자금이나 보험료 납입지원금 같은 급부라서, 암보장형 종형이 건강관리자금을
+    가졌다는 이유만으로 종합형이 되면 안 되기 때문이다(사전 전체로 범위를 넓히면 더간편건강보험 2504 의 [암보장형], [2대질병보장형]
+    종형이 이 담보를 가진다). 그 담보는 비교 범위(공통보장)에 들지 않으므로 담보 비교 표와 시사점에서도 빠지고, 비교 범위 안내의
+    범위 밖 담보 수(sales.scope_note)에 들어간다. 화면 범위의 급부유형에 생활자금이 없으면(2026-12 기준 config.SCREEN_TYPES)
+    사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다."""
     if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")):
         return None
     h = holding if holding is not None else Holding(data, vid)
-    majors = {data.std[s]["보장대분류"] for s in h.possible if s in data.std}
+    majors = {data.std[s]["보장대분류"] for s in h.possible if s in data.std and not scope_neutral(data.std[s])}
     if not majors or GENERAL_MAJOR in majors:
         return None
     if majors & set(COMBINED_PARTS):
