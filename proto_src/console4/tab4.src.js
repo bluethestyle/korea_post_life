@@ -715,12 +715,28 @@ function fitTwoRowStageHeight(stageEl, renderZoom) {
   stageEl._renderTwoRowZoom = renderZoom;
   const zc = document.getElementById('z-center');
   if (!zc || getComputedStyle(zc).overflowY === 'visible') return false;
+  const act = document.activeElement;
+  let focusSel = '';
+  if (act && zoomBox.contains(act)) {
+    const slot = act.closest('.cvp-slot[data-sid]');
+    const pgBtn = !slot && act.closest('.cv-pager button[data-cv-page]');
+    if (slot) focusSel = `.cvp-slot[data-sid="${CSS.escape(slot.dataset.sid)}"]`;
+    else if (pgBtn) focusSel = `.cv-pager button[data-cv-page="${CSS.escape(pgBtn.dataset.cvPage)}"]`;
+  }
+  const restoreFocus = () => {
+    if (!focusSel) return;
+    const hit = zoomBox.querySelector(focusSel);
+    if (hit && typeof hit.focus === 'function') {
+      try { hit.focus({ preventScroll: true }); } catch (e) { /* */ }
+    }
+  };
   const zr = document.getElementById('z-right');
   const isPicked = !!(zr && zr.classList.contains('is-picked'));
   const isUnselectedClosing = !App.state.sel.cover && !!(zr && zr._closingEv && zr.style.position === 'absolute');
   if (isPicked && !isUnselectedClosing) {
     if (stageEl._twoRowTrim) {
       zoomBox.innerHTML = renderZoom(stageEl._twoRowTrim);
+      restoreFocus();
       return true;
     }
     return false;
@@ -743,6 +759,7 @@ function fitTwoRowStageHeight(stageEl, renderZoom) {
     zoomBox.innerHTML = renderZoom({ barTrim, lblTrim });
   }
   stageEl._twoRowTrim = { barTrim, lblTrim };
+  restoreFocus();
   return true;
 }
 
