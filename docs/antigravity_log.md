@@ -3698,3 +3698,29 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
   1. `style.css` 685~691행의 `720px` 고정 규칙 문자열과 `tests/test_console4_build.py`의 `docH == 720` 단언을 함께 조정해야 합니다(넓힌 범위 배포 전환 시 정책 합의 필요).
   2. 문서 높이가 `720px -> ~786px`로 커지므로 스크롤 없이 한 눈에 들어오는 정보(요약 바 + 막대 + 대분류 이름 + 하단 결론 문장)가 600px 뷰포트에서는 아래로 조금 더 밀립니다.
 - **의견**: 현재 코드에는 반영하지 않았으며, 추후 넓힌 범위를 기본 배포 화면으로 전환할 때 `1280x600`/`1366x650`의 `docH` 기준을 "2행 요약 바에 한해 `min-height:720px` + `height:auto`"로 여는 방향을 권장합니다.
+
+## 2026-12-09 요청 57: 담보 비교 선택 해제 뒤 포커스 복원
+
+- 시작 조건 확인: `git grep -c scheduleTwoRowRefitOnUnselect origin/main -- proto_src/console4/tab4.src.js` -> `3` (PR 28 머지 완료 확인, 출발 `origin/main` `0674504`).
+- 고친 파일: `proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 4개 한정, `core.js`·`tab4.css` 미수정, 글자 크기 축소·새 색·새 문구 0건).
+- 이 문서와 다르게 한 것: 없음(지시대로 확인은 재조립·재빌드·`check57.py` `1280x600` 한 조건·기준 7 직접 확인·용어 검사까지만 실행하고 고치기 전 값 측정, 조건 넷 전체, `check55.py`, `graph_check.py`, `check51.py`, `check49.py`, `pytest` 전체는 Claude 검수 단계로 생략).
+
+### 1. 고친 방법과 이유
+
+- `proto_src/console4/tab4.src.js`의 `fitTwoRowStageHeight(stageEl, renderZoom)`에서 `zoomBox.innerHTML`을 다시 쓰기 직전에 `document.activeElement`가 `zoomBox` 안에 있는지 확인해, 막대(`.cvp-slot[data-sid]`) 또는 페이지 버튼(`.cv-pager button[data-cv-page]`)이면 해당 선택자(`CSS.escape`)를 기억하고, `zoomBox.innerHTML`을 다시 쓴 직후 같은 요소에 `focus({ preventScroll: true })`를 호출하도록 수정했습니다.
+- 1차·2차 보정(`motion: 'on'`의 `124px -> 97px -> 64px`)마다 그 시점의 `document.activeElement`를 새로 읽으므로, (a) 선택 해제 직후 보정 뒤에도 포커스가 선택했던 막대에 남고, (b) `page_esc`처럼 포커스가 `BODY`이거나 사용자가 `zoomBox` 밖으로 포커스를 옮긴 경우에는 포커스를 빼앗지 않으며, (c) 보정 사이에 사용자가 `zoomBox` 안의 다른 막대(`ArrowRight`)나 페이지 버튼(`Shift+Tab`)으로 포커스를 옮긴 경우에도 옮긴 요소 그대로 유지됩니다. 기본 범위(1행 요약 바)는 조기 반환으로 무영향입니다.
+
+### 2. 확인 결과
+
+- **`check57.py` `1280x600` 넓힌 범위 (`out/c57_wide.json`, 28경로)**:
+  - 요약 행: **`경로 28 focusLost 0 scrollMoved 0 잘림 0 해제되지 않음 0 건너뜀 0 pageerror 0`** (고치기 전 `focusLost 20 -> 0`). `page_esc` 4경로는 `BODY`(PR 28 전과 동일), 나머지 24경로는 모두 선택했던 막대(`BUTTON:STD_CA_TX_CHEMO` / `BUTTON:STD_CA_DX_BORDER`, `focusOnSel True`), `scrollAfter [0, 10]`, `zcScroll/headCut/barCut/maxPx` 모두 `0`.
+- **`check57.py` `1280x600` 기본 범위 (`out/c57_base.json`, `--base default`, 14경로)**:
+  - 요약 행: **`경로 14 focusLost 0 scrollMoved 0 잘림 0 해제되지 않음 0 건너뜀 0 pageerror 0`** (`page_esc`만 `BODY`, 나머지 12경로는 선택했던 막대).
+- **기준 7(요구 4: `1280x600`, `motion: 'on'`, `seg_back_esc` Esc 뒤 `180ms` 시점 포커스 이동 후 `1s` 대기)**:
+  - `ArrowRight`(다음 막대 `BUTTON:STD_CA_TX_CHEMORADIO`), `Shift+Tab`(페이지 `"다음"` 버튼), `.cv-flt-btn`(외부 필터 버튼 `"miss"`) 모두 2차 보정(`plotH: 97px -> 64px`, `picked: false`, `zcScroll: 0`) 뒤에도 옮긴 요소 그대로 유지(`same_target: true`).
+  - *(관찰 참고)* 막대가 roving tabindex라 `180ms` 시점에 정방향 `Tab` 1회를 누르면 아직 닫기 애니메이션 중(`hidden=false`)인 `#zr-in .ev-back-btn`으로 포커스가 이동한 뒤, `core.js` 4210행의 `zrIn.hidden = true`에 의해 `BODY`로 빠집니다(`core.js` 수정 금지 범위이며, `fitTwoRowStageHeight`는 `zoomBox` 밖 포커스를 건드리지 않음).
+- **용어 검사 및 재조립·재빌드**: `python proto_src/console4/terms_check.py --built`: **0건**. 커밋 뒤 `gen_cover.py --assemble`과 `build.py` 재실행 후 `git status` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 5개 항목(애니메이션 켬 2단계 축소, 닫기 애니메이션 중 타 막대 선택 시 `97px`, `renderStage` rAF 콜백 저장 순서, PR 28 제안, `motion: 'calm'`)은 지시서대로 이번 PR에서 건드리지 않았습니다.
