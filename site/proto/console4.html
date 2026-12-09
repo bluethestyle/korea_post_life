@@ -24022,6 +24022,19 @@ App.registerTab((function () {
     return e >= 0 ? (g.E[e].p || {})['급부역할'] || '' : '';
   }
 
+  // 종형 구성 보기의 부채꼴 순서 후보. 대분류가 6개 이하(기본 범위)이면 domOrder 하나뿐이라 배치가 바뀌지 않는다.
+  // 7개 이상(넓힌 범위)이면 domOrder, 새 대분류를 첫 대분류(암보장) 바로 뒤에 둔 순서(공통보장이 암보장, 뇌심장보장과 이웃),
+  // 상해보장을 공통보장 바로 뒤에 둔 순서 셋 가운데 종형마다 vtLayout 이 고른다.
+  function vtSectorOrders(g) {
+    const d = domOrder(g);
+    if (d.length <= 6) return [d];
+    if (!g.vtSecOrders) {
+      const rest = d.slice(5);
+      g.vtSecOrders = [d, [d[0]].concat(rest, d.slice(1, 5)), d.slice(0, 5).concat(rest.filter(x => x === '상해보장'), rest.filter(x => x !== '상해보장'))];
+    }
+    return g.vtSecOrders;
+  }
+
   // 종형 구성 레이아웃(모든 간선 100% 방사형 계층 곡선 및 대분류 스파인 번들)
   function vtLayout(g, vi, W, H) {
     const vf = state.vf;
@@ -24029,7 +24042,8 @@ App.registerTab((function () {
     if (vtCache.has(key)) return vtCache.get(key);
     const t0 = performance.now();
     const ring = ringOf(W, H);
-    const domsAll = domOrder(g);
+    const secOrders = vtSectorOrders(g);
+    let domsAll = secOrders[0];
     let riders = vtRiders(g, vi);
     const rIdx = new Map(riders.map((r, i) => [r, i]));
     const benRider = new Map();
@@ -24045,10 +24059,39 @@ App.registerTab((function () {
     const nSec = Math.max(1, domsAll.length);
     const emptyW = nSec > 6 ? 0.55 : (VT_SECTOR_MIN + VT_SECTOR_PAD);
     const activePad = nSec > 6 ? 1.1 : VT_SECTOR_PAD;
-    const secW = domsAll.map(d => {
+    const wOf = d => {
       const cnt = listsByDom.get(d).length;
       return cnt > 0 ? (Math.max(cnt, nSec > 6 ? 1.5 : VT_SECTOR_MIN) + activePad) : emptyW;
-    });
+    };
+    const stdSet = new Set(stds);
+    if (secOrders.length > 1) {
+      // 후보 순서마다 부채꼴 가운데 각도를 구해, 대분류를 넘는 담보 관계의 각도 거리와 특약이 급부를 둔 대분류들의 퍼짐
+      // (급부마다 특약 평균 각도에서 떨어진 거리의 제곱)을 더해 가장 작은 순서를 쓴다. 같으면 앞 후보(domOrder)를 쓴다
+      const cd = (a, b) => { const x = ((a - b) % 1 + 1) % 1; return x > 0.5 ? 1 - x : x; };
+      let best = null;
+      secOrders.forEach(ord => {
+        const tw = ord.reduce((acc, d) => acc + wOf(d), 0) || 1;
+        const mid = new Map();
+        let ca = 0;
+        ord.forEach(d => { const w = wOf(d) / tw; mid.set(d, ca + w / 2); ca += w; });
+        let cost = 0;
+        stds.forEach(s => (g.stdRels.get(s) || []).forEach(rl => {
+          if (rl.dir !== 'out' || !stdSet.has(rl.other)) return;
+          const da = domOf(g, s), db = domOf(g, rl.other);
+          if (da !== db) cost += cd(mid.get(da), mid.get(db));
+        }));
+        riders.forEach(r => {
+          const ts = [];
+          (g.riderBens.get(r) || []).forEach(b => { if (benRider.get(b) === r) stdsOf(b).forEach(s => ts.push(mid.get(domOf(g, s)))); });
+          if (ts.length < 2) return;
+          const m = circMean(ts);
+          ts.forEach(x => { const v = cd(x, m); cost += v * v * 4; });
+        });
+        if (!best || cost < best[0] - 1e-9) best = [cost, ord];
+      });
+      domsAll = best[1];
+    }
+    const secW = domsAll.map(wOf);
     const totW = secW.reduce((a, b) => a + b, 0) || 1;
     const sectors = [];
     const domMidT = new Map();
@@ -24259,18 +24302,38 @@ App.registerTab((function () {
           comps.push({ comp, avgP, first: comp[0] });
         });
         comps.sort((x, y) => (x.avgP - y.avgP) || (x.first - y.first));
+        // 넓힌 범위(대분류 7개 이상): 같은 특약 그룹 안에서도 다른 대분류와 담보 관계가 있는 표준담보를 그 대분류 쪽 끝에 둔다(sPull).
+        // 같은 대분류로 끌리는 것끼리는, 연결된 표준담보의 위치가 이미 정해졌으면(앞서 배치한 대분류) 그 위치가 가까운 것을
+        // 경계 쪽에 두어 관계 곡선이 서로 감싸는 모양(교차 없음)이 되게 한다(sNest). 기본 범위는 지금처럼 번호 순서다
+        const sPull = new Map(), sNest = new Map();
+        if (nSec > 6) {
+          ss.forEach(s => {
+            let sum = 0, cnt = 0, ps = 0, pc = 0;
+            (g.stdRels.get(s) || []).forEach(rl => {
+              if (ssSet.has(rl.other) || !stdSet.has(rl.other)) return;
+              const od = domOf(g, rl.other);
+              if (od && od !== dom && domMidT.has(od)) {
+                sum += circDiff(domMidT.get(od), dMid); cnt++;
+                if (target.has(rl.other)) { ps += circDiff(target.get(rl.other), dMid); pc++; }
+              }
+            });
+            sPull.set(s, cnt ? sum / cnt : 0);
+            if (pc) sNest.set(s, -ps / pc);
+          });
+        }
+        const mCmp = (x, y) => ((sPull.get(x) || 0) - (sPull.get(y) || 0)) || ((sNest.get(x) || 0) - (sNest.get(y) || 0)) || (x - y);
         comps.forEach(({ comp }) => {
           comp.forEach(gk => {
             const mem = groups.get(gk);
             const mSet = new Set(mem);
             const mVis = new Set();
-            mem.sort((x, y) => x - y).forEach(s0 => {
+            mem.sort(mCmp).forEach(s0 => {
               if (mVis.has(s0)) return;
               const q = [s0]; mVis.add(s0);
               while (q.length) {
                 const cur = q.shift();
                 orderedSs.push(cur);
-                (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => mSet.has(o) && !mVis.has(o)).sort((x, y) => x - y).forEach(nx => {
+                (g.stdRels.get(cur) || []).map(rl => rl.other).filter(o => mSet.has(o) && !mVis.has(o)).sort(mCmp).forEach(nx => {
                   mVis.add(nx); q.push(nx);
                 });
               }
@@ -24499,6 +24562,18 @@ App.registerTab((function () {
         const ci = [2 * A[0] - mx, 2 * A[1] - my];
         cands.push([ci, quadPts(p0, ci, p1, 12)]);
       });
+      // 넓힌 범위: 표준담보 원 바깥으로 돌아가는 3차 곡선 후보(양 끝에서 바깥 법선 방향으로 나갔다가 들어온다).
+      // 원 안쪽 곡선은 두 표준담보 사이에 있는 표준담보의 매핑 간선을 모두 가로지르므로, 노드를 지나지 않는 바깥 곡선이 있으면 교차가 줄어든다
+      if (nSec > 6) {
+        const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+        const tan = (nd, sg) => { let tx = -nd.ny, ty = nd.nx; if ((tx * dx + ty * dy) * sg < 0) { tx = -tx; ty = -ty; } return [tx, ty]; };
+        const [t0x, t0y] = tan(p, 1), [t1x, t1y] = tan(q, -1);
+        [26, 36, 50, 0.3 * L, 0.45 * L].forEach(hh => [0, 0.2, 0.35].forEach(kf => {
+          const c1 = [p0[0] + p.nx * hh + t0x * kf * L, p0[1] + p.ny * hh + t0y * kf * L];
+          const c2 = [p1[0] + q.nx * hh + t1x * kf * L, p1[1] + q.ny * hh + t1y * kf * L];
+          cands.push([null, cubicPts(p0, c1, c2, p1, 12), c1, c2]);
+        }));
+      }
       const ok = cands.filter(c => c[1].every(([x0, y0]) => x0 >= 1 && x0 <= W - 1 && y0 >= 1 && y0 <= H - 1));
       rels.push({ s, t2: x.other, e: x.e, rel: (g.E[x.e].p || {})['관계'] || '', cands: ok.length ? ok : cands.slice(0, 1), len: L });
     }));
@@ -24537,7 +24612,11 @@ App.registerTab((function () {
         done.add(i);
       });
     }
-    rels.forEach(rl => { const [c, pts] = rl.cands[rl.pick]; edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, ctrl: c, pts }); });
+    rels.forEach(rl => {
+      const [c, pts, c1, c2] = rl.cands[rl.pick];
+      if (c1) edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, c1, c2, pts });
+      else edges.push({ k: '담보 관계', s: rl.s, t: rl.t2, e: rl.e, rel: rl.rel, ctrl: c, pts });
+    });
 
     const secLines = sectors.map(sc => [ring.pt(sc.a, VT_RHO.b + 0.08), ring.pt(sc.a, 1.0)]);
     const rv = vf.rev ? revOf(g, vi) : null;
