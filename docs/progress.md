@@ -1316,6 +1316,28 @@ PR 20번 재검수와 머지 (2026-12-04, `39e320f`)
   - 3개사 테스트 빌드(배포하지 않는 빌드): 1280x600 생손보 비교 입체 등각에서 우체국(기준) 이름표가 없고, L3 대분류 허브 이름표가 5개 가운데 3개인 상태가 있습니다(1366x768 생손보 비교 정면 평면, 1280x600 측면 계층).
 - 머지된 트리는 검수한 트리와 같고(`git write-tree` 대조), 같은 트리에서 전체 테스트를 실행했습니다: 로컬 조건 1852 passed, 7 skipped, Actions 조건 1817 passed, 19 skipped.
 
+원문 확인 표시를 보기별 안내로 바꾸는 PR 31번(지시서 59번) 검수와 머지 (2026-12-10)
+
+- Antigravity가 지시서 59번(`docs/gemini_requests/59_시안4_원문확인표시_보기별안내로_변경_Antigravity.md`)으로 PR 31번을 올렸습니다(2026-12-10 12:14, 브랜치 `antigravity/source-check-notice`, 커밋 `f4d2592`(화면)와 `4486014`(작업 기록)). 배경은 인수기준에서 나온 값마다 "사업방법서 원문 확인 필요" 빨간 표시가 붙어 화면 대부분의 항목이 빨갛게 보인다는 사용자 지적(2026-12-10)이고, 권고대로 항목별 표시를 없애고 보기마다 안내를 한 번 두기로 했습니다.
+- 바뀐 파일은 9개(80행 추가, 123행 삭제)입니다: `proto_src/console4/`의 `core.js`, `tab1.js`, `tab2.js`, `tab3.js`, `tab4.src.js`, `tab4.js`(재조립), `tab5.js`, 빌드 산출물 `site/proto/console4.html`(재빌드), 기록 `docs/antigravity_log.md`. CSS, `tpl.html`, 자료 JSON, `tab6.js`, `API.md`는 바뀌지 않았습니다.
+- 검수 뒤 머지했습니다. 지시서 59번은 끝났습니다.
+- 고친 내용:
+  - 항목별 원문 확인 표시(`.flag`, `.flag-t`, `.cvp-flg`, `.cvh-flg`)를 모두 제거하고, `ui.flag`와 `ui.flagText` 함수, 문구 키 5개(`flagShort`, `lgFlag`, `gtQFlagNote`, `insTalkNoticeFlagTpl`, `insTalkNoticeNoFlag`)를 제거했습니다. `flagDefault`와 `FLAG_TEXT`는 CSV 내보내기의 원문 확인 열에 쓰므로 남겼습니다.
+  - 안내 문장을 네 곳에 추가했습니다(`data-src-note` 값 `gate`, `market`, `insight`, `sheet`, 문구 키 `srcNoteGate`, `srcNoteMarket`, `srcNoteInsight`, `srcNoteSheet`): 인수기준 비교 탭 `.gtf-stage`의 첫 자식, 고객군과 시장 탭 `.mk-top-ctrl`의 첫 자식(갱신 유형 필터와 같은 행), 영업 인사이트 탭 인수기준 차이 분류 머리 아래(항목이 있을 때만), 비교 요약지 유의사항 목록(조건 없이 항상). 새 색과 새 CSS는 없습니다.
+- 검수 결과:
+  - 검수용 워크트리에 머지해 재조립(`gen_cover.py --assemble`)과 재빌드(`build.py`)를 한 결과가 커밋된 파일과 같습니다(`site/proto/console4.html` 16,969,364바이트).
+  - PR의 화면 소스 8개 파일(`core.js`, `tab1.js`~`tab6.js`, `tab4.src.js`)과 빌드한 화면이 지시서 부록 A의 참고 수정안을 적용해 만든 것과 바이트 단위로 같습니다. 그래서 지시서를 쓸 때 참고 수정안 빌드로 측정한 결과가 PR에 그대로 적용됩니다: `check59.py` 여섯 조건(1920x1080, 1366x768, 1280x800, 1280x600, 1366x650, 터치 1280x680), 기본 범위와 넓힌 범위 빌드 모두 27개 상태에서 `flag 0 flagT 0 flg4 0`, 안내 수 `gate 7, market 4, insight 5, sheet 7`, 기본 화면에서 안내가 보이지 않는 상태 0, 페이지 오류 0, 고치기 전 빌드와 비교해 새로 잘린 패널 0, 새 내부 스크롤 0. `shoot.py` 93개 상태(폭 380~1920px) 오버플로 0.
+  - 좁은 폭과 세로 화면(지시서 3절에서 미확인으로 남긴 것)을 새로 측정했습니다. 터치 조건 여섯(380x800, 640x900, 768x1024, 820x1180, 999x700, 1024x1366)에서 고객군과 시장, 인수기준 비교, 영업 인사이트 탭을 20px 간격으로 400px까지 스크롤하며 측정해 가로 오버플로 0, 안내 문장이 같은 행의 다른 요소와 겹친 넓이 0, 안내 문장이 탭의 고정 머리(`.mk-thead`, `.gtf-axis-head`, `.ins-top-bar`)나 화면 머리 영역에 가려진 측정점 0, 페이지 오류 0입니다. 안내 문장은 폭 380px에서 고객군과 시장 탭 4행, 인수기준 비교 탭 3행, 영업 인사이트 탭 2행이고 폭 999px 이상에서는 모두 1행입니다. 그래서 Antigravity가 PR 설명에서 제안한 안내 위치 분리(`.mkc-stage` 첫 자식으로 옮기기)는 하지 않았습니다.
+  - 관계 그래프 탭 영향을 새로 측정했습니다: 기본 범위 빌드에서 `graph_check.py` 축소 실행(1280x600, 터치 1280x680) 420개 상태 실패 0, 고치기 전(main) 결과와 비교해 달라진 상태 0, 새 실패 0, 없어진 실패 0.
+  - 용어 검사(`terms_check.py --built`)는 원본과 빌드 HTML 모두 0건입니다. 제거 대상 호출과 문구 키의 `git grep` 0건, 새 문구 키 정확히 4개, 추가 행에 새 색 값과 글자 크기 지정 0건입니다.
+  - 테스트: 로컬 조건 1857 passed, 6 skipped, Actions 조건 1822 passed, 18 skipped.
+- 머지와 함께 Claude가 맞춘 문서: `proto_src/console4/API.md`(원문 확인 표식 규약을 보기별 안내 규약으로), `docs/proposals/용어_대조표.md` 109번 행, `docs/실무활용_가이드.md`와 `site/guide/index.html`(빨간 느낌표 설명을 보기별 안내 설명으로).
+- 남은 것:
+  - 사용처가 없어진 CSS 규칙(`.flag`, `.flag-t`, `.cvp-flg`, `.cvh-flg`, `.gt-flagn`과 관련 배치 규칙, `tab3.css` 168행 `td.gt-qn`의 `padding-left:18px`) 정리는 Antigravity가 PR 설명에서 제안한 후속 작업 후보입니다. 지시서는 아직 쓰지 않았습니다.
+  - 실무 활용 가이드 화면(`site/guide/index.html`)에 들어 있는 화면 캡처는 예전 화면이라 빨간 표시가 보입니다. 기존 남은 일인 가이드 화면 그림 갱신에 포함합니다.
+  - 측정 중 본 기존 현상(이 PR과 무관, 원인 미확인): 좁은 폭 터치 조건에서 페이지를 스크롤하면 고객군과 시장 탭의 `.mk-thead`와 탭 링 영역(`.rtabs-wrap`)이 `position:sticky`인데도 위쪽에 고정되지 않고 함께 스크롤됩니다. 고치기 전 빌드에서도 같습니다.
+- 다음: Antigravity 앱 세션의 다음 지시서는 60번(넓힌 범위 관계 그래프 생손보 비교 배치의 대분류 열 머리 누락) 하나입니다.
+
 넓힌 범위 대분류 열 머리 누락 지시서 60번 발행, 담보 관계 곡선과 배지 겹침은 고치지 않기로 함 (2026-12-10)
 
 - 대분류 열 머리 누락(지시서 `docs/gemini_requests/60_시안4_관계그래프_넓힌범위_대분류머리글누락_Antigravity.md`, 브랜치 `antigravity/spectrum-head-missing`): PR 30번 검수에서 나온 config로 넓힌 빌드의 점검 도구 실패 4건(1280x600과 터치 1280x680, 기준 종형 `EPOST_P610198_3819d8`, 생손보 비교 배치의 `spectrum_head_missing`)을 고치는 일이고, 화면 범위를 넓히기 전의 선행 작업입니다.
