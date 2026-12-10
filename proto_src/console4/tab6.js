@@ -4714,10 +4714,13 @@
     const hudGuardBox = measureHudCanvasBox(W, H);
     if (hudGuardBox) placed.push([hudGuardBox[0], hudGuardBox[1] + 0.8, hudGuardBox[2], hudGuardBox[3]]);
 
+    // 생손보 비교 열 머리를 다시 배치할 수 있게, 그 구간에서는 그리기를 미뤘다가 배치가 끝난 뒤 한 번에 그린다
+    let deferredLabelDraws = null;
     const pushLabel = (type, forId, lines, cands, ownKey, styleOpts = {}, headerMeta = null, marginX = 6, marginY = 4) => {
       const b = tryPlaceCanvasLabel(placed, nodeObs, W, H, cands, ownKey, marginX, marginY, leaderSegs);
       if (!b) return null;
-      drawAnimusLabel(ctx, b, lines, th, styleOpts);
+      if (deferredLabelDraws) deferredLabelDraws.push([b, lines, styleOpts]);
+      else drawAnimusLabel(ctx, b, lines, th, styleOpts);
       const rec = { type, for: forId, text: lines.join(' | '), box: b.map(f1), fs: NET_FS };
       if (headerMeta) Object.assign(rec, headerMeta);
       drawnLabels.push(rec);
@@ -5206,12 +5209,32 @@
         const sxs = ns.map(n => n.sx);
         return (nsKeep.length ? 0 : 1e5) + (Math.max(...sxs) - Math.min(...sxs));
       };
-      lay.domRimHeaders.slice().sort((a, b) => {
+      const specOrder = lay.domRimHeaders.slice().sort((a, b) => {
         const sa = spanOfSpecHead(a), sb = spanOfSpecHead(b);
         if (Math.abs(sa - sb) > 4) return sa - sb;
         const midC = ((a.nCols || lay.domRimHeaders.length) - 1) * 0.5;
         return Math.abs((a.colIdx ?? a.row) - midC) - Math.abs((b.colIdx ?? b.row) - midC) || a.row - b.row;
-      }).forEach(rh => placeDomHeaderItem(rh, true));
+      });
+      // 표시 중인 L2 담보가 있는 대분류의 열 머리만 누락으로 센다
+      const hasKeepL2 = rh => lay.l2.some(n => n.dom === rh.dom && (fc.mode === 'none' || fc.keepL2.has(n.si)));
+      const p0 = placed.length, d0 = drawnLabels.length, h0 = drawnHeaders.length;
+      deferredLabelDraws = [];
+      const runSpecOrder = ord => ord.filter(rh => !placeDomHeaderItem(rh, true) && hasKeepL2(rh));
+      const missed1 = runSpecOrder(specOrder);
+      if (missed1.length) {
+        // 이웃 열 머리가 먼저 배치되어 빠진 열 머리가 있으면, 빠진 열 머리를 앞에 두고 한 번 더 배치해 누락이 줄 때만 쓴다
+        const first = { placed: placed.splice(p0), drawn: drawnLabels.splice(d0), heads: drawnHeaders.splice(h0), draws: deferredLabelDraws };
+        deferredLabelDraws = [];
+        const missed2 = runSpecOrder(missed1.concat(specOrder.filter(rh => !missed1.includes(rh))));
+        if (missed2.length >= missed1.length) {
+          placed.splice(p0); drawnLabels.splice(d0); drawnHeaders.splice(h0);
+          placed.push(...first.placed); drawnLabels.push(...first.drawn); drawnHeaders.push(...first.heads);
+          deferredLabelDraws = first.draws;
+        }
+      }
+      const specDraws = deferredLabelDraws;
+      deferredLabelDraws = null;
+      specDraws.forEach(([b, lines, opts]) => drawAnimusLabel(ctx, b, lines, th, opts));
     }
 
     // 6.2b L3 허브 및 계보 노드 라벨(축 보조 표기보다 먼저 배치해 허브 누락 방지 + 좁은 공간 1줄 대분류명 축약)
