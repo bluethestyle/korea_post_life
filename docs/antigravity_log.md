@@ -3724,3 +3724,40 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 5개 항목(애니메이션 켬 2단계 축소, 닫기 애니메이션 중 타 막대 선택 시 `97px`, `renderStage` rAF 콜백 저장 순서, PR 28 제안, `motion: 'calm'`)은 지시서대로 이번 PR에서 건드리지 않았습니다.
+
+## 2026-12-09 요청 58: 넓힌 범위 종형 구성 보기의 교차
+
+- 시작 조건 확인: `git merge-base --is-ancestor ba4261e origin/main` 통과 (출발 `origin/main` `1dce335`).
+- 고친 파일: `proto_src/console4/tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 3개 한정, `graph_check.py`, `site/proto/graph2.html`, CSS/JSON/`config.py` 미수정).
+- 참고 수정안과 다른 점: `stdSet = new Set(stds)`를 호이스팅해 `sPull`/`sNest`에서 `stds.includes(rl.other)` 대신 `O(1)` `stdSet.has(rl.other)`를 쓴 것 외에는 1-2절 및 부록 A의 참고 수정안과 동일합니다. (지시대로 고치기 전 값 측정, `1366x768` 측정, 3개사/`config` 넓힘 빌드, `graph_check.py` 전체, `check56.py`, `pytest` 전체, 타 탭 측정은 Claude 검수 단계로 생략.)
+
+### 1. 고친 방법과 이유
+
+- `proto_src/console4/tab6.js` `vtLayout`에서 대분류 수 7개 이상(`nSec > 6`)인 넓힌 범위에만 아래 셋을 적용해, 기본 범위(대분류 5개)와 3개사 빌드 배치는 전혀 바꾸지 않고 넓힌 범위 종형 구성 보기의 교차를 줄였습니다.
+  1. `vtSectorOrders(g)`: `domOrder(g)` 자체는 유지(`domIdxOf` 색·범례·필터 불변)하고 `vtLayout` 내부에서만 세 부채꼴 순서 후보 중 대분류 간 담보 관계 각도 거리와 특약의 대분류 분산 비용이 최소인 순서를 선택합니다.
+  2. 부채꼴 내부 정렬(`kLim <= 1`): 같은 특약 그룹 안에서도 타 대분류와 담보 관계가 있는 표준담보를 연결 대분류 방향 끝으로 당기고(`sPull`), 이미 배치된 대분류와 연결된 담보는 감싸는 순서(`sNest`)로 두며 동률은 노드 번호(`x - y`)로 확정합니다.
+  3. 담보 관계 바깥 3차 베지어 후보: 기존 17개 2차 곡선 외에 표준담보 원 바깥 법선으로 우회하는 3차 곡선 15개 후보(`cubicPts`, `vtSVG` `C` 경로 출력)를 추가해, 원 안쪽 매핑 간선 뭉치를 가로지르던 `담보 관계 x 매핑` 교차를 제거했습니다.
+
+### 2. 확인 결과
+
+- **`graph_check.py --alt-only --sizes 1920x1080`**:
+  - 기본 빌드(`site/proto/console4.html`): **`실패 []`** (한화 `HANWHALIFE_2597_3c2dbb` 교차 `31`, 기본 기준 종형 `EPOST_P500129_8dba92` 교차 `0`).
+  - 넓힌 빌드(`out/console4_wide.html`): **`실패 []`** (한화 `HANWHALIFE_2597_3c2dbb` 교차 `230 -> 42`, 기본 기준 종형 `EPOST_P500129_8dba92` 교차 `0`).
+- **`check58.py` `1920x1080` 기본 빌드 (`out/c58_base.json`)**:
+  - 요약 행: `1920x1080 종형 95 그린 종형 45 | 끈 상태 교차 합 1750 켠 상태 교차 합 2091 | 한도 초과(끈 상태) 5 | 노드 겹침 종형 0/0 이름표 문제 종형 0/0 배치 문제 종형 0/0 | 규칙 위반 0 | pageerror 0`
+  - 한도 초과(끈 상태) 5개: `EPOST_P400083_33bf47` 287(80), `EPOST_P400085_e0a7cd` 287(80), `HYUNDAI_131A_4be193` 93(80), `SAMSUNGLIFE_LP0825003AB01K01_cd01cf` 336(80), `SAMSUNGLIFE_LP0842003AB01V10A01_cba680` 179(80). 5-4절 기준표와 전 종형 일치(늘어난 종형 없음).
+- **`check58.py` `1920x1080` 넓힌 빌드 (`out/c58_wide.json`)**:
+  - 요약 행: `1920x1080 종형 95 그린 종형 45 | 끈 상태 교차 합 2032 켠 상태 교차 합 2449 | 한도 초과(끈 상태) 6 | 노드 겹침 종형 0/0 이름표 문제 종형 0/0 배치 문제 종형 0/0 | 규칙 위반 0 | pageerror 0` (한화 4개 종형 모두 `42 <= 80`).
+  - 한도 초과(끈 상태) 6개: `EPOST_P400083_33bf47` 297(80), `EPOST_P400085_e0a7cd` 297(80), `EPOST_P400069_00c863` 79(35), `HYUNDAI_131A_4be193` 182(80), `MERITZ_6AFLT_64162a` 102(80), `SAMSUNGLIFE_LP0842003AB01V10A01_cba680` 146(80).
+  - 5-4절 기준표(고치기 전)보다 늘어난 종형 2개: `EPOST_P400069_00c863` (`55/55 -> 79/79`), `HYUNDAI_131A_4be193` (`163/82 -> 182/63`, 켠 상태는 감소).
+- **결정성 및 계산 시간 (`HANWHALIFE_2597_3c2dbb`, 넓힌 빌드 `1920x1080`)**:
+  - 2회 실행 장면 폴더(`out/c58_scene1` vs `out/c58_scene2`, 파일 2개) 바이트 비교 **`SAME`** (차이 0건).
+  - 3회 단독 실행 `data-gr-ms`: `[56.9, 55.8, 55.7]` -> 최소 **`55.7ms`**.
+- **정적·용어·빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - `tab6.js` 추가 행 글자 크기·색상 정규식 일치 **`0건`**, 추가 코드 한글 문자열은 기존 자료 값 2개(`'상해보장'`, `'담보 관계'`)뿐이며 신규 UI 문구 없음.
+  - 커밋 뒤 `python proto_src/console4/build.py` 재실행 후 `git status` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 네 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. 바깥 3차 곡선 캡처(`out/c58_shots/wide_hanwha_after_1920.png`) 확인 결과, 표준담보 이름표 영역은 `gr-vt-lbm` 마스크로 선이 끊겨 가독성을 해치지 않으나 외곽 `+N` 배지 상자 위를 일부 점선이 지나갑니다. 추후 디자인 정리 시 `vtSVG`의 `lbBoxes`에 `badges` 상자를 포함하거나 관계 곡선 장애물에 배지를 반영하면 깔끔히 해소할 수 있습니다.
