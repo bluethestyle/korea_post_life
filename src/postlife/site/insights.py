@@ -428,7 +428,7 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     질병을 보장하는 담보가 아니라 생존 시 지급하는 건강관리자금이나 보험료 납입지원금 같은 급부라서, 암보장형 종형이 건강관리자금을
     가졌다는 이유만으로 종합형이 되면 안 되기 때문이다(사전 전체로 범위를 넓히면 더간편건강보험 2504 의 [암보장형], [2대질병보장형]
     종형이 이 담보를 가진다). 그 담보는 비교 범위(공통보장)에 들지 않으므로 담보 비교 표와 시사점에서도 빠지고, 비교 범위 안내의
-    범위 밖 담보 수(sales.scope_note)에 들어간다. 화면 범위의 급부유형에 생활자금이 없으면(2026-12 기준 config.SCREEN_TYPES)
+    범위 밖 담보 수(sales.scope_note)에 들어간다. 화면 범위의 급부유형에 생활자금이 없으면(2026-12-10 에 넓히기 전의 config.SCREEN_TYPES 가 그랬다)
     사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다."""
     if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")):
         return None

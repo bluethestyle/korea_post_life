@@ -104,11 +104,15 @@ def tables() -> dict[str, list[dict]]:
     return out
 
 
-def test_settings_are_the_five_groups_and_five_types():
-    assert config.SCREEN_GROUPS == ("암보장", "뇌혈관보장", "심장보장", "뇌심장보장", "공통보장")
-    assert config.SCREEN_TYPES == ("진단", "수술", "치료", "입원", "통원")
-    # 화면 범위는 화면의 대분류 차례와 급부유형 차례의 앞쪽 다섯이다(차례를 따로 정하지 않는다)
-    assert set(config.SCREEN_GROUPS) == set(compare.GROUP_ORDER[:5]) and set(config.SCREEN_TYPES) == set(lineup.TYPES[:5])
+def test_settings_are_the_whole_dictionary():
+    """화면 범위는 표준담보 사전 전체다: 대분류 14개(검증 허용값, 화면의 대분류 차례)와 급부유형 10개(검증 허용값, 화면의 급부유형
+    차례). 차례를 따로 정하지 않는다."""
+    assert set(config.SCREEN_GROUPS) == set(compare.GROUP_ORDER) == ALLOWED[("hum_표준담보사전", "보장대분류")]
+    assert set(config.SCREEN_TYPES) == set(lineup.TYPES) == ALLOWED[("hum_표준담보사전", "급부유형")]
+    assert len(config.SCREEN_GROUPS) == len(set(config.SCREEN_GROUPS)) == 14
+    assert len(config.SCREEN_TYPES) == len(set(config.SCREEN_TYPES)) == 10
+    # 범위 밖 담보를 거르는 테스트가 쓰는 FIVE 는 넓히기 전의 화면 범위이고, 지금 범위의 일부다
+    assert set(FIVE.groups) < set(config.SCREEN_GROUPS) and set(FIVE.types) < set(config.SCREEN_TYPES)
 
 
 def test_parse_and_default():

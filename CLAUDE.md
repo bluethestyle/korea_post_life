@@ -4,9 +4,9 @@
 
 **수치 고정(2026-11-26 사용자 결정, 2026-12-07 범위 변경)**: 덱과 작품설명서의 수치는 2026-11-26 기준으로 고정했다. 덱(`proto_src/deck/`, `site/deck/`)과 작품설명서(`proto_src/form/`)는 저장소에서 다시 만들거나 내용을 고치지 않는다(2026-12-07 사용자 결정: Claude 앱에서 따로 만든다). 두 빌더는 2026-11-26 사실 자료의 고정 사본(`proto_src/facts_frozen_20261126.json`)을 읽으므로 다시 빌드해도 결과가 같다. 고정 사본은 고치지 않는다. 제출용 파일과 체크섬은 `local/submission/standalone/`(`FROZEN.txt`)에 있다.
 
-**발표 사실 자료(2026-12-07 사용자 결정)**: 발표 사실 자료(`presentation_animation/facts.json`)는 발표 영상 클립을 다시 만들기 위해 분석 화면과 같은 8개사(`config.SITE_ORGS = SCREEN_ORGS`), 최신 주간 마감 자료 기준으로 다시 생성했다("팩트만 업데이트"). 영상 클립은 Antigravity가 이 파일로 다시 만든다(지시서는 Claude 채팅 앱에서 나온 것이라 저장소에 없을 수 있다). 화면 자료를 새 주간 마감 자료로 갱신할 때 사실 자료도 함께 다시 생성할지는 그때 사용자에게 확인한다(영상이 읽은 시점의 값과 달라지기 때문이다).
+**발표 사실 자료(2026-12-07 사용자 결정)**: 발표 사실 자료(`presentation_animation/facts.json`)는 발표 영상 클립을 다시 만들기 위해 분석 화면과 같은 8개사(`config.SITE_ORGS = SCREEN_ORGS`), 최신 주간 마감 자료 기준으로 다시 생성했다("팩트만 업데이트"). 영상 클립은 Antigravity가 이 파일로 다시 만든다(지시서는 Claude 채팅 앱에서 나온 것이라 저장소에 없을 수 있다). 화면 자료를 새 주간 마감 자료로 갱신할 때 사실 자료도 함께 다시 생성할지는 그때 사용자에게 확인한다(영상이 읽은 시점의 값과 달라지기 때문이다). 2026-12-10 에 분석 화면의 담보 범위를 넓힐 때 사용자가 사실 자료는 그대로 두기로 했다: 사실 자료는 넓히기 전 화면 자료로 2026-12-07 에 생성한 값으로 고정한다. `scripts/export_presentation_facts.py`의 `HELD`에 값이 있는 동안 `--check`는 비교하지 않고 0으로 끝나고, 기본 경로에는 `--force` 없이 쓰지 않는다. 영상 클립을 다시 만들 때 `HELD`를 `None`으로 바꾸고 다시 생성한다.
 
-**제출 뒤(2026-12-01 사용자 결정)**: 미뤄 둔 데이터 적재와 정제를 다시 한다. 덱과 작품설명서의 수치는 2026-11-26 기준 그대로 두고, 분석 화면을 새 자료로 갱신한다("덱은 놔두고 화면은 갱신"). 발표 사실 자료는 2026-12-07에 다시 생성했다(위 "발표 사실 자료"). 가격 비교는 가입금액 1,000만 원 기준 보장금액 비교로 하고 보험료 비교는 화면에 넣지 않는다(2026-12-02 실무자 의견, 아래 "구조에서 꼭 알 것"). 분석 화면은 2026-12-02부터 8개사(우체국, 한화생명, 삼성화재, 메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 싣는다(`config.SCREEN_ORGS`. 발표 사실 자료가 세는 `SITE_ORGS`도 2026-12-07부터 같은 8개사다).
+**제출 뒤(2026-12-01 사용자 결정)**: 미뤄 둔 데이터 적재와 정제를 다시 한다. 덱과 작품설명서의 수치는 2026-11-26 기준 그대로 두고, 분석 화면을 새 자료로 갱신한다("덱은 놔두고 화면은 갱신"). 발표 사실 자료는 2026-12-07에 다시 생성했다(위 "발표 사실 자료"). 가격 비교는 가입금액 1,000만 원 기준 보장금액 비교로 하고 보험료 비교는 화면에 넣지 않는다(2026-12-02 실무자 의견, 아래 "구조에서 꼭 알 것"). 분석 화면은 2026-12-02부터 8개사(우체국, 한화생명, 삼성화재, 메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 싣는다(`config.SCREEN_ORGS`. 발표 사실 자료가 세는 `SITE_ORGS`도 2026-12-07부터 같은 8개사다). 분석 화면의 담보 범위는 2026-12-10부터 표준담보 사전 전체다(`config.SCREEN_GROUPS` 대분류 14개, `config.SCREEN_TYPES` 급부유형 10개. 화면 자료에는 화면에 올린 회사의 급부가 매핑된 담보만 포함해 표준담보 355개, 대분류 11개, 급부유형 10개다. 넓히기 전에는 190개, 5개, 5개). 우체국 상해와 재해 상품은 담보 매핑을 확정한 뒤 따로 올린다(2026-12-10 사용자 결정).
 
 처음 이어받을 때는 `docs/handoff.md`를 먼저 읽는다. 설계는 `docs/planning.md`, 지금까지 한 일과 결정 이유는 `docs/progress.md`에 있다.
 
@@ -149,7 +149,7 @@ python3 scripts/fetch_disclosure.py --org samsungfire --out <폴더>   # 삼성�
 python3 scripts/export_app_data.py           # data/snapshot → proto_src/console4 의 화면 자료
 python3 proto_src/console4/build.py          # proto_src/console4 → site/proto/console4.html (분석 화면)
 python3 proto_src/console4/shoot.py <사진 폴더>   # 분석 화면 여러 해상도 점검 (playwright)
-python3 scripts/export_presentation_facts.py # 발표 사실 자료 presentation_animation/facts.json (8개사, 화면 자료와 같은 주간 마감 자료 기준. --check 는 쓰지 않고 비교만)
+python3 scripts/export_presentation_facts.py # 발표 사실 자료 presentation_animation/facts.json (8개사, 2026-12-07 주간 마감 자료와 넓히기 전 화면 범위 기준으로 고정 중. --check 는 쓰지 않고 비교만 하는데 고정 중에는 비교하지 않고 0으로 끝난다. 다시 쓰려면 --force)
 python3 proto_src/deck/build.py --out site/deck/index.html --used proto_src/deck/facts_used.json --strict   # 발표 덱 (2026-11-26 사실 자료의 고정 사본 proto_src/facts_frozen_20261126.json 을 읽는다)
 python3 proto_src/deck/tools/standalone.py --check   # 영상까지 넣은 단일 파일 덱과 분석 화면 복사 → local/submission/standalone/ (커밋하지 않음)
 python3 proto_src/form/shoot.py              # 작품설명서에 넣는 화면 캡처 다시 찍기

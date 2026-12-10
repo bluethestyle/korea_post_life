@@ -105,7 +105,7 @@ def pay_rate(pay: float | None, base: float | None) -> float | None:
 
 class Data:
     # 화면 범위의 급부유형(site/scope.py 의 screen_types). load 가 정하고, 치료 단계표의 열(sales.journey)이 쓴다. Data 를 직접
-    # 만들면 None 이고 그때 치료 단계표는 sales.JOURNEY_TYPES(지금 화면 범위와 같은 다섯)를 쓴다
+    # 만들면 None 이고 그때 치료 단계표는 sales.JOURNEY_TYPES(2026-12-10 에 화면 범위를 넓히기 전의 급부유형 다섯)를 쓴다
     screen_types: tuple[str, ...] | None = None
 
     def __init__(self, tables: dict[str, list[dict[str, Any]]], meta: dict[str, Any] | None = None):

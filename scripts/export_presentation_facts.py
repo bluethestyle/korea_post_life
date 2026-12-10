@@ -3,6 +3,11 @@
 쓰기: python scripts/export_presentation_facts.py            # presentation_animation/facts.json 을 다시 쓴다
       python scripts/export_presentation_facts.py --check    # 다시 만든 것과 커밋된 파일이 다르면 1로 끝난다
 
+고정(HELD, 2026-12-10 사용자 결정): 분석 화면의 범위를 표준담보 사전 전체로 넓혔지만 사실 자료는 넓히기 전 화면 자료(대분류 다섯,
+급부유형 다섯)로 2026-12-07 에 생성한 값 그대로 둔다. 발표 영상 클립이 그 값을 읽었기 때문이다. HELD 에 값이 있는 동안 기본 경로
+(presentation_animation/facts.json)에 대해서는 --check 가 비교하지 않고 0 으로 끝나고, --force 없이는 쓰지 않는다. --out 으로 다른
+경로를 주면 지금 화면 자료로 만든 값을 평소대로 쓴다. 영상 클립을 다시 만들 때 HELD 를 None 으로 바꾸고 다시 생성한다.
+
 영상 코드는 숫자를 글자로 박지 않고 이 파일에서 읽는다(docs/gemini_requests/29_발표영상_사실자료와_고칠곳_Antigravity.md).
 파일은 손으로 고치지 않는다. 사본이나 문서가 바뀌면 이 스크립트를 다시 돌린다.
 
@@ -39,6 +44,8 @@ from postlife.validate import NO_AMOUNT_BASES  # noqa: E402
 
 OUT = Path("presentation_animation") / "facts.json"
 SNAPSHOT = Path("data") / "snapshot"
+# 사실 자료를 고정한 이유. 값이 있으면 기본 경로의 사실 자료를 비교하지도 다시 쓰지도 않는다(모듈 설명의 "고정"). 고정을 풀 때 None
+HELD: str | None = "2026-12-07 생성분으로 고정(2026-12-10 사용자 결정: 화면 범위를 넓혀도 발표 영상이 읽은 값을 유지)"
 SALES = Path("proto_src") / "console4" / "sales.json"
 COVER = Path("proto_src") / "console4" / "cover.json"
 RELATIONS = Path("data") / "seed" / "표준담보_관계.jsonl"
@@ -1386,7 +1393,15 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--out", type=Path, default=ROOT / OUT, help="쓸 파일")
     p.add_argument("--check", action="store_true", help="쓰지 않고, 다시 만든 것이 --out 과 다르면 1로 끝낸다")
+    p.add_argument("--force", action="store_true", help="고정 중(HELD)인 기본 경로의 사실 자료를 다시 쓴다")
     args = p.parse_args()
+    held = bool(HELD) and args.out.resolve() == (ROOT / OUT).resolve()
+    if held and args.check:
+        print(f"비교하지 않음: {HELD}")
+        return 0
+    if held and not args.force:
+        print(f"쓰지 않음: {HELD}. 다시 생성하려면 HELD 를 None 으로 바꾸거나 --force 를 준다", file=sys.stderr)
+        return 1
     try:
         text = render(build(ROOT))
     except FactsError as e:

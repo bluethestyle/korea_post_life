@@ -1,11 +1,10 @@
 """화면에 싣는 표준담보의 범위(보장대분류와 급부유형)로 스냅샷을 거른다.
 
-표준담보 사전은 2026-12-02 확장으로 대분류 14개, 급부유형 10개가 되지만, 화면 코드(proto_src/console4 의 탭 코드, 관계 그래프)는
-아직 대분류 다섯(암보장, 뇌혈관보장, 심장보장, 뇌심장보장, 공통보장)과 급부유형 다섯(진단, 수술, 치료, 입원, 통원)을 전제로 한다.
-화면이 새 대분류와 급부유형을 받을 준비가 될 때까지 화면 자료에는 config.SCREEN_GROUPS 와 config.SCREEN_TYPES 에 모두 드는
-표준담보만 싣는다. 회사 거르기(site/orgs.py)와 같은 자리, 곧 스냅샷을 읽은 직후에 거른다(site/model.py 의 load,
-proto_src/graph/build_data.py 의 build). 그래서 분석 화면 자료(scripts/export_app_data.py), 관계 그래프 자료, 초기 버전 화면
-(scripts/build_site.py)이 모두 같은 범위를 쓴다.
+화면 자료에는 config.SCREEN_GROUPS 와 config.SCREEN_TYPES 에 모두 드는 표준담보만 싣는다. 지금 화면 범위는 표준담보 사전
+(2026-12-02 확장)의 대분류 14개와 급부유형 10개 전부다(넓히기 전에는 대분류 다섯과 급부유형 다섯이었다). 사전에 새 대분류나
+급부유형이 생기면 config 에 더하기 전까지는 아래 규칙으로 화면에서 빠진다. 회사 거르기(site/orgs.py)와 같은 자리, 곧 스냅샷을
+읽은 직후에 거른다(site/model.py 의 load, proto_src/graph/build_data.py 의 build). 그래서 분석 화면 자료
+(scripts/export_app_data.py), 관계 그래프 자료, 초기 버전 화면(scripts/build_site.py)이 모두 같은 범위를 쓴다.
 
 거르는 것
 - hum_표준담보사전: 대분류나 급부유형이 범위 밖인 행을 뺀다. 사전이 바뀌면 그 담보의 관계(data/seed/표준담보_관계.jsonl)도
@@ -92,8 +91,9 @@ def screen_types(scope: Any = None) -> tuple[str, ...]:
 
 def add_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--scope", default=None, choices=(SCREEN, ALL),
-                        help="화면에 싣는 표준담보의 범위. screen(기본)은 config.SCREEN_GROUPS 와 config.SCREEN_TYPES 에 드는 담보만, "
-                             "all 은 사전의 모든 담보(넓힌 화면을 미리 만들어 볼 때. 커밋되는 자리에는 쓰지 않는다)")
+                        help="화면에 싣는 표준담보의 범위. screen(기본)은 config.SCREEN_GROUPS 와 config.SCREEN_TYPES 에 드는 담보 가운데 "
+                             "급부가 이어진 담보만, all 은 사전의 모든 담보(급부가 없는 담보도 남긴다. 미리보기용이라 커밋되는 "
+                             "자리에는 쓰지 않는다)")
 
 
 def out_of_scope(tables: dict[str, list[dict[str, Any]]], scope: Any = None) -> set[str]:

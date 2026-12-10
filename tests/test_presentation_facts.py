@@ -49,12 +49,39 @@ def _stable(text: str) -> dict:
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
 def test_committed_facts_match_regenerated():
+    if epf.HELD:
+        pytest.skip(f"사실 자료 고정 중: {epf.HELD}")
     t = _snapshot_at()
     screen_t = json.loads(SALES.read_text(encoding="utf-8")).get("자료시각")
     committed_t = _committed().get("snapshot_at")
     if screen_t != t or committed_t != t:
         pytest.skip(f"사본({t})과 화면 자료({screen_t}), 사실 자료({committed_t})의 시각이 다르다. {REGEN}")
     assert _stable(FACTS.read_text(encoding="utf-8")) == _stable(epf.render(epf.build(ROOT))), f"facts.json 이 사본과 다르다. {REGEN}"
+
+
+def test_held_facts_are_neither_compared_nor_overwritten(monkeypatch, capsys):
+    """고정 중이면 기본 경로의 사실 자료는 --check 가 비교하지 않고 0 으로 끝나고, --force 없이는 다시 쓰지 않는다."""
+    monkeypatch.setattr(epf, "HELD", "테스트용 고정")
+    before = FACTS.read_bytes()
+    monkeypatch.setattr("sys.argv", ["export_presentation_facts.py", "--check"])
+    assert epf.main() == 0
+    assert "비교하지 않음" in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", ["export_presentation_facts.py"])
+    assert epf.main() == 1
+    assert "쓰지 않음" in capsys.readouterr().err
+    assert FACTS.read_bytes() == before
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
+def test_held_facts_can_still_be_written_elsewhere(tmp_path, monkeypatch):
+    """고정 중이어도 --out 으로 다른 경로를 주면 지금 화면 자료로 만든 사실 자료를 쓴다(달라진 값을 미리 볼 때 쓴다)."""
+    if json.loads(SALES.read_text(encoding="utf-8")).get("자료시각") != _snapshot_at():
+        pytest.skip(f"화면 자료가 사본과 다른 시각이다. {REGEN}")
+    monkeypatch.setattr(epf, "HELD", "테스트용 고정")
+    out = tmp_path / "facts.json"
+    monkeypatch.setattr("sys.argv", ["export_presentation_facts.py", "--out", str(out)])
+    assert epf.main() == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["facts"]
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
