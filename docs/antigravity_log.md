@@ -3787,3 +3787,30 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 두 항목(미사용 `.flag`/`.flag-t`/`.cvp-flg`/`.cvh-flg`/`.gt-flagn` CSS 규칙 및 `td.gt-qn` `padding-left:18px` 정리, 폭 1000px 미만·세로 화면 고객군과 시장 탭 `.mk-thead` sticky와 `.mk-top-ctrl` 간격 확인)은 지시서대로 이번 PR에서 건드리지 않았으며, 추후 CSS 정리 요청에서 일괄 제거하는 것을 제안합니다.
+
+## 2026-12-10 요청 60: 넓힌 범위 생손보 비교 배치의 대분류 열 머리 누락
+
+- 시작 조건 확인: `git merge-base --is-ancestor 429d826 origin/main` 통과 (출발 `origin/main` `9941200`).
+- 고친 파일: `proto_src/console4/tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 3개 한정, `src/`·`tests/`·`graph_check.py`·CSS·JSON 미수정).
+- 참고 수정안과 다른 점: 없음(부록 A 참고 수정안을 그대로 적용. 지시대로 `graph_check.py` 전체 실행, `--scope all` 빌드, 3개사 빌드, 결정성 재확인, `pytest` 전체는 Claude 검수 단계로 생략).
+- 부록 B 패치(`out/widen_scope.patch`) 처리: `out/console4_try.html` 생성에만 임시 적용 뒤 즉시 `git apply -R`로 되돌렸으며, 되돌린 뒤 `git status --short`에 `src/`·`tests/` 변경이 전혀 없음을 확인했습니다(커밋 제외).
+
+### 1. 고친 방법
+
+- `proto_src/console4/tab6.js` `drawTensorFrame`의 생손보 비교 열 머리 배치 구간(`isSpecHubMode`)에서만 `pushLabel`의 `drawAnimusLabel` 호출을 `deferredLabelDraws`에 지연시키고, 기존 `specOrder`로 배치한 뒤 표시 중인 L2 담보가 있는 대분류 열 머리(`hasKeepL2`) 중 누락(`missed1`)이 있을 때만 `placed`·`drawnLabels`·`drawnHeaders`를 되돌려 누락 열 머리를 맨 앞에 두고 1회 재시도하도록 했습니다. 누락 수가 줄 때(`missed2.length < missed1.length`)만 재시도 결과를 채택하고, 누락이 없으면 기존 순서와 결과가 완전히 같습니다.
+
+### 2. 확인 결과
+
+- **`graph_check.py` 축소 실행 (`--sizes 1280x600 --touch-sizes 1280x680 --no-alt --no-stage4 --no-call`)**:
+  - config로 넓힌 빌드(`out/console4_try.html`): **`상태 420개, 실패 0개`** (고치기 전 실패 4건 `1280x600`/`1280x680t` `EPOST_P610198_3819d8` `lay_spectrum`/`spectrum_iso` 모두 `headers_count: 27, label_count: 37, spectrum_head_missing: 0`으로 해소).
+  - 기본 범위 빌드(`site/proto/console4.html`): **`상태 420개, 실패 0개`** (고치기 전 `out/base_before.html`: `상태 420개, 실패 0개`).
+- **`cmp60.py` 비교 (기본 범위 전/후 `out/g60_base_before.json` vs `out/g60_base_after.json`)**:
+  - 마지막 행: **`달라진 상태 0, 새 실패 0, 없어진 실패 0`** (`_ms`/`H` 변동 외 달라진 측정값 없음).
+- **용어·정적·빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - 끝내는 기준 4 `tab6.js` 추가 행 글자 크기·색상 정규식 일치: **`0건`**.
+  - 커밋 뒤 `python proto_src/console4/build.py` 재실행 후 `git status` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 세 항목(`1366x650` 비용배상보장 여유 3, 0.5px 간헐 결정성, 종형 구성 `+N` 배지와 관계 곡선)은 지시서대로 이번 PR에서 건드리지 않았습니다. `missed1` 우선 재시도 로직 덕분에 추후 자료 변경으로 `비용배상보장` 등 다른 좁은 열 머리가 이웃에 밀리더라도 1회 자동 재배치로 누락을 방어할 수 있습니다.
