@@ -157,7 +157,10 @@
     vdNone: label('우체국에 없음'),
     vdUnknown: '미확인',
     flagDefault: '사업방법서 원문 확인 필요',
-    flagShort: '원문 확인',
+    srcNoteGate: '이 탭의 인수기준은 사업방법서에서 추출한 값이며 원문 쪽 번호가 없습니다. 영업 자료에 활용하기 전에 사업방법서의 해당 조항과 대조해 확인하세요.',
+    srcNoteMarket: '가입 가능 여부는 각 사 사업방법서의 인수기준에서 추출한 값입니다. 영업 자료에 활용하기 전에 원문과 대조해 확인하세요.',
+    srcNoteInsight: `${TERM.catGate} 항목은 사업방법서에서 추출한 값으로 작성했습니다. 영업 자료에 활용하기 전에 원문과 대조해 확인하세요.`,
+    srcNoteSheet: `이 ${TERM.talk}의 인수기준과 ${TERM.catGate} 항목은 사업방법서에서 추출한 값입니다. 영업 자료에 활용하기 전에 원문과 대조해 확인하세요.`,
 
     actBack: '뒤로',
     actModeText: '결론 목록 보기',
@@ -176,7 +179,6 @@
     lgDiff: '지급 형태나 판매 구성이 달라 우열을 판단하지 않은 것(중립)',
     lgNone: '우체국 미보유 담보(타사 보유)나 가입이 제한된 구간(점선 윤곽)',
     lgUnknown: '검수 대기이거나 자료가 아직 없는 구간(빗금)',
-    lgFlag: '화면에 표시한 값이 사업방법서 원문과 같은지 사람이 확인해야 합니다',
     lgSel: '현재 선택한 항목으로, 상세 패널과 가는 선으로 연결됩니다',
     lgScopeAll: '기준 종형과 조건을 변경해도 변하지 않는 값입니다.',
     lgScopeBase: '기준 종형을 변경하면 다시 계산하는 값입니다.',
@@ -475,7 +477,6 @@
     gtQColScope: '고지 범위',
     gtQColMajor: '중대질병 항목',
     gtQColAgeTpl: '가입나이({sex})',
-    gtQFlagNote: ' 항목은 사업방법서에서 추출한 값이며 원문 쪽 번호가 없으므로, 사업방법서 해당 조항과 직접 대조해 확인하세요.',
     gtPtsHeadTpl: `${TERM.catGate} {n}건`,
     gtPtsNote: `간편심사 종형은 최종 입원·수술 시점이 고지기간을 경과하면 고지 대상에서 제외됩니다. 고지 범위 차이는 조회 조건과 관계없이 일정하며, 현재 조건에서만 발생하는 ${TERM.catGate}에는 "현재 조건" 표시를 붙입니다.`,
     gtPtsEmptySimple: '비교 대상 종형과 같은 고지기간의 고지항목에서 범위나 질병 수가 다른 종형이 없습니다.',
@@ -863,8 +864,6 @@
     insTalkSecCompose: '특약 구성 및 가입한도 요약',
     insTalkSecNotice: '유의사항',
     insTalkNoticeUnderwrite: `가입 여부는 청약 후 인수심사로 결정됩니다. 이 ${TERM.talk}는 인수심사를 대신하지 않습니다.`,
-    insTalkNoticeFlagTpl: '원문 확인이 필요한 항목 {n}건은 사업방법서 원문과 대조한 뒤 활용하세요.',
-    insTalkNoticeNoFlag: `이 ${TERM.talk}에는 원문 확인이 필요한 항목이 없습니다.`,
     insTalkNoticeRefTpl: '안내 문장은 기본 조건({ref})과 수집한 공시 문서를 바탕으로 작성했습니다.',
     insTalkHeadTitle: TERM.talk,
     insTalkPrintTitle: TERM.talk,
@@ -1904,14 +1903,6 @@
     return `<span class="vd ${v.cls}"${ttl}>${v.ic}<span>${esc(label(text != null ? text : v.t()))}</span></span>`;
   }
   const FLAG_TEXT = COPY.flagDefault;
-  function flag(text) {
-    const t = text || cp('flagDefault');
-    return `<span class="flag" role="img" aria-label="${esc(t)}" data-tip="${esc(t)}" title="${esc(t)}"><i></i></span>`;
-  }
-  function flagText(text) {
-    const t = text || cp('flagDefault');
-    return `<span class="flag-t"><span class="tri" aria-hidden="true"><i></i></span><span>${esc(t)}</span></span>`;
-  }
   function scope(kind) {
     if (kind === 'all' || kind === '전체 고객군') return `<span class="scb scb-all" title="${esc(cp('scopeAllHint'))}">${IC.grid}<span>${esc(cp('scopeAll'))}</span></span>`;
     if (kind === 'now') return `<span class="scb scb-now" title="${esc(cp('scopeNowHint'))}">${IC.pin}<span>${esc(cp('scopeNow'))}</span></span>`;
@@ -2145,7 +2136,7 @@
   const pageText = (doc, page) => (page != null && page !== '' ? `${doc || cp('docFallback')} ${page}${cp('pageSuffix')}` : `${doc || cp('docFallback')}${cp('pageMissingSuffix')}`);
   const PAGE_WHY = cp('pageWhy');
 
-  const UI = { esc, fmt, firstSentence, t: cp, IC, verdict, flag, flagText, FLAG_TEXT, scope, fullScopeTag, tag, name, title, big, ring, drawRings, countUp, hbar, btn, table, RCHEV, band, eq, fadeBand, cells, MAP_CLS, swatch, chevSel, stepper, help, legendBtn, registerLegend, notes };
+  const UI = { esc, fmt, firstSentence, t: cp, IC, verdict, FLAG_TEXT, scope, fullScopeTag, tag, name, title, big, ring, drawRings, countUp, hbar, btn, table, RCHEV, band, eq, fadeBand, cells, MAP_CLS, swatch, chevSel, stepper, help, legendBtn, registerLegend, notes };
   const TXT = { josa, fixJosa, hasFinal, shortName, sameSummary, orgShort, orgSector, vname, vkind, vinfo, sinceText, sexText, stateWhy, pageText, PAGE_WHY, ORG_ORDER, PEER_ORGS, ORG_SHORT, firstSentence };
 
   // ---------- 진행 추적기 머리와 접히는 조건 편집 판 ----------
@@ -2661,7 +2652,6 @@
         numHTML: `${esc(fmt(gaOpen))}<small>/${esc(fmt(gaTotal))}</small>`,
         subText: cp('homeRevBadgeTpl', { n: fmt(revCnt) }),
         max: Math.max(1, gaTotal), segs: [{ v: gaOnly, cls: 'gold' }, { v: gaBoth, cls: '' }],
-        flag: bGa && bGa['원문대조'] ? (bGa['원문대조글'] || cp('flagDefault')) : '',
         fullBadge: false,
       },
       gate: {
@@ -2670,7 +2660,6 @@
         numHTML: `${esc(fmt(daVal))}`,
         subText: '',
         max: daMax, segs: [{ v: daVal, cls: '' }],
-        flag: bDa && bDa['원문대조'] ? (bDa['원문대조글'] || cp('flagDefault')) : '',
         fullBadge: daFullBadge,
       },
       cover: {
@@ -2679,7 +2668,6 @@
         numHTML: `${esc(fmt(raCmp))}<small>/${esc(fmt(raTot))}</small>`,
         subText: '',
         max: Math.max(1, raTot || 1), segs: [{ v: raCmp, cls: '' }],
-        flag: bRa && bRa['원문대조'] ? (bRa['원문대조글'] || cp('flagDefault')) : '',
         fullBadge: false,
       },
       insight: {
@@ -2688,7 +2676,6 @@
         numHTML: `${esc(fmt(maVal))}`,
         subText: '',
         max: Math.max(1, maVal || 1), segs: [{ v: maGold, cls: 'gold' }, { v: Math.max(0, maVal - maGold), cls: '' }],
-        flag: bMa && bMa['원문대조'] ? (bMa['원문대조글'] || cp('flagDefault')) : '',
         fullBadge: false,
       },
       graph: {
@@ -2698,7 +2685,6 @@
         subText: '',
         isGraph: true,
         max: 1, segs: [],
-        flag: '',
         fullBadge: false,
       },
     };
@@ -2975,7 +2961,7 @@
       const badge = m.fullBadge ? ` <span class="tag" title="${esc(cp('fullScopeHint'))}">${esc(cp('fullScopeBadge'))}</span>` : '';
       const sub = m.subText ? `<span class="rt-sub">${esc(m.subText)}</span>` : '';
       return `<button class="rtab" type="button" role="tab" id="tab-${id}" data-rtab="${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}">
-        <span class="rt-ring">${m.flag ? flag(m.flag) : ''}${rtabRingSVG(m, false)}${m.numHTML ? `<span class="rt-num num">${m.numHTML}</span>` : ''}</span>
+        <span class="rt-ring">${rtabRingSVG(m, false)}${m.numHTML ? `<span class="rt-num num">${m.numHTML}</span>` : ''}</span>
         <span class="rt-txt"><span class="rt-name"><span>${esc(m.name)}</span>${badge}</span>${sub}</span>
       </button>`;
     }).join('');
@@ -4089,7 +4075,6 @@
       if (row) {
         return {
           text: firstSentence(row['문장']),
-          flag: row['원문대조'] ? (row['원문대조글'] || cp('flagDefault')) : '',
         };
       }
     }
@@ -4303,7 +4288,6 @@
       <dt>${verdict('diff')}</dt><dd>${esc(cp('lgDiff'))}</dd>
       <dt>${verdict('none')}</dt><dd>${esc(cp('lgNone'))}</dd>
       <dt>${verdict('unknown')}</dt><dd>${esc(cp('lgUnknown'))}</dd>
-      <dt>${flagText(cp('flagShort'))}</dt><dd>${esc(cp('lgFlag'))}</dd>
       <dt>${scope('all')}</dt><dd>${esc(cp('lgScopeAll'))}</dd>
       <dt>${scope('base')}</dt><dd>${esc(cp('lgScopeBase'))}</dd>
       <dt>${scope('now')}</dt><dd>${esc(cp('lgScopeNow'))}</dd>
