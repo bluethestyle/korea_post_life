@@ -42,7 +42,6 @@ App.registerTab((function () {
       <dt>${ui.IC.open}</dt><dd>${esc(t('mkLgArc'))}</dd>
       <dt>${ui.IC.arrow}</dt><dd>${esc(t('mkLgAxis'))}</dd>
       <dt>${ui.IC.pin}</dt><dd>${esc(t('mkLgRed'))}</dd>
-      <dt>${ui.flagText(t('flagShort'))}</dt><dd>${esc(t('lgFlag'))}</dd>
     </dl>`);
 
   function renOpts() {
@@ -213,7 +212,6 @@ App.registerTab((function () {
         const stateCls = 'st-' + cc.state;
         const isNoData = cc.state === 'unknown';
         const numStr = (isNoData && cc.total > 0 && cc.unknown === cc.total) ? t('mkUnknownSym') : fmt(cc.openAny);
-        const needFlag = cell && cell['라벨'] === '우리 간편만 열림';
         const partNote = cc.partialOnly ? ` (${t('mkPartialOnlyMark')})` : '';
         const noDataWhy = isNoData
           ? c.activeOrgs.map(o => txt.stateWhy(o, cell && cell['회사'] && cell['회사'][o])).filter(Boolean)[0] || t('scopeNoData')
@@ -226,7 +224,6 @@ App.registerTab((function () {
         const tip = `${tipTitle}: ${App.label(cell['라벨'])}${partNote}, ${t('mkEvOpenPeersHeadTpl', { open: fmt(cc.openAny), total: fmt(cc.total) })}`;
         const pk = keyOf(it.ri, it.ci);
         trackParts.push(`<button type="button" class="mk-ring ${stateCls}" data-pick="${esc(pk)}" data-toggle="1" data-aim="circle"${isNoData ? ' data-nodata="1" aria-disabled="true"' : ''} data-grid-r="${rIdx}" data-grid-c="${cIdx}" data-tip="${esc(tip)}" data-tip-title="${esc(tipTitle)}" data-tip-sub="${esc(tipSub)}" data-tip-chip="${chipKind}" aria-pressed="false" aria-label="${esc(tip)}" style="--d:${(rIdx * 4 + cIdx) * 10}ms">
-          ${needFlag ? ui.flag() : ''}
           ${cellRingSVG(cc)}
           <span class="mk-rn num">${esc(numStr)}</span>
         </button>`);
@@ -247,6 +244,7 @@ App.registerTab((function () {
 
     center.innerHTML = `<div class="mkc-stage" id="mk-map">
       <div class="mk-top-ctrl">
+        <p class="note" data-src-note="market" style="margin:0 auto 0 0">${esc(t('srcNoteMarket'))}</p>
         <div class="mk-ren-box">
           <span class="mk-ren-lb">${esc(t('mkRenLabel'))}</span>
           <span data-slot="mk-ren"></span>
@@ -303,7 +301,7 @@ App.registerTab((function () {
     const p = S['포인트'][id]; if (!p) return '';
     const hd = p['머리말'] != null ? S['글'][p['머리말']] : '';
     const docs = (p['근거'] || []).map(g => ui.tag(`${txt.orgShort((txt.vinfo(g['종형ID']) || {})['기관코드'] || '')} ${txt.pageText(g['문서'], g['쪽'])}`, '', 'doc')).join(' ');
-    return `<li><span class="tag">${esc(p['세부이름'] || p['분류'])}</span> ${p['원문대조'] ? ui.flagText(p['원문대조글']) : ''}<p>${esc(p['문장'])}</p>${docs ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px">${docs}</div>` : ''}${hd ? `<p class="note">${esc(hd)}</p>` : ''}</li>`;
+    return `<li><span class="tag">${esc(p['세부이름'] || p['분류'])}</span><p>${esc(p['문장'])}</p>${docs ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px">${docs}</div>` : ''}${hd ? `<p class="note">${esc(hd)}</p>` : ''}</li>`;
   }
 
   function formatSpans(spans) {
@@ -341,7 +339,6 @@ App.registerTab((function () {
       const p = S['포인트'][id];
       return p && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o)));
     });
-    const anyFlag = scopedPts.some(id => S['포인트'][id] && S['포인트'][id]['원문대조']) || cell['라벨'] === '우리 간편만 열림';
 
     const patch = App.segPatch(map, ri, ci, c.st);
     const same = App.samePatch(patch, c.st);
@@ -356,7 +353,6 @@ App.registerTab((function () {
       ${partialSpansHTML}
       ${oursOpenIds.length ? `<p class="note" style="margin-top:6px">${esc(t('mkEvOpenVarCntTpl', { n: fmt(oursOpenIds.length), list: oursOpenIds.map(vk).join(', ') }))}</p>` : ''}
       ${gateOnly.length ? `<p class="note" style="margin-top:4px">${esc(txt.peerNamesEtc(gateOnly.map(x => `${x['이름']} - ${x['안내']}`), 2))}</p>` : ''}
-      ${anyFlag ? `<p style="margin-top:6px">${ui.flagText()}</p>` : ''}
       <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px">
         ${same ? `<span class="note">${esc(t('mkEvSameCond'))}</span>` : ui.btn(t('mkEvApplyBtn'), { main: true, sm: true, chev: true, attrs: `data-act="mk-apply" data-k="${esc(keyOf(ri, ci))}" title="${esc(willChangeTip)}"` })}
         ${ui.btn(t('mkEvGraphBtn'), { sm: true, ghost: true, chev: true, attrs: `data-go="graph" data-focus="var:${esc(cell['대표'] || c.baseId)}"` })}

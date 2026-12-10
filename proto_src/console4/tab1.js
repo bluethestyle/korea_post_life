@@ -36,7 +36,6 @@
       <dt>${ui.IC.open}</dt><dd>${esc(t('homeLgOutline'))}</dd>
       <dt>${ui.IC.hatch}</dt><dd>${esc(t('homeLgEmpty'))}</dd>
       <dt>${ui.IC.only}</dt><dd>${esc(t('homeLgRed'))}</dd>
-      <dt>${ui.flagText(t('flagShort'))}</dt><dd>${esc(t('lgFlag'))}</dd>
     </dl>`);
 
   // 1. 고객군과 시장 축소 기둥 24개(이력과 나이 네 무리 x 여섯 마디, 폭 8px, 사이 4px, 최대 120px, 최소 6px)
@@ -390,7 +389,6 @@
         : (m.fullBadge ? `<span class="tag" title="${esc(t('fullScopeHint'))}">${esc(t('fullScopeBadge'))}</span>` : '');
       const descHTML = groupDescHTML(id, base, c);
       return `<button type="button" class="hm-grp" id="tab-${id}" data-rtab="${id}" data-aim="rect" tabindex="${idx === 0 ? 0 : -1}">
-        ${m.flag ? ui.flag(m.flag) : ''}
         <div class="hm-head">
           ${bigHTML}
           <span class="hm-name"><span>${esc(m.name)}</span>${extraTag}</span>
@@ -426,7 +424,6 @@
         const sc = b['범위'] === '전체 고객군' ? 'all' : 'base';
         return `<li class="hp-row">
           <button type="button" class="hp-hit" data-go="${esc(go.tab)}"${go.grp ? ` data-grp="${esc(go.grp)}"` : ''} aria-label="${esc(`${nm}: ${b['문장']}`)}"></button>
-          ${b['원문대조'] ? ui.flag(b['원문대조글']) : ''}
           <span class="hp-no num"><span class="z">0</span>${idx + 1}</span>
           <span class="hp-cat"><span>${esc(nm)}</span>${ui.scope(sc)}</span>
           <p class="hp-sent">${esc(b['문장'])}</p>

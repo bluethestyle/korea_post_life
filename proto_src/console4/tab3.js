@@ -23,7 +23,6 @@ App.registerTab((function () {
       <dt>${ui.IC.check}</dt><dd>${esc(t('gtLgZero'))}</dd>
       <dt><i class="cq m-only" aria-hidden="true"></i></dt><dd>${esc(t('gtLgOnly'))}</dd>
       <dt><i class="cq m-ours" aria-hidden="true"></i></dt><dd>${esc(t('gtLgOurs'))}</dd>
-      <dt>${ui.flagText(t('flagShort'))}</dt><dd>${esc(t('lgFlag'))}</dd>
     </dl>`);
 
   // ---------- 작은 도구 ----------
@@ -291,6 +290,7 @@ App.registerTab((function () {
     const rowsHTML = rowParts.join('');
 
     center.innerHTML = `<div class="gtf-stage${flowRows.length > 8 ? ' is-dense' : ''}" id="gt-flow-stage">
+      <p class="note" data-src-note="gate" style="margin:0">${esc(t('srcNoteGate'))}</p>
       <div class="gtf-axis-head" data-main-axis="1">
         <span class="gtf-corner"></span>
         <div class="gtf-acols">${axisCols}</div>
@@ -450,7 +450,7 @@ App.registerTab((function () {
     const genTxt = t('gtGenNotice');
     const gen = `<span class="gt-gen">${esc(genTxt)}</span>`;
     return `<tr${vid === c.baseId ? ' class="gt-base"' : ''}>
-      <td class="gt-qn" data-cp="${esc(`${txt.orgShort(f['회사'])} ${vk(vid)}`)}">${ui.flag()}<b>${esc(txt.orgShort(f['회사']))}</b> ${esc(vk(vid))}${vid === c.baseId ? ' ' + ui.tag(t('gtTagBase')) : ''}</td>
+      <td class="gt-qn" data-cp="${esc(`${txt.orgShort(f['회사'])} ${vk(vid)}`)}"><b>${esc(txt.orgShort(f['회사']))}</b> ${esc(vk(vid))}${vid === c.baseId ? ' ' + ui.tag(t('gtTagBase')) : ''}</td>
       ${simple ? cell(`<span class="num">${esc(q.months)}</span>${esc(t('gtMonthUnit'))}`, `${q.months}${t('gtMonthUnit')}`) : cell(gen, genTxt)}
       ${simple ? cell(`<span class="num">${esc(q.hospYears)}</span>${esc(t('gtYearWithinUnit'))}`, t('gtYearWithinTpl', { y: q.hospYears })) : cell(gen, genTxt)}
       ${simple ? cell(esc(q.surgery == null ? t('gtNoDataText') : (q.surgery ? t('gtRangeBoth') : t('gtRangeHospOnly'))), q.surgery == null ? t('gtNoDataText') : (q.surgery ? t('gtRangeBoth') : t('gtRangeHospOnly'))) : cell(gen, genTxt)}
@@ -477,7 +477,6 @@ App.registerTab((function () {
     const badge = c && c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
     return `<li class="lrow gt-pt" data-pick="p:${esc(id)}">
       <button type="button" class="lrow-hit" aria-pressed="false" aria-label="${esc(t('gtEvidenceAriaTpl', { name: p['세부이름'] || App.label(p['분류']) }))}"></button>
-      ${p['원문대조'] ? ui.flag(p['원문대조글'] || ui.FLAG_TEXT) : ''}
       <div class="selbar gt-pth">${ui.tag(p['세부이름'] || App.label(p['분류']))}${now ? ui.scope('now') : ui.scope('base')}</div>
       <p class="gt-ptx">${esc(p['문장'])}${badge}</p>
       <span class="lrow-chev" aria-hidden="true">${ui.IC.chevR}</span>
@@ -498,7 +497,6 @@ App.registerTab((function () {
       <div class="gt-scroll"><table class="tbl gt-qt" id="gt-q-tbl"><caption>${esc(t('gtQCaption'))}</caption>
         <thead><tr><th scope="col">${esc(t('gtQColVar'))}</th><th scope="col">${esc(t('gtQColOpinion'))}</th><th scope="col">${esc(t('gtQColHosp'))}</th><th scope="col">${esc(t('gtQColScope'))}</th><th scope="col">${esc(t('gtQColMajor'))}</th><th scope="col">${esc(t('gtQColAgeTpl', { sex: txt.sexText(c.st.sex) }))}</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
-      <p class="gt-flagn">${ui.flagText()}${esc(t('gtQFlagNote'))}</p>
       <div class="gt-pts">
         <h3>${esc(t('gtPtsHeadTpl', { n: fmt(gp.ids.length + gp.extra.length) }))}</h3>
         <p class="note">${esc(t('gtPtsNote'))}</p>
@@ -812,7 +810,7 @@ App.registerTab((function () {
         ? `<div class="note" style="margin-top:6px">${[...majListMap.entries()].map(([val, orgs]) => `<b>${esc(t('gtFlowMajorListPrefixTpl', { orgs: txt.peerNamesEtc([...orgs], 4) }))}</b> ${esc(val)}`).join('<br>')}</div>`
         : '';
 
-      body += sec(t('gtFlowSecAttr'), `<p>${ui.flagText()}</p><dl class="kv" style="margin-top:6px">
+      body += sec(t('gtFlowSecAttr'), `<dl class="kv" style="margin-top:6px">
         ${periodLine}
         ${matchLineHTML}
         ${scopeLineHTML}
@@ -832,7 +830,7 @@ App.registerTab((function () {
       allPtIds.length
         ? `<ul class="evl">${allPtIds.map(id => {
           const p = S['포인트'][id];
-          return `<li><span class="tag">${esc(p['세부이름'] || App.label(p['분류']))}</span> ${p['원문대조'] ? ui.flagText(p['원문대조글']) : ''}<p>${esc(p['문장'])}${c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : ''}</p></li>`;
+          return `<li><span class="tag">${esc(p['세부이름'] || App.label(p['분류']))}</span><p>${esc(p['문장'])}${c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : ''}</p></li>`;
         }).join('')}</ul>`
         : `<p class="note">${esc(t('gtFlowDiffEmpty'))}</p>`
     );
@@ -876,7 +874,7 @@ App.registerTab((function () {
       ? `<p class="note" style="margin-top:6px"${vBasis ? ` title="${esc(vBasis)}"` : ''}>${esc(vDiff)}</p>`
       : '';
     let body = sec('', `<p>${t('gtNodeStateLeadTpl', { cond: esc(condText()), state: esc(stT), only: k === 'only' ? esc(t('gtNodeOnlyNote')) : '' })}</p>${why.length ? `<ul class="evl">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f['관문전용'] ? `<p class="note">${esc(t('gtNodeGateOnlyNote'))}</p>` : ''}`);
-    body += sec(t('gtNodeSecQ'), simple ? `<p>${ui.flagText()}</p><dl class="kv">
+    body += sec(t('gtNodeSecQ'), simple ? `<dl class="kv">
         <dt>${esc(t('gtQColOpinion'))}</dt><dd class="num">${esc(q.months)}${esc(t('gtMonthUnit'))}${f['고지소견범위'] ? ` (${esc(f['고지소견범위'])})` : ''}</dd>
         <dt>${esc(t('gtNodeHospPeriodDt'))}</dt><dd class="num">${q.hospYears === 0 ? esc(t('gtNodeNotAsked')) : esc(t('gtYearWithinTpl', { y: q.hospYears }))}</dd>
         <dt>${esc(t('gtQColScope'))}</dt><dd>${esc(q.hospYears === 0 ? t('gtNodeNoHospQ') : q.surgery == null ? t('gtNoDataText') : (q.surgery ? t('gtRangeBoth') : t('gtNodeHospOnlyDesc')))}</dd>
@@ -886,7 +884,7 @@ App.registerTab((function () {
     body += sec(t('gtNodeSecAgeLim'), `<dl class="kv"><dt>${esc(t('gtQColAgeTpl', { sex: txt.sexText(c.st.sex) }))}</dt><dd class="num">${span ? `${span[0]}~${span[1]}${esc(t('condAgeUnit'))}` : esc(t('gtNoDataText'))}</dd>
         <dt>${esc(t('gtNodeNowMainLimDt'))}</dt><dd class="num">${v.lim != null ? esc(man(v.lim)) : (v.age === '자료 없음' ? esc(t('gtNoDataText')) : esc(t('gtNoneText')))}</dd>
         ${segs.map(s => `<dt class="num">${s.lo}~${s.hi}${esc(t('condAgeUnit'))}</dt><dd class="num">${esc(man(s.max))}${s.pend ? esc(t('gtNodeLimWaitSuffix')) : ''}</dd>`).join('')}</dl>
-      ${!span ? `<p class="note">${esc(txt.stateWhy(f['회사'], '나이 자료 없음'))}</p>` : ''}${span ? `<p>${ui.flagText()}</p>` : ''}`);
+      ${!span ? `<p class="note">${esc(txt.stateWhy(f['회사'], '나이 자료 없음'))}</p>` : ''}`);
     body += sec(t('gtNodeSecStruct'), `<dl class="kv"><dt>${esc(t('gtNodeRenewDt'))}</dt><dd>${esc(f['갱신'] || '')}${f['갱신주기'] ? ` ${esc(f['갱신주기'])}${esc(t('gtYearUnit'))}` : ''}</dd><dt>${esc(t('gtNodeRefundDt'))}</dt><dd>${esc(f['환급'] || '')}</dd></dl>${structDiff ? `<p class="note">${esc(txt.josa(t('gtNodeStructDiffTpl', { base: vk(c.baseId), ren: bi['갱신'], ref: bi['환급'] }), '와'))}${esc(t('gtNodeDiffSuffix'))}</p>` : ''}`);
     let act = '';
     if (f['회사'] === 'EPOST' && vid !== c.baseId && BASE_IDS.includes(vid)) act = ui.btn(t('gtSwitchBaseBtnTpl', { targetWithJosa: txt.josa(vk(vid), '으로') }), { main: true, chev: true, attrs: `data-act="base-to" data-v="${esc(vid)}"` });
@@ -899,7 +897,7 @@ App.registerTab((function () {
     const p = S['포인트'][id]; if (!p) return null;
     const head = p['머리말'] != null ? S['글'][p['머리말']] : '';
     const scBadge = c && c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
-    let body = sec('', `<p>${esc(p['문장'])}${scBadge}</p>${p['원문대조'] ? `<p>${ui.flagText(p['원문대조글'] || ui.FLAG_TEXT)}</p>` : ''}`);
+    let body = sec('', `<p>${esc(p['문장'])}${scBadge}</p>`);
     body += sec(t('gtPtSecScope'), `${head ? `<p class="note">${esc(head)}${scBadge}</p>` : ''}${p['구조다름'] ? `<p class="note">${ui.tag(t('gtPtDiffStructTag'))}${esc(t('gtPtDiffStructNote'))}</p>` : ''}`);
     const noPage = (p['근거'] || []).some(e => e['쪽'] == null);
     body += sec(t('gtSecEvidence'), `<ul class="evl">${(p['근거'] || []).map(e => `<li><b>${esc(txt.orgShort((txt.vinfo(e['종형ID']) || {})['기관코드'] || ''))} ${esc(vk(e['종형ID']))}</b> ${ui.tag(txt.pageText(e['문서'], e['쪽']))}</li>`).join('')}</ul>${noPage ? `<p class="note">${esc(txt.PAGE_WHY)}.</p>` : ''}<p class="note">${esc(t('gtPtTalkNote'))}</p>`, true);

@@ -22,7 +22,6 @@ ui.registerLegend('cover', 'legendVerdictTitle', () => `<p class="note" style="m
     <dt>${ui.verdict('worse')}</dt><dd>${esc(t('cvLgWorse'))}</dd>
     <dt>${ui.verdict('unknown')}</dt><dd>${esc(t('cvLgUnknown'))}</dd>
     <dt>${ui.verdict('none')}</dt><dd>${esc(t('cvLgNone'))}</dd>
-    <dt>${ui.flagText(App.t('flagShort'))}</dt><dd>${esc(App.t('lgFlag'))}</dd>
   </dl>`);
 
 // ---------- 이름 ----------
@@ -558,7 +557,6 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
         const idxInPage = slotSeq++;
         const rm = rowStackMetrics(r, m, B, c, totPeerOrgs);
         const passFilter = matchesCoverFilter(rm);
-        const hasFlag = r.pts.some(p => p['원문대조'] && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o))));
         const pk = `s:${r.sid}`;
         const fullNm = stdN(r.sid);
         const ownDesc = pillarSubText(rm, rawPeerOrgs);
@@ -568,7 +566,7 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
         const isNoData = !rm.oursHas && rm.stackN <= 0;
         const layerVec = `${rm.better},${rm.same + rm.diff},${rm.worse},${rm.wait},${rm.miss}`;
         return `<button type="button" class="cvp-slot is-mob-row${rm.oursHas ? '' : ' is-miss'}${passFilter ? '' : ' is-filtered-out'}" style="--pd:${Math.min(260, idxInPage * 9)}ms" data-layers="${layerVec}" data-pick="${esc(pk)}" data-sid="${esc(r.sid)}" data-toggle="1" data-aim="rect"${isNoData ? ' data-nodata="1" aria-disabled="true"' : ''} data-tip-title="${esc(fullNm)}" data-tip-sub="${esc(`${grp.dom} / ${ownDesc}`)}"${tipChipsAttr} aria-pressed="false" aria-label="${esc(aria)}">
-          <span class="cvh-nm-wrap">${hasFlag ? '<i class="cvh-flg" aria-hidden="true"></i>' : ''}<span class="cvp-lbl">${esc(fullNm)}</span></span>
+          <span class="cvh-nm-wrap"><span class="cvp-lbl">${esc(fullNm)}</span></span>
           <span class="cvh-bar-col"><span class="cvp-bar" data-link-pt="1" data-aim-box="1">${horizShapeHTML(rm)}</span><span class="cvh-sub">${esc(ownDesc)}</span></span>
         </button>`;
       }).join('');
@@ -638,7 +636,6 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
       const rm = rowStackMetrics(r, m, B, c, totPeerOrgs);
       const passFilter = matchesCoverFilter(rm);
       const pil = stackedShapeHTML(rm, barW, effMaxBarH, lay.minBarH);
-      const hasFlag = r.pts.some(p => p['원문대조'] && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o))));
       const pk = `s:${r.sid}`;
       const fullNm = stdN(r.sid);
       const shortLbl = truncLabel(fullNm, maxChars);
@@ -651,7 +648,6 @@ function buildZoomedHTML(c, m, B, curStep, pageIdx, pIdxs, totPeerOrgs, rawPeerO
       return `<button type="button" class="cvp-slot${rm.oursHas ? '' : ' is-miss'}${passFilter ? '' : ' is-filtered-out'}" style="width:${slotW}px;--bw:${barW}px;--ph:${pil.h}px;--pd:${Math.min(260, idxInPage * 11)}ms" data-bcx="${bcx.toFixed(1)}" data-bw="${barW}" data-ph="${pil.h}" data-stack-n="${rm.stackN}" data-layers="${layerVec}" data-pick="${esc(pk)}" data-sid="${esc(r.sid)}" data-toggle="1" data-aim="rect"${isNoData ? ' data-nodata="1" aria-disabled="true"' : ''} data-tip-title="${esc(fullNm)}" data-tip-sub="${esc(`${grp.dom} / ${ownDesc}`)}"${tipChipsAttr} aria-pressed="false" aria-label="${esc(aria)}">
         <span class="cvp-upper" style="height:${effMaxBarH + 28}px">
           <span class="cvp-stem" aria-hidden="true"><i class="cvp-dia"></i></span>
-          ${hasFlag ? '<i class="cvp-flg" aria-hidden="true"></i>' : ''}
           <span class="cvp-bar" data-link-pt="1" data-aim-box="1">${pil.html}</span>
         </span>
         <i class="cvp-foot-tk" aria-hidden="true"></i>
@@ -1921,7 +1917,7 @@ function rowEvidence(c, sid, mode) {
     judge += `<details class="zr-det cv-vg-det" style="margin-top:8px"><summary><span>${esc(t('cvRestPeersJudgeTpl', { n: fmt(restIdxs.length), names: restNames }))}</span>${ui.IC.chevD}</summary><div class="zr-det-b">${restIdxs.map(renderPeerJudge).join('')}</div></details>`;
   }
   const scopedPts = c.peerScope === 'all' ? row.pts : row.pts.filter(p => (p['관련기관코드'] || []).some(o => pSet.has(o)));
-  const pts = scopedPts.map(p => `<li>${ui.tag(App.label(p['분류']))} ${p['원문대조'] ? ui.flagText(p['원문대조글']) : ''}<p>${esc(p['문장'])}${scBadge}</p>${p['주의'] && !(p['문장'] || '').includes(p['주의']) ? `<p class="note">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}</li>`).join('');
+  const pts = scopedPts.map(p => `<li>${ui.tag(App.label(p['분류']))}<p>${esc(p['문장'])}${scBadge}</p>${p['주의'] && !(p['문장'] || '').includes(p['주의']) ? `<p class="note">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}</li>`).join('');
   const cauEv = mode === 'caution' ? scopedCau.flatMap(x => (x['근거'] || []).filter(g => g['종형ID'] === c.baseId || c.peerScope === 'all' || pSet.has(orgOf(g['종형ID']))).map(g => `<li><b>${esc(orgN(g['종형ID']))}</b> ${ui.tag(txt.pageText(g['문서'], g['쪽']))} ${g['구분'] ? ui.tag(g['구분']) : ''} <span>${esc(fixG(g['급부명'] || ''))}</span></li>`)).join('') : '';
   const out = [];
   pIdxs.forEach(i => { const v = row.verd[i]; if (v && v.kind === 'unknown') out.push(`${orgN(m.cols[i + 1])}: ${v.why || App.label(v.text)}`); });
@@ -2360,15 +2356,14 @@ function tableRows(c) {
       last = r.major;
       html += `<tr class="cv-gh no-copy"><th colspan="${colSpan}" scope="colgroup"><span class="cv-gh-pin"><span class="cv-ghn">${esc(r.major)}</span> <span class="num">${cnt[r.major]}</span>${esc(t('cvRowUnit'))}</span></th></tr>`;
     }
-    const flag = r.pts.some(p => p['원문대조'] && (c.peerScope === 'all' || (p['관련기관코드'] || []).some(o => pSet.has(o)))) ? ui.flag() : '';
     if (manyOrgs) {
       html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
-        <td class="cv-n">${flag}<span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
+        <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
         ${colIdxs.map(k => compCell(r, k, m.cols[k])).join('')}
         <td class="cv-vd cv-vd-sticky">${stickyVerdictCellHTML(r, m, pIdxs)}${ui.RCHEV}</td></tr>`;
     } else {
       html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
-        <td class="cv-n">${flag}<span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
+        <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
         ${colIdxs.map(k => compCell(r, k, m.cols[k])).join('')}
         ${pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs); return `<td data-l="${esc(t('cvPeerCmpTpl', { peer: txt.josa(orgN(m.cols[i + 1]), '과') }))}" class="cv-vd${v && v.kind === 'better' ? ' vl-better' : v && v.kind === 'worse' ? ' vl-worse' : ''}">${chip(v)}</td>`; }).join('')}
         <td class="cv-ch" aria-hidden="true">${ui.IC.chevR}</td></tr>`;

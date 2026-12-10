@@ -92,14 +92,13 @@ App.registerTab((function () {
   function itemHTML(p, sel, groupHead, c) {
     const h = head(p);
     const cau = cautionOf(c, p);
-    const flag = p['원문대조'] ? ui.flag(p['원문대조글'] || ui.FLAG_TEXT) : '';
     const scBadge = c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
     const pSet = new Set(c.activePeerOrgs || []);
     const peerVids = c.peerScope === 'all' ? (p['비교종형ID'] || []) : (p['비교종형ID'] || []).filter(v => pSet.has(orgOf(v)));
     const peerNames = txt.peerNamesEtc((peerVids.length ? peerVids : (p['비교종형ID'] || [])).map(fullN), 3);
     const cLab = catLabel(p['분류']);
     return `<li class="lrow ins-it" data-pick="p:${esc(p['포인트ID'])}" data-aim="rect">
-      <button type="button" class="lrow-hit" aria-pressed="false" aria-label="${esc(`${cLab}, ${titleLong(p)}. 근거 보기`)}"></button>${flag}
+      <button type="button" class="lrow-hit" aria-pressed="false" aria-label="${esc(`${cLab}, ${titleLong(p)}. 근거 보기`)}"></button>
       <div class="ins-ih selbar">
         <span class="live ins-ckw"><label class="ins-ck"><input type="checkbox" tabindex="-1" data-act="ins-pick" data-id="${esc(p['포인트ID'])}"${sel.has(p['포인트ID']) ? ' checked' : ''} aria-label="${esc(t('insAddTalkAriaTpl', { title: titleLong(p) }))}"><span class="box" aria-hidden="true">${ui.IC.check}</span><span class="lb">${esc(t('insAddTalkLabel'))}</span><span class="lb2" aria-hidden="true">${esc(t('insAddShort'))}</span></label></span>
         <span class="ins-t">${esc(titleOf(p))}</span><span class="ins-tgd">${pointChip(p, c)}${p['구조다름'] ? ui.tag(t('insStructDiff'), t('insStructDiffHint')) : ''}</span>
@@ -108,7 +107,7 @@ App.registerTab((function () {
       <p class="ins-s">${esc(p['문장'])}${scBadge}</p>
       ${cau ? `<p class="ins-w ins-cau">${ui.verdict('diff')} ${esc(cautionNote(cau))}</p>` : ''}
       ${p['주의'] && !(p['문장'] || '').includes(p['주의']) ? `<p class="ins-w">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}
-      <div class="ins-m">${(p['근거'] || []).map(evChip).join('')}${p['원문대조'] ? ui.flagText(p['원문대조글'] || ui.FLAG_TEXT) : ''}</div>
+      <div class="ins-m">${(p['근거'] || []).map(evChip).join('')}</div>
       ${h && h !== groupHead ? `<p class="ins-hd">${esc(h)}${scBadge}</p>` : ''}
       <span class="lrow-chev" aria-hidden="true">${ui.IC.chevR}</span></li>`;
   }
@@ -207,6 +206,7 @@ App.registerTab((function () {
     return `<section class="panel ins-cat" id="ins-cat-${i}" style="--cd:${i * 55}ms" aria-labelledby="ins-cat-${i}-h">
       <div class="panel-h"><div><span class="k">${ui.scope('base')}${subNames ? ' ' + esc(subNames) : ''}${cat === '개정 검토 후보' && c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : ''}</span>
         <h2 id="ins-cat-${i}-h"><span class="ins-no num">0${i + 1}</span><span>${esc(cLab)}</span>${purpNote}</h2></div>${revActs}</div>
+      ${cat === '관문 차이' && shown.length ? `<p class="note" data-src-note="insight" style="margin:0 0 6px">${esc(t('srcNoteInsight'))}</p>` : ''}
       ${groupHead ? `<p class="ins-gh">${esc(groupHead)}${c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : ''}</p>` : ''}
       ${list}
       ${omitHTML(c, cat)}
@@ -311,7 +311,6 @@ App.registerTab((function () {
   function cardHTML(c) {
     const groups = cardItems(c);
     const n = groups.reduce((a, g) => a + g.xs.length, 0);
-    const flagN = groups.reduce((a, g) => a + g.xs.filter(p => p['원문대조']).length, 0);
     const sumPeerIds = sumPeerIdsOf(c);
     const peerList = sumPeerIds.map(v => `${fullN(v)}(${vinfo(v)['적용시작일'] || '기준일 자료 없음'})`);
     const peers = peerList.length ? txt.peerNamesEtc(peerList, 3) : App.t('condPeerNone');
@@ -333,8 +332,7 @@ App.registerTab((function () {
           ${p['카드질문'] ? `<p class="icd-q"><span class="icd-l">예상 질문</span>${esc(p['카드질문'])}${scBadge}</p>` : ''}
           <p class="icd-a"><span class="icd-l">${p['카드질문'] ? '답' : '설명'}</span>${esc(p['카드답'] || p['문장'])}${scBadge}</p>
           ${cautionOf(c, p) ? `<p class="icd-w">주의: ${esc(cautionNote(cautionOf(c, p)))}${scBadge}</p>` : ''}
-          ${p['주의'] && !(p['카드답'] || p['문장'] || '').includes(p['주의']) ? `<p class="icd-w">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}
-          ${p['원문대조'] ? `<p class="icd-f">${ui.flagText(p['원문대조글'] || ui.FLAG_TEXT)}</p>` : ''}</div>`;
+          ${p['주의'] && !(p['카드답'] || p['문장'] || '').includes(p['주의']) ? `<p class="icd-w">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}</div>`;
         }).join('')}`;
     }).join('');
     return `<div class="rcard ins-card" id="insight-card"${multiAttr} aria-label="${esc(t('insTalkPreviewAria'))}">
@@ -353,7 +351,7 @@ App.registerTab((function () {
         <li>${esc(t('insTalkNoticeUnderwrite'))}</li>
         <li>보험료와 질병코드는 반영하지 않았습니다.</li>
         <li>유지 중인 다른 회사 계약의 해지를 권하지 않습니다.</li>
-        <li>${esc(flagN ? t('insTalkNoticeFlagTpl', { n: flagN }) : t('insTalkNoticeNoFlag'))}</li>
+        <li data-src-note="sheet">${esc(t('srcNoteSheet'))}</li>
         <li>${esc(t('insTalkNoticeRefTpl', { ref: `${c.ref['나이']}세 ${txt.sexText(c.ref['성별'])}, ${txt.sinceText(c.ref['이력'])}` }))}</li>
       </ul>
     </div>`;
@@ -861,7 +859,7 @@ App.registerTab((function () {
     const grJump = sid ? `<div style="margin-top:8px">${ui.btn(App.t('mkEvGraphBtn'), { sm: true, ghost: true, chev: true, attrs: `data-go="graph" data-focus="std:${esc(sid)}"` })}</div>` : '';
     const scBadge = c.peerScope !== 'all' ? ' ' + ui.fullScopeTag() : '';
     const sLab = subLabel(p['세부'], p['세부이름']);
-    let body = sec('', `<p>${esc(p['문장'])}${scBadge}</p>${p['원문대조'] ? `<p>${ui.flagText(p['원문대조글'] || ui.FLAG_TEXT)}</p>` : ''}${cau ? `<p>${ui.verdict('diff')}</p><p class="note">${esc(cautionNote(cau))} ${esc(cau['문장'])}${scBadge}</p>` : ''}${p['주의'] && !(p['문장'] || '').includes(p['주의']) ? `<p class="note">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}
+    let body = sec('', `<p>${esc(p['문장'])}${scBadge}</p>${cau ? `<p>${ui.verdict('diff')}</p><p class="note">${esc(cautionNote(cau))} ${esc(cau['문장'])}${scBadge}</p>` : ''}${p['주의'] && !(p['문장'] || '').includes(p['주의']) ? `<p class="note">주의: ${esc(p['주의'])}${scBadge}</p>` : ''}
       ${tableV ? `<p class="note" style="margin-top:8px">담보 비교표의 비교 결과: </p><div class="cv-bds">${tableV}</div>` : ''}${grJump}`);
     if (relOk) body += sec('담보 연결 관계', `<div class="ins-rel"></div>${App.cover.relLegend()}`);
     body += sec('근거 문서와 쪽', `<ul class="cv-evl">${(p['근거'] || []).map(g => `<li><b>${esc(fullN(g['종형ID']))}</b> ${evChip(g)}${g['급부명'] ? `<br><span class="note">${esc(g['급부명'])}</span>` : ''}</li>`).join('')}</ul>${(p['근거'] || []).some(g => g['쪽'] == null) ? `<p class="note">${esc(txt.PAGE_WHY)}.</p>` : ''}`, true);
