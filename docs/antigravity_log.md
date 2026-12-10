@@ -3761,3 +3761,29 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 네 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. 바깥 3차 곡선 캡처(`out/c58_shots/wide_hanwha_after_1920.png`) 확인 결과, 표준담보 이름표 영역은 `gr-vt-lbm` 마스크로 선이 끊겨 가독성을 해치지 않으나 외곽 `+N` 배지 상자 위를 일부 점선이 지나갑니다. 추후 디자인 정리 시 `vtSVG`의 `lbBoxes`에 `badges` 상자를 포함하거나 관계 곡선 장애물에 배지를 반영하면 깔끔히 해소할 수 있습니다.
+
+## 2026-12-10 요청 59: 원문 확인 표시를 보기별 안내로 변경
+
+- 시작 조건 확인: `git merge-base --is-ancestor 429d826 origin/main` 통과 (출발 `origin/main` `ae2c837`).
+- 고친 파일: `proto_src/console4/core.js`, `tab1.js`, `tab2.js`, `tab3.js`, `tab4.src.js`, `tab4.js`(`gen_cover.py --assemble`), `tab5.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 9개 한정, CSS/JSON/`tab6.js`/`API.md` 미수정).
+- 참고 수정안과 다른 점: 없음(부록 A의 참고 수정안을 그대로 적용해 재조립·재빌드했습니다. 지시대로 넓힌 범위 빌드, 터치 조건, `shoot.py` 9개 해상도, 타 탭 화면 상태 비교, `graph_check.py`, `pytest` 전체는 Claude 검수 단계로 생략).
+
+### 1. 고친 방법
+
+- 항목마다 붙던 빨간 삼각형(`.flag`, `.cvp-flg`, `.cvh-flg`)과 빨간 글자 표시(`.flag-t`), `ui.flag`/`ui.flagText`, 범례 "원문 확인" 행, 상세 표 모달 `gt-flagn`, 요약지 `icd-f`와 `flagN`, 미사용 문구 키 5개(`flagShort`, `lgFlag`, `gtQFlagNote`, `insTalkNoticeFlagTpl`, `insTalkNoticeNoFlag`)를 모두 제거했습니다(`flagDefault`/`FLAG_TEXT`와 `tab5.js` CSV 내보내기 원문 확인 열, `tab2.js` `conclusion`의 `flag: ''`는 유지).
+- 빨간색과 신규 CSS 없이 기존 `.note` 스타일 및 요약지 유의사항 `<li>`로 보기별 안내 문장 4곳(`data-src-note`: `gate`, `market`, `insight`, `sheet`, `COPY` 키 `srcNoteGate`, `srcNoteMarket`, `srcNoteInsight`, `srcNoteSheet`)을 배치했습니다.
+
+### 2. 확인 결과
+
+- **`check59.py` 기본 범위 (`out/c59_after.json`, `1920x1080`과 `1280x600`)**:
+  - `1920x1080 상태 27 flag 0 flagT 0 flg4 0 note {'gate': 7, 'market': 4, 'insight': 5, 'sheet': 7} noteBad 0 기본화면안내안보임 0 hOver상태 0 cut상태 0 측정못함 0 | 기대와 다른 상태 0:`
+  - `1280x600 상태 27 flag 0 flagT 0 flg4 0 note {'gate': 7, 'market': 4, 'insight': 5, 'sheet': 7} noteBad 0 기본화면안내안보임 0 hOver상태 0 cut상태 0 측정못함 0 | 기대와 다른 상태 0:`
+  - `pageerror 0`, `기대와 다른 상태 0` (`e9ef50:insight:default` `note={'sheet': 1}` / `A4 한 장 안(약 94%)`, `insight:default` `A4 한 장 안(약 86%)`).
+- **용어·정적·빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - 끝내는 기준 4 `git grep`: **`0건`**, 추가 행 새 색·`font-size`/`font` 토큰 **`0건`**, 새 문구 키 정확히 4개(`srcNoteGate`, `srcNoteMarket`, `srcNoteInsight`, `srcNoteSheet`).
+  - 커밋 뒤 `gen_cover.py --assemble`과 `build.py` 재실행 후 `git status` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 두 항목(미사용 `.flag`/`.flag-t`/`.cvp-flg`/`.cvh-flg`/`.gt-flagn` CSS 규칙 및 `td.gt-qn` `padding-left:18px` 정리, 폭 1000px 미만·세로 화면 고객군과 시장 탭 `.mk-thead` sticky와 `.mk-top-ctrl` 간격 확인)은 지시서대로 이번 PR에서 건드리지 않았으며, 추후 CSS 정리 요청에서 일괄 제거하는 것을 제안합니다.
