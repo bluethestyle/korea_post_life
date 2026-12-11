@@ -3814,3 +3814,31 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 세 항목(`1366x650` 비용배상보장 여유 3, 0.5px 간헐 결정성, 종형 구성 `+N` 배지와 관계 곡선)은 지시서대로 이번 PR에서 건드리지 않았습니다. `missed1` 우선 재시도 로직 덕분에 추후 자료 변경으로 `비용배상보장` 등 다른 좁은 열 머리가 이웃에 밀리더라도 1회 자동 재배치로 누락을 방어할 수 있습니다.
+
+## 2026-12-11 요청 62: 관계 그래프 웹폰트 로드 뒤 캔버스 높이
+
+- 시작 조건 확인: `git merge-base --is-ancestor d1a2edd origin/main` 통과 (출발 `origin/main` `8a0ea28`).
+- 고친 파일: `proto_src/console4/tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (허용 파일 3개 한정, `src/`·`tests/`·CSS·타 탭 JS·`graph_check.py` 미수정).
+- 참고 수정안과 다른 점: 없음(부록 A 참고 수정안을 그대로 적용. 지시대로 `graph_check.py` 전체 실행, 결정성 재확인, `pytest` 전체는 Claude 검수 단계로 생략).
+
+### 1. 고친 방법
+
+- `proto_src/console4/tab6.js` `rerenderNet` 끝의 `document.fonts.ready.then(...)` 처리에 `tensor.fontWait` 중복 등록 방지 가드를 추가하고(콜백 시작 시 즉시 `false` 복귀), 웹폰트 로드 완료 뒤 `drawTensorFrame(performance.now())`만 부르던 것을 `rerenderGraph(false)`로 교체해 조작 바(`#gr-cam-bar`)가 한 행으로 복원된 시점에 `netArea`와 캔버스 높이·크기부터 다시 계산하도록 수정했습니다.
+
+### 2. 확인 결과
+
+- **`check62.py` (기본 지연 `2500ms`, `1366x768`, `1366x650`, `1920x1080`)**:
+  - 고치기 전(`out/base_before.html`): `재현된 해상도 3/3`, **`실패 3`** (`1366x768` `401 -> 401`, `1366x650` `353 -> 353`, `1920x1080` `712 -> 712`).
+  - 고친 빌드(`site/proto/console4.html`): `재현된 해상도 3/3`, **`실패 0`** (`1366x768` `401 -> 436`, `1366x650` `353 -> 388`, `1920x1080` `712 -> 727`, 모두 기준 H와 일치).
+- **`graph_check.py` 축소 실행 (`--sizes 1280x600 --touch-sizes 1280x680 --no-alt --no-stage4 --no-call`) 및 비교**:
+  - 고치기 전(`out/base_before.html`): **`상태 420개, 실패 0개`** / 고친 빌드(`site/proto/console4.html`): **`상태 420개, 실패 0개`**.
+  - `cmp60.py` 마지막 행: **`달라진 상태 0, 새 실패 0, 없어진 실패 0`**.
+  - 캔버스 높이 비교 명령 출력: **`캔버스 높이 H 가 다른 상태 0`**.
+- **용어·정적·빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - 끝내는 기준 4 `tab6.js` 추가 행 글자 크기·색상 정규식 일치: **`0건`**.
+  - 커밋 뒤 `python proto_src/console4/build.py` 재실행 후 `git status` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 세 항목(실제 환경 발생 빈도, 결정성 0.5px 간헐 현상과의 관계, 타 탭 `document.fonts.ready` 처리)은 지시서대로 이번 PR에서 건드리지 않았습니다. 참고로 이번 `check62.py` 실행 중 병렬 부하 상태에서 고치기 전 빌드의 `1366x768` 정상 실행 첫 측정에서도 `401px` vs 기준 `436px` 차이가 관찰되었고, 고친 빌드에서는 정상·지연 실행 모두 기준 높이로 일치함을 확인했습니다.
