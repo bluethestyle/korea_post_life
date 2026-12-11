@@ -45,7 +45,6 @@
   display:grid;place-items:center;color:var(--ink-0);transition:transform 120ms var(--ease-in),opacity 180ms var(--ease-in)}
 .mk-ring:not([data-nodata="1"]):is(:hover,:focus-visible,.is-aim) .mkr-trk{stroke:var(--ink-0);stroke-opacity:.88;stroke-width:2.2}
 .mk-ring svg{width:100%;height:100%;display:block;overflow:visible}
-.mk-ring > .flag{left:0;top:0}
 .mk-rn{position:absolute;inset:0;display:grid;place-items:center;font:600 19px/1 var(--f-num);
   font-variant-numeric:tabular-nums;color:var(--ink-0);pointer-events:none}
 

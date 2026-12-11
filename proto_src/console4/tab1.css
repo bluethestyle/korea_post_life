@@ -39,8 +39,6 @@
   color:var(--ink-0);text-align:left;transition:color 180ms var(--ease)}
 .hm-grp:first-of-type{border-left:0;padding-left:4px}
 .hm-grp:last-of-type{padding-right:4px}
-.hm-grp > .flag{left:18px;top:2px}
-.hm-grp:first-of-type > .flag{left:4px}
 
 .hm-head{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;flex:0 0 auto}
 .hm-big{display:inline-flex;align-items:baseline;font:400 56px/1 var(--f-num);font-variant-numeric:tabular-nums;
@@ -125,7 +123,6 @@
   .hm-ruler{display:none}
   .hm-grp{border-left:0;border-bottom:2px solid var(--axis);padding:12px 0 0}
   .hm-grp:first-of-type,.hm-grp:last-of-type{padding-left:0;padding-right:0}
-  .hm-grp > .flag{left:0;top:2px}
   .hm-head{width:100%;flex-direction:row-reverse;justify-content:space-between;align-items:baseline;gap:8px}
   .hm-grp:last-of-type .hm-head{flex-direction:row}
   .hm-big{font-size:32px;flex:none}
@@ -158,7 +155,6 @@
 .hp-sent{margin:0;font:400 14px/1.58 var(--f-body);color:var(--ink-0);word-break:keep-all}
 .hp-chev{justify-self:end;align-self:center;color:var(--ink-2)}
 .hp-row > *:not(.hp-hit){position:relative;z-index:2;pointer-events:none}
-.hp-row > .flag{position:absolute;left:0;top:0;z-index:3;pointer-events:auto}
 @media (max-width:999px), (max-aspect-ratio:9999/10000){
   .hp-row{grid-template-columns:34px minmax(0,1fr) 18px;padding:10px 12px 10px 16px;gap:4px 10px}
   .hp-sent{grid-column:1/-1;padding-left:44px;font-size:13.5px}
