@@ -302,3 +302,118 @@ def test_failed_clear_says_old_rows_remain():
     session = FakeSession([FakeResp(200), FakeResp(403)])
     with pytest.raises(RuntimeError, match="옛 행"):
         RestBackend("SHEET", session, sleep=lambda s: None).overwrite("sys_특약", [["가"], [1]])
+
+
+# ---------- 셀 단위 읽기와 쓰기 (원시 값, A1 범위) ----------
+def test_column_letters_beyond_26_and_back():
+    from postlife.sheets_io import _column_letter, _column_number
+
+    expected = {1: "A", 26: "Z", 27: "AA", 28: "AB", 52: "AZ", 53: "BA", 702: "ZZ", 703: "AAA", 16384: "XFD"}
+    assert {n: _column_letter(n) for n in expected} == expected
+    assert all(_column_number(_column_letter(n)) == n for n in range(1, 1000))
+
+
+def test_a1_cell_and_parse_a1_with_korean_tab_names():
+    from postlife.sheets_io import a1_cell, parse_a1
+
+    assert a1_cell("hum_담보매핑", 12001, 9) == "'hum_담보매핑'!I12001"
+    assert a1_cell("hum_담보매핑", 2, 27) == "'hum_담보매핑'!AA2"
+    with pytest.raises(ValueError):
+        a1_cell("hum_담보매핑", 0, 1)
+    assert parse_a1("'hum_담보매핑'") == ("hum_담보매핑", 1, 1, None, None)
+    assert parse_a1("'hum_담보매핑'!AA2") == ("hum_담보매핑", 2, 27, 2, 27)
+    assert parse_a1("'sys_특약'!B3:D5") == ("sys_특약", 3, 2, 5, 4)
+    assert parse_a1("'hum_기준값'!A3:C") == ("hum_기준값", 3, 1, None, 3)
+    for bad in ("hum_담보매핑!A1", "'hum_담보매핑'!a1", "'hum_담보매핑'!A1\n", "'hum_담보매핑'!A１"):
+        with pytest.raises(ValueError):
+            parse_a1(bad)
+
+
+def test_rest_get_ranges_reads_raw_values_in_one_request():
+    from postlife.sheets_io import RestBackend
+
+    raw = [["급부ID", "검토상태"], [], ["B1", 46366, True]]
+    session = FakeSession([FakeResp(200, {"valueRanges": [{"values": raw}, {}]})])
+    out = RestBackend("SHEET", session, sleep=lambda s: None).get_ranges(["'hum_담보매핑'", "'hum_담보매핑'!A5:J5"])
+    assert out == [raw, []]
+    method, suffix, kw = session.sent[0]
+    assert (method, suffix) == ("get", "values:batchGet")
+    assert kw["params"] == [("ranges", "'hum_담보매핑'"), ("ranges", "'hum_담보매핑'!A5:J5"),
+                            ("valueRenderOption", "UNFORMATTED_VALUE"), ("majorDimension", "ROWS")]
+    short = FakeSession([FakeResp(200, {"valueRanges": [{"values": raw}]})])
+    with pytest.raises(RuntimeError):
+        RestBackend("SHEET", short, sleep=lambda s: None).get_ranges(["'a'", "'b'"])
+
+
+def test_rest_update_ranges_sends_one_raw_batch_update_and_retries():
+    from postlife.sheets_io import RestBackend
+
+    waits = []
+    session = FakeSession([FakeResp(503), FakeResp(200, {"totalUpdatedCells": 2})])
+    data = [("'hum_담보매핑'!I5", [["승인"]]), ("'hum_담보매핑'!H5", [[""]])]
+    assert RestBackend("SHEET", session, sleep=waits.append).update_ranges(data) == {"totalUpdatedCells": 2}
+    assert [s[1] for s in session.sent] == ["values:batchUpdate", "values:batchUpdate"] and waits == [5]
+    assert session.sent[-1][2]["json"] == {"valueInputOption": "RAW", "data": [
+        {"range": "'hum_담보매핑'!I5", "values": [["승인"]]}, {"range": "'hum_담보매핑'!H5", "values": [[""]]}]}
+    with pytest.raises(RuntimeError):
+        RestBackend("SHEET", FakeSession([FakeResp(400)]), sleep=lambda s: None).update_ranges(data)
+
+
+def test_memory_get_ranges_keeps_blank_rows_and_trims_like_the_api():
+    grid = [["a", "b", "c"], ["", "", ""], [1, "", ""], ["x", True, 2.5], ["", "", ""]]
+    backend = MemoryBackend({"hum_기준값": grid})
+    assert backend.get_ranges(["'hum_기준값'"]) == [[["a", "b", "c"], [], [1], ["x", True, 2.5]]]
+    assert backend.get_ranges(["'hum_기준값'!B3:C4"]) == [[[], [True, 2.5]]]
+    assert backend.get_ranges(["'hum_기준값'!B4"]) == [[[True]]]
+
+
+def test_memory_update_ranges_writes_only_the_given_cells():
+    backend = MemoryBackend({"hum_기준값": [["a", "b"], [1, 46366]]})
+    assert backend.update_ranges([("'hum_기준값'!B2", [["새 값"]]), ("'hum_기준값'!AA4", [[True]])]) == {"totalUpdatedCells": 2}
+    grid = backend.data["hum_기준값"]
+    assert grid[0] == ["a", "b"] and grid[1] == [1, "새 값"] and grid[2] == []
+    assert len(grid[3]) == 27 and grid[3][26] is True and set(grid[3][:26]) == {""}
+
+
+def test_store_read_values_and_write_cells_touch_only_the_given_cells():
+    tab = TABS["hum_담보매핑"]
+    rows = [[f"B{i}", "상품", "주계약", "급부", "", "", 0.5, "", "대기", 46366] for i in (1, 2)]
+    backend = MemoryBackend({"hum_담보매핑": [list(tab.header), rows[0], [], rows[1]]})
+    store = SheetStore(backend)
+    values = store.read_values("hum_담보매핑")
+    assert values[2] == [] and values[3][0] == "B2" and values[3][9] == 46366
+    assert store.write_cells("hum_담보매핑", []) == {}
+    assert ("update_ranges", "") not in backend.calls
+    store.write_cells("hum_담보매핑", [(4, 9, "승인"), (4, 8, None), (4, 10, "메모")])
+    assert backend.calls[-1] == ("update_ranges", "'hum_담보매핑'!I4,'hum_담보매핑'!H4,'hum_담보매핑'!J4")
+    after = backend.data["hum_담보매핑"]
+    assert after[1] == rows[0] and after[2] == []
+    assert after[3] == ["B2", "상품", "주계약", "급부", "", "", 0.5, "", "승인", "메모"]
+    assert type(after[3][6]) is float
+    with pytest.raises(ValueError):
+        store.read_values("없는 탭")
+    with pytest.raises(ValueError):
+        store.write_cells("없는 탭", [(1, 1, "x")])
+
+
+def test_store_read_row_values_reads_each_row_by_number_in_one_request():
+    tab = TABS["hum_담보매핑"]
+    row = ["B2", "상품", "주계약", "급부", "", "", 0.5, "", "대기", 46366, "머리글 밖"]
+    backend = MemoryBackend({"hum_담보매핑": [list(tab.header), ["B1", "상품"], [], row]})
+    store = SheetStore(backend)
+    assert store.read_row_values("hum_담보매핑", []) == {}
+    assert not any(c[0] == "get_ranges" for c in backend.calls)              # 대상이 없으면 요청하지 않는다
+    got = store.read_row_values("hum_담보매핑", [4, 3, 2, 4, 9])
+    assert backend.calls[-1] == ("get_ranges", "'hum_담보매핑'!A2:J2,'hum_담보매핑'!A3:J3,'hum_담보매핑'!A4:J4,"
+                                                "'hum_담보매핑'!A9:J9")       # 요청 하나, 머리글 폭(J열)까지
+    assert got == {2: ["B1", "상품"], 3: [], 4: row[:10], 9: []}
+    assert type(got[4][6]) is float and got[4][9] == 46366
+    with pytest.raises(ValueError):
+        store.read_row_values("없는 탭", [2])
+
+    class TwoRows(MemoryBackend):          # 행 하나를 요청했는데 여러 행이 오면 믿지 않는다
+        def get_ranges(self, ranges):
+            return [[["B1"], ["B2"]] for _ in ranges]
+
+    with pytest.raises(RuntimeError, match="2개 행"):
+        SheetStore(TwoRows({"hum_담보매핑": []})).read_row_values("hum_담보매핑", [2])

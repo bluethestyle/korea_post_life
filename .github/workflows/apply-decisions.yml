@@ -1,0 +1,54 @@
+name: 담당자 매핑 결정 반영
+
+# 담당자가 정한 담보 매핑 값(승인, 수정, 대상외 확정)을 hum_담보매핑에 넣는다. 모델을 부르지 않는다.
+# 검토상태가 대기인 행의 검토상태, 확정표준담보ID, 담당자메모 세 셀만 쓴다(탭 전체를 다시 쓰지 않는다). 작업 로그는 쓰지 않는다.
+# 결정 파일에 걸리는 행이 하나라도 있으면 아무 셀도 쓰지 않는다. dry_run이 정확히 false일 때만 시트에 쓴다.
+on:
+  workflow_dispatch:
+    inputs:
+      decisions:
+        description: "결정 파일 경로 (예: data/decisions/mapping_decisions_20261210.jsonl)"
+        type: string
+        required: true
+      dry_run:
+        description: "시트에 쓰지 않고 대상 행(시트 행 번호, 지금 값, 바꿀 값)만 본다. false일 때만 쓴다"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extract
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+      INPUT_DECISIONS: ${{ inputs.decisions }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 결정 반영
+        run: |
+          # 정확히 false일 때만 쓴다. 빈 값을 포함한 그 밖의 값은 모두 모의 실행이다
+          args=()
+          if [ "$INPUT_DRY_RUN" != "false" ]; then args+=(--dry-run); fi
+          # 값이 '-'로 시작해도 값으로 읽히게 '='로 붙여 넘긴다
+          python scripts/apply_mapping_decisions.py --decisions="$INPUT_DECISIONS" \
+            --result result/mapping_decisions.json "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mapping-decisions-result
+          path: result
+          retention-days: 3

@@ -31,6 +31,8 @@ class Backend(Protocol):
     def get(self, tabs: list[str]) -> dict[str, list[list[Any]]]: ...
     def overwrite(self, tab: str, values: list[list[Any]]) -> None: ...
     def append(self, tab: str, values: list[list[Any]]) -> None: ...
+    def get_ranges(self, ranges: list[str]) -> list[list[list[Any]]]: ...
+    def update_ranges(self, data: list[tuple[str, list[list[Any]]]]) -> dict: ...
 
 
 class MemoryBackend:
@@ -53,6 +55,42 @@ class MemoryBackend:
     def append(self, tab: str, values: list[list[Any]]) -> None:
         self.calls.append(("append", tab))
         self.data[tab].extend(list(r) for r in values)
+
+    def get_ranges(self, ranges: list[str]) -> list[list[list[Any]]]:
+        """A1 범위마다 원시 값을 반환한다. 실제 API처럼 행 끝의 빈 셀과 범위 끝의 빈 행은 빼고, 중간의 빈 행은 []로 둔다."""
+        self.calls.append(("get_ranges", ",".join(ranges)))
+        out = []
+        for rng in ranges:
+            tab, r1, c1, r2, c2 = parse_a1(rng)
+            grid = self.data[tab]
+            rows = []
+            for raw in grid[r1 - 1:(r2 if r2 else len(grid))]:
+                cells = list(raw[c1 - 1:(c2 if c2 else len(raw))])
+                while cells and cells[-1] in ("", None):
+                    cells.pop()
+                rows.append(cells)
+            while rows and not rows[-1]:
+                rows.pop()
+            out.append(rows)
+        return out
+
+    def update_ranges(self, data: list[tuple[str, list[list[Any]]]]) -> dict:
+        """A1 범위의 시작 셀부터 값을 그대로(RAW) 쓴다. 다른 셀은 건드리지 않는다."""
+        self.calls.append(("update_ranges", ",".join(rng for rng, _ in data)))
+        cells = 0
+        for rng, values in data:
+            tab, r1, c1, _, _ = parse_a1(rng)
+            grid = self.data[tab]
+            for i, row in enumerate(values):
+                while len(grid) < r1 + i:
+                    grid.append([])
+                target = grid[r1 - 1 + i]
+                while len(target) < c1 - 1 + len(row):
+                    target.append("")
+                for j, value in enumerate(row):
+                    target[c1 - 1 + j] = value
+                    cells += 1
+        return {"totalUpdatedCells": cells}
 
 
 class RestBackend:
@@ -121,6 +159,25 @@ class RestBackend:
             json={"values": values},
         )
 
+    def get_ranges(self, ranges: list[str]) -> list[list[list[Any]]]:
+        """A1 범위마다 원시 값(get과 같은 UNFORMATTED_VALUE, ROWS)을 요청 하나로 읽는다. 탭 전체는 "'탭'"으로 준다.
+        API는 범위 끝의 빈 행과 행 끝의 빈 셀을 빼고 반환하지만 중간의 빈 행은 []로 두므로 행 위치가 유지된다."""
+        params = [("ranges", r) for r in ranges]
+        params += [("valueRenderOption", "UNFORMATTED_VALUE"), ("majorDimension", "ROWS")]
+        body = self._request("get", "values:batchGet", params=params)
+        got = body.get("valueRanges", [])
+        if len(got) != len(ranges):
+            raise RuntimeError(f"Sheets API: 범위 {len(ranges)}개를 요청했는데 {len(got)}개가 왔습니다")
+        return [vr.get("values", []) for vr in got]
+
+    def update_ranges(self, data: list[tuple[str, list[list[Any]]]]) -> dict:
+        """(A1 범위, 값) 목록을 values:batchUpdate(RAW) 요청 하나로 쓴다. 범위 밖의 셀은 건드리지 않는다."""
+        return self._request(
+            "post",
+            "values:batchUpdate",
+            json={"valueInputOption": "RAW", "data": [{"range": rng, "values": values} for rng, values in data]},
+        )
+
 
 def _column_letter(n: int) -> str:
     """1 → A, 26 → Z, 27 → AA."""
@@ -129,6 +186,41 @@ def _column_letter(n: int) -> str:
         n, rem = divmod(n - 1, 26)
         out = chr(65 + rem) + out
     return out
+
+
+def _column_number(letters: str) -> int:
+    """A → 1, Z → 26, AA → 27. _column_letter의 역."""
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - 64
+    return n
+
+
+def a1_cell(tab: str, row: int, col: int) -> str:
+    """시트 행 번호와 열 번호(둘 다 1부터)로 셀 하나의 A1 주소를 만든다. 탭 이름은 기존 요청처럼 작은따옴표로 감싼다."""
+    if row < 1 or col < 1:
+        raise ValueError(f"행 번호와 열 번호는 1 이상이어야 합니다: 행 {row}, 열 {col}")
+    return f"'{tab}'!{_column_letter(col)}{row}"
+
+
+_A1 = re.compile(r"'(?P<tab>[^']+)'(?:!(?P<c1>[A-Z]*)(?P<r1>[0-9]*)(?::(?P<c2>[A-Z]*)(?P<r2>[0-9]*))?)?")
+
+
+def parse_a1(rng: str) -> tuple[str, int, int, int | None, int | None]:
+    """범위 "'탭'!B3:D5"를 (탭, 시작 행, 시작 열, 끝 행, 끝 열)로 나눈다. 빠진 시작은 1, 빠진 끝은 None(끝까지)이다.
+    끝 셀을 적지 않은 셀 하나("'탭'!B3")는 끝이 시작과 같다. 메모리 백엔드가 범위를 해석할 때 쓴다."""
+    m = _A1.fullmatch(rng)
+    if not m:
+        raise ValueError(f"A1 범위로 읽을 수 없습니다: {rng!r}")
+    c1, r1 = m.group("c1") or "", m.group("r1") or ""
+    if m.group("c2") is None and m.group("r2") is None:
+        single = bool(c1 and r1)
+        c2 = c1 if single else ""
+        r2 = r1 if single else ""
+    else:
+        c2, r2 = m.group("c2") or "", m.group("r2") or ""
+    return (m.group("tab"), int(r1) if r1 else 1, _column_number(c1) if c1 else 1,
+            int(r2) if r2 else None, _column_number(c2) if c2 else None)
 
 
 def _to_cell(value: Any) -> Any:
@@ -301,3 +393,36 @@ class SheetStore:
         """담보 매핑 추천을 반영한다. 담당자가 확정한 행은 건드리지 않는다."""
         existing = self.read(["hum_담보매핑"])["hum_담보매핑"]
         self.write_tab("hum_담보매핑", merge_mapping(existing, proposed))
+
+    def read_values(self, name: str) -> list[list[Any]]:
+        """탭의 원시 값을 머리글 행부터 그대로 반환한다. 자료형을 바꾸지 않고 빈 행도 위치 그대로 둔다(목록의 i번째가
+        시트 i+1행). 셀 단위로 쓸 행 번호를 찾을 때 쓴다."""
+        if name not in TABS:
+            raise ValueError(f"정의되지 않은 탭: {name}")
+        return self.backend.get_ranges([f"'{name}'"])[0]
+
+    def read_row_values(self, name: str, numbers: list[int]) -> dict[int, list[Any]]:
+        """시트 행 번호마다 그 행을 A1 범위("'탭'!A5:J5", 머리글 폭)로 요청 하나에 읽어 {행 번호: 원시 값}으로 반환한다.
+        탭 전체 읽기의 순번과 관계없이 행 번호로 직접 읽으므로, 셀 단위로 쓰기 전후에 그 행이 맞는 행인지 대조할 때 쓴다.
+        행 끝의 빈 셀은 빠지고, 모두 빈 행은 []다."""
+        if name not in TABS:
+            raise ValueError(f"정의되지 않은 탭: {name}")
+        numbers = sorted(set(numbers))
+        if not numbers:
+            return {}
+        last = _column_letter(len(TABS[name].header))
+        got = self.backend.get_ranges([f"'{name}'!A{n}:{last}{n}" for n in numbers])
+        out: dict[int, list[Any]] = {}
+        for n, rows in zip(numbers, got):
+            if len(rows) > 1:
+                raise RuntimeError(f"{name}: {n}행 하나를 읽었는데 {len(rows)}개 행이 왔습니다")
+            out[n] = list(rows[0]) if rows else []
+        return out
+
+    def write_cells(self, name: str, cells: list[tuple[int, int, Any]]) -> dict:
+        """(시트 행 번호, 열 번호, 값) 목록의 셀만 요청 하나로 쓴다(RAW). None은 빈 문자열로 쓴다. 다른 셀은 그대로 둔다."""
+        if name not in TABS:
+            raise ValueError(f"정의되지 않은 탭: {name}")
+        if not cells:
+            return {}
+        return self.backend.update_ranges([(a1_cell(name, row, col), [[_to_cell(value)]]) for row, col, value in cells])

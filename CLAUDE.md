@@ -170,6 +170,8 @@ gh api -X POST .../workflows/map.yml/dispatches -f ref=main -F 'inputs[prune]=tr
 gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=kyobo' -F 'inputs[rows_in]=true' -F 'inputs[dry_run]=true'
 # 두 모델의 매핑 의견 반영(dry_run 기본 true). hold_low_confidence 는 의견이 같아도 확신이 낮으면 대기로 둔다
 gh api -X POST .../workflows/apply-opinion.yml/dispatches -f ref=main -f 'inputs[opinion]=data/crosscheck/<회사>_mapping_opinion_2reader.jsonl' -f 'inputs[products]=<기관코드>' -f 'inputs[readers]=opus sonnet' -F 'inputs[dry_run]=true' -F 'inputs[hold_low_confidence]=true'
+# 담당자가 정한 매핑 값(승인, 수정, 대상외 확정) 반영. 결정 파일은 data/decisions/ 에 커밋해 둔다(형식과 규칙은 그 폴더의 README). 대기 행의 세 셀만 쓰고 작업 로그는 쓰지 않는다. 먼저 dry_run=true 로 대상 행과 주소 대조 결과를 본다
+gh workflow run apply-decisions.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
 gh workflow run weekly-close.yml --ref main    # 적재 뒤 주간 마감 자료(data/snapshot)를 수동으로 갱신(봇이 main 에 커밋하므로 끝나면 git pull)
 gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifact> -D <폴더>
 ```
