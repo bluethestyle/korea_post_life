@@ -3842,3 +3842,29 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 세 항목(실제 환경 발생 빈도, 결정성 0.5px 간헐 현상과의 관계, 타 탭 `document.fonts.ready` 처리)은 지시서대로 이번 PR에서 건드리지 않았습니다. 참고로 이번 `check62.py` 실행 중 병렬 부하 상태에서 고치기 전 빌드의 `1366x768` 정상 실행 첫 측정에서도 `401px` vs 기준 `436px` 차이가 관찰되었고, 고친 빌드에서는 정상·지연 실행 모두 기준 높이로 일치함을 확인했습니다.
+
+## 2026-12-11 요청 61: 가이드 그림 갱신과 미사용 CSS 정리
+
+- 시작 조건 확인: `git merge-base --is-ancestor 8c4758f origin/main` 통과 및 `origin/main:proto_src/console4/sales.json`에 `2026-12-11T10:49:27` 존재 확인 (출발 `origin/main` `2a6061f`).
+- 고친 파일(허용 파일 한정): CSS 6개(`proto_src/console4/style.css`, `tab1.css`~`tab5.css`), `site/proto/console4.html`(`build.py`), 새 스크립트 2개(`proto_src/guide/shoot.py`, `proto_src/guide/apply.py`), `docs/guide_assets/guide_*.webp` 13장, `site/guide/index.html`(`guide-json` `images`/`coords`/3-3절 핀 문구만), `docs/antigravity_log.md` (JS/JSON/`docs/실무활용_가이드.md`/`src/`/`tests/` 미수정).
+- 부록 참고 구현과 다른 점: 없음(부록 A/B/C/D 그대로 적용, 3-2절 상태 변경 없음. 지시대로 `graph_check.py`, `shoot.py` 9개 해상도, 고치기 전후 화면 비교, `pytest` 전체는 Claude 검수 단계로 생략).
+
+### 1. 1부: 미사용 CSS 정리 결과
+
+- `style.css`, `tab1.css`~`tab5.css`에서 `.flag`, `.flag-t`, `.tri`, `.cvp-flg`, `.cvh-flg`, `.gt-flagn`, `.icd-f` 규칙과 `tab3.css` `td.gt-qn`의 `padding-left:18px;` 제거(`+1 / -27`행, 2-2절 보류 항목 무변경) 후 `site/proto/console4.html`(`19,170,771`바이트) 재빌드.
+- 2-4절 확인: 두 `git grep` 모두 **`0건`**, `git diff origin/main --stat -- proto_src/console4`는 CSS 6개 파일만, `python proto_src/console4/terms_check.py --built` **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+
+### 2. 2부: 가이드 그림 13장 갱신 결과
+
+- `python proto_src/guide/shoot.py`: **`그림 13장, 핀 49개, 찾지 못한 핀 0, 페이지 오류 0`**.
+- `python proto_src/guide/apply.py`: **`그림 13장, 핀 49개, 바꾼 핀 문구 3개`**:
+  - `guide_05_cover_detail` 1번: `급부유형 10개(진단·수술·치료·입원·통원·검사·장해·사망·생활자금·비용) 및 핵심 필터 칩`
+  - `guide_06b_insight_missing` 1번: `'05 미보유 담보 (117건)' 선택, 타사 2곳 이상 보유, 당사 미보유 개정 후보군`
+  - `guide_08b_graph_news` 2번: `보험사 × 동향 분류 곡선 네트워크 (분류 클릭 시 소식·발표 보험사 연결선 동시 강조)`
+- `python out/check61.py`: 1~11번 전 항목 통과, **`실패 0`** (`webp` 크기 `78,386`~`169,786`바이트).
+- 시각 확인: `out/guide_shots/guide_*.png` 13장 전수 확인(`guide_03` "수술 포함 여부 기준" 상세, `guide_07` 보유 그룹별 배치 및 "암 수술비" 상세 포함, 로딩/빈 그래프/잔여 호버 없음) 및 `site/guide/index.html` 핀 클릭 포커스 상자 정합 확인(`pageerror 0`).
+- 커밋 뒤 `python proto_src/console4/build.py` 재실행 후 `git status --short` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (4절)
+
+- 4절의 8개 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. `guide_02_cond_outpatient` 1번과 `guide_06_insight_talk` 4번의 새 핀 상자 범위가 문구와 자연스럽게 일치하며, `guide_01_home_overview` 3번 핀(`.hm-head`)도 `관계 그래프` 열 머리까지 정상 표시됨을 가이드 화면에서 확인했습니다.
