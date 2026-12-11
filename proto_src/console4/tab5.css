@@ -48,7 +48,6 @@
 :is(#view-insight,#print-root) .ins-m{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:0 40px 10px 0}
 :is(#view-insight,#print-root) .ins-hd{margin:-4px 0 10px;padding:0 40px 0 0;font:400 13px/1.5 var(--f-body);color:var(--ink-1);word-break:keep-all}
 :is(#view-insight,#print-root) .ins-cau{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:var(--ink-0)}
-#view-insight .ins-it > .flag,#view-insight .ins-rg > .flag{left:0;top:0}
 
 /* 비교 요약지에 추가 체크(누르는 자리 40px) */
 #view-insight .ins-ckw{display:inline-flex}
@@ -124,8 +123,6 @@
 .ins-card .icd-a{margin:0 0 4px;font:400 14px/1.6 var(--f-body);color:#E8EAEB;word-break:keep-all}
 .ins-card .icd-l{display:inline-block;min-width:64px;margin-right:6px;font:600 13px/1.6 var(--f-ko);color:#AEB5BC;vertical-align:0}
 .ins-card .icd-w{margin:0 0 4px;font:400 13px/1.55 var(--f-body);color:#C3C8CD}
-.ins-card .icd-f{margin:2px 0 0}
-.ins-card .flag-t{color:#FF8A85}
 .ins-card .tag{color:#E8EAEB;border-color:rgba(255,255,255,.45)}
 .ins-card .icd-nb{margin:0;padding:0 0 0 16px;font:400 13px/1.6 var(--f-body);color:#C3C8CD}
 .ins-card .icd-nb li{margin:0 0 2px;word-break:keep-all}
@@ -151,8 +148,6 @@
 .icd-measure .ins-card .icd-q,.icd-measure .ins-card .icd-a,#print-root .ins-card .icd-q,#print-root .ins-card .icd-a{margin-bottom:0;font-size:11px;line-height:1.4}
 .icd-measure .ins-card .icd-l,#print-root .ins-card .icd-l{min-width:44px;font-size:9.5px;line-height:1.4}
 .icd-measure .ins-card .icd-w,#print-root .ins-card .icd-w{font-size:10px;line-height:1.35}
-.icd-measure .ins-card .icd-f,#print-root .ins-card .icd-f{margin:0}
-.icd-measure .ins-card .flag-t,#print-root .ins-card .flag-t{font-size:10px}
 .icd-measure .ins-card .tag,#print-root .ins-card .tag{height:auto;min-height:0;padding:0 3px;font-size:8.5px;line-height:1.15;vertical-align:baseline}
 .icd-measure:has(.ins-card[data-multi-org="1"]) .ph,#print-root:has(.ins-card[data-multi-org="1"]) .ph{padding-bottom:3px;margin-bottom:5px;line-height:1.3}
 .icd-measure .ins-card[data-multi-org="1"],#print-root .ins-card[data-multi-org="1"]{padding:4px 2px 1px}
@@ -170,7 +165,6 @@
 @media print{
   #print-root .ins-card .icd-qa{border-color:#ccc}
   #print-root .ins-card .sec{border-color:#999}
-  #print-root .ins-card .flag-t .tri i{background:#000}
 }
 
 /* 좁은 화면 */
