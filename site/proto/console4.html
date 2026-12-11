@@ -22870,11 +22870,14 @@ App.registerTab((function () {
     syncLeftActive();
     const hadPrevScene = !!(tensor.lay && tensor.lay.sc.sig !== sceneOf(g, c).sig);
     rebuildTensor(hadPrevScene);
-    if (document.fonts && document.fonts.status !== 'loaded') {
+    if (document.fonts && document.fonts.status !== 'loaded' && !tensor.fontWait) {
+      tensor.fontWait = true;
       document.fonts.ready.then(() => {
+        tensor.fontWait = false;
         if (App.state.tab === 'graph' && state.preset === 'cover') {
           lineMetrics = null;
-          drawTensorFrame(performance.now());
+          // 웹폰트가 도착하면 조작 바의 행 수가 바뀔 수 있어 캔버스 크기부터 다시 계산한다.
+          rerenderGraph(false);
         }
       });
     }
