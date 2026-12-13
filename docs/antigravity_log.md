@@ -3868,3 +3868,31 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (4절)
 
 - 4절의 8개 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. `guide_02_cond_outpatient` 1번과 `guide_06_insight_talk` 4번의 새 핀 상자 범위가 문구와 자연스럽게 일치하며, `guide_01_home_overview` 3번 핀(`.hm-head`)도 `관계 그래프` 열 머리까지 정상 표시됨을 가이드 화면에서 확인했습니다.
+
+## 2026-12-13 요청 63: 영업 인사이트 추가 건수 차이 안내
+
+- 시작 조건 확인: `git merge-base --is-ancestor f7ae3a3 origin/main` 통과 (출발 `origin/main` `acef19f`).
+- 고친 파일(허용 파일 7개 한정): `proto_src/console4/core.js`, `proto_src/console4/tab5.js`, `site/proto/console4.html`(`build.py`), `docs/guide_assets/guide_06_insight_talk.webp`, `docs/guide_assets/guide_06b_insight_missing.webp`, `site/guide/index.html`, `docs/antigravity_log.md` (CSS/타 탭 JS/`tpl.html`/JSON/`terms_check.py`/`proto_src/guide/*.py`/`docs/실무활용_가이드.md`/`src/`/`tests/` 미수정).
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, 분석 화면 `proto_src/console4/shoot.py` 9개 해상도, `graph_check.py`, 넓힌 범위 빌드와 넓은 조합 측정은 Claude 검수 단계로 생략).
+
+### 1. 고친 방법
+
+- `core.js`: `insTalkPickedLabel` 아래에 `insTalkGapTpl`, `insTalkGapPeerTpl`, `insTalkGapMoreTpl` 3개 키 추가(`${TERM.talk}` 사용).
+- `tab5.js`: `pickGapNoteHTML(c, m)`을 추가해 `pickedCount(c)`와 요약지 건수 `m`이 다를 때만 `<p class="note" data-talk-gap="1" style="margin:0 0 10px;word-break:keep-all">` 안내를 `cardPanel(c)`의 `.ins-cn` 바로 아래, `#insight-card` 밖에 출력(인쇄·요약지 복사·A4 측정 제외). 시트 모드 토스트 두 곳의 건수를 `sel.size`에서 `pickedCount(c)`로 수정.
+- 가이드 그림: 재빌드한 `site/proto/console4.html`로 `proto_src/guide/shoot.py`와 `apply.py` 실행.
+
+### 2. 확인 결과
+
+- **`check63.py` 고치기 전 (`out/before.html`)**: `(a) 6, (b) 0, (c) 1, (d) 19, (e) 0, (f) 0(--before 생략), (g) 0, (h) 10, (i) 0` → **`실패 36`**, `기본 상태 안내 문장(1920x1080): 없음`.
+- **`check63.py` 고친 빌드 (`site/proto/console4.html --before out/before.html`)**:
+  - `(a)`~`(i)` 전 항목 **`실패 0`** → **`실패 0`** (종료 코드 `0`).
+  - `기본 상태 안내 문장(1920x1080)`: `목록에서 추가한 8건 가운데 1건은 비교 요약지에 포함하지 않았습니다(포함하지 않은 항목: 질병 입원일당). 비교 요약지에는 한화생명, 삼성화재, 메리츠화재 3개사와 비교한 항목만 포함합니다.`
+- **용어·끝내는 기준 4·가이드 그림·빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - 끝내는 기준 4: 글자 크기·색상 추가 **`0건`**, `core.js` 새 문구 키 **`3`**, `tab5.js` `sel.size` **`0건`**, CSS/`tpl.html`/`terms_check.py` 변경 없음.
+  - 가이드 캡처·적용: `shoot.py` **`그림 13장, 핀 49개, 찾지 못한 핀 0, 페이지 오류 0`**, `apply.py --check` / `apply.py` **`그림 13장, 핀 49개, 바꾼 핀 문구 0개`**, 바뀐 가이드 그림 **`guide_06_insight_talk.webp`**, **`guide_06b_insight_missing.webp`** (`site/guide/index.html`의 `guide_06_insight_talk` 3번 핀 상자만 갱신). `out/guide_shots/guide_06_insight_talk.png` 시각 확인 완료.
+  - 커밋 뒤 `python proto_src/console4/build.py` 재실행 후 `git status --short` 깨끗함. 독립 QA 검수(`pro`): **PASS**.
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 10개 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. `1920x1080`과 `380x800` 캡처 확인 결과 `word-break:keep-all`로 어절 중간 줄바꿈 없이 자연스럽게 배치되며 요약지 본문과 A4 비율(`약 86%`)에 영향이 없었습니다.
