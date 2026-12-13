@@ -357,6 +357,20 @@ App.registerTab((function () {
     </div>`;
   }
 
+  /** 목록에서 추가한 수(pickedCount)와 비교 요약지에 포함한 수(m)가 다를 때만 이유를 알리는 안내. 요약지 머리(.ins-cn) 바로 아래, #insight-card 밖에 두어 인쇄, 요약지 복사, A4 측정에 들어가지 않는다 */
+  function pickGapNoteHTML(c, m) {
+    const n = pickedCount(c);
+    if (n === m) return '';
+    const sel = pickSet(c);
+    const inCard = new Set(cardItems(c).flatMap(g => g.xs.map(p => p['포인트ID'])));
+    const left = pts(c).filter(p => sel.has(p['포인트ID']) && !inCard.has(p['포인트ID'])).map(titleOf);
+    const titles = left.length > 3 ? t('insTalkGapMoreTpl', { names: left.slice(0, 2).join(', '), n: fmt(left.length - 2) }) : left.join(', ');
+    const orgs = sumPeerOrgsOf(c);
+    let s = t('insTalkGapTpl', { n: fmt(n), k: fmt(n - m), titles });
+    if (orgs.length) s += ' ' + t('insTalkGapPeerTpl', { names: orgs.map(txt.orgShort).join(', '), m: fmt(orgs.length) });
+    return `<p class="note" data-talk-gap="1" style="margin:0 0 10px;word-break:keep-all">${esc(s)}</p>`;
+  }
+
   function cardPanel(c) {
     const groups = cardItems(c);
     const n = groups.reduce((a, g) => a + g.xs.length, 0);
@@ -364,7 +378,7 @@ App.registerTab((function () {
       <div class="ins-ct"><div><span class="k">${ui.scope('base')} 산출물</span><h2>${esc(t('insTalkHeadTitle'))}</h2></div>
         <div class="ins-cb">${ui.btn('인쇄', { main: true, sm: true, icon: 'print', attrs: `data-print="insight-card" data-card="1" data-title="${esc(t('insTalkPrintTitle'))}"` })}${ui.btn(t('insTalkCopyBtn'), { sm: true, ghost: true, icon: 'copy', attrs: 'data-act="ins-copy-card"' })}<button type="button" class="btn sm ghost ins-mob-top-btn" data-act="ins-go-top">${esc(t('insMobTopBtn'))}</button></div></div>
       <p class="ins-cn"><span>${esc(t('insTalkPickedLabel'))}<b class="num" id="ins-card-picked-n">${fmt(n)}</b>건</span>${ui.btn(t('insResetBtn'), { sm: true, ghost: true, attrs: 'data-act="ins-reset"' })}<span class="ins-over" id="ins-over" role="status"></span></p>
-      ${cardHTML(c)}
+      ${pickGapNoteHTML(c, n)}${cardHTML(c)}
     </div>`;
   }
 
@@ -706,7 +720,7 @@ App.registerTab((function () {
       body.querySelectorAll(`input[data-act="ins-pick"][data-id="${CSS.escape(id)}"]`).forEach(x => { x.checked = ck.checked; });
       updateRightPreviewWithToggle(id, ck.checked);
       if (App.isSheetMode ? App.isSheetMode() : innerWidth < 1000) {
-        App.toast(ck.checked ? t('insToastAddedCntTpl', { n: fmt(sel.size) }) : t('insToastRemovedCntTpl', { n: fmt(sel.size) }), {
+        App.toast(ck.checked ? t('insToastAddedCntTpl', { n: fmt(pickedCount(c)) }) : t('insToastRemovedCntTpl', { n: fmt(pickedCount(c)) }), {
           actLabel: '보기',
           onAct: () => {
             if (App.state.sel.insight != null) App.unselect({ restoreFocus: false, animate: false });
