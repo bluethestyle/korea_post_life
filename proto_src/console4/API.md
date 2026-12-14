@@ -161,6 +161,7 @@ App.registerTab({
 | 판정 칸 선 | `.vl-better`(왼쪽 3px 금색 선), `.vl-worse`(왼쪽 3px 먹색 선) | |
 | 그 밖의 표지 | `ui.tag(text, title)` → `.tag` | 대표, 갱신, 문서 쪽. 짙은 면을 쓰지 않는다 |
 | 원문 확인 안내 | `<p class="note" data-src-note="...">`(값은 `gate` 인수기준 비교 탭, `market` 고객군과 시장 탭, `insight` 영업 인사이트 탭의 인수기준 차이 분류)와 비교 요약지 유의사항의 `<li data-src-note="sheet">`. 문구 키는 `srcNoteGate`, `srcNoteMarket`, `srcNoteInsight`, `srcNoteSheet` | 보기마다 한 번만 둔다. 빨강과 새 CSS 를 쓰지 않는다. 항목별 표식(`ui.flag`, `ui.flagText`)은 2026-12-10 에 없앴고, `ui.FLAG_TEXT`("사업방법서 원문 확인 필요")는 CSV 내보내기의 원문 확인 열에만 쓴다 |
+| 요약지 건수 차이 안내 | `tab5.js` `pickGapNoteHTML(c, m)` → `<p class="note" data-talk-gap="1">`(영업 인사이트 탭 비교 요약지 머리 `.ins-cn` 바로 아래, `#insight-card` 밖). 문구 키는 `insTalkGapTpl`(추가한 건수, 포함하지 않은 건수, 포함하지 않은 항목 제목), `insTalkGapPeerTpl`(요약지 대상 타사 `sumPeerOrgsOf` 이름과 수), `insTalkGapMoreTpl`(포함하지 않은 항목이 3건을 넘으면 앞 2건 이름과 나머지 건수) | 목록 위 추가 건수(`pickedCount`)와 요약지 건수(`cardItems` 합계)가 다를 때만 둔다. `#insight-card` 밖이라 인쇄, 요약지 복사 글, A4 한 장 비율 계산에 들어가지 않는다. 새 CSS 를 쓰지 않는다(요소의 `style` 속성에 여백과 `word-break:keep-all`만 둠). 요약지 대상 타사가 없으면 `insTalkGapPeerTpl` 문장은 붙이지 않는다(2026-12-14, 지시서 63번) |
 | 범위 배지 | `ui.scope('all')` 전체 고객군, `ui.scope('base')` 선택 종형, `ui.scope('now')` 지금 조건(점선 테두리) | R11. 구역 머리마다 단다. 나이, 성별, 이력으로 바뀌는 값(관문 나무, 한도, 구성 예시)은 `now` |
 | 구역 머리 | `ui.band({kicker, title, sc, stats:[{n, d, u, l, bar:[v,max,cls], title}], eq, note})` → `.sband` | 표와 목록이 길게 이어지는 구역 위에 둔다. 왼쪽은 옅은 기둥 위 제목, 오른쪽은 안개 위 큰 숫자 칸(40px)과 6px 막대. `sc` 는 배지 하나나 배열. 같은 수를 아래 패널에 다시 쓰지 않는다 |
 | 큰 숫자 | `ui.big(n, d, unit)` → `.big .n .d .u` | 48px 400, 분모 .65배 |
