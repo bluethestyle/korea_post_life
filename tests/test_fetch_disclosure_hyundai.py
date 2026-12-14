@@ -199,19 +199,26 @@ def test_real_targets_use_rep_codes_with_one_product_name_per_code():
             assert hyundai.is_rep_code(v["공시상품코드"]) and v["공시상품명"], v["종형명"]
             assert not re.search(r"\(\s*Hi\s*\d{4}\s*\)", v["공시상품명"]), v["공시상품명"]     # 개정 표시를 뗀 이름
             names.setdefault(v["공시상품코드"], set()).add(v["공시상품명"])
-    assert sorted(names) == ["11F0", "131A"] and all(len(n) == 1 for n in names.values())
-    assert {p["모상품ID"] for p in REAL["상품"]} == {"HYUNDAI_PERFECT_PLUS_SE", "HYUNDAI_NAESAMEN_3N_SIMPLE_SE"}
+    assert sorted(names) == ["11F0", "131A", "1960"] and all(len(n) == 1 for n in names.values())
+    # 마음플러스상해(1960, 2026-12-14 추가)는 종마다 상품 항목이 하나다(세 종의 심사, 고지, 갱신, 환급 값이 같아 계보키가 겹치지 않게)
+    assert {p["모상품ID"] for p in REAL["상품"]} == {"HYUNDAI_PERFECT_PLUS_SE", "HYUNDAI_NAESAMEN_3N_SIMPLE_SE",
+                                                  "HYUNDAI_MAEUMPLUS_DRIVER", "HYUNDAI_MAEUMPLUS_SAFE_DRIVER",
+                                                  "HYUNDAI_MAEUMPLUS_NON_DRIVER"}
 
 
 def test_real_targets_make_distinct_variant_ids_and_lineage_keys():
     variants, problems = VV.build(REAL, fake_index(REAL))
     rows = [v.row for v in variants]
-    assert problems == [] and len(rows) == 21
+    assert problems == [] and len(rows) == 24
     assert check_rows("sys_상품종형", rows) == {}
-    assert len({r["종형ID"] for r in rows}) == 21 and len({r["종형계보키"] for r in rows}) == 21
-    assert all(re.fullmatch(r"HYUNDAI_(131A|11F0)_[0-9a-f]{6}", r["종형ID"]) for r in rows)
+    assert len({r["종형ID"] for r in rows}) == 24 and len({r["종형계보키"] for r in rows}) == 24
+    assert all(re.fullmatch(r"HYUNDAI_(131A|11F0|1960)_[0-9a-f]{6}", r["종형ID"]) for r in rows)
     precise = sorted((r["모상품ID"], r["간편고지약칭"]) for r in rows if r["비교역할구분"] == "정밀비교")
-    assert precise == [("HYUNDAI_NAESAMEN_3N_SIMPLE_SE", "3.5.5"), ("HYUNDAI_PERFECT_PLUS_SE", "일반")]
+    assert precise == [("HYUNDAI_MAEUMPLUS_DRIVER", "일반"), ("HYUNDAI_NAESAMEN_3N_SIMPLE_SE", "3.5.5"),
+                       ("HYUNDAI_PERFECT_PLUS_SE", "일반")]
+    # 1960의 2종과 3종은 인수기준만 수집한다(새 값 인수기준비교)
+    assert sorted(r["종형명"] for r in rows if r["공시상품코드"] == "1960" and r["비교역할구분"] == "인수기준비교") == [
+        "2종(안전운전자용)", "3종(비운전자용)"]
     assert VV.attributes(REAL).keys() == {r["종형ID"] for r in rows}
     # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다. 현대해상은 2026-12-02 에 시트에 적재했으므로, 대상 설정이 만드는
     # ID 와 계보키가 스냅샷의 현대해상 종형과 같아야 한다(이미 시트에 있는 ID 는 바뀌면 안 된다)
@@ -220,6 +227,8 @@ def test_real_targets_make_distinct_variant_ids_and_lineage_keys():
     others = [s for s in snapshot if s["기관코드"] != "HYUNDAI"]
     mine = [s for s in snapshot if s["기관코드"] == "HYUNDAI"]
     assert mine, "스냅샷에 현대해상 종형이 없다"
+    loaded = [r for r in rows if r["공시상품코드"] != "1960"]       # 1960은 아직 시트에 없다(2026-12-14 추가)
     for column in ("종형ID", "종형계보키"):
         assert not {r[column] for r in rows} & {s[column] for s in others}, column
-        assert {r[column] for r in rows} == {s[column] for s in mine}, column
+        assert {r[column] for r in loaded} == {s[column] for s in mine}, column
+        assert not {r[column] for r in rows if r["공시상품코드"] == "1960"} & {s[column] for s in mine}, column

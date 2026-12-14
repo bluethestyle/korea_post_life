@@ -324,6 +324,38 @@ def test_two_main_rows_with_one_name_on_the_method_page_still_stop(docs, tmp_pat
     assert report.skipped[VID].startswith(LC.NO_MAIN) and "2개" in report.skipped[VID]
 
 
+def test_configured_main_name_is_used_only_when_the_method_page_gives_none(docs, tmp_path, monkeypatch):
+    """PDF 한 쪽에 별지 여러 쪽이 들어 있어 기본계약 이름을 읽지 못하는 사업방법서(현대해상 1960 꼴): 상품 항목의
+    "기본계약이름"을 쓰고, 요약서 주계약 행 이름과의 대조는 그대로 거친다. 이름의 낱말이 그 쪽 글자에 없으면 쓰지 않는다."""
+    page = ("<가형> 3종 기준\n1) 기본계약\n구 분 보험기간 납입기간 가입나이\n가나상해 80세만기 20년납 15세∼60세\n"
+            "(사망보장) 90세만기 20년납 15세∼65세\n")
+    monkeypatch.setattr(LC, "read_pages", lambda docs, stem, wanted: {n: page for n in wanted if n == 3})
+    assert LC.method_main_name({3: page}, 3, 3) is None
+
+    def with_name(name):
+        t = targets()
+        if name:
+            t["상품"][0]["기본계약이름"] = {"이름": name, "근거": "사업방법서 3쪽 기본계약 표(지어냄)"}
+        return t
+
+    lines = values_file(tmp_path, both())
+    plain = LC.load(store_with(), with_name(None), INDEX, docs, lines, NOW, dry_run=True)
+    assert plain.skipped[VID].startswith(LC.NO_MAIN) and GATE_VID in plain.done
+    named = LC.load(store_with(), with_name("가나상해(사망보장)"), INDEX, docs, lines, NOW, dry_run=True)
+    assert VID in named.done and not named.skipped
+    assert named.counts[VID]["사업방법서 기본계약"] == "가나상해(사망보장)"
+    assert next(r for r in named.new_mains if r["종형ID"] == VID)["특약ID"] == MAIN_ID
+    assert any("기본계약이름" in n and "가나상해(사망보장)" in n for n in named.notes)
+    # 쪽 글자에 없는 낱말이 든 이름은 쓰지 않는다(주의를 남기고 이름을 읽지 못한 것으로 둔다)
+    wrong = LC.load(store_with(), with_name("가나상해(재해보장)"), INDEX, docs, lines, NOW, dry_run=True)
+    assert wrong.skipped[VID].startswith(LC.NO_MAIN)
+    assert any("재해보장" in n and "없음" in n for n in wrong.notes)
+    # 쪽에서 이름을 읽으면 설정은 보지 않는다
+    monkeypatch.setattr(LC, "read_pages", lambda docs, stem, wanted: {n: PAGES[n] for n in wanted if n in PAGES})
+    read = LC.load(store_with(), with_name("가나상해(재해보장)"), INDEX, docs, lines, NOW, dry_run=True)
+    assert read.counts[VID]["사업방법서 기본계약"] == "가나상해사망보장" and not read.skipped
+
+
 def test_read_pages_falls_back_to_the_saved_text(tmp_path):
     (tmp_path / "x.txt").write_text("\n===== 1쪽 =====\n첫 쪽\n\n===== 2쪽 =====\n둘째 쪽", encoding="utf-8")
     assert LC.read_pages(tmp_path, "x", [2, 9]) == {2: "둘째 쪽"}
@@ -331,7 +363,9 @@ def test_read_pages_falls_back_to_the_saved_text(tmp_path):
 
 
 def test_committed_meritz_value_file_covers_every_target_variant():
-    """커밋한 값 파일의 종형이 대상 설정의 종형 열다섯과 같고, 판정이 끝난 값으로 행이 만들어진다(문서는 읽지 않는다)."""
+    """커밋한 값 파일의 종형이 대상 설정의 종형 열여섯과 같고, 판정이 끝난 값으로 행이 만들어진다(문서는 읽지 않는다).
+
+    2026-12-14 에 상해안심보험2610(6AFMU, 종형 하나, 가입조건 2행)을 더해 종형이 열다섯에서 열여섯, 가입조건이 102행에서 104행이 됐다."""
     targets_ = json.loads((ROOT / "data/targets/meritz.json").read_text(encoding="utf-8"))
     wanted = {ids.variant_id(targets_["기관코드"], v["공시상품코드"], v["종형명"]): v["종형명"]
               for p in targets_["상품"] for v in p["종형"]}
@@ -341,4 +375,4 @@ def test_committed_meritz_value_file_covers_every_target_variant():
     assert all(v and v["줄"] for v in finals.values())
     assert all(not RC.check_line(row) for v in finals.values() for row in v["줄"])
     built = RC.build_rows([{"종형ID": x["종형ID"], "종형명": x["종형명"]} for x in lines], finals)
-    assert len(built.done) == len(wanted) and len(built.conditions) == 102
+    assert len(built.done) == len(wanted) == 16 and len(built.conditions) == 104
