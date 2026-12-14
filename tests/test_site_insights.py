@@ -190,13 +190,14 @@ class Book:
                                       원시특약명="시험특약", 최대가입금액만원=1000))
 
     def ben(self, vid, sid, wait=0, red=None, limit="최초 1회한", exc=None, state="자동확정", pay=1000, logged=False, basis=None):
-        """basis: 지급기준구분. 금액 없는 값(차등지급 따위)이면 두 금액과 감액을 비운다."""
+        """basis: 지급기준구분. 금액 없는 값(차등지급 따위)이면 두 금액을 비운다. 감액은 red, exc를 준 때만 채운다
+        (2026-12-14 전에 적재한 금액 없는 급부처럼 감액이 빈 행이 기본이다)."""
         self.n += 1
         bid = f"{vid}_T_B{self.n}"
         months, rate = red or (None, None)
         base = 1000
         if basis in NO_AMOUNT_BASES:
-            base = pay = months = rate = exc = None
+            base = pay = None
         self.t["sys_급부"].append(row("sys_급부", 급부ID=bid, 특약ID=f"{vid}_T", 원시급부명=f"{sid} 급부{self.n}", 급부역할="주급부",
                                    기준가입금액만원=base, 기준지급금액만원=pay, 지급기준구분=basis, 면책기간일수=wait,
                                    감액개월1=months, 감액지급률1=rate,
@@ -431,6 +432,53 @@ def test_empty_cut_of_a_benefit_without_amount_is_not_read_as_no_cut():
     assert kinds(result, "STD_CA_F2") == [(I.DESIGN, "")]
     assert next(p for p in result["비교쌍목록"] if p["표준담보ID"] == "STD_CA_F2")["판정"] == I.HOLD
     assert not [x for x in result["시사점"] if x["유형"] == I.CONDITION]
+
+
+def view(red=(), form=None, exc=None, wait=0, **more):
+    return {"wait": wait, "red": [list(x) for x in red], "exc": exc, "limit": "최초 1회한", **({"form": form} if form else {}), **more}
+
+
+def test_cut_of_a_benefit_without_amount_is_compared_when_it_was_read():
+    # 2026-12-14 실무자 답("감액을 적는다"): 금액 없는 급부의 감액 칸에 값이 있으면 금액 급부와 같은 규칙으로 비교한다
+    half = [(12, 0.5)]
+    res = I.compare_conditions(view(), view(half, "차등지급"))
+    red = next(i for i in res["항목"] if i["항목"] == I.REDUCTION)
+    assert (red["판정"], red["기준"], red["상대"]) == (I.BETTER, "감액 없음", I.reduction_text(half))
+    assert (res["판정"], res["지급형태"]) == (I.BETTER, I.DIFF)        # 지급 형태가 다르면 우열에 넣지 않고 면책과 감액으로 정한다
+    assert I.compare_conditions(view(half), view(half, "실손보상"))["판정"] == I.SAME
+    # 같은 금액 없는 값끼리는 감액을 비교하지만 지급 형태가 판정 보류라 종합도 판정 보류다
+    same = I.compare_conditions(view(half, "차등지급"), view([(12, 0.3)], "차등지급"))
+    assert next(i for i in same["항목"] if i["항목"] == I.REDUCTION)["판정"] == I.BETTER
+    assert (same["판정"], same["보류밖판정"]) == (I.HOLD, I.BETTER)
+    # 감액예외가 있으면 금액 급부처럼 판정 보류다
+    assert next(i for i in I.compare_conditions(view(half), view(half, "차등지급", exc="재해는 감액 없음"))["항목"]
+                if i["항목"] == I.REDUCTION)["사유"] == I.HOLD_EXCEPTION
+
+
+def test_empty_cut_of_a_benefit_without_amount_stays_held_and_excluded_coverages_keep_holding():
+    half = [(12, 0.5)]
+    # 빈 값은 감액 없음이 아니다(아직 읽지 않은 행일 수 있다). 한쪽에 값이 있어도 판정 보류다
+    for base, other, why in ((view(half), view(form="차등지급"), I.HOLD_FORM_CUT),
+                             (view(half, "차등지급"), view(form="차등지급"), I.HOLD_SAME_FORM_CUT)):
+        red = next(i for i in I.compare_conditions(base, other)["항목"] if i["항목"] == I.REDUCTION)
+        assert (red["판정"], red["사유"], red["상대"]) == (I.HOLD, why, I.CUT_IN_SOURCE)
+    # 금액 비교에서 빼는 담보의 급부(amountExcluded)는 금액 급부라 감액 값이 있어도 지금처럼 판정 보류다
+    excluded = view(half, "분할지급", amountExcluded=True)
+    red = next(i for i in I.compare_conditions(view(half), excluded)["항목"] if i["항목"] == I.REDUCTION)
+    assert (red["판정"], red["사유"], red["상대"]) == (I.HOLD, I.HOLD_FORM_CUT, I.CUT_IN_SOURCE)
+    assert I.cut_unread(excluded) and I.cut_unread(view(form="차등지급"))
+    assert not I.cut_unread(view(half, "차등지급")) and not I.cut_unread(view())
+
+
+def test_a_read_cut_on_a_benefit_without_amount_can_make_a_condition_gap():
+    b = form_book()
+    b.t["hum_표준담보사전"].append(std("STD_CA_F5", "암보장", "감액 읽음"))
+    b.ben(BASE, "STD_CA_F5"); b.ben(HW, "STD_CA_F5", basis="차등지급", red=(12, 0.5))
+    assert check_rows("sys_급부", b.t["sys_급부"]) == {}
+    result = I.analyze(Data(b.t), REL)["기준"][0]
+    assert kinds(result, "STD_CA_F5") == sorted([(I.CONDITION, I.BETTER), (I.DESIGN, "")])
+    # 감액이 빈 다른 금액 없는 급부는 그대로 판정 보류다
+    assert next(p for p in result["비교쌍목록"] if p["표준담보ID"] == "STD_CA_F2")["판정"] == I.HOLD
 
 
 def test_same_form_on_both_sides_is_held_not_a_design_difference():

@@ -147,7 +147,7 @@ def test_rows_are_made_for_precise_variants_and_lines_left_out_are_counted(docs,
     assert riders["가나 진단비"]["담보구분"] == "주계약"
     benefits = {r["원시급부명"]: r for r in sheet["sys_급부"]}
     assert set(benefits) == {"가나 진단비", "다라 수술비", "갱신형 다라 수술비", "가나 통원비", "사아 치료비"}
-    # 행없음 줄은 금액과 감액이 빈 급부가 되고, 지급기준구분은 판독 사유를 묶은 값이다
+    # 행없음 판독은 금액이 빈 급부가 되고(감액은 두 판독이 읽은 대로. 이 세부보장은 감액이 없다), 지급기준구분은 판독 사유를 묶은 값이다
     assert benefits["사아 치료비"]["지급기준구분"] == "차등지급"
     assert benefits["사아 치료비"]["기준가입금액만원"] is None and benefits["사아 치료비"]["기준지급금액만원"] is None
     assert benefits["다라 수술비"]["기준지급금액만원"] == 20.0                     # 판정한 판독(opus)의 값
@@ -244,6 +244,50 @@ def test_each_benefit_without_amount_leaves_one_extraction_log(docs, values):
     assert report.no_amount == {target["급부ID"]: log["사유"]}
     assert "금액 없는 급부(행없음 줄이 된 행): 1행 (차등지급 1)" in L.markdown(report)
     assert L.result_of(report)["금액 없는 급부"] == {"차등지급": 1}
+
+
+HALF = [{"기간": 1, "단위": "년", "값": 50, "값기준": "보험금"}]
+
+
+def _with_no_row_cut(tmp_path, monkeypatch, amount, a_cut, b_cut, name="cut.jsonl"):
+    """R005(행없음 판독)의 지급금액 칸을 amount로 바꾼 조각과, 두 판독의 감액을 a_cut, b_cut으로 둔 값 파일(2026-12-14 전처럼
+    행없음 판독의 감액을 비교하지 않은 확정 건)."""
+    import copy
+    pieces = copy.deepcopy(PIECES)
+    pieces["조각"][4]["세부보장"][0]["지급금액"] = amount
+    monkeypatch.setattr(L, "read_pieces", lambda pdf, layout: (RR.load_pieces(pieces), {}))
+    p, c = RR.covers_by_number(RR.load_pieces(pieces))["R005-1"]
+    lines = [x if x["번호"] != "R005-1" else
+             {**x, "조각지문": RR.cover_fingerprint(p, c),
+              "sonnet": reading(꼴=RR.NO_ROW, 지급률=None, 행없음사유="항목별금액표", 감액=a_cut),
+              "opus": reading(꼴=RR.NO_ROW, 지급률=None, 행없음사유="항목별금액표", 감액=b_cut),
+              "일치": {"꼴": RR.SAME, "행없음사유": RR.SAME, "면책일수": RR.SAME, "보장개시일": RR.SAME, "한도": RR.SAME}}
+             for x in VALUES]
+    path = tmp_path / name
+    path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines), encoding="utf-8")
+    return {"Z1": path}
+
+
+def test_no_amount_rows_record_cuts_both_readers_read(docs, tmp_path, monkeypatch):
+    # 2026-12-14 실무자 답("감액을 적는다"): 두 판독이 같게 읽고 숫자 검사를 통과한 감액은 금액 없는 급부 행에도 적는다
+    values = _with_no_row_cut(tmp_path, monkeypatch, "항목별 금액(가입 1년 미만 50% 지급)", HALF, HALF)
+    before = L.load(store_with(), targets(), INDEX, docs, values, NOW, dry_run=True)
+    row = next(r for r in before.rows["sys_급부"] if r["원시급부명"] == "사아 치료비")
+    assert (row["지급기준구분"], row["감액개월1"], row["감액지급률1"]) == ("차등지급", 12, 0.5)
+    assert not before.errors and not [n for n in before.notes if "감액을 비운" in n]
+    # 두 판독이 다르면(지금 값 파일은 행없음 판독의 감액을 비교하지 않고 확정했다) 감액만 비우고 행은 쓴다
+    split = _with_no_row_cut(tmp_path, monkeypatch, "항목별 금액(가입 1년 미만 50% 지급)", HALF, [], "split.jsonl")
+    after = L.load(store_with(), targets(), INDEX, docs, split, NOW, dry_run=True)
+    row = next(r for r in after.rows["sys_급부"] if r["원시급부명"] == "사아 치료비")
+    assert row["감액개월1"] is None and row["감액지급률1"] is None and not after.errors
+    assert {r["급부ID"] for r in after.rows["sys_급부"]} == {r["급부ID"] for r in before.rows["sys_급부"]}
+    assert "Z1: 금액 없는 급부 행의 감액을 비운 행없음 판독 1건(모름인 칸 1건)" in after.notes
+    assert "Z1: 금액 없는 급부 행의 감액을 비운 행없음 판독 1건(모름인 칸 1건)" in L.markdown(after)
+    # 원문 글자에 없는 감액도 비운다(기계 검사)
+    loose = _with_no_row_cut(tmp_path, monkeypatch, "항목별 금액", HALF, HALF, "loose.jsonl")
+    report = L.load(store_with(), targets(), INDEX, docs, loose, NOW, dry_run=True)
+    assert "Z1: 금액 없는 급부 행의 감액을 비운 행없음 판독 1건(기계 검사 1건)" in report.notes
+    assert "가입 1년 미만" not in json.dumps(L.result_of(report), ensure_ascii=False)
 
 
 def test_other_no_row_lines_are_still_left_out(docs, tmp_path):

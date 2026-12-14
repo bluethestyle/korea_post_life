@@ -21,8 +21,12 @@
 - 금액 없는 급부(model.benefit_view의 form. 지급기준구분이 차등지급, 실손보상, 분할지급, 현물급부)가 낀 짝(2026-11-23):
   보유로는 세지만 금액 하나로 견주지 않는다. 지급 형태는 한쪽만 금액 없는 값이거나 두 쪽 값이 다르면 다름(설계 차이), 두 쪽이 같은
   금액 없는 값이면 판정 보류다. 양쪽 글은 꼬리표 대신 지급 기준으로 적는다(금액 쪽 "정액 지급", 꼬리표가 있으면 "정액 지급(최초 1회)",
-  금액 없는 쪽은 값 이름). 감액은 두 판독이 읽지 않은 칸이라 판정 보류다. 면책은 그대로 견주지만 감액이 보류라 종합은 판정 보류이고,
-  조건 격차는 나오지 않는다. 지급액은 비교표 부호 x(금액 자료 없음)를 그대로 쓰고 사유만 "지급 형태가 달라 금액을 견주지 않음"이다.
+  금액 없는 쪽은 값 이름). 감액은 2026-12-14 부터 금액 없는 급부에도 적는다(실무자 답 "감액을 적는다"). 금액 없는 쪽의 감액
+  값이 있으면 금액 급부와 같은 규칙으로 비교하고, 비어 있으면 "감액 없음"이 아니라 아직 읽지 않은 값일 수 있어(2026-12-14 전에
+  적재한 행은 모두 비어 있다) 판정 보류다. 금액 비교에서 빼는 담보의 급부(compare.collect의 amountExcluded)는 지금처럼 감액을
+  판정 보류로 둔다. 면책은 그대로 비교한다. 감액이 보류이면 종합은 판정 보류이고 조건 격차는 나오지 않는다. 감액을 비교하면 종합은
+  면책과 감액으로 정한다(지급 형태가 다르면 다름이라 우열에 넣지 않고, 두 쪽이 같은 금액 없는 값이면 지급 형태가 판정 보류라 종합도
+  판정 보류다). 지급액은 비교표 부호 x(금액 자료 없음)를 그대로 쓰고 사유만 "지급 형태가 달라 금액을 견주지 않음"이다.
 - 모으기(combine): 모두 같음이면 같음, 나음만 있으면 나음, 못함만 있으면 못함, 섞이면(감액 엇갈림 포함) 엇갈림.
   판정 보류가 하나라도 있으면 판정 보류다. 나머지가 같음일 때는 물론이고, 나머지에 나음이나 못함이 있어도 보류한 항목이 판정을
   뒤집을 수 있으므로 보류로 둔다. 이때 보류한 항목을 뺀 나머지만 모은 판정은 보류밖판정에 적는다. 다름은 우열에 넣지 않는다.
@@ -89,7 +93,7 @@ AMOUNT_FORM = "지급 형태가 달라 금액을 비교하지 않음"
 # 검수 대기 사유의 두 종류(Holding.blockers. 용어 대조표 111, 112). 사유 글은 "{종형 이름} {종류} {n}건"이다(pending_text)
 PENDING_MAPPING, PENDING_EXTRACT = "매핑 검수 대기", "추출 검수 대기"
 FLAT_PAY = "정액 지급"                    # 금액 없는 급부와 견줄 때 금액 급부 쪽의 지급 형태 글
-CUT_IN_SOURCE = "원문 확인"               # 금액 없는 급부의 감액 글(감액을 읽지 않았다)
+CUT_IN_SOURCE = "원문 확인"               # 금액 없는 급부의 감액이 비어 있을 때의 글(감액을 아직 읽지 않았을 수 있다)
 
 GAP_MIN = 2
 FOCUS_MAJORS = {"암보장", "뇌혈관보장", "심장보장", "뇌심장보장"}
@@ -324,14 +328,21 @@ def condition_signature(view: dict[str, Any]) -> tuple:
             bool(view.get("exc")), frozenset(t.key for t in pay_tags(view.get("limit"))), view.get("form"))
 
 
+def cut_unread(view: dict[str, Any]) -> bool:
+    """감액을 비교에 쓸 수 없는 급부: 감액이 빈 금액 없는 급부(빈 값이 "감액 없음"이 아니라 아직 읽지 않은 값일 수 있다)와
+    금액 비교에서 빼는 담보의 급부(amountExcluded. 감액은 지금처럼 판정 보류). 금액 급부는 해당하지 않는다."""
+    return bool(view.get("form")) and (bool(view.get("amountExcluded")) or not view.get("red"))
+
+
 def compare_conditions(base: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
     """두 대표 급부(model.benefit_view의 꼴)의 조건 우열. 판정은 기준(base) 쪽."""
     wait = {"항목": WAIT, "기준": f"{_num_text(base['wait'] or 0)}일", "상대": f"{_num_text(other['wait'] or 0)}일",
             "판정": compare_wait(base["wait"], other["wait"]), "사유": None}
     bf, of = base.get("form"), other.get("form")
-    red = {"항목": REDUCTION, "기준": CUT_IN_SOURCE if bf else reduction_text(base["red"]),
-           "상대": CUT_IN_SOURCE if of else reduction_text(other["red"]), "사유": None}
-    if bf or of:              # 금액 없는 급부의 감액 칸은 비어 있지만 "감액 없음"이 아니다(읽지 않았다)
+    bu, ou = cut_unread(base), cut_unread(other)
+    red = {"항목": REDUCTION, "기준": CUT_IN_SOURCE if bu else reduction_text(base["red"]),
+           "상대": CUT_IN_SOURCE if ou else reduction_text(other["red"]), "사유": None}
+    if bu or ou:              # 금액 없는 급부의 빈 감액은 "감액 없음"이 아니다(읽지 않았을 수 있다). 값이 있으면 아래에서 비교한다
         red.update({"판정": HOLD, "사유": HOLD_SAME_FORM_CUT if bf == of else HOLD_FORM_CUT})
     elif base.get("exc") or other.get("exc"):
         red.update({"판정": HOLD, "사유": HOLD_EXCEPTION})

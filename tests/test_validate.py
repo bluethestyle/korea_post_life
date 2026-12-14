@@ -84,7 +84,7 @@ def test_amounts_that_could_not_be_read_do_not_pass():
 
 
 def no_amount(basis="차등지급", **over):
-    """금액 하나로 담기지 않는 꼴의 급부. 두 금액과 감액을 비운다."""
+    """금액 하나로 담기지 않는 꼴의 급부. 두 금액을 비운다(이 기본값은 감액도 비운다)."""
     row = benefit(지급기준구분=basis, 지급횟수제한="최초 1회", 면책기간일수=90)
     for name in ("기준가입금액만원", "기준지급금액만원", "감액개월1", "감액지급률1"):
         row[name] = None
@@ -103,13 +103,17 @@ def test_four_no_amount_bases_are_allowed():
     assert any("허용값" in p for p in check_row("sys_급부", no_amount("그밖")))
 
 
-def test_no_amount_rows_must_leave_amounts_and_cuts_empty():
+def test_no_amount_rows_must_leave_amounts_empty_but_may_record_cuts():
     p = check_row("sys_급부", no_amount(기준가입금액만원=100.0, 기준지급금액만원=100.0))
     assert "지급기준구분이 차등지급인데 기준가입금액만원이 있음" in p
     assert "지급기준구분이 차등지급인데 기준지급금액만원이 있음" in p
-    assert check_row("sys_급부", no_amount("실손보상", 감액개월1=12, 감액지급률1=0.5)) == ["지급기준구분이 실손보상인데 감액이 있음"]
-    assert check_row("sys_급부", no_amount(감액예외="재해는 감액 없음")) == ["지급기준구분이 차등지급인데 감액이 있음"]
-    assert check_row("sys_급부", no_amount(감액개월2=24, 감액지급률2=0.5)) == ["지급기준구분이 차등지급인데 감액이 있음"]
+    # 2026-12-14 실무자 답("감액을 적는다"): 금액 없는 급부도 감액과 감액예외를 금액 행과 같은 규칙으로 읽은 대로 채운다
+    assert check_row("sys_급부", no_amount("실손보상", 감액개월1=12, 감액지급률1=0.5)) == []
+    assert check_row("sys_급부", no_amount(감액개월1=12, 감액지급률1=0.5, 감액예외="재해는 감액 없음")) == []
+    assert check_row("sys_급부", no_amount(감액개월1=3, 감액지급률1=0.25, 감액개월2=12, 감액지급률2=0.5)) == []
+    # 감액 칸은 금액 행과 같은 범위 검사를 받는다
+    assert check_row("sys_급부", no_amount(감액개월1=12, 감액지급률1=1.5)) == ["감액지급률1은 0과 1 사이여야 함: 1.5"]
+    assert check_row("sys_급부", no_amount(감액개월2=24)) == ["감액개월2과 감액지급률2은 함께 있어야 함"]
     # 면책, 한도, 근거 쪽은 읽은 대로 채운다
     assert check_row("sys_급부", no_amount(면책기간일수=0, 지급횟수제한=None, 근거문서쪽수=None)) == []
     assert any("필수" in p for p in check_row("sys_급부", no_amount(면책기간일수=None)))

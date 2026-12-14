@@ -99,11 +99,15 @@ def test_compare_marks_different_and_unknown_fields():
 def test_no_row_lines_compare_the_kind_and_the_kept_fields():
     a = {**RR.DEFAULTS, "번호": "R001-1", "쪽": 1, "꼴": RR.NO_ROW, "행없음사유": "회차별지급률", "지급률": 100}
     b = {**RR.DEFAULTS, "번호": "R001-1", "쪽": 1, "꼴": RR.NO_ROW, "행없음사유": "회차별지급률"}
+    # 2026-12-14 부터 금액 없는 급부 행에 감액을 적으므로 감액 세 항목도 비교한다
     assert RR.compare_one(a, b) == {"꼴": RR.SAME, "행없음사유": RR.SAME, "면책일수": RR.SAME, "보장개시일": RR.SAME,
-                                    "한도": RR.SAME}
+                                    "한도": RR.SAME, "감액": RR.SAME, "감액대상": RR.SAME, "감액예외": RR.SAME}
     c = {**b, "면책일수": 90, "보장개시일": "가나보장개시일", "한도": [{"앞말": "연간", "수": 1, "단위": "회"}]}
     states = RR.compare_one(b, c)
     assert states["면책일수"] == states["보장개시일"] == states["한도"] == RR.DIFF
+    d = {**b, "감액": [{"기간": 1, "단위": "년", "값": 50, "값기준": "보험금"}]}
+    assert RR.compare_one(b, d)["감액"] == RR.DIFF
+    assert not RR.agreed(RR.compare_one(b, d))
 
 
 def test_new_no_row_kinds_are_accepted():
@@ -398,9 +402,12 @@ def test_no_row_item_tables_keep_limits_per_item():
     items = {**RR.DEFAULTS, "번호": "R009-1", "쪽": 3, "꼴": RR.NO_ROW, "행없음사유": "항목별금액표"}
     assert MISSED_LIMIT not in RR.machine_checks(c, items)[1]
     assert MISSED_LIMIT in RR.machine_checks(c, {**items, "행없음사유": "회차별지급률"})[1]
-    # 행없음 줄은 감액을 보지 않는다
+    # 2026-12-14 부터 행없음 판독도 감액을 본다(금액 없는 급부 행에 감액을 적는다)
     d = RR.CoverView("R009-2", "가나 치료비", "가나병 치료시", "회차별 금액(1년 미만 50% 지급)", 3)
-    assert MISSED_CUT not in RR.machine_checks(d, {**items, "번호": "R009-2", "행없음사유": "회차별지급률"})[1]
+    no_cut = {**items, "번호": "R009-2", "행없음사유": "회차별지급률"}
+    assert MISSED_CUT in RR.machine_checks(d, no_cut)[1]
+    with_cut = {**no_cut, "감액": [{"기간": 1, "단위": "년", "값": 50, "값기준": "보험금"}]}
+    assert RR.machine_checks(d, with_cut) == ([], [])
 
 
 def test_named_start_in_the_amount_cell_wants_waiting_days():
@@ -573,7 +580,7 @@ def test_every_no_row_kind_but_other_maps_to_one_of_four_bases():
     assert RR.NO_AMOUNT_BASIS["정기분할지급"] == "분할지급" and RR.NO_AMOUNT_BASIS["현물급부"] == "현물급부"
 
 
-def test_no_row_lines_become_rows_without_amounts_or_cuts():
+def test_no_row_lines_become_rows_without_amounts():
     values = finals()
     values["R003-3"] = no_row("R003-3", "항목별금액표", 면책일수=0)
     before = RR.build_rows(VID, views(), finals(), renewal_years=20)
@@ -615,6 +622,83 @@ def test_other_no_row_lines_and_failed_checks_still_make_no_row():
     assert "사아 입원일당" not in {b["원시급부명"] for b in built.benefits}
     values["R003-3"] = no_row("R003-3", "실제손해액", 모름=[{"칸": "면책일수", "이유": "칸이 흐림"}])
     assert RR.build_rows(VID, views(), values, renewal_years=20).skipped["R003-3"] == "모름인 칸: 면책일수"
+
+
+CUT_HALF = [{"기간": 1, "단위": "년", "값": 50, "값기준": "보험금"}]
+
+
+def test_no_row_line_records_its_cut_like_amount_rows():
+    # 2026-12-14 실무자 답("감액을 적는다"): 금액 없는 급부 행도 감액을 보험금 대비 비율로 적는다
+    values = finals()
+    values["R001-1"] = no_row("R001-1", "가입금액구간별금액표", 감액=CUT_HALF, 한도=[{"앞말": "최초", "수": 1, "단위": "회"}])
+    before = RR.build_rows(VID, views(), finals(), renewal_years=20)
+    built = RR.build_rows(VID, views(), values, renewal_years=20)
+    row = next(b for b in built.benefits if b["원시급부명"] == "가나 진단비")
+    assert row["지급기준구분"] == "차등지급" and row["기준가입금액만원"] is None and row["기준지급금액만원"] is None
+    assert (row["감액개월1"], row["감액지급률1"], row["감액개월2"], row["감액지급률2"]) == (12, 0.5, None, None)
+    assert built.cut_cleared == {} and "R001-1" not in built.skipped
+    assert check_rows("sys_급부", built.benefits) == {}
+    # 급부ID 집합은 감액과 무관하다
+    assert {b["급부ID"] for b in built.benefits} == {b["급부ID"] for b in before.benefits}
+
+
+def test_no_row_cut_that_cannot_be_written_is_cleared_but_the_row_stays():
+    values = finals()
+    cases = {
+        "감액 비율을 계산할 수 없음": [{"기간": 1, "단위": "년", "값": 50, "값기준": "가입금액"}],   # 금액 없는 급부엔 지급률이 없다
+        "기계 검사: 숫자없음: 감액 기간 2년": [{"기간": 2, "단위": "년", "값": 50, "값기준": "보험금"}],
+    }
+    for why, cut in cases.items():
+        values["R001-1"] = no_row("R001-1", "항목별금액표", 감액=cut, 한도=[{"앞말": "최초", "수": 1, "단위": "회"}])
+        built = RR.build_rows(VID, views(), values, renewal_years=20)
+        row = next(b for b in built.benefits if b["원시급부명"] == "가나 진단비")
+        assert row["감액개월1"] is None and row["감액지급률1"] is None and row["감액예외"] is None, why
+        assert built.cut_cleared["R001-1"].startswith(why) and "R001-1" not in built.skipped
+        assert check_rows("sys_급부", built.benefits) == {}
+    # 감액을 모름으로 둔 줄도 행은 만들고 감액만 비운다(금액 행은 모름이면 행을 만들지 않는다)
+    values["R001-1"] = no_row("R001-1", "항목별금액표", 한도=[{"앞말": "최초", "수": 1, "단위": "회"}],
+                              모름=[{"칸": "감액", "이유": "칸이 흐림"}])
+    built = RR.build_rows(VID, views(), values, renewal_years=20)
+    assert "R001-1" not in built.skipped and built.cut_cleared["R001-1"] == "모름인 칸: 감액 (칸이 흐림)"
+    # 행을 만드는 꼴의 감액 문제는 지금처럼 행을 막는다
+    values["R001-1"] = reading("R001-1", 감액=cases["기계 검사: 숫자없음: 감액 기간 2년"], 한도=[{"앞말": "최초", "수": 1, "단위": "회"}])
+    built = RR.build_rows(VID, views(), values, renewal_years=20)
+    assert built.skipped["R001-1"].startswith("기계 검사: 숫자없음: 감액 기간 2년") and built.cut_cleared == {}
+
+
+def test_final_readings_check_no_row_cuts_the_old_comparison_did_not_see():
+    plain = no_row("R001-1", "항목별금액표")
+    cut = no_row("R001-1", "항목별금액표", 감액=CUT_HALF)
+    old_state = {"꼴": RR.SAME, "행없음사유": RR.SAME, "면책일수": RR.SAME, "보장개시일": RR.SAME, "한도": RR.SAME}
+    line = lambda a, b, verdict="확정", state=old_state, judged=None: {
+        "번호": "R001-1", "쪽": 10, "판정": verdict, "갑": RR.stored_value(a), "을": RR.stored_value(b), "일치": state,
+        "판정값": RR.stored_value(judged) if judged else None}
+    # 2026-12-14 전의 값 파일: 행없음 판독의 감액을 비교하지 않고 확정했다. 두 판독이 다르면 감액을 모름으로 둔다
+    got = RR.final_readings([line(cut, plain)], "갑", "을")["R001-1"]
+    assert {b["칸"] for b in got["모름"]} == set(RR.CUT_FIELDS) and got["감액"] == CUT_HALF
+    assert RR.no_row_cut(got, views()[0].covers[0], views()[0]).startswith("모름인 칸: 감액, 감액대상, 감액예외")
+    # 두 판독과 판정 값이 같으면 그대로 쓴다. 메인 세션이 고친 판정 값도 두 판독과 감액이 같아야 쓴다
+    assert RR.final_readings([line(cut, cut)], "갑", "을")["R001-1"]["모름"] == []
+    assert RR.final_readings([line(cut, cut, "수정", judged=cut)], "갑", "을")["R001-1"]["모름"] == []
+    assert RR.final_readings([line(plain, plain, "수정", judged=cut)], "갑", "을")["R001-1"]["모름"] != []
+    # 감액까지 견준 새 값 파일은 판정을 따른다(판독 이름이나 수정은 메인 세션이 감액까지 보고 정했다)
+    new_state = {**old_state, "감액": RR.DIFF, "감액대상": RR.SAME, "감액예외": RR.SAME}
+    assert RR.final_readings([line(cut, plain, "갑", new_state)], "갑", "을")["R001-1"]["모름"] == []
+    # 꼴을 모름으로 두었어도 감액을 적고 모름칸에 넣지 않은 판독은 그 감액으로 비교한다(종별 금액 줄을 메인 세션이 행없음으로 고친 경우)
+    unsure = {**RR.DEFAULTS, "번호": "R001-1", "쪽": 10, "꼴": RR.UNKNOWN, "감액": CUT_HALF,
+              "모름": [{"칸": "기준가입금액만원", "이유": "종마다 다름"}]}
+    assert RR.final_readings([line(unsure, unsure, "수정", {}, cut)], "갑", "을")["R001-1"]["모름"] == []
+    blind = {**unsure, "모름": unsure["모름"] + [{"칸": "감액", "이유": "흐림"}]}
+    assert RR.final_readings([line(unsure, blind, "수정", {}, cut)], "갑", "을")["R001-1"]["모름"] != []
+    # 감액은 적힌 대로 비교한다(받는 비율로 바꾸지 않는다). 값기준이 다르면 같은 감액이 아니다
+    by_amount = no_row("R001-1", "항목별금액표", 감액=[{**CUT_HALF[0], "값기준": "가입금액"}])
+    assert RR.final_readings([line(cut, by_amount)], "갑", "을")["R001-1"]["모름"] != []
+    # 한쪽 판독이 없으면 감액을 쓰지 않는다
+    lone = {"번호": "R001-1", "쪽": 10, "판정": "갑", "갑": RR.stored_value(cut), "을": None, "일치": old_state}
+    assert RR.final_readings([lone], "갑", "을")["R001-1"]["모름"] != []
+    # 행을 만드는 꼴은 손대지 않는다
+    ratio = reading("R001-1", 감액=CUT_HALF)
+    assert RR.final_readings([line(ratio, reading("R001-1"), "갑")], "갑", "을")["R001-1"]["모름"] == []
 
 
 def test_a_missed_override_is_caught_by_the_format_check():

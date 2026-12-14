@@ -28,8 +28,11 @@
     모름                   [{칸, 이유}] 읽지 못한 칸
     지급단위근거           {문서(상품요약서|사업방법서|약관), 쪽}. 판정값에만 쓴다. 그 줄의 칸에 지급단위 구절이 없고 같은
                            상품의 다른 문서 쪽(약관의 그 특약 조항 따위)에 있을 때, 코드가 그 쪽의 글자에서 구절을 찾는다
-    행없음 줄도 면책일수, 보장개시일, 한도를 채우고 견준다. 행없음사유가 "그밖"이 아니면 이 셋으로 금액 없는 급부 행
-    (지급기준구분 차등지급, 실손보상, 분할지급, 현물급부)을 만들고, "그밖"이면 행은 만들지 않고 정보만 남긴다.
+    행없음 판독도 면책일수, 보장개시일, 한도, 감액(감액대상, 감액예외 포함)을 채우고 비교한다. 행없음사유가 "그밖"이 아니면 이
+    값으로 금액 없는 급부 행(지급기준구분 차등지급, 실손보상, 분할지급, 현물급부)을 만들고, "그밖"이면 행은 만들지 않고 정보만
+    남긴다. 감액은 2026-12-14 부터 금액 행과 같은 규칙으로 채운다(그 전에는 행없음 판독의 감액을 지웠다). 다만 감액 때문에 행을
+    빼지는 않는다: 두 판독의 감액이 다르거나, 숫자 검사에 걸리거나, 값기준이 가입금액이나 만원이라 비율을 계산할 수 없으면 그 행의
+    감액만 비운다(no_row_cut).
 
 원문 구절이 들어가는 시트 열(지급횟수제한, 감액예외)은 판독 값이 아니라 조각 글자에서 코드가 잘라 쓴다.
 판독 값은 앞말, 횟수, 단위, 낱말만 주고, 코드는 그 구조에 맞는 구절을 그 세부보장의 글자(지급사유, 지급금액,
@@ -470,11 +473,14 @@ def normalized(v: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-NO_ROW_FIELDS = ("꼴", "행없음사유", "면책일수", "보장개시일", "한도")
+CUT_FIELDS = ("감액", "감액대상", "감액예외")
+# 2026-12-14 에 감액 세 항목을 더했다(실무자 답 "금액 없는 급부도 감액을 적는다"). 그 전에 만든 값 파일의 행없음 판독은 감액을
+# 비교하지 않았으므로, 행을 만들 때 두 판독의 감액을 다시 비교한다(final_readings)
+NO_ROW_FIELDS = ("꼴", "행없음사유", "면책일수", "보장개시일", "한도", *CUT_FIELDS)
 
 
 def relevant(form: str) -> tuple[str, ...]:
-    """꼴에 따라 견줄 칸. 행없음이면 사유와, 행을 만들지 않아도 남기는 면책일수, 보장개시일, 한도를 본다."""
+    """꼴에 따라 비교할 항목. 행없음이면 사유와, 행을 만들지 않아도 남기는 면책일수, 보장개시일, 한도, 금액 없는 급부 행에 적는 감액을 본다."""
     if form == NO_ROW:
         return NO_ROW_FIELDS
     if form == RATIO:
@@ -1216,6 +1222,19 @@ def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         for name in ("지급액만원", "기준가입금액만원"):
             if _num(v.get(name)) and name not in unknown and not _money_in(float(v[name]), _texts(cover, piece)):
                 problems.append(f"숫자없음: {name} {_fmt(v[name])}")
+    _check_cut(cover, v, piece, unknown, problems, pages)
+    if form == RATIO and _num(rate) and not 0 < rate <= 1000:
+        problems.append(f"범위: 지급률 {_fmt(rate)}")
+
+
+def _check_cut(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
+               problems: list[str], pages: Mapping[int, str] | None = None) -> None:
+    """감액의 숫자가 그 세부보장의 글자(없으면 면책기간 표의 감액 행)에 있는가와 범위.
+
+    행없음 판독(금액 없는 급부)은 값기준이 가입금액이나 만원이면 받는 비율을 계산할 수 없다. 이 경우는 문제로 보지 않고 행을 만들 때
+    감액을 비운다(no_row_cut). 행을 만드는 유형(가입금액비율, 금액)은 지금처럼 문제로 본다.
+    """
+    texts = [cover.amount, cover.reason]
     if "감액" not in unknown:
         for c in v.get("감액") or []:
             if _cut_in_table(c, cover, piece, pages):
@@ -1229,7 +1248,8 @@ def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
                 problems.append(f"숫자없음: 감액 값 {_fmt(c['값'])}{'만원' if c['값기준'] == '만원' else '%'}")
         steps = cut_steps(v)
         if steps is None:
-            problems.append("범위: 감액 비율을 계산할 수 없음")
+            if v.get("꼴") != NO_ROW:
+                problems.append("범위: 감액 비율을 계산할 수 없음")
         else:
             for (months, r), c in zip(steps, sorted(v.get("감액") or [], key=lambda c: T._months(c["기간"], c["단위"])[0])):
                 if not 0 < r < 1:
@@ -1240,8 +1260,6 @@ def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
                     problems.append(f"범위: 감액 기간 {months}개월")
             if len(steps) == 2 and not (steps[0][0] < steps[1][0] and steps[0][1] <= steps[1][1]):
                 problems.append("범위: 두 감액 구간의 기간이 겹치거나 짧은 기간의 비율이 더 큼")
-    if form == RATIO and _num(rate) and not 0 < rate <= 1000:
-        problems.append(f"범위: 지급률 {_fmt(rate)}")
 
 
 def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
@@ -1311,14 +1329,14 @@ def _check_missed(cover: CoverView, v: Mapping[str, Any], unknown: set[str], mar
     """함께 빠뜨린 값: 그 줄의 글자(지급사유 본문과 지급금액 칸)에 감액이나 한도를 가리키는 말이 있는데 그 칸이 빈 줄.
 
     두 판독이 같은 방식으로 빠뜨리면 견줌으로는 잡히지 않는다. 지급사유 끝에 붙은 ※ 풀이(split_remarks)는 그 특약의
-    모든 줄에 붙으므로 보지 않는다. 감액은 행을 만드는 꼴(가입금액비율, 금액)만, 한도는 행없음 줄도 보되 칸 안 표의
+    모든 줄에 붙으므로 보지 않는다. 감액은 행없음 판독도 본다(2026-12-14 부터 금액 없는 급부도 감액을 적는다), 한도는 행없음 줄도 보되 칸 안 표의
     항목마다 한도가 걸리는 행없음(_ITEM_TABLES)은 보지 않는다. 지급단위가 1회당이고 지급사유가 "수술 1회당, 수술 이외의 치료는
     연간 1회한" 꼴이면 수술 이외 토막의 한도는 보지 않는다. 보장개시일을 가리키는데 면책일수가 0인 줄은 _check_wait가 낸다.
     표시에는 원문 구절을 싣지 않는다(값 파일에 들어간다).
     """
     flat = _squash(split_remarks(cover.reason)[0]) + "\n" + ("" if same_subcolumns(cover.amount) else _squash(cover.amount))
     form = v.get("꼴")
-    if form in (RATIO, AMOUNT) and "감액" not in unknown and not v.get("감액") and _CUT_HINT.search(flat):
+    if form in (RATIO, AMOUNT, NO_ROW) and "감액" not in unknown and not v.get("감액") and _CUT_HINT.search(flat):
         marks.append(f"{MISSED}: 감액을 가리키는 말이 있는데 감액이 비어 있음")
     limit_flat = flat
     if v.get("지급단위") == "1회당" and _SURGERY_EACH.search(flat):
@@ -1373,7 +1391,7 @@ def _check_name_marks(cover: CoverView, v: Mapping[str, Any], piece: PieceView |
     "일당"이 있는데 지급단위가 비어 있는(한 번에 주는 돈) 줄.
 
     일당 이름에 1회당 같은 다른 지급단위를 적은 줄은 걸지 않는다. 통원일당이 "통원 1회당"으로 주는 것처럼 칸에 그 단위가
-    적혀 있고, 그 구절이 칸에 있는지는 지급단위 구절 검사가 본다. 감액과 지급단위는 행을 만드는 꼴만 본다.
+    적혀 있고, 그 구절이 칸에 있는지는 지급단위 구절 검사가 본다. 지급단위는 행을 만드는 유형만, 감액은 행없음 판독도 본다.
     """
     marked = name_marks(piece, cover)
     form = v.get("꼴")
@@ -1386,7 +1404,7 @@ def _check_name_marks(cover: CoverView, v: Mapping[str, Any], piece: PieceView |
             if not any(x[1] == n and x[2] == "일" for x in limits):
                 marks.append(f"{NAME_MARK}: 이름에 {n}일 한도가 있는데 한도에 없음")
     rows = form in (RATIO, AMOUNT)
-    if rows and marked["감액없음"] and v.get("감액") and "감액" not in unknown:
+    if form in (RATIO, AMOUNT, NO_ROW) and marked["감액없음"] and v.get("감액") and "감액" not in unknown:
         marks.append(f"{NAME_MARK}: 이름에 감액 미적용이 있는데 감액이 있음")
     if marked["면책없음"] and v.get("면책일수") and "면책일수" not in unknown:
         marks.append(f"{NAME_MARK}: 이름에 면책기간 미적용이 있는데 면책일수가 있음")
@@ -1418,6 +1436,43 @@ def exclusion_dropped(target: str, reason: str) -> bool:
     return False
 
 
+def _cut_problems(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
+                  pages: Mapping[int, str] | None = None) -> list[str]:
+    """행없음 판독의 감액 문제: 숫자와 범위(_check_cut), 감액대상과 감액예외의 구절. 행을 만드는 유형은 machine_checks가 따로 본다."""
+    problems: list[str] = []
+    _check_cut(cover, v, piece, unknown, problems, pages)
+    if "감액대상" not in unknown and "감액예외" not in unknown:
+        _, missing = exception_cell(v, cover, piece)
+        problems += [f"구절없음: {m}" for m in missing]
+    return problems
+
+
+def no_row_cut(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
+               pages: Mapping[int, str] | None = None) -> str:
+    """행없음 판독(금액 없는 급부 행)의 감액을 행에 적을 수 없는 사유. 적을 수 있거나 감액 세 항목이 모두 비었으면 빈 글.
+
+    금액 행과 같은 규칙이다: 모름인 항목이 없고(두 판독의 감액이 다르면 final_readings가 모름으로 둔다), 숫자 검사와 구절 검사를
+    통과하고, 받는 비율을 계산할 수 있어야 한다. 값기준이 가입금액이나 만원이면 금액 없는 급부에는 지급률과 지급액이 없어 비율을
+    계산할 수 없다. 사유가 있으면 build_rows가 그 행의 감액만 비우고(행은 만든다) cut_cleared에 사유를 남긴다.
+    """
+    blank = [b for b in v.get("모름") or [] if isinstance(b, Mapping) and b.get("칸") in CUT_FIELDS]
+    if blank:
+        why = ", ".join(dict.fromkeys(str(b.get("이유") or "") for b in blank if b.get("이유")))
+        return f"모름인 칸: {', '.join(sorted({b['칸'] for b in blank}))}" + (f" ({why})" if why else "")
+    if not any(v.get(name) for name in CUT_FIELDS):
+        return ""
+    if v.get("감액") and cut_steps(v) is None:
+        return "감액 비율을 계산할 수 없음(값기준이 가입금액이나 만원)"
+    problems = _cut_problems(cover, v, piece, set(), pages)
+    return f"기계 검사: {'; '.join(problems)}" if problems else ""
+
+
+def _without_cut(v: Mapping[str, Any]) -> dict[str, Any]:
+    """감액 세 항목을 비우고 그 항목의 모름을 뺀 판독 값."""
+    return {**v, "감액": [], "감액대상": "", "감액예외": [],
+            "모름": [b for b in v.get("모름") or [] if not (isinstance(b, Mapping) and b.get("칸") in CUT_FIELDS)]}
+
+
 def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None = None,
                    pages: Mapping[int, str] | None = None,
                    docs: Mapping[str, Mapping[int, str]] | None = None) -> tuple[list[str], list[str]]:
@@ -1427,7 +1482,7 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     pages: {쪽 번호: 쪽 글자}. 주면 조각에 없는 면책 날수를 판독 값의 면책근거쪽 글자에서 찾고, 조각에 없는 감액을
     면책기간 표의 감액 줄(wait_cuts_on_pages)에서 찾는다.
     docs: {문서: {쪽: 글자}}. 지급단위근거가 가리키는 다른 문서의 쪽 글자(요약서 쪽은 pages로 충분하다).
-    행없음 줄은 행을 만들지 않아도 남기는 칸(면책일수, 보장개시일, 한도)만 본다.
+    행없음 판독은 행을 만들지 않아도 남기는 항목(면책일수, 보장개시일, 한도)과 금액 없는 급부 행에 적는 감액(감액예외 구절 포함)을 본다.
     """
     problems: list[str] = []
     marks: list[str] = []
@@ -1438,7 +1493,9 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     if form == NO_ROW:
         _check_wait(cover, v, piece, unknown, pages, problems, marks)
         _check_limits(cover, v, piece, unknown, problems)
+        problems += _cut_problems(cover, v, piece, unknown, pages)
         _check_missed(cover, v, unknown, marks)
+        _check_renewal_cut(v, piece, unknown, marks)
         _check_name_marks(cover, v, piece, unknown, marks)
         return problems, marks
     _check_numbers(cover, v, piece, unknown, problems, marks, pages)
@@ -1694,6 +1751,7 @@ class Built:
     skipped_riders: dict[str, str] = field(default_factory=dict)       # 특약명 → 특약 행(과 그 급부 행)을 만들지 않은 사유
     no_rows: dict[str, dict[str, Any]] = field(default_factory=dict)   # 행없음 줄 번호 → 남기는 정보(사유, 면책, 한도 구절)
     repeated: dict[str, int] = field(default_factory=dict)             # 요약서가 되풀이해 적어 만들지 않은 특약 이름 → 횟수
+    cut_cleared: dict[str, str] = field(default_factory=dict)          # 행없음 판독 번호 → 감액을 행에 적지 않고 비운 사유(no_row_cut)
     notes: list[str] = field(default_factory=list)
 
 
@@ -1876,8 +1934,10 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
       다른 특약의 ID가 바뀌지 않는다.
     - 급부 행: 가입금액비율은 table_rules.benefit_row(가입금액 100만원당 지급률), 금액은 그 행의 기준가입금액,
       기준지급금액, 지급기준구분을 판독 값으로 바꾼다. 행없음 줄은 행없음사유가 NO_AMOUNT_BASIS에 있으면 금액 없는 급부
-      행이 된다: 지급기준구분은 묶은 값(차등지급, 실손보상, 분할지급, 현물급부), 두 금액과 감액 네 칸, 감액예외는 비우고
-      (두 판독이 행없음 줄의 감액을 읽지 않았다), 면책기간일수, 지급횟수제한(한도 구절), 근거 쪽은 읽은 대로 채운다.
+      행이 된다: 지급기준구분은 묶은 값(차등지급, 실손보상, 분할지급, 현물급부), 두 금액은 비우고, 면책기간일수, 지급횟수제한
+      (한도 구절), 근거 쪽은 읽은 대로 채운다. 감액 네 열과 감액예외는 2026-12-14 부터 금액 행과 같은 규칙으로 채운다(보험금 대비
+      비율). 감액을 적을 수 없는 판독(no_row_cut: 두 판독이 다름, 숫자 검사, 비율을 계산할 수 없음)은 감액만 비우고 행은 만들며
+      cut_cleared에 사유를 남긴다. 감액 때문에 급부 행이 빠지지는 않는다.
       급부ID 규칙은 table_rules와 같다(ids.benefit_id).
       이름이 여럿인 조각에 세부보장이 하나면 급부 이름을 특약 이름으로 바꿔 적는다(table_rules와 같다).
     - 되풀이한 특약 행: 같은 요약서에 이름과 구분(담보구분)이 같은 특약 행이 또 나오고, 그 행의 급부 행이 근거문서쪽수와
@@ -1894,6 +1954,7 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
     """
     out = Built()
     docs = _with_summary(pages, docs)       # 지급단위근거가 가리키는 문서별 쪽 글자(다른 문서는 docs로 받는다)
+    readings, out.cut_cleared = _no_row_cuts(pieces, readings, pages)
     taken: set[str] = set()
     firsts: dict[str, list[tuple[dict[str, Any], str, bool, list[dict[str, Any]], list]]] = {}   # 이름 → 만든 특약, 그 급부 행, 세부보장 요약
     lost = 0                    # 갱신주기년이 없어 뺀 특약에 걸린 세부보장 줄 수(특약마다 센다)
@@ -2034,6 +2095,24 @@ def _emit(out: Built, rider: Mapping[str, Any], name: str, piece: PieceView, nam
             out.numbers[bid] = tuple(dict.fromkeys(out.numbers.get(bid, ()) + tuple(x.number for x, _ in rows)))
 
 
+def _no_row_cuts(pieces: Sequence[PieceView], readings: Mapping[str, Mapping[str, Any]],
+                 pages: Mapping[int, str] | None) -> tuple[dict[str, Mapping[str, Any]], dict[str, str]]:
+    """금액 없는 급부 행이 될 행없음 판독의 감액을 행에 적을 수 있는지 본다(no_row_cut). 적을 수 없으면 그 판독의 감액 세 항목만
+    비운 판독 값으로 바꾸고 사유를 돌려준다. 행을 만드는 유형과 "그밖" 행없음 판독은 그대로 둔다."""
+    out = dict(readings)
+    cleared: dict[str, str] = {}
+    for piece in pieces:
+        for c in piece.covers:
+            v = readings.get(c.number)
+            if v is None or v.get("꼴") != NO_ROW or v.get("행없음사유") not in NO_AMOUNT_BASIS:
+                continue
+            why = no_row_cut(v, c, piece, pages)
+            if why:
+                out[c.number] = _without_cut(v)
+                cleared[c.number] = why
+    return out, cleared
+
+
 def _row(rider: Mapping[str, Any], v: Mapping[str, Any], cover: CoverView, piece: PieceView, role: str, label: str,
          target: str = "", docs: Mapping[str, Mapping[int, str]] | None = None) -> dict[str, Any]:
     row = T.benefit_row(rider["특약ID"], reading_of(v, cover, piece, label, target, docs), role, cover.page)
@@ -2041,14 +2120,10 @@ def _row(rider: Mapping[str, Any], v: Mapping[str, Any], cover: CoverView, piece
         row.update({"기준가입금액만원": float(v["기준가입금액만원"]), "기준지급금액만원": float(v["지급액만원"]),
                     "지급기준구분": AMOUNT})
     elif v["꼴"] == NO_ROW:
-        # benefit_row가 채운 가입금액비율 100%를 남기면 그럴듯한 가짜 값이 된다. 빠뜨리면 형식 검사(validate)가 잡는다
-        row.update({"기준가입금액만원": None, "기준지급금액만원": None, "지급기준구분": NO_AMOUNT_BASIS[v["행없음사유"]],
-                    **{name: None for name in NO_AMOUNT_EMPTY}})
+        # benefit_row가 채운 가입금액비율 100%를 남기면 그럴듯한 가짜 값이 된다. 빠뜨리면 형식 검사(validate)가 잡는다.
+        # 감액과 감액예외는 금액 행과 같이 reading_of가 채운다(보험금 대비 비율. 적을 수 없는 판독은 build_rows가 미리 비웠다)
+        row.update({"기준가입금액만원": None, "기준지급금액만원": None, "지급기준구분": NO_AMOUNT_BASIS[v["행없음사유"]]})
     return row
-
-
-# 금액 없는 급부 행에서 비우는 감액 칸. 두 판독이 행없음 줄의 감액을 읽지 않는다(docs/backfill_reader_guide.md)
-NO_AMOUNT_EMPTY = ("감액개월1", "감액지급률1", "감액개월2", "감액지급률2", "감액예외")
 
 
 def _add(out: Built, rider: Mapping[str, Any], v: Mapping[str, Any], cover: CoverView, piece: PieceView, role: str,
@@ -2079,6 +2154,9 @@ def final_readings(lines: Iterable[Mapping[str, Any]], a_name: str, b_name: str)
 
     판정이 "확정"이면 판독 A의 값(두 값이 같다), a_name이나 b_name이면 그 판독의 값, "수정"이면 판정값 칸의 값이다.
     판정이 비었거나 "검토 대기"인 줄은 넣지 않는다.
+
+    판정 값이 행없음이면 감액을 두 판독이 같게 읽었는지 다시 본다(no_row_cut_agreed). 같지 않으면 감액 세 항목을 모름으로 두어
+    금액 없는 급부 행의 감액을 비우게 한다(행은 만든다. build_rows).
     """
     out = {}
     for line in lines:
@@ -2093,9 +2171,47 @@ def final_readings(lines: Iterable[Mapping[str, Any]], a_name: str, b_name: str)
             continue
         if isinstance(value, Mapping):
             blanks = [{"칸": k, "이유": "값 파일에서 생략"} for k in value.get("모름칸") or []]
+            if value.get("꼴") == NO_ROW and not no_row_cut_agreed(line, a_name, b_name, value):
+                had = {b["칸"] for b in blanks}
+                blanks += [{"칸": k, "이유": CUT_NOT_AGREED} for k in CUT_FIELDS if k not in had]
             out[line["번호"]] = {**DEFAULTS, **{k: v for k, v in value.items() if k in _KEYS}, "모름": blanks,
                                  "번호": line["번호"], "쪽": int(value.get("쪽") or line.get("쪽") or 0)}
     return out
+
+
+CUT_NOT_AGREED = "두 판독과 판정 값의 감액이 같지 않음"
+
+
+def _cut_key(value: Mapping[str, Any]) -> tuple | None:
+    """값 파일에 적힌 판독 값의 감액 세 항목을 비교할 열쇠. 감액은 (개월, 값, 값기준)을 짧은 기간부터, 감액대상과 감액예외는
+    공백과 따옴표를 뗀 낱말(normalized와 같은 다듬기)이다. 감액 세 항목 가운데 하나라도 모름칸에 있으면 None.
+
+    유형(꼴)이 모름인 판독도 감액을 적고 감액을 모름칸에 넣지 않았으면 그 값을 쓴다(현대해상의 종별 금액 세부보장은 두 판독이
+    유형을 모름으로 두고 감액은 적었다). 받는 비율로 바꾸지 않고 적힌 대로 비교하므로 유형과 지급률에 따라 열쇠가 달라지지 않는다.
+    """
+    if set(value.get("모름칸") or []) & set(CUT_FIELDS):
+        return None
+    cuts = tuple(sorted((T._months(int(c["기간"]), c["단위"])[0], float(c["값"]), c["값기준"]) for c in value.get("감액") or []))
+    excepts = tuple(sorted({_word(e["대상"]) for e in value.get("감액예외") or []}))
+    return cuts, _word(value.get("감액대상", "")), excepts
+
+
+def no_row_cut_agreed(line: Mapping[str, Any], a_name: str, b_name: str, value: Mapping[str, Any]) -> bool:
+    """행없음 판정 값의 감액(감액, 감액대상, 감액예외)을 두 판독이 같게 읽었는가.
+
+    2026-12-14 에 행없음 판독도 감액을 비교하게 했다(NO_ROW_FIELDS). 두 판독이 모두 행없음이고 비교 결과(일치)에 감액 세 항목이
+    있으면 그 비교를 거쳐 판정한 건이다: 확정이면 두 값이 같고, 판독 이름이나 수정이면 메인 세션이 감액까지 보고 정했다. 그 전에
+    만든 값 파일은 행없음 판독의 감액을 비교하지 않았으므로(판정이 확정이어도 감액은 다를 수 있다), 두 판독 값과 판정 값의 감액 세
+    항목이 적힌 대로 같을 때만(_cut_key) 같게 읽은 것으로 본다. 한쪽 판독이 없거나 감액을 모름으로 두었으면 같지 않다.
+    """
+    a, b = line.get(a_name), line.get(b_name)
+    if not (isinstance(a, Mapping) and isinstance(b, Mapping)):
+        return False
+    state = line.get("일치") or {}
+    if a.get("꼴") == b.get("꼴") == NO_ROW and all(k in state for k in CUT_FIELDS):
+        return True
+    keys = [_cut_key(x) for x in (a, b, value)]
+    return keys[0] is not None and keys[0] == keys[1] == keys[2]
 
 
 def stored_value(v: Mapping[str, Any]) -> dict[str, Any]:

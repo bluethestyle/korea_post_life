@@ -731,6 +731,18 @@ def test_cover_carries_forms_only_for_benefits_without_amount(made):
     assert items["감액"][2] == cover["금액없음글"]["감액"] and items["감액"][3] == "판정 보류"
     assert (items["지급 형태"][1], items["지급 형태"][2], items["지급 형태"][3]) == ("정액 지급(수술 1회당)", "차등지급", "다름")
     assert "단정 주의" in cover["b"][book.E1]["판정기관코드"]["STD_CM_FORM"]
+    # 2026-12-14 부터 금액 없는 급부도 감액을 적는다. 값이 있으면 ben 의 감액 자리에 넣고 감액 항목을 금액 급부처럼 비교한다
+    for r in b.t["sys_급부"]:
+        if r["급부ID"] == bid:
+            r.update({"감액개월1": 12, "감액지급률1": 0.5})
+    data = Data(b.t, {"snapshot_at": "2026-11-23T10:00:00+09:00"})
+    sales_obj = json.loads(json.dumps(SA.export(data, relations=book.REL), ensure_ascii=False))
+    cut = json.loads(C4.cover_text(C4.build_cover(data, sales_obj, book.REL)))
+    assert check(cut, CV) == []
+    j = int(next(iter(cut["지급기준"])))
+    assert cut["ben"][j][7] == [[12, 0.5]]
+    items = {it[0]: it for it in next(r for r in cut["b"][book.E1]["rows"] if r[0] == "STD_CM_FORM")[2][book.H1]["it"]}
+    assert items["감액"][2] != cut["금액없음글"]["감액"] and items["감액"][3] != "판정 보류"
 
 
 def test_d_shape_and_ids(files):

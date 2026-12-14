@@ -57,10 +57,10 @@ ALLOWED: dict[tuple[str, str], set[str]] = {
 GROUPED_KINDS: tuple[str, ...] = ("선행가입", "의무부가", "합산연동")
 
 
-# 지급기준구분 가운데 두 금액과 감액을 비우는 값. 이 값의 급부는 금액 하나로 견줄 수 없다
+# 지급기준구분 가운데 두 금액을 비우는 값. 이 값의 급부는 금액 하나로 비교할 수 없다. 감액(감액개월과 감액지급률 두 구간,
+# 감액예외)은 2026-12-14 부터 금액 행과 같은 규칙으로 읽은 대로 채운다(실무자 답 "감액을 적는다". 그 전에는 반드시 비웠다)
 NO_AMOUNT_BASES: tuple[str, ...] = ("차등지급", "실손보상", "분할지급", "현물급부")
 _AMOUNT_COLS = ("기준가입금액만원", "기준지급금액만원")
-_CUT_COLS = ("감액개월1", "감액지급률1", "감액개월2", "감액지급률2", "감액예외")
 
 
 def _type_ok(value: Any, kind: str) -> bool:
@@ -133,12 +133,10 @@ def _logic(tab_name: str, row: dict[str, Any]) -> list[str]:
     if tab_name == "sys_급부":
         basis = row.get("지급기준구분")
         if basis in NO_AMOUNT_BASES:
-            # 두 금액과 감액을 읽지 않은 꼴이다. 값이 남아 있으면 덮어쓰기를 빠뜨린 행이다
+            # 두 금액을 읽지 않은 유형이다. 값이 남아 있으면 덮어쓰기를 빠뜨린 행이다. 감액은 아래에서 금액 행과 같은 검사를 받는다
             for name in _AMOUNT_COLS:
                 if row.get(name) not in (None, ""):
                     out.append(f"지급기준구분이 {basis}인데 {name}이 있음")
-            if any(row.get(name) not in (None, "") for name in _CUT_COLS):
-                out.append(f"지급기준구분이 {basis}인데 감액이 있음")
         else:
             label = basis if basis not in (None, "") else "금액"
             for name in _AMOUNT_COLS:

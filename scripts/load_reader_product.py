@@ -24,8 +24,11 @@ benefits_2reader.jsonl, 꼴은 data/crosscheck/README.md)에 둔다. 이 스크�
    특약별 면책기간 표가 따로 있는 요약서(현대해상)는 그 표를 칸 단위로 읽은 줄을 표 쪽 글자에 붙여 면책 날수를 대조한다
    (with_wait_table).
    갱신형 특약의 갱신주기년은 대상 설정의 갱신형특약주기년이고, 갱신형특약제외에 적은 특약은 만들지 않는다.
-   행없음 줄은 금액 없는 급부 행(지급기준구분 차등지급, 실손보상, 분할지급, 현물급부. 두 금액과 감액은 비움)이 되고,
+   행없음 줄은 금액 없는 급부 행(지급기준구분 차등지급, 실손보상, 분할지급, 현물급부. 두 금액은 비움)이 되고,
    그런 급부마다 작업 로그 한 줄(작업단계 추출, 대상열 지급기준구분, 결과 통과)에 판독 사유, 번호, 내용 지문을 남긴다.
+   감액은 2026-12-14 부터 금액 행과 같은 규칙으로 채운다(보험금 대비 비율). 두 판독의 감액이 다르거나(값 파일을 만들 때 행없음
+   판독의 감액을 비교하지 않았으면 여기서 다시 비교한다), 숫자 검사에 걸리거나, 값기준이 가입금액이나 만원이라 비율을 계산할 수
+   없으면 그 행의 감액만 비우고(행은 쓴다) 요약의 주의에 건수와 사유를 남긴다(reader_rows.no_row_cut).
 5. 쓰지 않는 줄: 판정이 "검토 대기"이거나 빈 줄, 행없음사유가 "그밖"인 행없음 줄(행없음 정보는 결과물 파일에만 둔다), 지문이
    다른 줄, 표 읽기가 이름을 잘못 낸 줄(reader_rows.name_problem의 보류), 기계 검사에 걸린 줄, 갱신형특약제외의 특약에 걸린 줄.
    사유별 수를 요약에 낸다.
@@ -163,6 +166,7 @@ class Group:
     out_of_kind: list[str] = field(default_factory=list)   # 읽을 종이 아니어서 어느 정밀비교 종형에도 들지 않은 번호
     stages: dict[str, list[str]] = field(default_factory=dict)     # 종형명 → 대상 설정의 읽을단계(있는 종형만)
     out_of_stage: list[str] = field(default_factory=list)  # 읽을 계약 단계가 아니어서 어느 정밀비교 종형에도 들지 않은 번호
+    cut_cleared: dict[str, str] = field(default_factory=dict)      # 급부 행이 된 행없음 판독 번호 → 감액을 비운 사유(reader_rows.no_row_cut)
 
 
 @dataclass
@@ -454,6 +458,10 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             report.no_amount.update(no_amount_reasons(built, readings, group.pieces))
             report.done.add(v.id)
             _account(report, group, v, mine, built, banned)
+            rowed = {n for nums in built.numbers.values() for n in nums}
+            group.cut_cleared.update({n: why for n, why in built.cut_cleared.items() if n in rowed})
+        if group.cut_cleared:
+            report.notes.append(cut_cleared_note(group))
 
     # 같은 ID로 내용까지 같은 행은 하나만 남긴다. 형식 검사보다 먼저 해야 한다. 그러지 않으면 기본키 중복으로 둘 다 빠진다
     for tab in TABS_WRITTEN:
@@ -515,6 +523,13 @@ def finish(store: SheetStore, report: Loaded, now: datetime, dry_run: bool = Fal
 
 
 NO_AMOUNT_COLUMN = "지급기준구분"
+
+
+def cut_cleared_note(group: Group) -> str:
+    """금액 없는 급부 행이 된 행없음 판독 가운데 감액을 비운 건수와 사유별 건수(사유의 앞머리만. 원문 글자는 넣지 않는다)."""
+    kinds = collections.Counter(why.split(":", 1)[0].split("(", 1)[0].strip() for why in group.cut_cleared.values())
+    return (f"{group.code}: 금액 없는 급부 행의 감액을 비운 행없음 판독 {len(group.cut_cleared)}건("
+            + ", ".join(f"{k} {n}건" for k, n in kinds.most_common()) + ")")
 
 
 def no_amount_logs(log: WorkLog, report: Loaded) -> None:

@@ -632,7 +632,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
     return out
 
 
-# 금액 없는 급부를 그릴 때 금액, 기준 가입금액, 감액 자리에 보일 글과 지급액 판정의 사유(docs/proposals/급부표_지급기준_확장안.md 7절)
+# 금액 없는 급부를 그릴 때 금액, 기준 가입금액, 감액 자리에 보일 글과 지급액 판정의 사유(docs/proposals/급부표_지급기준_확장안.md 7절).
+# 감액 글은 감액이 빈 금액 없는 급부에만 쓴다(2026-12-14 부터 금액 없는 급부도 감액을 적는다. 값이 있으면 그 값을 보인다)
 NO_AMOUNT_TEXT = {'기준': '금액 하나로 적을 수 없는 급부', '감액': I.CUT_IN_SOURCE, '지급액판정': I.AMOUNT_FORM}
 
 
