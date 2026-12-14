@@ -1064,9 +1064,29 @@ def test_circulatory_only_row_is_a_scope_limit_outside_circulatory_covers():
         assert C.pick_rep(c, icu) == 1
 
 
+def test_partial_cap_data_does_not_decide_the_representative():
+    """C4: 가입 한도 자료가 일부 특약에만 있는 항목은 환산 금액으로 비교하지 않는다(교보생명 구조: 한도가 있는 특약의 행과 없는 특약의 행이
+    지급률이 같다). 한도 자료가 있는 행이 앞서지 않고 지급률, 기준지급금액, 이름 순서로 정한다. 모든 행에 환산 금액이 있으면 지금처럼
+    환산 금액이 큰 행이 대표다. 기준지급금액이 없는 행은 섞임 판단에서 뺀다."""
+    s = std("STD_CA_DX_THYROID", "갑상선암 진단비", "진단")
+    partial = [cand(0, "나다갑상선암 진단보험금", "나다특약", 200, 1000, 2000.0, tid="A"),
+               cand(1, "가나갑상선암 진단보험금", "가나특약", 200, 1000, None, tid="B")]
+    assert C.pick_rep(partial, s) == 1  # 이름 순서
+    with REP.before_revision_1214():
+        assert C.pick_rep(partial, s) == 0  # 고치기 전: 환산 금액이 있는 행이 앞섬
+    higher_rate = [cand(0, "나다갑상선암 진단보험금", "나다특약", 200, 1000, 2000.0, tid="A"),
+                   cand(1, "가나갑상선암 진단보험금", "가나특약", 400, 1000, None, tid="B")]
+    assert C.pick_rep(higher_rate, s) == 1  # 지급률이 큰 행
+    full = [cand(0, "나다갑상선암 진단보험금", "나다특약", 200, 1000, 2000.0, tid="A"),
+            cand(1, "가나갑상선암 진단보험금", "가나특약", 200, 1000, 600.0, tid="B")]
+    assert C.pick_rep(full, s) == 0  # 모든 행에 환산 금액이 있으면 환산 금액이 큰 행
+    with_no_pay = full + [cand(2, "다라갑상선암 진단보험금", "다라특약", None, None, None, tid="C")]
+    assert C.pick_rep(with_no_pay, s) == 0  # 기준지급금액이 없는 행은 섞임으로 보지 않음
+
+
 def test_revision_1214_rules_can_be_switched_off_for_comparison():
-    """before_revision_1214 는 블록 안에서 C1~C3 을 끄고, 블록을 나오면(예외로 나와도) 원래 OFF 로 돌린다. 5차 보완 규칙과 열쇠가 겹치지 않는다."""
-    assert set(REP.REVISION_1214) == {"C1", "C2", "C3"} and not set(REP.REVISION_1214) & set(REP.REVISION5)
+    """before_revision_1214 는 블록 안에서 C1~C4 를 끄고, 블록을 나오면(예외로 나와도) 원래 OFF 로 돌린다. 5차 보완 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1214) == {"C1", "C2", "C3", "C4"} and not set(REP.REVISION_1214) & set(REP.REVISION5)
     assert REP.OFF == set()
     with REP.before_revision_1214():
         assert REP.OFF == set(REP.REVISION_1214)
