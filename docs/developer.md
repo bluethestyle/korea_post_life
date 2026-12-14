@@ -122,7 +122,9 @@ python scripts/calibrate_verify.py --pair <요약서 글자 파일> out.json --o
 
 python scripts/fetch_disclosure.py --org samsungfire --out <폴더>   # 삼성화재 문서와 급부 표 조각 (키 불필요, --list-only는 목록만)
 python scripts/export_app_data.py                                    # 분석 화면 자료: data/snapshot → proto_src/console4
+python proto_src/graph/build_data.py                                 # 관계 그래프 자료: data/snapshot → proto_src/graph/graph.json (분석 화면이 내장하므로 다음 행보다 먼저)
 python proto_src/console4/build.py                                   # 분석 화면 빌드: proto_src/console4 → site/proto/console4.html
+python proto_src/graph/build.py                                      # 관계 그래프 화면 빌드: proto_src/graph → site/proto/graph2.html
 python proto_src/console4/shoot.py <사진 폴더>                        # 분석 화면 여러 해상도 점검
 python scripts/export_presentation_facts.py                          # 발표 사실 자료: presentation_animation/facts.json
 python proto_src/deck/build.py --out site/deck/index.html --used proto_src/deck/facts_used.json --strict   # 발표 덱
