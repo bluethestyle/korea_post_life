@@ -48,7 +48,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from postlife.snapshot import read_snapshot  # noqa: E402
-from postlife import config  # noqa: E402
+from postlife import config, roles  # noqa: E402
 from postlife.config import ALL_ORGS  # noqa: E402
 from postlife.site import insights  # noqa: E402
 from postlife.site import names  # noqa: E402
@@ -96,6 +96,7 @@ MAPPED = ('자동확정', '승인', '수정')     # hum_담보매핑 에서 엣�
 AUTO = '자동확정'                         # 확정방식을 붙이는 검토상태(승인, 수정은 담당자가 정한 것이라 붙이지 않는다)
 BY_MODEL, BY_CROSS = '확률 산정 모델', '교차 검증'   # 확정방식: 매핑확률이 있으면 확률 산정 모델, 비었으면 교차 검증
 GATE_ONLY = '관문전용'                    # 비교역할구분. 급부가 없으면 특약과 급부를 싣지 않는다
+# 위 글자는 옛 값이다. 새 값 인수기준비교도 같은 뜻이라 판별은 roles.is_gate_only 로 하고, 이 상수는 옛 값의 기록으로 둔다
 # 표준담보로 이어지지 못한 급부의 사유(요약의 미연결사유 차례). 검토상태가 이 밖이면 그 이름을 뒤에 가나다순으로 붙인다
 UNLINKED_ORDER = ('대기', '오류', '대상외', '사전밖', '매핑없음')
 # 결합제약: 최대연동은 엣지 대신 대상 특약의 가입금액연동 속성으로 싣고, 그 밖의 유형(지금 선행가입)은 결합제약 엣지로 싣는다
@@ -306,7 +307,7 @@ def build(snap_dir: Path = SNAP, orgs=None, scope=None) -> tuple[dict, dict, lis
     types = [data.variants[vid] for vid in data.variant_order]
     rider_type = {r['특약ID']: r['종형ID'] for r in snap['sys_특약']}
     has_benefit = {rider_type[b['특약ID']] for b in snap['sys_급부'] if b['특약ID'] in rider_type}
-    bare = {v['종형ID'] for v in types if v.get('비교역할구분') == GATE_ONLY and v['종형ID'] not in has_benefit}
+    bare = {v['종형ID'] for v in types if roles.is_gate_only(v.get('비교역할구분')) and v['종형ID'] not in has_benefit}
 
     nodes: dict[str, dict] = {}
     edges: list[dict] = []

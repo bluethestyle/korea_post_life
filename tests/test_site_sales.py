@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from postlife import roles
 from postlife.schema import TABS
+from postlife.site import console4 as C4
 from postlife.site import compare as C
 from postlife.site import insights as I
 from postlife.site import sales as S
@@ -1283,6 +1285,31 @@ def test_export_keeps_gate_only_variants_out_of_the_bases(gated):
     assert all("관문만수집" in x for x in cells) and any(x["관문만수집"] for x in cells)
     assert all(y["종형ID"] in out["종형"] for x in cells for y in x["관문만수집"])
     assert all(out["글"][x["머리말"]].startswith(("비교 기준: ", "인수기준만 수집: ")) for x in out["포인트"].values())
+
+
+def gate_book_as(role):
+    """gate_book 과 같은 자료에 인수기준만 모은 종형(간편가입형(0년))의 비교역할구분만 role 로 둔 것."""
+    b = Book(extra=[ZERO_YEAR])
+    next(v for v in b.t["sys_상품종형"] if v["종형ID"] == HZ)["비교역할구분"] = role
+    b.t["sys_특약"] = [r for r in b.t["sys_특약"] if r["특약ID"] != f"{HZ}_T"]
+    fill(b)
+    return b
+
+
+def test_new_gate_role_value_gives_the_same_screen_data_as_the_old_value():
+    """비교역할구분의 새 값(인수기준비교)과 옛 값(관문전용)은 같은 뜻이다. 인수기준 비교 대상 선별(gate_targets), 판별(gate_only),
+    영업 인사이트(export)와 인수기준 비교 탭 자료(console4.build_gate, gate.json)가 같고, 영업 인사이트의 종형.비교역할에만 값 글자가 그대로 나간다."""
+    old, new = Data(gate_book_as(roles.GATE_LEGACY).t), Data(gate_book_as(roles.GATE).t)
+    assert S.gate_only(old, HZ) and S.gate_only(new, HZ)
+    assert S.gate_targets(new) == S.gate_targets(old) and HZ in S.gate_targets(new)
+    assert S.targets(new) == S.targets(old) and HZ not in S.targets(new)
+    a, b = S.export(old, None, REL), S.export(new, None, REL)
+    assert a["종형"][HZ]["비교역할"] == roles.GATE_LEGACY and b["종형"][HZ]["비교역할"] == roles.GATE
+    assert any(x["관문만수집"] for m in b["지도"].values() for line in m["칸"] for x in line)
+    b["종형"][HZ]["비교역할"] = roles.GATE_LEGACY
+    assert json.dumps(b, ensure_ascii=False, sort_keys=True) == json.dumps(a, ensure_ascii=False, sort_keys=True)
+    g_old, g_new = C4.build_gate(old), C4.build_gate(new)
+    assert g_new == g_old and g_new["종형정보"][HZ]["관문전용"] is True
 
 
 def test_export_lists_every_open_variant_of_a_cell():

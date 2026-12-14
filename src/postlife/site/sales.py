@@ -98,7 +98,7 @@ import statistics
 from dataclasses import asdict, dataclass
 from typing import Any, Iterable
 
-from .. import ids
+from .. import ids, roles
 from . import compare as C
 from . import eligibility
 from . import insights as I
@@ -189,7 +189,8 @@ LABELS = {ONLY_OPEN: "우리 간편만 열림", BOTH_OPEN: "함께 열림", ONLY
           ALL_CLOSED: "간편 모두 닫힘", NO_DATA: "자료 없음"}
 GENERAL_NOTE = "일반심사 대상"
 CLOSED_AGE, CLOSED_QUESTION = "나이", "고지항목"
-GATE_ROLE = "관문전용"            # 관문 표시에만 쓰는 종형(고지 질문과 주계약 가입조건만 모았다). 시트 허용값이라 바꾸지 않는다
+GATE_ROLE = roles.GATE_LEGACY     # 관문 표시에만 쓰는 종형(고지 질문과 주계약 가입조건만 모았다). 시트 허용값이라 바꾸지 않는다
+# 위 값은 옛 값(관문전용)이다. 새 값 인수기준비교도 같은 뜻이라 선별과 판별(gate_targets, gate_only)은 roles 의 두 값을 모두 받는다
 GATE_NOTE = "인수기준만 수집(담보 미수집)"
 
 # 최근 소견 질문의 "필요 소견" 범위(sys_상품종형 고지소견범위 값, validate.py의 허용값)를 G3 문장에 적는 말
@@ -717,7 +718,7 @@ def targets(data: Data, renewal: str | None = None) -> list[str]:
 
 def gate_targets(data: Data, renewal: str | None = None) -> list[str]:
     """관문을 따질 종형: targets에 판매 중인 관문전용 종형을 더한 것. gate가 쓴다."""
-    return _selling(data, (C.COMPARE_ROLE, GATE_ROLE), renewal)
+    return _selling(data, (C.COMPARE_ROLE, *roles.GATE_VALUES), renewal)
 
 
 def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[str]:
@@ -730,7 +731,7 @@ def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[st
 
 def gate_only(data: Data, vid: str) -> bool:
     """관문전용 종형인지. 급부를 모으지 않아 대표 종형이나 담보 비교에 쓰지 않는다."""
-    return data.variants[vid].get("비교역할구분") == GATE_ROLE
+    return roles.is_gate_only(data.variants[vid].get("비교역할구분"))
 
 
 # ---------- 가입 관문 ----------

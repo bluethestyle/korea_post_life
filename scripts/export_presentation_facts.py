@@ -36,7 +36,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from postlife import config, schema  # noqa: E402
+from postlife import config, roles, schema  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
 from postlife.site.sales import FORBIDDEN  # noqa: E402
 from postlife.snapshot import read_snapshot  # noqa: E402
@@ -522,7 +522,8 @@ def snapshot_facts(root: Path, tables: dict[str, list[dict[str, Any]]], as_of: s
 
     # 종형
     v_org = Counter(r["기관코드"] for r in tables["sys_상품종형"])
-    v_role = Counter((r["기관코드"], r["비교역할구분"]) for r in tables["sys_상품종형"])
+    # 비교역할구분의 새 값(인수기준비교)은 옛 값(관문전용) 열쇠로 센다. 시트의 값을 옮겨도 사실 자료의 열쇠와 수가 그대로다
+    v_role = Counter((r["기관코드"], roles.as_legacy(r["비교역할구분"])) for r in tables["sys_상품종형"])
     out["variants_by_org"] = fact(by_org(v_org), "기관별 상품 종형 수", as_of, snap_source("sys_상품종형.jsonl", "기관코드별 행 수"))
     out["variants_by_org_role"] = fact(nested_by_org(v_role, ("정밀비교", "관문전용", "직전개정시연")), "기관별, 비교역할구분별 종형 수",
                                        as_of, snap_source("sys_상품종형.jsonl", "기관코드와 비교역할구분별 행 수"))
@@ -543,8 +544,8 @@ def snapshot_facts(root: Path, tables: dict[str, list[dict[str, Any]]], as_of: s
 
     out["variant_sale_status_site"] = fact(
         {"total": len(site_rows), "on_sale": len(on_sale), "ended": len(ended),
-         "on_sale_by_role": dict(Counter(r["비교역할구분"] for r in on_sale)),
-         "ended_by_role": dict(Counter(r["비교역할구분"] for r in ended)),
+         "on_sale_by_role": dict(Counter(roles.as_legacy(r["비교역할구분"]) for r in on_sale)),
+         "ended_by_role": dict(Counter(roles.as_legacy(r["비교역할구분"]) for r in ended)),
          "ended_products": sorted({product_short(r) for r in ended}),
          "ended_variants": [r["종형명"] for r in ended],
          "ended_dates": sorted({r["판매종료일"] for r in ended})},

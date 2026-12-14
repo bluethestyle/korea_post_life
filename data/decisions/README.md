@@ -28,5 +28,5 @@
 - 시트 반영은 Actions로 두 번 실행한다.
   1. 모의 실행: `gh workflow run apply-cell-fixes.yml --ref main -f decisions=data/decisions/<파일> -f dry_run=true`. 셀마다 시트 행 번호, 지금 값, 바꿀 값, 주소 대조 결과가 출력되므로 대상 셀을 확인한다.
   2. 실제 반영: `gh workflow run apply-cell-fixes.yml --ref main -f decisions=data/decisions/<파일> -f dry_run=false`. `dry_run`이 정확히 `false`일 때만 쓰고, 그 밖의 값은 모두 모의 실행이다.
-- 같은 종형의 행 패키지를 다시 적재하면(`extract.yml`의 `rows_in`) 그 종형의 특약과 급부 행을 통째로 다시 쓰므로 셀 수정이 이전 값으로 돌아갈 수 있다. 재적재 뒤에는 이 결정 파일을 다시 실행한다.
+- 같은 종형의 행 패키지를 다시 적재하면(`extract.yml`의 `rows_in`) 그 종형의 특약과 급부 행을 통째로 다시 쓰므로 셀 수정이 이전 값으로 돌아갈 수 있다. 재적재 뒤에는 이 결정 파일을 다시 실행한다. 종형 행(`sys_상품종형`)도 대상 설정의 값으로 다시 쓰므로, 비교역할구분 값 이전(`cell_fixes_20261214_role.jsonl`, 옛 값 관문전용을 같은 뜻의 새 값 인수기준비교로)은 행 패키지 재적재와 제미나이 배치(`extract.yml`)의 종형 행 쓰기 뒤에 다시 실행한다(코드는 두 값을 같은 뜻으로 받으므로 다시 실행하기 전에도 화면 결과는 같다).
 - 반영 뒤에는 주간 마감 자료(`weekly-close.yml`)를 갱신해 스냅샷에 들어왔는지 확인한다.

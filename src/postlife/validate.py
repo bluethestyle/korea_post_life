@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import kcd
+from . import kcd, roles
 from .schema import TABS
 
 # 표준담보 사전의 보장대분류(화면 순서). site/compare.py 의 GROUP_ORDER 와 매핑 선택지 표(extract/mapping.py)가 이 차례를 쓴다.
@@ -17,7 +17,8 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 
 ALLOWED: dict[tuple[str, str], set[str]] = {
-    ("sys_상품종형", "비교역할구분"): {"정밀비교", "관문전용", "직전개정시연"},
+    # 인수기준비교와 관문전용은 같은 뜻의 새 값과 옛 값이다. 옛 값은 대상 설정과 행 패키지에 남아 있어 빼지 않는다(roles.py)
+    ("sys_상품종형", "비교역할구분"): set(roles.ALLOWED),
     ("sys_상품종형", "심사유형"): {"일반심사", "간편심사"},
     ("sys_상품종형", "갱신유형"): {"비갱신", "갱신"},
     # 서면: 진단서나 소견서 같은 서면에 적힌 소견만. 서면과 진료기록부: 진료기록부에 적고 환자에게 설명하거나 권유한 소견까지
@@ -121,7 +122,7 @@ def _logic(tab_name: str, row: dict[str, Any]) -> list[str]:
         start, end = row.get("적용시작일"), row.get("판매종료일")
         if start and end and str(end) < str(start):
             out.append("판매종료일이 적용시작일보다 앞섬")
-        if row.get("비교역할구분") == "정밀비교":
+        if row.get("비교역할구분") == roles.PRECISE:
             # 관문 표시에만 쓰는 종형 때문에 선택 열로 둔 값이지만, 정밀 비교에서는 색상 규칙에 필요하다
             for name in ("환급유형", "납입면제적용", "요약서해시"):
                 if row.get(name) in (None, ""):

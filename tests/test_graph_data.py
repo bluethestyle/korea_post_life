@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from postlife import config
+from postlife import config, roles
 from postlife.site import compare as C
 from postlife.site import insights as I
 from postlife.site import orgs as site_orgs
@@ -137,6 +137,23 @@ def small(tmp_path_factory):
     return snap
 
 
+def test_new_gate_role_value_builds_the_same_graph(small, tmp_path):
+    """비교역할구분의 새 값(인수기준비교)도 급부가 없으면 종형 노드와 판매 엣지만 싣는다. 옛 값으로 만든 그래프와 비교역할 값
+    글자만 다르다."""
+    tables_new = site_tables()
+    for r in tables_new["sys_상품종형"]:
+        if r["비교역할구분"] == roles.GATE_LEGACY:
+            r["비교역할구분"] = roles.GATE
+    snap = tmp_path / "snapshot"
+    write_snapshot(tables_new, snap, datetime(2026, 11, 23, 10, tzinfo=KST))
+    old, _, _ = G.build(small, ("EPOST",))
+    new, _, _ = G.build(snap, ("EPOST",))
+    text_old, text_new = (json.dumps(x, ensure_ascii=False, sort_keys=True) for x in (old, new))
+    assert text_new != text_old and text_new.replace(roles.GATE, roles.GATE_LEGACY) == text_old
+    gate = new["summary"]["종형"]["EPOST_P2_aaaaaa"]
+    assert gate["비교역할"] == roles.GATE and gate["특약수"] == gate["급부수"] == 0
+
+
 def org_of(out: dict, kind: str) -> set[str]:
     return {n[3] for n in out["nodes"] if out["kinds"][n[1]] == kind}
 
@@ -208,7 +225,7 @@ def test_real_graph_carries_every_type_of_site_orgs_only(real):
     assert {real["ekinds"][e[2]] for e in real["edges"] if e[0] in other_ix or e[1] in other_ix} <= {"발표"}
     # 급부가 없는 관문전용 종형은 특약도 싣지 않는다
     for vid, t in s["종형"].items():
-        if t["비교역할"] == "관문전용" and not t["급부수"]:
+        if roles.is_gate_only(t["비교역할"]) and not t["급부수"]:
             assert t["특약수"] == 0, vid
 
 

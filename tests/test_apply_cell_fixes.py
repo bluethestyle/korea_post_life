@@ -379,7 +379,7 @@ def test_string_cell_on_the_sheet_does_not_match_a_number(monkeypatch, tmp_path)
 
 
 @pytest.mark.parametrize("line, why", [
-    (fix("sys_상품종형", "V1", "비교역할구분", "관문전용", "인수기준비교"), "허용값이 아님: 비교역할구분='인수기준비교'"),
+    (fix("sys_상품종형", "V1", "비교역할구분", "관문전용", "인수기준"), "허용값이 아님: 비교역할구분='인수기준'"),
     (fix("sys_상품종형", "V1", "비교역할구분", "관문전용", None), "필수 열이 비어 있음: 비교역할구분"),
     (fix("sys_상품종형", "V2", "비교역할구분", "관문전용", "정밀비교"), "정밀비교 종형인데 환급유형"),
     (fix("sys_특약", "T1", "가입단위만원", None, 0), "가입단위만원이 0 이하"),
@@ -582,6 +582,42 @@ def test_snapshot_plan_on_the_repository_snapshot(monkeypatch, tmp_path):
     code, body = run(tmp_path, [line], "--snapshot", str(ROOT / "data/snapshot"))
     assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 1, "이미 반영됨": 0, "오류": 0}
     assert body["plan"]["changes"][0]["후"] == "테스트용 새 문구"
+
+
+def test_role_migration_and_its_reversal_pass_the_format_check(monkeypatch, tmp_path):
+    """비교역할구분의 옛 값(관문전용)을 같은 뜻의 새 값(인수기준비교)으로 옮기는 수정과 되돌리는 수정이 모두 형식 검사를 지난다.
+    정밀비교가 아닌 종형이라 환급유형이 빈 V2 도 된다."""
+    move = [fix("sys_상품종형", v, "비교역할구분", "관문전용", "인수기준비교") for v in ("V1", "V2")]
+    code, body, backend, before = run_on_grid(monkeypatch, tmp_path, move)
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 2, "이미 반영됨": 0, "오류": 0}
+    assert [r[HV.index("비교역할구분")] for r in backend.data["sys_상품종형"][1:]] == ["인수기준비교", "인수기준비교"]
+    back = [fix("sys_상품종형", v, "비교역할구분", "인수기준비교", "관문전용") for v in ("V1", "V2")]
+    second = Backend(backend.data)
+    connect(monkeypatch, second)
+    code, body = run(tmp_path, back)
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 2, "이미 반영됨": 0, "오류": 0}
+    assert second.data == before
+
+
+ROLE_FIX = ROOT / "data/decisions/cell_fixes_20261214_role.jsonl"
+
+
+@pytest.mark.skipif(not ROLE_FIX.exists(), reason="결정 파일 없음")
+def test_role_decision_file_plans_on_the_repository_snapshot(monkeypatch, tmp_path):
+    """값 이전 결정 파일은 sys_상품종형 비교역할구분을 관문전용에서 인수기준비교로 바꾸는 50행이다. 시트를 옮기기 전의 주간 마감
+    자료에서는 모두 바꿀 셀이고, 옮긴 뒤에는 모두 이미 반영됨이다(어느 쪽이든 오류 0). 가리키는 종형은 모두 인수기준만 모은 종형이다."""
+    from postlife import roles
+    no_sheet(monkeypatch)
+    lines = [json.loads(line) for line in ROLE_FIX.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 50 and len({x["키값"] for x in lines}) == 50 and all(x["근거"].strip() for x in lines)
+    assert {(x["탭"], x["키열"], x["열"], x["기존값"], x["새값"]) for x in lines} == {
+        ("sys_상품종형", "종형ID", "비교역할구분", "관문전용", "인수기준비교")}
+    snap = [json.loads(line) for line in (ROOT / "data/snapshot/sys_상품종형.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    assert {x["키값"] for x in lines} <= {r["종형ID"] for r in snap if roles.is_gate_only(r["비교역할구분"])}
+    code, body = run(tmp_path, lines, "--snapshot", str(ROOT / "data/snapshot"))
+    stats = body["plan"]["stats"]
+    assert code == 0 and stats["오류"] == 0 and stats["바꿀 셀"] + stats["이미 반영됨"] == 50, body["plan"]["errors"][:3]
 
 
 # ---------- 워크플로 ----------

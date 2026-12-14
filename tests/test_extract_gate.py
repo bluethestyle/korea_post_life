@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from postlife import ids
+from postlife import ids, roles
 from postlife.extract import job
 from postlife.extract import variants as VV
 from postlife.gemini import Answer
@@ -172,8 +172,10 @@ def test_real_targets_keep_the_rows_of_the_variants_already_on_the_sheet():
     assert problems == []
     made = {v.id: v.row for v in found}
     assert set(sheet) <= set(made)
+    # 비교역할구분은 대상 설정의 옛 값(관문전용)과 시트의 새 값(인수기준비교)을 같은 값으로 본다(시트만 값을 옮겼다. roles.py)
+    same = lambda r: {**r, "비교역할구분": roles.normalize(r.get("비교역할구분"))}   # noqa: E731
     for key, row in sheet.items():
-        assert {c: made[key][c] for c in row} == row, key
+        assert same({c: made[key][c] for c in row}) == same(row), key
         assert set(made[key]) - set(row) <= NEW_COLUMNS, key       # 사본에 없는 열은 사본을 뜬 뒤 더한 열뿐이다
     gates = [v for v in found if v.gate_only]
     assert [v.row["종형명"] for v in gates] == ["간편가입형(0년)", "간편가입형(3년)", "간편가입형(4년)", "간편가입형(10년)"]
@@ -260,6 +262,27 @@ def test_gate_part_does_nothing_for_targets_without_gate_variants():
     targets["상품"][0]["종형"] = targets["상품"][0]["종형"][:1]
     report = job.run(Fake(), empty_store(), targets, INDEX, TEXTS.get, NOW, read_thresholds=False, parts=("관문",))
     assert not (report.done or report.conditions_done or report.gate_done) and not report.written
+
+
+def test_new_gate_role_value_runs_the_same_gate_part_as_the_old_value():
+    """비교역할구분의 새 값(인수기준비교)도 옛 값(관문전용)과 같이 인수기준만 모으는 종형으로 다룬다. 시트에 쓰는 행은 비교역할구분
+    글자만 다르다(값은 대상 설정의 글자 그대로 쓰고 바꾸지 않는다. 다시 적재한 뒤의 값 이전은 결정 파일로 한다)."""
+    new_targets = json.loads(json.dumps(TARGETS))
+    new_targets["상품"][0]["종형"][1]["비교역할구분"] = roles.GATE
+    found = VV.build(new_targets, INDEX)[0]
+    assert [v.gate_only for v in found] == [False, True]
+    runs = {}
+    for name, targets in (("old", TARGETS), ("new", new_targets)):
+        store = empty_store()
+        report = job.run(Fake(), store, targets, INDEX, TEXTS.get, NOW, read_thresholds=False)
+        assert report.done == {vid(ONE)} and report.gate_done == report.gate_conditions_done == {vid(ZERO)}
+        runs[name] = store.read()
+    zero = {k: next(r for r in runs[k]["sys_상품종형"] if r["종형ID"] == vid(ZERO)) for k in runs}
+    assert zero["old"]["비교역할구분"] == roles.GATE_LEGACY and zero["new"]["비교역할구분"] == roles.GATE
+    assert {**zero["new"], "비교역할구분": roles.GATE_LEGACY} == zero["old"]
+    for tab in ("sys_특약", "sys_급부", "sys_가입조건", "sys_결합제약", "sys_보험료예시"):
+        assert runs["new"][tab] == runs["old"][tab], tab
+    assert check_rows("sys_상품종형", runs["new"]["sys_상품종형"]) == {}
 
 
 def test_script_default_parts_match_the_job():

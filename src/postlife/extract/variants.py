@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .. import ids
+from .. import ids, roles
 
 DOC_HASH = {"상품요약서": "요약서해시", "사업방법서": "사업방법서해시", "약관": "약관별표해시"}
 # 상품 항목의 "추출방식". "이중 추출"이면 그 상품의 종형은 두 모델의 검증 결과 파일로 적재한다(scripts/load_reader_product.py,
@@ -25,7 +25,8 @@ DUAL = "이중 추출"
 # 종형마다 사업방법서의 고지 질문에서 읽어 설정에 적는 열. 시트의 기존 행은 scripts/sync_variant_attrs.py가 이 열만 맞춘다
 OPTIONAL = ("고지최근소견개월", "고지입원수술년수", "고지중대질병년수", "고지수술포함여부", "고지중대질병수",
             "고지중대질병목록", "고지소견범위")
-GATE_ROLE = "관문전용"      # 관문 표시에만 쓰는 종형. 급부를 뽑지 않고 종형 행과 주계약 가입나이, 가입한도만 쓴다
+GATE_ROLE = roles.GATE_LEGACY   # 관문 표시에만 쓰는 종형. 급부를 뽑지 않고 종형 행과 주계약 가입나이, 가입한도만 쓴다
+# 위 값은 옛 값(관문전용)이다. 새 값 인수기준비교도 같은 뜻이고, 판별(gate_only)은 roles.is_gate_only 로 두 값을 모두 받는다
 
 
 @dataclass
@@ -42,7 +43,7 @@ class Variant:
 
     @property
     def gate_only(self) -> bool:
-        return self.row["비교역할구분"] == GATE_ROLE
+        return roles.is_gate_only(self.row["비교역할구분"])
 
 
 def build(targets: dict[str, Any], index: list[dict[str, Any]]) -> tuple[list[Variant], list[str]]:
