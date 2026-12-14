@@ -3896,3 +3896,33 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 10개 항목은 지시서대로 이번 PR에서 건드리지 않았습니다. `1920x1080`과 `380x800` 캡처 확인 결과 `word-break:keep-all`로 어절 중간 줄바꿈 없이 자연스럽게 배치되며 요약지 본문과 A4 비율(`약 86%`)에 영향이 없었습니다.
+
+## 2026-12-14 요청 65: 담보 비교 금액 없는 급부 감액 표시
+
+- 시작 조건 확인: `origin/main:proto_src/console4/API.md` `"2026-12-14 에 더할 고칠 자리"` `1`, `origin/main:proto_src/console4/tab4.src.js` `"if (b && effNonMonKind(b, sid)) return nonMonCopy('감액')"` `2` 확인 (출발 `origin/main` `773a71e`).
+- 고친 파일(허용 파일 4개 한정): `proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (`core.js`/타 탭 JS/CSS/`tpl.html`/JSON/`terms_check.py`/가이드 자산/`src/`/`tests/` 미수정).
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, 분석 화면 `proto_src/console4/shoot.py` 9개 해상도, `graph_check.py`, 가이드 그림 캡처, 감액이 채워진 주간 마감 자료 빌드는 Claude 검수 단계로 생략).
+
+### 1. 고친 방법
+
+- `proto_src/console4/tab4.src.js`에 판별 함수 `redUnread = (red, b, sid) => !!(b && (noAmtKindOf(sid) || (nonMonKind(b) && !(red && red.length))))`를 추가하고 `redText`·`redShort` 첫 행을 `if (redUnread(red, b, sid))`로 교체했습니다. 금액 비교 제외 담보(`noAmtKindOf(sid)`)와 감액이 빈 금액 없는 급부는 `"원문 확인"`을 유지하고, 감액 값이 있는 금액 없는 급부는 기존 금액 급부 포맷(`"1년 이내 50%"`, `"1년 50%"`)을 그대로 출력합니다(`effNonMonKind`·`baseText`·`condTable` 무변경).
+
+### 2. 확인 결과
+
+- **`check65.py` 고치기 전 빌드 `--fill` (`out/c65_before_fill.json`)**:
+  - `(a)` `A 98, B 95, C 97, D 5324 / 채운 급부 49개 / C 가운데 감액 값이 있는 금액 없는 급부 30`
+  - `(b) 실패 98`, `(c) 실패 145`, `(d) 실패 98`, `(e)` 건너뜀(`--fill`), `(f)` 건너뜀(`--before` 없음), `(g) 실패 0`, `(h) 실패 0` → **`실패 341`**.
+- **`check65.py` 고친 빌드 `--before out/before.html` (`out/c65_after.json`)**:
+  - `(a)` `A 0, B 193, C 97, D 5324 / A 해당 행 없음 / C 가운데 감액 값이 있는 금액 없는 급부 0`
+  - `(b)`~`(h)` 전 항목 **`실패 0`** (`(e)` 18건 일치, `(f)` 달라진 곳 `0건`) → **`실패 0`** (종료 코드 `0`).
+- **`check65.py` 고친 빌드 `--fill --before out/before.html` (`out/c65_fill.json`)**:
+  - `(a)` `A 98, B 95, C 97, D 5324 / 채운 급부 49개 / C 가운데 감액 값이 있는 금액 없는 급부 30`
+  - `(b)`~`(h)` 전 항목 **`실패 0`** (`(e)` 건너뜀, `(f)` A 셀 행 달라진 곳 `341건` 허용, `A 셀 표시 예: STD_CA_EXAM 열7 "1년 50%", STD_CA_SURG_ROBOT 열2 "3개월 10%, 1년 50%", STD_CA_TX_IMMUNO 열2 "1년 50%"`) → **`실패 0`** (종료 코드 `0`).
+- **용어·끝내는 기준 4·재조립·재빌드 검증**:
+  - `python proto_src/console4/terms_check.py --built`: **`원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`**.
+  - 끝내는 기준 4: `tab4.src.js` 글자 크기·색상 추가 **`0건`**, 기존 `effNonMonKind(b, sid)) return nonMonCopy('감액')` grep **`0건`**, 금지 파일 diff 없음.
+  - 커밋 뒤 `gen_cover.py --assemble`과 `build.py` 재실행 후 `git status --short` 깨끗함. 독립 QA 검수(`pro`): **PASS** (`19,268,700`바이트, `sha256` `7677813840ca04a7`).
+
+### 3. 알림에 대한 의견 (3절)
+
+- 3절의 세 항목(감액 예외 판정 보류 표시 방식, 현대해상 자료 적재 후 가이드 그림 재캡처 여부, 금액 급부와 금액 없는 급부의 빈 감액 구분)은 지시서대로 이번 PR에서 건드리지 않았습니다. `redUnread`가 `noAmtKindOf(sid)`를 먼저 확인해 자료 쪽 `cut_unread` 규약과 정확히 일치합니다.
