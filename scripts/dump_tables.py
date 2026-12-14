@@ -8,6 +8,8 @@ PDF는 저장소에 두지 않는다. 받은 자리에서 조각만 뽑아 두�
   python scripts/dump_tables.py <요약서.pdf> --org meritz --out 조각.json
   python scripts/dump_tables.py <요약서.pdf> --org kblife --out 조각.json
   python scripts/dump_tables.py <요약서.pdf> --org hyundai --out <추출 단위.json>
+  python scripts/dump_tables.py <요약서.pdf> --org meritz --read-option 세부보장행 --out <추출 단위.json>
+--read-option은 대상 설정의 상품 항목 "표읽기"에 적은 값과 같게 준다(tables.with_options. 적재가 같은 형식으로 다시 읽는다).
 """
 from __future__ import annotations
 
@@ -32,8 +34,10 @@ def main() -> int:
     p.add_argument("--section", help='급부 절이 여러 곳일 때 고를 구간의 제목 줄. 예: "나. 8종(일반형)"')
     p.add_argument("--pages", help="쪽 범위를 직접 정한다. 예: 50-118")
     p.add_argument("--variant", help='이 종에 해당하는 줄만 남긴다. 예: "8종(일반형)"')
+    p.add_argument("--read-option", action="append", default=[], choices=sorted(tables.READ_OPTIONS),
+                   help='대상 설정의 상품 항목 "표읽기"에 적은 보완. 여러 번 지정할 수 있다')
     args = p.parse_args()
-    layout = tables.LAYOUTS[args.org]
+    layout = tables.with_options(tables.LAYOUTS[args.org], args.read_option)
 
     if args.pages:
         first, last = (int(n) for n in args.pages.split("-"))
@@ -52,14 +56,14 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     source = {"문서": args.pdf.stem, "쪽": [first, last], "구간": args.section or "", "종": args.variant or ""}
-    if layout is not tables.SAMSUNGFIRE:
+    if layout.name != tables.SAMSUNGFIRE.name:
         source["꼴"] = layout.name
         source["못 읽은 곳"] = misses
     tables.write_riders(args.out, riders, source, tables.table_notes(read, layout))
     lengths = sorted(len(r.text) for r in riders)
     print(f"{first}~{last}쪽: 조각 {len(riders)}개, 세부보장 {sum(len(r.covers) for r in riders)}개, "
           f"조각 길이 중앙값 {statistics.median(lengths):.0f}자, 최대 {lengths[-1]}자 → {args.out}")
-    if layout is not tables.SAMSUNGFIRE:
+    if layout.name != tables.SAMSUNGFIRE.name:
         read_pages = {t.page for t in read}
         print(f"표가 읽힌 쪽 {len(read_pages)}/{last - first + 1}, "
               f"주계약 조각 {sum(bool(r.main) for r in riders)}개, "

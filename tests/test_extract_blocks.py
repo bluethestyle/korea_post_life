@@ -332,6 +332,50 @@ def test_kyobo_heading_pattern_skips_note_lines():
         assert not any(p.pattern.match(line) for p in B.KYOBO.parts), line
 
 
+def test_kyobo_dotted_heading_lines_of_the_injury_summary_name_the_pieces():
+    # 재해상해 요약서는 제목 줄이 "1. 주계약", "2. 상품명(무배당) …특약Ⅱ"처럼 차례 번호 뒤에 마침표가 있다.
+    # 같은 형식인 풀이 문단의 "1. …" 줄은 제목으로 보지 않는다
+    result = ky(KY_START,
+                head("1. 주계약", "( 기준 : 보험가입금액 500만원 )"),
+                ky_table(1, ("가나사망보험금", "가나로 사망하였을 경우", (("", "보험가입금액의 100%"),))),
+                head("(주)", "1. 보험료 납입기간 중 가나 상태가 되었을 경우에는 차회 이후의 보험료 납입을 면제합니다.",
+                     "2. 다라특약의 경우 연간 1회 한도로 지급합니다."),
+                head("2. 가나다케어보험(무배당) 다라수술특약Ⅱ", "(기준 : 특약보험가입금액 500만원)", page=2),
+                ky_table(2, ("다라수술보험금", "다라로 수술을 받았을 경우(다만, 연간 1회에 한함)", (("", "수술 1회당\n5만원"),)),
+                         ("마바수술보험금", "마바로 수술을 받았을 경우", (("", "수술 1회당\n5만원"),))),
+                head("(주)", "1. 이 특약의 보험기간 중 사망하였을 경우에는 계약자적립액을 지급합니다.", page=2),
+                head("3. 가나다케어보험(무배당) 사아・자차수술특약", "(기준 : 특약보험가입금액 500만원)", page=3),
+                ky_table(3, ("사아치료보험금", "질병 또는 가나로 사아치료를 받았을 경우", (("", "5만원\n(치료 1회당)"),))),
+                head("(주)", "1. 사아치료보험금은 같은 원인이면 1회에 한하여 지급합니다.", page=3),
+                KY_END)
+    assert [(r.title, r.label, r.main, len(r.covers)) for r in result.riders] == [
+        ("주계약", "기본계약", True, 1),
+        ("가나다케어보험(무배당) 다라수술특약Ⅱ", "선택특약", False, 2),
+        ("가나다케어보험(무배당) 사아・자차수술특약", "선택특약", False, 1)]
+    assert [c.name for r in result.riders for c in r.covers] == [
+        "가나사망보험금", "다라수술보험금", "마바수술보험금", "사아치료보험금"]
+    notes = [(n["특약머리"][:6], n["글"][:12]) for n in result.notes]
+    assert notes == [("주계약", "( 기준 : 보험가입금"), ("주계약", "(주)\n1. 보험료 납"),
+                     ("가나다케어보", "(기준 : 특약보험가입"), ("가나다케어보", "(주)\n1. 이 특약의"),
+                     ("가나다케어보", "(기준 : 특약보험가입"), ("가나다케어보", "(주)\n1. 사아치료보")]
+
+
+def test_kyobo_dotted_heading_patterns_are_narrow():
+    dotted = B.KYOBO.parts[2:]
+    assert [p.label for p in dotted] == ["기본계약", "선택특약"]
+    assert dotted[0].pattern.match("1. 주계약") and dotted[0].pattern.match("1.주계약")
+    assert dotted[1].pattern.match("2. 가나보험(무배당) 다라특약Ⅱ").group(1) == "가나보험(무배당) 다라특약Ⅱ"
+    assert dotted[1].pattern.match("3. 가나보험(무배당) 마바・사아특약").group(1) == "가나보험(무배당) 마바・사아특약"
+    for line in ("1. 보험료 납입기간 중 가나 상태가 되었을 경우에는 여", "2. 이 특약의 보험기간 중 사망하였을 경우에는",
+                 "3. ‘가나 수술보험금’ 및 ‘다라 수술보험금’의 경우", "1. 주계약 보험료", "2. 다라특약",
+                 "2. 가나보험(무배당) 다라특약 가입 시", "4. 가나특약의 경우 무배당 상품으로 지급합니다.",
+                 "3. 갱신형계약", "1. 보험종류 및 보험기간"):
+        assert not any(p.pattern.match(line) for p in B.KYOBO.parts), line
+    # 기존 형식의 제목 줄은 기존 패턴이 먼저 가른다(새 패턴과 겹치지 않는다)
+    for line in ("1가나건강보험Ⅲ (무배당) 주계약", "-. 무배당 가나진단특약(간편K/갱신형)", "12 무배당 다라치료특약LH"):
+        assert not any(p.pattern.match(line) for p in dotted), line
+
+
 def test_kyobo_stage_lines_scope_covers_and_keep_notes_in_order():
     result = ky(KY_START,
                 head("-. 무배당 가나진단특약LH(간편N)", "■ 보장형 계약", "(기준 : 가나특약 가입금액 700만원)"),

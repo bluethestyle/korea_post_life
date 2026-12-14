@@ -105,6 +105,16 @@ class Layout:
     # 요약서 뒤쪽에 특약별 면책기간 표("최초계약과 부활(효력회복)계약의 면책기간" 칸)가 따로 있다. 급부 표의 지급사유는 이름 없는
     # "보장개시일 이후"만 적고 날수는 이 표에만 있다(현대해상). 적재의 기계 검사가 이 표를 칸 단위로 읽어 날수를 대조한다(wait_table)
     wait_table: bool = False
+    # 지급사유 머리 아래가 세부보장 이름 열과 지급사유 열로 나뉘고 지급금액 셀은 병합된 표에서, 지급사유 열 너비에 꼭 맞고
+    # 이름 열 경계의 세로선을 가로지르는 가로선을 세부보장 행을 나누는 선으로 본다(merged와 함께 쓴다). 끄면 그 선을 셀 안의
+    # 작은 표의 선으로 보아 세부보장 여럿이 한 행으로 합쳐진다. 기존 상품의 추출 단위가 바뀌지 않게 회사 형식에는 켜지 않고,
+    # 대상 설정의 상품 항목에 "표읽기": ["세부보장행"]을 적은 상품에만 켠다(with_options, dump_tables.py --read-option)
+    cover_rows: bool = False
+    # 쪽이나 단의 첫 행을 새 세부보장으로 읽는 경우를 넓힌다. 특약 이름 셀이 쪽을 넘어 병합되어 이름 셀이 빈 첫 행도, 앞 행의
+    # 지급사유가 문장으로 끝났고("경우", 닫는 괄호, 마침표) 이 행에 새 지급사유와 지급금액이 따로 있으면 앞 행에 합치지
+    # 않는다(_new_row). 또 지급사유 셀만 위쪽에 글자 없는 얇은 행으로 나뉘고 이름 셀과 지급금액 셀은 다음 행까지 병합된 경우
+    # 두 행을 한 행으로 읽는다(_fold_split_rows)
+    page_rows: bool = False
 
 
 # 삼성화재: "□ 보험금 지급사유 및 지급금액" 절, "◆ 기본계약" 구분, 쉼표로 이은 이름
@@ -162,10 +172,24 @@ HYUNDAI = Layout(
     two_up=True, open_sides=True, group_column=True,
     group_labels=("기본계약", "의무가입특약", "의무부가특약"), group_other="선택계약",
     doubled_names=True, reason_rows=True, name_tails=True, dotted=True, shared_whole=True,
-    cell_fills=True, numbered_names=True, amount_parts=True, spaced_names=True, wait_table=True,
+    cell_fills=True, numbered_names=True, amount_parts=True, spaced_names=True, wait_table=True, page_rows=True,
 )
 
 LAYOUTS = {layout.name: layout for layout in (SAMSUNGFIRE, MERITZ, KBLIFE, HYUNDAI)}
+# 대상 설정의 상품 항목 "표읽기"에 적는 값 → 그 상품의 요약서에만 켜는 Layout 설정(with_options)
+READ_OPTIONS = {"세부보장행": "cover_rows"}
+
+
+def with_options(layout: Any, options: Iterable[str] | None) -> Any:
+    """대상 설정의 상품 항목 "표읽기"에 적은 보완을 켠 표 형식. 적은 것이 없으면 layout 그대로다. 모르는 값이면 ValueError."""
+    flags = {}
+    for option in options or ():
+        if option not in READ_OPTIONS:
+            raise ValueError(f"표읽기에 모르는 값: {option} (가능한 값: {', '.join(READ_OPTIONS)})")
+        flags[READ_OPTIONS[option]] = True
+    return replace(layout, **flags) if flags else layout
+
+
 _ONLY = re.compile(r"\s*[*＊※]\s*([^*＊※]*?에\s*한함)\s*")       # 이름 칸에 붙은 "*7종에 한함"
 # 종 번호. "7종", 그리고 번호를 이어 적은 "1, 2, 3종", "1~3종"
 _VARIANT = re.compile(r"(?<!\d)(\d+(?:\s*(?:[,·ㆍ/~∼-]|및)\s*\d+)*)\s*종")
@@ -561,10 +585,14 @@ def table_lines(table: PageTable, layout: Layout = SAMSUNGFIRE) -> list[Line]:
     count, reason, amount = found
     lines = []
     body = [list(row) + [None] * (amount + 1 - len(row)) for row in table.rows[count:]]
+    skip = _fold_split_rows(body, reason, amount) if layout.page_rows else set()
+    first = next((k for k in range(len(body)) if k not in skip), 0)
     said: dict[int, str] = {}           # 지급사유 칸에 마지막으로 적힌 글. Layout.merged
     main = _main_reason(body, reason, amount)
     for i, row in enumerate(body):
-        top = i == 0
+        if i in skip:
+            continue
+        top = i == first
         label = table.labels[count + i] if table.labels else table.label
         if layout.notes and is_note_row(row):
             if (row[0] or "").strip().startswith("※"):
@@ -604,6 +632,27 @@ def table_lines(table: PageTable, layout: Layout = SAMSUNGFIRE) -> list[Line]:
             part=table.part,
         ))
     return lines
+
+
+def _fold_split_rows(body: list[list[str | None]], reason: int, amount: int) -> set[int]:
+    """지급사유 셀만 글자 없는 얇은 행과 그 아래 행으로 나뉜 두 행을 아래 행 하나로 합치고, 건너뛸 위 행 번호들을 돌려준다(Layout.page_rows).
+
+    위 행은 지급사유 셀에 글자가 없고 이름 셀도 비었으며 지급금액 셀에만 글이 있다. 아래 행은 지급사유 셀에만 글이 있고
+    나머지 셀은 모두 위 행과 병합되어(None) 있다. 그대로 읽으면 위 행이 지급사유 없는 행이 되어 앞 행의 지급금액에 합쳐지고
+    아래 행은 합쳐진 금액을 물려받는다. 합친 행은 위 행의 이름 셀과 지급금액 셀, 아래 행의 지급사유 셀이다(body를 고친다).
+    """
+    skip: set[int] = set()
+    for i in range(len(body) - 1):
+        upper, lower = body[i], body[i + 1]
+        if i in skip or len(upper) != len(lower):
+            continue
+        empty = all(c is None or not c.strip() for c in upper[:amount])
+        spanned = all(c is None for c in lower[:reason]) and all(c is None for c in lower[amount:])
+        if (empty and any(c is not None for c in upper[reason:amount]) and (upper[amount] or "").strip()
+                and spanned and any((c or "").strip() for c in lower[reason:amount])):
+            body[i + 1] = upper[:reason] + lower[reason:amount] + upper[amount:]
+            skip.add(i)
+    return skip
 
 
 def _main_reason(body: Sequence[Sequence[str | None]], reason: int, amount: int) -> int:
@@ -704,7 +753,23 @@ def _cut_tail(prev: Line, line: Line) -> bool:
             or _unclosed(prev.reason) > 0 or _unclosed(prev.amount) > 0)
 
 
-def _continues(prev: Line | None, line: Line, unnamed: bool = False) -> bool:
+def _new_row(prev: Line, line: Line) -> bool:
+    """이름 셀이 빈 쪽 첫 행이 앞 행의 뒷부분이 아니라 같은 특약의 새 세부보장인가(Layout.page_rows).
+
+    특약 이름 셀이 여러 세부보장 행에 걸쳐 병합되어 쪽을 넘으면 다음 쪽 첫 행은 이름 셀이 비어 있다. 아래가 모두 맞으면 새 행이다.
+    - 앞 행의 지급사유가 문장으로 끝났다("경우", 닫는 괄호, 마침표로 끝나고 괄호가 열린 채 끝나지 않았다).
+    - 이 행에 지급사유가 있고 "("나 문단 표시로 시작하지 않는다(앞 문장에 이어지는 단서나 추가 설명 행이 아니다).
+    - 이 행의 지급금액이 "("로 시작하지 않고 여는 괄호 없이 닫는 괄호가 나오지 않는다(금액 글의 뒷부분이 아니다).
+    앞 행의 지급금액 셀이 괄호가 열린 채 끝났으면 잘린 행으로 본다.
+    """
+    reason, amount = (line.reason or "").strip(), (line.amount or "").strip()
+    ended = (prev.reason or "").rstrip().endswith(("경우", ")", "."))
+    return (ended and bool(reason) and not reason.startswith("(") and not _PARAGRAPH.match(reason)
+            and not amount.startswith("(") and not _unopened(amount)
+            and _unclosed(prev.reason) <= 0 and _unclosed(prev.amount) <= 0)
+
+
+def _continues(prev: Line | None, line: Line, unnamed: bool = False, fresh: bool = False) -> bool:
     """쪽 첫 행이 앞 쪽 마지막 행에서 이어지는 행인가(행 하나가 쪽 끝에서 잘린 경우).
 
     잘린 행의 뒷부분은 지급금액 칸이 비어 있다(금액은 앞 쪽에 적힌다). 지급금액 칸이 빈 쪽 첫 행 가운데
@@ -714,6 +779,7 @@ def _continues(prev: Line | None, line: Line, unnamed: bool = False) -> bool:
     - 이름의 괄호가 앞 행에서 열린 채 끝났거나 이 행에서 닫히기만 하면
     이어지는 행으로 본다. 나머지는 병합된 지급금액 칸이 쪽을 넘어온 새 세부보장이다.
     unnamed(Layout.unnamed_rows)이면 특약 이름 칸이 빈 행은 _cut_tail로 가린다.
+    fresh(Layout.page_rows)이면 이름 셀이 비고 지급금액이 있는 행도 _new_row이면 새 세부보장으로 본다.
     """
     if prev is None or not line.top or (prev.page, prev.part) == (line.page, line.part) or prev.label != line.label:
         return False
@@ -721,7 +787,7 @@ def _continues(prev: Line | None, line: Line, unnamed: bool = False) -> bool:
     if unnamed and not (line.rider or "").strip():
         return _cut_tail(prev, line)
     if (line.amount or "").strip():
-        return not named
+        return not named and not (fresh and _new_row(prev, line))
     if not named or prev.cut:
         return True
     reason = (line.reason or "").strip()
@@ -829,7 +895,8 @@ class _Open:
             covers.append(Cover(name or first, join_text("\n".join(row["reason"])),
                                 join_text("\n".join(row["amount"])), row["page"], cover_only))
         title = title or covers[0].name
-        main = self.label == self.layout.main_label if self.layout.main_label else None
+        # 구분 표시의 빈칸은 비교하지 않는다(현대해상 마음플러스상해 요약서는 "[기본 계약]"으로 적는다)
+        main = squash(self.label) == squash(self.layout.main_label) if self.layout.main_label else None
         if main and self.layout.main_title:
             title = self.layout.main_title          # 이름 칸은 급부명이다. 세부보장 이름으로만 쓴다
         parts = split_slash(title) if self.layout.slash_names else doubled
@@ -913,7 +980,7 @@ def group_riders(lines: Iterable[Line], layout: Layout = SAMSUNGFIRE) -> list[Ri
                                     or current.heading != line.heading):
             close()
 
-        if current is not None and _continues(prev, line, layout.unnamed_rows):
+        if current is not None and _continues(prev, line, layout.unnamed_rows, layout.page_rows):
             last = current.rows[-1]
             if rider and _title_key(rider) != name_key(current.title):
                 current.name.append(line.rider)
@@ -1530,13 +1597,32 @@ def _continued(table: Any, marks: _Marks, layout: Layout) -> tuple[float, float]
     """머리행 없이 앞 쪽 급부 표가 이어지는 표이면 (지급사유 칸 왼쪽, 지급금액 칸 왼쪽). Layout.headless인 회사만.
 
     표의 양 끝과 지급사유, 지급금액 칸의 자리가 마지막으로 읽은 급부 표와 같으면 이어지는 표로 본다.
+    양 끝은 같은데 열 위치가 다르면, 열이 꼭 셋(보장명, 지급사유, 지급금액)뿐인 표이고 두 열 경계가 앞 표의 위치에서
+    _DRIFT 안에 있을 때만 이어지는 표로 보고 이 표의 열 위치를 쓴다(_three_columns). 지급사유 셀 안에 큰 금액표가 든 특약
+    하나가 쪽 전체를 차지하면 그 쪽만 세로선 위치가 달라진다(메리츠화재 상해안심보험의 통합치료비).
     """
     if not layout.headless or marks.frame is None:
         return None
     reason_left, amount_left, left, right = marks.frame
     if abs(table.bbox[0] - left) > 3 or abs(table.bbox[2] - right) > 3:
         return None
-    return (reason_left, amount_left) if _column_numbers(table, (reason_left, amount_left)) else None
+    if _column_numbers(table, (reason_left, amount_left)):
+        return reason_left, amount_left
+    return _three_columns(table, reason_left, amount_left)
+
+
+_DRIFT = 20.0       # 머리행 없이 이어지는 열 셋뿐인 표에서 열 경계가 앞 표의 위치와 어긋나도 되는 폭(pt)
+
+
+def _three_columns(table: Any, reason_left: float, amount_left: float) -> tuple[float, float] | None:
+    """모든 행이 셀 셋으로만 된 표에서 둘째, 셋째 열의 왼쪽 위치가 각각 reason_left, amount_left에서 _DRIFT 안이면 그 위치."""
+    lefts = {round(c[0], 1) for c in table.cells}
+    if len(lefts) != 3 or any(len(row.cells) != 3 or any(c is None for c in row.cells) for row in table.rows):
+        return None
+    _, reason, amount = sorted(lefts)
+    if abs(reason - reason_left) > _DRIFT or abs(amount - amount_left) > _DRIFT:
+        return None
+    return reason, amount
 
 
 def _open_end(table: Any, chars: list[dict], columns: tuple[float, float], inner: list[Any]) -> bool:
@@ -1648,6 +1734,16 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
         rows = [o["top"] for o in h if o["x0"] <= reason_left + _SNAP and o["x1"] >= amount_left - _SNAP]
         return (any(abs(e["top"] - y) <= _SNAP for y in rows) and any(abs(e["bottom"] - y) <= _SNAP for y in rows))
 
+    def crosses_split(e: dict, reason_left: float, amount_left: float) -> bool:
+        """지급사유 열 너비에 꼭 맞는 가로선이 지급사유 열을 나누는 세로선(splits)을 위아래 끝이 아닌 가운데서 가로지르는가
+        (Layout.cover_rows). 지급사유 머리 아래가 세부보장 이름 열과 지급사유 열로 나뉘고 지급금액 셀은 여러 행에 걸쳐 병합된
+        표에서 세부보장 행을 나누는 선이다."""
+        if abs(e["x0"] - reason_left) > _SNAP or abs(e["x1"] - amount_left) > _SNAP:
+            return False
+        y = e["top"]
+        return any(o["orientation"] == "v" and e["x0"] < o["x0"] < e["x1"] and o["top"] < y - _SNAP
+                   and o["bottom"] > y + _SNAP and splits(o, reason_left, amount_left) for o in v)
+
     def nested(e: dict) -> bool:
         """지급사유 칸 안에 든 작은 표의 선인가. 그대로 두면 바깥 표의 행이 그 선에서 갈린다.
 
@@ -1659,6 +1755,8 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
                 continue
             if e["orientation"] == "h" and e["x0"] >= reason_left - _SNAP and e["x1"] <= amount_left + _SNAP:
                 # 지급사유 머리 아래가 이름 칸과 지급사유 칸으로 갈린 표에서 지급사유 자리 너비를 다 차지한 가로선은 행을 가른다
+                if layout.cover_rows and crosses_split(e, reason_left, amount_left):
+                    return False
                 return not (layout.reason_rows and abs(e["x0"] - reason_left) <= _SNAP
                             and abs(e["x1"] - amount_left) <= _SNAP)
             if e["orientation"] == "v" and reason_left + _SNAP < e["x0"] < amount_left - _SNAP:

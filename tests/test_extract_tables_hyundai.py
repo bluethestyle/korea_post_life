@@ -218,6 +218,60 @@ def test_rider_name_tail_without_cover_name_joins_the_title():
     assert [(c.name, c.page) for c in r.covers] == [("(기본형)", 115), ("(기본형)", 116), ("(실속형)", 116)]
 
 
+def test_unnamed_first_row_of_next_column_or_page_is_a_new_cover():
+    # 특약 이름 셀이 단과 쪽을 넘어 병합되어 첫 행의 이름 셀이 빈 표(Layout.page_rows). 앞 행의 지급사유가 "경우"나 닫는
+    # 괄호로 끝났고 첫 행에 지급사유와 지급금액이 따로 있으면 앞 행에 합치지 않고 같은 특약의 새 세부보장으로 읽는다
+    left = table(120, [["가나주요치료비", "가나 검사를 받은 경우", "10만원"],
+                       [None, "다라 시술을 받은 경우\n(연간 1회한)", "20만원"]], open_end=True)
+    right = table(120, [["", "마바 치료를 받은 경우", "30만원"],
+                        [None, "사아 치료를 받은 경우", "40만원"]], part=1)
+    turn = table(121, [["", "자차 치료를 받은 경우", "50만원"],
+                       ["카타진단", "카타 진단 시", "특약가입금액"]])
+    a, b = riders(left, right, turn)
+    assert a.title == "가나주요치료비" and b.title == "카타진단"
+    assert [(c.reason, c.amount, c.page) for c in a.covers] == [
+        ("가나 검사를 받은 경우", "10만원", 120), ("다라 시술을 받은 경우(연간 1회한)", "20만원", 120),
+        ("마바 치료를 받은 경우", "30만원", 120), ("사아 치료를 받은 경우", "40만원", 120),
+        ("자차 치료를 받은 경우", "50만원", 121)]
+    assert (a.first_page, a.last_page) == (120, 121)
+
+
+def test_cut_row_at_column_end_still_joins_when_the_sentence_is_open():
+    # 앞 행의 지급사유가 문장 가운데서 끊겼거나, 첫 행의 지급사유가 "("로 시작하면 앞 행의 뒷부분이다(page_rows여도 그대로)
+    left = table(120, [["가나보장", "가나 수술을 받은 ", "10만원"]], open_end=True)
+    right = table(120, [["", "경우(1회한)", "(1사고당)"]], part=1)
+    (r,) = riders(left, right)
+    assert [(c.reason, c.amount) for c in r.covers] == [("가나 수술을 받은 경우(1회한)", "10만원\n(1사고당)")]
+    left = table(120, [["가나보장", "가나 수술을 받은 경우", "10만원"]])
+    right = table(120, [["", "(다만 마바는 제외)", "20만원"]], part=1)
+    (r,) = riders(left, right)
+    assert [(c.reason, c.amount) for c in r.covers] == [("가나 수술을 받은 경우(다만 마바는 제외)", "10만원\n20만원")]
+
+
+def test_blank_thin_row_above_the_reason_cell_is_folded_into_the_row_below():
+    # 단 첫 행의 지급사유 셀 위에 글자 없는 얇은 행이 하나 더 있고, 이름 셀과 지급금액 셀은 그 아래 행까지 병합된 표.
+    # 두 행을 한 행으로 읽는다. 그러지 않으면 얇은 행의 금액이 앞 행에 합쳐지고 아래 행이 그 금액을 물려받아 금액이 두 번 들어간다
+    left = table(120, [["가나주요치료비", "가나 검사를 받은 경우", "10만원"]])
+    right = table(120, [["", "", "20만원"],
+                        [None, "다라 시술을 받은 경우", None],
+                        [None, "마바 시술을 받은 경우", "30만원"]], part=1)
+    (r,) = riders(left, right)
+    assert [(c.reason, c.amount) for c in r.covers] == [
+        ("가나 검사를 받은 경우", "10만원"), ("다라 시술을 받은 경우", "20만원"), ("마바 시술을 받은 경우", "30만원")]
+    # 표 가운데에 있어도 같다
+    middle = table(120, [["가나주요치료비", "가나 검사를 받은 경우", "10만원"],
+                         [None, "", "20만원"],
+                         [None, "다라 시술을 받은 경우", None]])
+    (r,) = riders(middle)
+    assert [(c.reason, c.amount) for c in r.covers] == [("가나 검사를 받은 경우", "10만원"), ("다라 시술을 받은 경우", "20만원")]
+
+
+def test_page_rows_is_on_only_for_the_hyundai_layout():
+    assert HYUNDAI.page_rows
+    assert not any(layout.page_rows for layout in (SAMSUNGFIRE, MERITZ, KBLIFE))
+    assert "page_rows" not in tables.READ_OPTIONS.values()
+
+
 def test_per_row_labels_mark_the_main_contract():
     rows = [["가나사망", "가나로 사망 시", "가입금액"], ["가나납입면제", "다라 시", "특약가입금액"]]
     page = PageTable(37, [HEAD] + rows, "", labels=("", "기본계약", "의무가입특약"))
