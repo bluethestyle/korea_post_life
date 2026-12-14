@@ -12107,12 +12107,15 @@ const baseText = (b, sid) => {
 };
 const waitText = w => `${N(w || 0)}일`;
 const monthsText = m => (m % 12 === 0 ? `${m / 12}년` : `${m}개월`);
+// 감액을 "원문 확인"으로 두는 급부: 금액 비교에서 빼는 담보의 급부, 감액이 빈 금액 없는 급부(빈 값은 "감액 없음"이 아니라 아직 읽지 않은 값일 수 있다).
+// 감액 값이 있는 금액 없는 급부는 금액 급부와 같은 글을 쓴다(2026-12-14, 자료의 비교 항목 글과 같은 규칙)
+const redUnread = (red, b, sid) => !!(b && (noAmtKindOf(sid) || (nonMonKind(b) && !(red && red.length))));
 const redText = (red, b, sid) => {
-  if (b && effNonMonKind(b, sid)) return nonMonCopy('감액') || '원문 확인';
+  if (redUnread(red, b, sid)) return nonMonCopy('감액') || '원문 확인';
   return red && red.length ? red.map(([m, r]) => t('cvRedWithinTpl', { period: monthsText(m), rate: N(Math.round(r * 1000) / 10) })).join(', ') : '감액 없음';
 };
 const redShort = (red, b, sid) => {
-  if (b && effNonMonKind(b, sid)) return nonMonCopy('감액') || '원문 확인';
+  if (redUnread(red, b, sid)) return nonMonCopy('감액') || '원문 확인';
   return red && red.length ? red.map(([m, r]) => `${monthsText(m)} ${N(Math.round(r * 1000) / 10)}%`).join(', ') : '없음';
 };
 const tagsStr = b => {
