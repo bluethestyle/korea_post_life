@@ -58,9 +58,9 @@ def test_kyobo_targets_build_eight_variants_with_distinct_ids_matching_the_snaps
     assert {v.row["모상품ID"] for v in found} == LOADED | {"KYOBO_ILJALLER_CARE"}
     assert codes() == [NEW_CODE, "1001031", "1001042"]
     assert check_rows("sys_상품종형", [v.row for v in found]) == {}
-    # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다. 교보생명 두 상품은 2026-12-02 에 시트에 적재했으므로, 대상 설정이
-    # 만드는 그 두 상품의 ID 와 계보키가 스냅샷의 교보생명 종형과 같아야 한다(이미 시트에 있는 ID 는 바뀌면 안 된다).
-    # 새 상품의 종형은 스냅샷의 어느 종형과도 겹치지 않아야 한다
+    # 스냅샷의 다른 회사 종형과 ID, 계보키가 겹치지 않는다. 교보생명 두 상품은 2026-12-02 에, 교보일잘러케어보험은
+    # 2026-12-14 에 시트에 적재했으므로, 대상 설정이 만드는 ID 와 계보키가 스냅샷의 교보생명 종형과 같아야 한다
+    # (이미 시트에 있는 ID 는 바뀌면 안 된다)
     snap = snapshot_variants()
     others = [r for r in snap if r["기관코드"] != "KYOBO"]
     mine = [r for r in snap if r["기관코드"] == "KYOBO"]
@@ -70,8 +70,7 @@ def test_kyobo_targets_build_eight_variants_with_distinct_ids_matching_the_snaps
     assert len(loaded) == 7 and len(added) == 1
     for column in ("종형ID", "종형계보키", "개정판ID"):
         assert not {v.row[column] for v in found} & {r[column] for r in others}, column
-        assert {v.row[column] for v in loaded} == {r[column] for r in mine}, column
-        assert not {v.row[column] for v in added} & {r[column] for r in snap}, column
+        assert {v.row[column] for v in found} == {r[column] for r in mine}, column
     assert VV.attributes(TARGETS) == {v.id: {k: v.row[k] for k in VV.OPTIONAL} for v in found}
     assert all(v.plain_renewal_years == 20 for v in loaded)
 
