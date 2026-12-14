@@ -110,6 +110,36 @@ def test_unit_written_only_in_the_benefit_name_and_same_accident_limit_in_a_note
     assert "구절없음: 지급단위 1사고당" in problems and "구절없음: 한도 1사고당 1회" in problems
 
 
+def test_bare_limit_with_within_and_a_limit_word():
+    """메리츠화재 6AFMU 꼴: "첫머묾일로부터 95일 이내에 한하여". "이내" 뒤에 한도를 뜻하는 낱말이 있어야 한다."""
+    bare = {"앞말": "없음", "수": 95, "단위": "일"}
+    c = view("가나로 머물러 치료를 받은 경우 머묾 1일에 대하여 첫머묾일로부터 95일 이내에 한하여 줌", "1일당가입금액")
+    assert RR.limit_phrase(bare, c) == "95일 이내에 한하여"
+    v = reading(꼴=RR.RATIO, 지급률=100, 기준가입금액만원=None, 지급액만원=None, 지급단위="1일당", 한도=[bare])
+    assert RR.machine_checks(c, v) == ([], [])
+    # "이내"만 있는 기간은 한도가 아니다
+    assert RR.limit_phrase(bare, view("가나로 다친 날부터 95일 이내 숨진 경우")) is None
+    assert RR.limit_phrase(bare, view("가나로 다친 날부터 95일 이내에 숨진 경우")) is None
+
+
+def test_accident_limit_written_as_one_per_accident_occurrence_in_a_note():
+    """교보생명 1001000 형식: 주석의 "동일한 재해로 … 경우에도 재해발생 1회당 1회의 가나보험금만". 쪽 번호 숫자가 주석 끝에
+    이어져 있어도 구절에 들어가지 않는다."""
+    accident = {"앞말": "1사고당", "수": 1, "단위": "회"}
+    c = view("재해로 가나상태가 생긴 경우", "5만원 (가나발생 1회당)", name="재해가나보험금")
+    note = "4. 재해가나보험금은 동일한 재해로 가나상태가 둘 이상 생긴 경우에도 재해발생 1회당 1회의 재해가나보험금만 준다.8"
+    p = piece_of(c, ("(기준 : 가나특약 가입금액 1,000만원)", note))
+    phrase = RR.limit_phrase(accident, c, p)
+    assert phrase == "동일한 재해로 가나상태가 둘 이상 생긴 경우에도 재해발생 1회당 1회"
+    v = reading(기준가입금액만원=1000, 지급액만원=5, 지급단위="1회당", 한도=[accident])
+    assert RR.machine_checks(c, v, p) == ([], [])
+    # 앞 문구가 없어도 "재해발생 1회당 1회"는 받는다. 다른 낱말의 꼬리("방재해발생")는 받지 않는다
+    alone = piece_of(c, ("4. 재해발생 1회당 1회의 재해가나보험금만 준다.",))
+    assert RR.limit_phrase(accident, c, alone) == "재해발생 1회당 1회"
+    other = piece_of(c, ("4. 방재해발생 1회당 1회의 재해가나보험금만 준다.",))
+    assert RR.limit_phrase(accident, c, other) is None
+
+
 TERMS = ("가나머묾(1일이상 95일한도) 특별약관\n제1조 [주는 때]\n가나 머묾금 가나병으로 머문 때 1일당\n"
          "가입금액 그대로\n(1회 입원당 95일까지)\n")
 INNER = "큰병원가나머묾(1일이상 95일한도) 특별약관\n제1조 [주는 때]\n1일당 가입금액 그대로\n"

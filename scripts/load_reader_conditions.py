@@ -19,6 +19,8 @@ r"""초기 적재의 두 판독(교차 확인)이 판정을 마친 주계약 가
    기본계약 이름을 적는 형식은 회사마다 다르다(method_main_name: 메리츠화재의 "·기본계약(이름)", 현대해상의 줄 앞 "기본계약 이름"과
    "가) 기본계약" 소제목 아래 표의 구분 열). 현대해상 131A처럼 기본계약 담보 여럿(상해사망, 상해후유장해)이 가입나이 표 하나를
    함께 쓰면, 이름마다 요약서 주계약 행이 하나씩 맞을 때만 요약서 표의 첫 주계약 행을 쓴다(shared_table_main).
+   PDF 한 쪽에 별지 여러 쪽이 들어 있어 이름을 읽지 못하는 사업방법서(현대해상 1960)는 대상 설정의 상품 항목에 적은
+   "기본계약이름"을 쓴다(configured_main_name. 이름의 낱말이 그 쪽 글자에 있어야 하고, 주계약 행 이름과의 대조는 같다).
 5. 행은 reader_conditions.build_rows로 만든다(조건행ID 규칙은 conditions.build_rows 그대로. 주계약 행이라 특약ID는 비운다).
 
 시트 쓰기와 작업 로그는 기존 가입조건 적재(job._run_main)와 같다. 행을 만든 종형의 sys_가입조건만 바꾸고, 그 종형의 특약
@@ -220,6 +222,29 @@ def _names_under_heading(rest: Sequence[str]) -> str | None:
     return None                                  # 그 쪽에서 표가 끝나지 않음
 
 
+MAIN_NAME_KEY = "기본계약이름"     # 상품 항목: {"이름": 사업방법서 가입나이 표의 기본계약 이름, "근거": 쪽과 요지}
+_NAME_ATOMS = re.compile(r"[(),]")
+
+
+def configured_main_name(settings: Mapping[str, Any], pages: Mapping[int, str], first: int,
+                         last: int) -> tuple[str | None, str]:
+    """사업방법서에서 기본계약 이름을 읽지 못했을 때(method_main_name이 None) 대상 설정의 상품 항목에 적은 이름과 주의.
+
+    PDF 한 쪽에 별지 여러 쪽이 들어 있는 사업방법서(현대해상 1960)는 쪽 글자의 행이 섞여 소제목과 표의 구분 열을 읽지
+    못한다. 그런 상품은 상품 항목의 "기본계약이름"에 사업방법서 표기대로 이름을 적는다. 적은 이름을 괄호와 쉼표로 자른
+    낱말이 모두 first~last쪽 글자(빈칸을 뺀 글자)에 있을 때만 쓴다. 요약서 주계약 행 이름과의 대조(names_match)는
+    읽은 이름과 같이 거친다. 설정이 없으면 (None, "")."""
+    entry = settings.get(MAIN_NAME_KEY)
+    if not entry:
+        return None, ""
+    name = entry["이름"]
+    text = "".join("".join((pages.get(n) or "").split()) for n in range(min(first, last), max(first, last) + 1))
+    missing = [a for a in _NAME_ATOMS.split("".join(name.split())) if a and a not in text]
+    if missing:
+        return None, f"대상 설정의 {MAIN_NAME_KEY} '{name}'의 낱말이 사업방법서 {first}~{last}쪽에 없음({', '.join(missing)})"
+    return name, f"사업방법서에서 기본계약 이름을 읽지 못해 대상 설정의 {MAIN_NAME_KEY} '{name}'을 씀"
+
+
 def main_names(method_name: str | None) -> list[str]:
     """method_main_name이 이은 기본계약 이름들."""
     return [x for x in (method_name or "").split(MAIN_NAMES_SEP) if x]
@@ -258,6 +283,7 @@ class Summaries:
         self.docs, self.layout, self.pieces_dir, self.index = docs, layout, pieces_dir, index
         self.product = L.products_of(targets)
         self.kinds = L.kinds_of(targets)
+        self.excluded = L.excluded_of(targets)
         self.read: dict[str, tuple[list[RR.PieceView], dict[int, str]] | None] = {}
 
     def _load(self, v: variants.Variant) -> tuple[list[RR.PieceView], dict[int, str]] | None:
@@ -272,7 +298,9 @@ class Summaries:
             self.read[key] = None if isinstance(got, str) else got
         if key not in self.read:
             pdf = self.docs / f"{v.summary['저장이름']}.pdf"
-            self.read[key] = L.read_pieces(pdf, self.layout) if pdf.exists() else None
+            options = self.product[(v.row["공시상품코드"], v.row["종형명"])].get(L.READ_KEY)
+            layout = L.tables.with_options(self.layout, options) if options else self.layout
+            self.read[key] = L.read_pieces(pdf, layout) if pdf.exists() else None
         return self.read[key]
 
     def local_pages(self, v: variants.Variant) -> dict[int, str]:
@@ -292,6 +320,11 @@ class Summaries:
         name = v.row["종형명"]
         mine, _, _ = L.variant_pieces(pieces, name, self.layout, self.kinds.get((v.row["공시상품코드"], name)))
         settings = self.product[(v.row["공시상품코드"], name)]
+        # 급부 적재(load_reader_product.build)와 같은 추출 단위와 이름으로 주계약 행을 만든다
+        if (v.row["공시상품코드"], name) in self.excluded:
+            mine, _ = L.drop_riders(mine, self.excluded[(v.row["공시상품코드"], name)])
+        if settings.get(L.RENAME_KEY):
+            mine = L.rename_riders(mine, settings[L.RENAME_KEY])
         banned = [x["특약명"] for x in settings.get("갱신형특약제외") or []]
         built = RR.build_rows(v.id, mine, {}, L.renewal_years(mine, v.plain_renewal_years, banned), pages)
         L.main_renewal(built.riders, v)
@@ -403,6 +436,11 @@ def prepare(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, va
         last = max(x["쪽"] for x in value["줄"])
         rec.근거쪽 = value["근거쪽"]
         rec.기본계약이름 = method_main_name(pages["사업방법서"], value["근거쪽"], last)
+        if rec.기본계약이름 is None:
+            rec.기본계약이름, note = configured_main_name(summaries.product[(v.row["공시상품코드"], v.row["종형명"])],
+                                                    pages["사업방법서"], value["근거쪽"], last)
+            if note:
+                rec.앞주의.append(f"{v.row['공시상품코드']} {v.row['종형명']}: {note}")
         if v.gate_only:
             rec.주계약후보 = [variants.main_row(v)]
         else:

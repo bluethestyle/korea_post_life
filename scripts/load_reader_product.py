@@ -24,6 +24,10 @@ benefits_2reader.jsonl, 꼴은 data/crosscheck/README.md)에 둔다. 이 스크�
    특약별 면책기간 표가 따로 있는 요약서(현대해상)는 그 표를 칸 단위로 읽은 줄을 표 쪽 글자에 붙여 면책 날수를 대조한다
    (with_wait_table).
    갱신형 특약의 갱신주기년은 대상 설정의 갱신형특약주기년이고, 갱신형특약제외에 적은 특약은 만들지 않는다.
+   대상 설정의 종형 항목에 제외특약을 적으면 그 특약의 추출 단위는 그 종형에 넣지 않는다(drop_riders. 한 요약서에 여러 종이
+   함께 있고 종 전용 특약을 이름으로만 구분하는 현대해상 마음플러스상해). 상품 항목에 특약명바로잡기를 적으면 요약서 표의 특약
+   이름을 사업방법서의 이름으로 바꿔 행을 만든다(rename_riders. 요약서 표기에 원문부터 오류가 있는 특약). 상품 항목의 표읽기는
+   그 상품의 요약서를 읽을 때만 켜는 표 읽기 보완이다(tables.with_options).
    행없음 줄은 금액 없는 급부 행(지급기준구분 차등지급, 실손보상, 분할지급, 현물급부. 두 금액은 비움)이 되고,
    그런 급부마다 작업 로그 한 줄(작업단계 추출, 대상열 지급기준구분, 결과 통과)에 판독 사유, 번호, 내용 지문을 남긴다.
    감액은 2026-12-14 부터 금액 행과 같은 규칙으로 채운다(보험금 대비 비율). 두 판독의 감액이 다르거나(값 파일을 만들 때 행없음
@@ -77,7 +81,7 @@ import copy
 import json
 import os
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -167,6 +171,7 @@ class Group:
     stages: dict[str, list[str]] = field(default_factory=dict)     # 종형명 → 대상 설정의 읽을단계(있는 종형만)
     out_of_stage: list[str] = field(default_factory=list)  # 읽을 계약 단계가 아니어서 어느 정밀비교 종형에도 들지 않은 번호
     cut_cleared: dict[str, str] = field(default_factory=dict)      # 급부 행이 된 행없음 판독 번호 → 감액을 비운 사유(reader_rows.no_row_cut)
+    out_of_variant: list[str] = field(default_factory=list)        # 제외특약이어서 어느 정밀비교 종형에도 들지 않은 번호
 
 
 @dataclass
@@ -327,6 +332,59 @@ def stages_of(targets: Mapping[str, Any]) -> dict[tuple[str, str], list[str]]:
             if v.get("읽을단계")}
 
 
+EXCLUDE_KEY = "제외특약"            # 종형 항목: 그 종형에 넣지 않는 특약 [{"특약명", "몇째"(선택), "근거"}]
+RENAME_KEY = "특약명바로잡기"       # 상품 항목: [{"요약서특약명", "몇째"(선택), "특약명", "근거"}]
+READ_KEY = "표읽기"                 # 상품 항목: 그 상품의 요약서만 켜는 표 읽기 보완(tables.READ_OPTIONS의 값)
+
+
+def excluded_of(targets: Mapping[str, Any]) -> dict[tuple[str, str], list[Mapping[str, Any]]]:
+    """(공시상품코드, 종형명) → 대상 설정 종형 항목의 제외특약. 적지 않은 종형은 넣지 않는다."""
+    return {(v["공시상품코드"], v["종형명"]): list(v[EXCLUDE_KEY]) for product in targets["상품"] for v in product["종형"]
+            if v.get(EXCLUDE_KEY)}
+
+
+def _matching(pieces: Sequence[RR.PieceView], name: str, nth: int | None, what: str) -> list[RR.PieceView]:
+    """이름(빈칸 무시)이 특별약관이나 특약명들 가운데 하나와 같은 추출 단위. nth를 주면 요약서 순서로 그 번째 하나만.
+    찾지 못하면 ValueError(대상 설정의 오타로 아무 일도 하지 않고 지나가지 않게)."""
+    key = RR._squash(name)
+    hits = [p for p in pieces if key == RR._squash(p.title) or key in {RR._squash(n) for n in p.names}]
+    if nth is not None:
+        hits = hits[nth - 1:nth] if 0 < nth <= len(hits) else []
+    if not hits:
+        raise ValueError(f"{what}의 '{name}'{f' {nth}째' if nth else ''}이(가) 요약서 추출 단위에 없음")
+    return hits
+
+
+def drop_riders(pieces: Sequence[RR.PieceView], entries: Sequence[Mapping[str, Any]]) -> tuple[list[RR.PieceView], list[str]]:
+    """대상 설정 종형 항목의 제외특약에 적은 특약의 추출 단위를 뺀다. (남은 추출 단위, 뺀 세부보장 번호).
+
+    한 요약서에 여러 종이 함께 있고 종 전용 특약을 이름 끝의 표시((운전자), (비운전중))로만 구분하는 상품에서, 정밀비교 종형에
+    다른 종 전용 특약이 들어가지 않게 한다. 이름이 같은 추출 단위가 여럿이면(종마다 따로 적은 의무부가 특약) "몇째"로 요약서
+    순서의 하나만 고른다. 뺀 추출 단위의 추출 값은 행이 되지 않는다(검증 결과 파일에 있어도 된다)."""
+    drop: set[int] = set()
+    for e in entries:
+        drop |= {p.index for p in _matching(pieces, e["특약명"], e.get("몇째"), EXCLUDE_KEY)}
+    kept = [p for p in pieces if p.index not in drop]
+    return kept, [c.number for p in pieces if p.index in drop for c in p.covers]
+
+
+def rename_riders(pieces: Sequence[RR.PieceView], entries: Sequence[Mapping[str, Any]]) -> list[RR.PieceView]:
+    """대상 설정 상품 항목의 특약명바로잡기대로 추출 단위의 특약 이름을 바꾼다. 행을 만들기 직전에만 쓴다(조각 지문은 원래
+    추출 단위로 맞춘다).
+
+    요약서 표의 특약 이름에 원문부터 오류가 있는 특약(사업방법서에는 갱신형인데 요약서 표 이름에 갱신형이 빠짐, 앞 행의 이름을
+    그대로 되풀이해 적음, 이름 안의 "/" 때문에 특약 둘로 나뉘어 읽힘)을 사업방법서 이름 하나로 바꾼다. 세부보장 이름이 원래 특약
+    이름과 같으면 세부보장 이름도 바꾼다. 특약ID와 급부ID는 바꾼 이름으로 만든다(처음 적재하는 상품에만 적는다. 이미 적재한
+    상품에 적으면 ID가 바뀐다)."""
+    out = list(pieces)
+    for e in entries:
+        for hit in _matching(out, e["요약서특약명"], e.get("몇째"), RENAME_KEY):
+            old = {RR._squash(hit.title)} | {RR._squash(n) for n in hit.names}
+            covers = tuple(replace(c, name=e["특약명"]) if RR._squash(c.name) in old else c for c in hit.covers)
+            out[out.index(hit)] = replace(hit, title=e["특약명"], names=(e["특약명"],), covers=covers)
+    return out
+
+
 def check_values(group: Group, lines: Sequence[Mapping[str, Any]], clash: set[str] | None = None) -> dict[str, dict[str, Any]]:
     """값 파일을 다시 읽은 조각과 맞춰 보고 행 만들기에 넣을 판정 값을 고른다. 쓰지 않을 줄은 group.reasons에 사유를 남긴다.
     clash는 값 파일 여럿에 서로 다른 줄로 나온 번호(merged_lines)다."""
@@ -385,6 +443,7 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
     product = products_of(targets)
     kind_of = kinds_of(targets)
     stage_of = stages_of(targets)
+    exclude_of = excluded_of(targets)
 
     precise = [v for v in found if not v.gate_only]
     for v in found:
@@ -420,12 +479,14 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             if not pdf.exists():
                 report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 급부를 쓰지 않음")
                 continue
-            group.pieces, pages = read_pieces(pdf, layout)
+            options = product[(first.row["공시상품코드"], first.row["종형명"])].get(READ_KEY)
+            group.pieces, pages = read_pieces(pdf, tables.with_options(layout, options) if options else layout)
             pages = with_wait_table(pdf, pages, group.pieces, layout)
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
         cut: list[str] = []
         staged: list[str] = []
+        outside: list[str] = []
         for v in group_variants:
             key = (v.row["공시상품코드"], v.row["종형명"])
             if key in kind_of:
@@ -436,11 +497,18 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
                 group.stages[v.row["종형명"]] = stage_of[key]
                 chosen[v.id], gone, _ = RR.for_stages(chosen[v.id], stage_of[key])
                 staged += gone
+            if key in exclude_of:
+                # 한 요약서에 다른 종 전용 특약이 함께 있는 상품: 그 특약은 이 종형의 행을 만들지 않는다
+                chosen[v.id], gone = drop_riders(chosen[v.id], exclude_of[key])
+                outside += gone
+                report.notes.append(f"{key[0]} {key[1]}: {EXCLUDE_KEY}으로 뺀 추출 단위 {len(exclude_of[key])}건, "
+                                    f"세부보장 {len(gone)}건")
             in_variant |= {c.number for p in chosen[v.id] for c in p.covers}
             cut += dropped
         group.used = [c.number for p in group.pieces for c in p.covers if c.number in in_variant]
         group.out_of_kind = [n for n in dict.fromkeys(cut) if n not in in_variant]
         group.out_of_stage = [n for n in dict.fromkeys(staged) if n not in in_variant]
+        group.out_of_variant = [n for n in dict.fromkeys(outside) if n not in in_variant]
         lines, clash = merged_lines([values[c] for c in with_values])
         readings = check_values(group, lines, clash)
         other, notes = basis_pages(index, list(dict.fromkeys(codes + same_file)), readings, docs)
@@ -449,6 +517,11 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
         for v in group_variants:
             mine = chosen[v.id]
             settings = product[(v.row["공시상품코드"], v.row["종형명"])]
+            if settings.get(RENAME_KEY):
+                # 요약서 표의 이름에 원문부터 오류가 있는 특약: 사업방법서 이름으로 행을 만든다(조각 지문은 위에서 원래 추출 단위로 맞췄다)
+                mine = rename_riders(mine, settings[RENAME_KEY])
+                report.notes.append(f"{v.row['공시상품코드']} {v.row['종형명']}: {RENAME_KEY}로 이름을 바꾼 추출 단위 "
+                                    f"{len(settings[RENAME_KEY])}건")
             banned = [x["특약명"] for x in settings.get("갱신형특약제외") or []]
             built = RR.build_rows(v.id, mine, readings, renewal_years(mine, v.plain_renewal_years, banned), pages, other)
             main_renewal(built.riders, v)
@@ -629,6 +702,8 @@ def markdown(report: Loaded) -> str:
             names = sorted({s for stages in g.stages.values() for s in stages})
             out += (f"- 읽을 계약 단계({', '.join(names)})가 아니어서 뺀 세부보장: {len(g.out_of_stage)}줄"
                     "(정밀비교 종형에 드는 줄로 세지 않음)\n")
+        if g.out_of_variant:
+            out += f"- {EXCLUDE_KEY}으로 뺀 세부보장: {len(g.out_of_variant)}건(정밀비교 종형에 드는 행으로 세지 않음)\n"
         out += "".join(f"- {k}: {n}\n" for k, n in kinds.most_common())
         held = sorted((n for n, why in g.reasons.items() if why.startswith(RR.HOLD) and n not in g.written), key=RR._order)
         if held:
