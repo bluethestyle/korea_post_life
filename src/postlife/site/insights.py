@@ -100,7 +100,8 @@ TYPE_WEIGHT = {(GAP, None): 4, (CONDITION, WORSE): 3, (UNIQUE, None): 2, (CONDIT
 
 # ---------- 지급 형태 꼬리표 ----------
 FIRST, ANNUAL, PER_EVENT, PER_DAY, CAP, STEP, UNREAD = "최초 1회", "연간 N회", "회당", "1일당", "한도 차감", "체증", "읽지 못함"
-TAG_KINDS = (FIRST, ANNUAL, PER_EVENT, PER_DAY, CAP, STEP)
+CYCLE = "N년 주기"                        # 재진단암처럼 직전 진단일부터 N년이 지나야 다시 지급하는 급부
+TAG_KINDS = (FIRST, ANNUAL, PER_EVENT, PER_DAY, CYCLE, CAP, STEP)
 REPEAT_KINDS = {ANNUAL, PER_EVENT}
 
 _FIRST = re.compile(r"최초\s*1\s*회")
@@ -115,6 +116,9 @@ _DAY_FROM = re.compile(r"(\d+)\s*일\s*(초과|이상)|(\d+)\s*일\s*째")
 _AMOUNT_CAP = re.compile(r"(\d[\d,.]*\s*(?:억|천만|백만|만)?\s*원)\s*(?:을|를)?\s*한도")
 _TOTAL_CAP = re.compile(r"연간\s*총\s*지급액|가입금액\s*한도")
 _STEP = re.compile(r"체증|할증|가입\s*후\s*\d+\s*년\s*이상")
+_CYCLE = re.compile(r"(\d+)\s*년\s*주기")
+_CYCLE_COUNT = re.compile(r"(?<![\d.])(\d+)\s*회\s*(?:에\s*)?(?:한|까지)")   # 주기 문구 안의 보험기간 중 지급 횟수(5회한, 5회에 한하여)
+_NOT_TOTAL = re.compile(r"(?:연간|매년|(?<![가-힣])연|최초|1\s*일)\s*(?:최대\s*)?$")
 
 
 @dataclass(frozen=True)
@@ -137,6 +141,8 @@ def pay_tags(text: Any) -> tuple[Tag, ...]:
     - 회당: "수술 1회당", "진단 1회당", "1회당", "사고(일자)당 1회", 일수 한도가 없는 "1회 입원당"
     - 1일당: "1일당", "일당", "1일 1회", "1일 기준", 또는 일수 한도("120일 한도", "180일을 최고한도로"). 시작일("3일 초과",
       "4일 이상", "181일째")과 일수 한도를 숫자로 담는다. 1일째부터는 시작일 없음과 같게 본다
+    - N년 주기: "1년주기", "2년 주기"(재진단암처럼 직전 진단일부터 N년이 지나야 다시 지급). 같은 문구에 보험기간 중 지급 횟수
+      ("5회한", "5회에 한하여". 연간, 매년, 최초, 1일 뒤의 횟수는 빼고)가 있으면 그 횟수도 숫자로 담는다. 횟수가 없으면 횟수 모름
     - 한도 차감: 금액 한도("5천만원을 한도로", "500만원 한도"), "연간 총 지급액", "가입금액 한도". 연간이면 앞에 연간을 붙인다
     - 체증: "체증", "할증", "가입후 N년 이상"
     """
@@ -171,6 +177,13 @@ def pay_tags(text: Any) -> tuple[Tag, ...]:
             start = start if start > 1 else None
         detail = ([f"{start}일째부터"] if start else []) + [f"{', '.join(map(str, caps))}일 한도"] * bool(caps)
         add(PER_DAY, (start, tuple(caps)), "1일당" + (f"({', '.join(detail)})" if detail else ""))
+
+    years = sorted({int(m.group(1)) for m in _CYCLE.finditer(s)})
+    if years:
+        totals = sorted({int(m.group(1)) for m in _CYCLE_COUNT.finditer(s) if not _NOT_TOTAL.search(s[:m.start()])})
+        total = totals[0] if len(totals) == 1 else None
+        for n in years:
+            add(CYCLE, (n, total), f"{n}년 주기" + (f"({total}회 한도)" if total else ""))
 
     amounts = tuple(dict.fromkeys("".join(m.group(1).replace(",", "").split()) for m in _AMOUNT_CAP.finditer(s)))
     if amounts or _TOTAL_CAP.search(s):
