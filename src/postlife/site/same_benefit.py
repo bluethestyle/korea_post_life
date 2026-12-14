@@ -80,6 +80,8 @@ NOTE_ALT_REP = "대표 급부가 금액 하나로 적을 수 없는 급부라 �
 NOTE_STEP = "체증형 급부라 첫 지급액(급부표의 기준 지급금액)으로 계산"
 NOTE_GROUP = "'중 하나 이상' 묶음의 결합 제약은 특약 차례의 첫 특약으로 계산"
 NOTE_GRADED = REP.GRADED                   # "종별 차등(최고 종 기준)": 대표가 종별 수술 급부이고 최고 종 금액으로 계산
+# 대표가 정액 행이고 같은 담보에 최고 종 금액을 알 수 없는 종별 수술 급부가 있음(rep.Choice.mixed, 2026-12-14 보완 C1)
+NOTE_GRADE_MIXED = "같은 담보에 최고 종 금액을 알 수 없는 종별 수술 급부가 있어 정액 급부로 계산"
 
 # 계산하지 못한 사유
 REASON_FORM = "금액 하나로 맞출 수 없는 급부({form})"
@@ -331,7 +333,8 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
     금액 비교를 하지 않는 담보(표준담보_정의.jsonl 의 금액비교 거짓, rep.no_amount_form)는 계산하지 않는다(사유 REASON_EXCLUDED).
     수술 담보의 종별 급부(rep.py): 최고 종 금액을 알 수 없는 칸은 계산하지 않고(사유 "최고 종 금액을 알 수 없음". 같은 칸의 정액 급부로
     대신하지 않는다), 대표가 종별 급부이면 알림에 "종별 차등(최고 종 기준)"을 적는다. 지급횟수제한에 최고 종 배율이 적힌 급부는
-    기준지급금액에 그 배율을 곱한 view 를 돌려준다(2026-12-02 사전 확장 6차 검토 중간-2)."""
+    기준지급금액에 그 배율을 곱한 view 를 돌려준다(2026-12-02 사전 확장 6차 검토 중간-2). 대표가 정액 행이면 같은 항목에 최고 종 금액을
+    알 수 없는 종별 묶음이 있어도 그 정액으로 계산하고 알림에 NOTE_GRADE_MIXED 를 적는다(2026-12-14 보완 C1)."""
     wait = pending_note(h, sid)
     pend = [wait] if wait else []
     if wait and not h.confirmed.get(sid):
@@ -349,6 +352,8 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
     core = h.core(sid)
     if core.get("grade") == REP.TOP_UNKNOWN:
         return None, [REASON_TOP_UNKNOWN], []
+    if core.get("gradeMixed"):
+        pend = pend + [NOTE_GRADE_MIXED]
     if amount_view(rep):
         if core.get("grade") == REP.GRADED:
             factor = float(core.get("factor") or 1.0)

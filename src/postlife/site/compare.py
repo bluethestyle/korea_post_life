@@ -144,6 +144,8 @@ def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) 
     caps의 None은 두 가지다: 이 나이에 가입할 수 없는 줄(no에 번호를 적음)이거나, 가입은 되는데 가입 한도 자료가 없는 줄.
     grade 는 수술 담보의 종별 표시(rep.GRADED: 대표가 종별 급부이고 최고 종 금액을 앎, rep.TOP_UNKNOWN: 최고 종 금액을 알 수 없어 val 을
     비움)이고 없으면 열쇠가 없다. factor 는 대표 금액에 곱한 최고 종 배율(1이 아닐 때만)이다. vals 는 줄마다 환산한 값 그대로다.
+    gradeMixed 는 대표가 정액 행이라 그 정액으로 계산했지만 같은 항목에 최고 종 금액을 알 수 없는 종별 묶음이 있음(rep.Choice.mixed, 2026-12-14
+    보완 C1)이고 참일 때만 열쇠가 있다. 화면 자료에는 넣지 않고 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에만 쓴다.
     """
     if not views:
         return {"kind": "none", "waiting": waiting}
@@ -175,6 +177,7 @@ def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) 
         "capPend": caps[rep].pending,
         **({"grade": choice.grade} if choice.grade else {}),
         **({"factor": choice.factor} if choice.factor != 1.0 else {}),
+        **({"gradeMixed": True} if choice.mixed else {}),
     }
 
 

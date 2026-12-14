@@ -60,6 +60,11 @@
   표현이 있으면 보지 않는다
 - 범위(요양병원, 5차 보완 A5): 원시급부명이나 원시특약명에 '요양병원'이 있고 그 뒤에(괄호, 쉼표, 빗금을 넘지 않고) '제외'가 오지 않는 행
   ('요양병원 제외', '요양병원입원 제외', '요양병원및의원제외'는 한정이 아님). 담보 이름에 '요양병원'이 있으면 보지 않는다
+- 범위(두 번째 발생, 2026-12-14 보완 C2): 원시급부명에 '두번째', '2번째'처럼 둘째 이후의 발생을 적은 행(한화생명 뇌·심장질환 진단비의
+  '뇌심 중 두번째 발생질환' 행). 담보 이름에 같은 표현이 있으면(삼성화재 '두 번째 급성심근경색증 진단비') 보지 않는다. '첫번째'는 한정이 아니다
+- 범위(순환계질환, 2026-12-14 보완 C3): 원시급부명에 '순환계질환'이 있는 행. 담보 이름에 '뇌', '심장', '순환계', '혈관'이 있으면(뇌·심장질환
+  담보, 뇌혈관질환 담보, 심장질환 담보) 순환계질환이 곧 담보의 범위라서 보지 않는다(교보생명 중환자실 입원일당의 '순환계질환
+  중환자실입원보험금' 행)
 - 지급 횟수(최초 1회, 연간 1회, 1회당), 갱신형, 간편고지는 한정으로 보지 않는다
 
 5차 보완(2026-12-03. 표준담보 매핑을 새 사전으로 옮긴 뒤 화면 8개사의 (회사, 담보) 대표 검토에서 나온 안. 규칙 이름은 REVISION5)
@@ -84,6 +89,14 @@
 - 초기 버전 화면(site/v1)도 분석 화면과 같은 규칙으로 만든다(2~4차 보완 때와 같다). before_revision5 는 5차 보완 앞뒤를 비교하는
   스크립트와 테스트에만 쓴다
 
+2026-12-14 보완(5차 보완 뒤 남은 건. 규칙 이름은 REVISION_1214. 8개사 화면의 (종형, 담보) 항목을 앞뒤로 비교해 넣었다)
+- C1 종별 묶음과 정액 대표: 아래 "종별 수술"의 최고 종 금액을 알 수 없는 묶음이 있는 항목이라도 대표가 정액 행(종별 급부가 아니고
+  기준지급금액이 있는 행)이면 그 정액으로 계산한다. 종별 표시(grade)는 붙이지 않고 Choice.mixed 를 참으로 두어, 같은 보장금액 비교와
+  가입금액 기준 보장금액 비교의 알림에 "같은 담보에 최고 종 금액을 알 수 없는 종별 수술 급부가 있음"을 적는다(현대해상, 메리츠화재의
+  질병 수술비와 상해 수술비). 대표가 그 묶음의 행이거나 다른 종별 묶음의 행이면 지금처럼 금액 비교에서 뺀다
+- C2 두 번째 발생, C3 순환계질환: 위 "한정"의 범위
+- before_revision_1214 는 이 세 규칙을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
+
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
 - 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
   보고, 묶음의 최고 종 행의 금액을 최고 종 금액으로 본다.
@@ -91,9 +104,11 @@
   준다. 지급횟수제한에 '8종 : 가입금액의 500%'처럼 최고 종의 배율이 적혀 있으면 그 배율을 곱한 금액이 최고 종 금액이고, 없으면
   최고 종 금액을 알 수 없다(삼성화재 1~5종은 '총 5개 세부보장'이라 세부보장 가입금액을 모른다).
 - 최고 종 행의 금액이 비어 있으면(차등지급) 최고 종 금액을 알 수 없다.
-- 칸(종형, 담보)에 최고 종 금액을 알 수 없는 종별 묶음이 하나라도 있으면 그 칸은 "최고 종 금액을 알 수 없음"(TOP_UNKNOWN)이고 금액
-  비교(담보 비교표의 지급액, 같은 보장금액, 가입금액 기준 보장금액)에서 뺀다. 같은 칸의 정액 행으로 대신 비교하지 않는다(한쪽은 최고 종
-  금액, 다른 쪽은 정액인 비교가 생기지 않게. 6차 검토 중간-2).
+- 항목(종형, 담보)에 최고 종 금액을 알 수 없는 종별 묶음이 하나라도 있고 대표가 종별 급부(그 묶음이나 다른 묶음의 행)이면 그 항목은
+  "최고 종 금액을 알 수 없음"(TOP_UNKNOWN)이고 금액 비교(담보 비교표의 지급액, 같은 보장금액, 가입금액 기준 보장금액)에서 뺀다.
+  같은 항목의 정액 행으로 대신 비교하지 않는다(한쪽은 최고 종 금액, 다른 쪽은 정액인 비교가 생기지 않게. 6차 검토 중간-2). 대표가
+  정액 행이면 대표의 정액으로 계산하고 알림만 남긴다(2026-12-14 보완 C1, Choice.mixed). 대표가 정액이라 "한쪽은 최고 종 금액, 다른
+  쪽은 정액" 비교가 생기지 않는다. 정액 행의 기준지급금액이 없으면(정액 행이 없으면) 지금처럼 뺀다.
 - 대표가 종별 급부이고 최고 종 금액을 알면 그 칸은 "종별 차등(최고 종 기준)"(GRADED)이다. 정액 수술비(종별이 아닌 급부)와 최고 종
   금액을 비교하는 것은 실무자 답대로 허용하고 이 표시를 함께 싣는다.
 
@@ -155,6 +170,26 @@ def before_revision5():
         OFF.clear()
         OFF.update(saved)
 
+
+# 2026-12-14 보완의 규칙. 모듈 설명의 "2026-12-14 보완" 절과 번호가 같다. OFF 에 열쇠를 넣으면 그 규칙을 끈다(비교 스크립트와 테스트용)
+REVISION_1214 = {
+    "C1": "대표가 정액 행이면 최고 종 금액을 알 수 없는 종별 묶음이 같은 항목에 있어도 정액으로 계산하고 알림만 남김",
+    "C2": "범위 한정 표현 추가(두 번째 발생)",
+    "C3": "범위 한정 표현 추가(순환계질환. 뇌, 심장, 순환계, 혈관 담보에서는 보지 않음)",
+}
+
+
+@contextmanager
+def before_revision_1214():
+    """with 블록 안에서 2026-12-14 보완 규칙(C1~C3)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1214)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
 NO_AMOUNT_OTHER_FORM = "차등지급"
@@ -185,6 +220,13 @@ SCOPE_MORE = re.compile(r"특정재해|특정뇌동맥|\d+대중대질환|여성
 # 요양병원 한정(5차 보완 A5). '요양병원 제외', '요양병원입원 제외'처럼 뒤에(괄호, 쉼표, 빗금을 넘지 않고) '제외'가 오면 한정이 아니다.
 # 원시급부명과 원시특약명에서 보고, 담보 이름에 '요양병원'이 있으면 보지 않는다
 NURSING_HOME = re.compile(r"요양병원(?![^()|/,]*?제외)")
+# 두 번째 발생(2026-12-14 보완 C2). 둘째 이후의 발생에만 주는 행(한화생명 '뇌심 중 두번째 발생질환'). 원시급부명에서 보고, 담보 이름에 같은
+# 표현이 있으면(삼성화재 '두 번째 뇌출혈 진단비') 보지 않는다. '첫번째'는 맞지 않는다
+NTH_ONSET = re.compile(r"(두|세|네|[2-9])번째")
+# 순환계질환(2026-12-14 보완 C3). 원시급부명에서 보고, 담보 이름에 CIRCULATORY_COVER 가 있으면(뇌·심장질환, 뇌혈관질환, 심장질환 담보) 그
+# 담보의 범위와 같아 보지 않는다. 지금 자료에서 맞는 담보는 교보생명 중환자실 입원일당뿐이다
+CIRCULATORY = re.compile(r"순환계질환")
+CIRCULATORY_COVER = re.compile(r"뇌|심장|순환계|혈관")
 # 제외 표현(5차 보완 A6): 경증, N대, 특정 질환이나 백내장, 대장용종, 죽상경화증, 치아파절, 치아탈구, 전립선암을 빼는 표현. 원시급부명과
 # 원시특약명에서 그 수를 세어 적은 행을 이름 순서 바로 앞에서 앞세운다(한화생명 '(10대특정질환제외)', 현대해상 '(7대및경증질병제외)').
 # 암 이름을 빼는 표현(전립선암 제외, EXCLUSION_CANCER)은 원시급부명에서만 센다. 교보생명 소액암 특약처럼 암 종류마다 급부를 나눈 특약의
@@ -377,8 +419,10 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
     method = bool(METHOD_SCOPE.search(rn + "|" + bn)) and not METHOD_SCOPE.search(sname)
     more = _on("A3") and bool(SCOPE_MORE.search(bn)) and not SCOPE_MORE.search(sname)
     nursing = _on("A5") and bool(NURSING_HOME.search(bn + "|" + rn)) and "요양병원" not in sname
+    nth = _on("C2") and bool(NTH_ONSET.search(bn)) and not NTH_ONSET.search(sname)
+    circ = _on("C3") and bool(CIRCULATORY.search(bn)) and not CIRCULATORY_COVER.search(sname)
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
-            or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing):
+            or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing or nth or circ):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0
@@ -465,6 +509,8 @@ class Choice:
     factor: float = 1.0                     # 대표 금액에 곱할 배율(종별 배율이 지급횟수제한에 적힌 행)
     by_cause: bool = False                  # 순서 2(질병 행 먼저)를 썼는지
     unknown: list[int] = field(default_factory=list)    # 최고 종 금액을 알 수 없는 묶음의 행("i")
+    # 대표가 정액 행이라 그 정액으로 계산하지만 같은 항목에 최고 종 금액을 알 수 없는 종별 묶음이 있음(2026-12-14 보완 C1. grade 는 None)
+    mixed: bool = False
 
 
 def _grades(cands: list[dict[str, Any]]) -> tuple[dict[int, Grade], dict[int, float], list[int]]:
@@ -622,14 +668,17 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
 
     best = sorted(info, key=key)[0]
     k = best[0]
-    if unknown:
+    # 2026-12-14 보완 C1: 대표가 정액 행(종별 급부가 아니고 기준지급금액이 있음)이면 최고 종 금액을 알 수 없는 묶음이 같은 항목에 있어도
+    # 대표의 정액으로 계산한다(mixed). 대표가 종별 급부(그 묶음이나 다른 묶음의 행)이면 지금처럼 그 항목을 금액 비교에서 뺀다
+    mixed = bool(unknown) and _on("C1") and k not in grades and cands[k].get("pay") is not None
+    if unknown and not mixed:
         status = TOP_UNKNOWN
     elif k in grades:
         status = GRADED
     else:
         status = None
     return Choice(cands[k]["i"], tuple(best[1]), status, factor.get(k, 1.0), by_cause,
-                  [cands[j]["i"] for j in unknown])
+                  [cands[j]["i"] for j in unknown], mixed)
 
 
 def pick(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> int | None:

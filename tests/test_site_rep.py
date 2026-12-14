@@ -536,15 +536,37 @@ def test_top_grade_rate_from_the_limit_text():
 
 
 def test_whole_table_row_without_rates_is_unknown_and_blocks_the_fixed_row():
-    """'1~5종 수술비'(총 5개 세부보장)는 최고 종 금액을 알 수 없다. 같은 칸의 정액 행으로 대신 비교하지 않는다."""
+    """'1~5종 수술비'(총 5개 세부보장)는 최고 종 금액을 알 수 없다. 대표가 그 행이면 같은 항목의 정액 행으로 대신 비교하지 않는다."""
     s = std("STD_CM_SURG_INJURY", "상해 수술비", "수술")
     c = [cand(0, "[갱신형][간편]상해 1~5종 수술비", "[갱신형][간편]상해 1~5종 수술비", 100, 100, 1000.0, limit=SAMSUNG_5,
               ratio=True, tid="A"),
          cand(1, "상해수술비", "상해수술비", 100, 100, 1000.0, ratio=True, tid="B")]
     choice = REP.choose(c, s)
-    assert choice.grade == REP.TOP_UNKNOWN and choice.unknown == [0]
+    assert choice.index == 0 and choice.grade == REP.TOP_UNKNOWN and choice.unknown == [0] and not choice.mixed
     # 수술이 아닌 담보에는 종 규칙을 쓰지 않는다
     assert REP.choose(c, std("STD_X", "어떤 치료비", "치료")).grade is None
+
+
+def test_fixed_representative_is_kept_beside_an_unknown_grade_family():
+    """2026-12-14 보완 C1: 대표가 정액 행이면 최고 종 금액을 알 수 없는 종별 묶음이 같은 항목에 있어도 그 정액으로 계산하고(grade 없음)
+    mixed 로 알린다(현대해상, 메리츠화재 질병 수술비 구조: 정액 100% 행과 금액 없는 '(1-7종)' 행). 끄면 지금까지처럼 항목 전체를 뺀다."""
+    s = std("STD_CM_SURG_DISEASE", "질병 수술비", "수술")
+    c = [cand(0, "가나수술비(1-7종)[질병]", "가나수술비(1-7종)[질병]", tid="A"),
+         cand(1, "가나질병수술비", "가나질병수술비", 100, 100, 1000.0, ratio=True, tid="B")]
+    choice = REP.choose(c, s)
+    assert choice.index == 1 and choice.grade is None and choice.mixed and choice.unknown == [0] and choice.factor == 1.0
+    with REP.before_revision_1214():
+        old = REP.choose(c, s)
+    assert old.index == 1 and old.grade == REP.TOP_UNKNOWN and not old.mixed
+    # 대표가 다른 종별 묶음의 행이면(최고 종 금액을 아는 묶음이어도) 지금처럼 뺀다(삼성화재 '1~8종'과 '1~5종'이 함께 있는 항목)
+    d = [cand(0, "가나 1~5종 수술비", "가나 1~5종 수술비", 100, 100, 1000.0, limit=SAMSUNG_5, ratio=True, tid="A"),
+         cand(1, "다라 1~8종 수술비", "다라 1~8종 수술비", 100, 100, 1000.0, limit=SAMSUNG_8, ratio=True, tid="B")]
+    choice = REP.choose(d, s)
+    assert choice.index == 1 and choice.grade == REP.TOP_UNKNOWN and not choice.mixed
+    # 정액 행의 기준지급금액이 없으면(정액 행이 없으면) 지금처럼 뺀다
+    e = [cand(0, "가나수술비(1-7종)[질병]", "가나수술비(1-7종)[질병]", tid="A"), cand(1, "가나질병수술비", "가나질병수술비", tid="B")]
+    choice = REP.choose(e, s)
+    assert choice.grade == REP.TOP_UNKNOWN and not choice.mixed
 
 
 class GradeBook(Book):
@@ -599,6 +621,21 @@ def test_rate_from_limit_text_scales_the_amount(gbook):
 
 
 def test_unknown_top_grade_is_left_out_of_amount_comparison(gbook):
+    """대표가 최고 종 금액을 알 수 없는 종별 묶음의 행이면 금액 비교에서 뺀다(같은 항목의 정액 행으로 대신하지 않는다)."""
+    t = gbook.rider(P, "S", "상해수술Ⅲ(1-5종)(수술회당지급)")
+    for g in range(1, 6):
+        gbook.named(t, f"상해수술Ⅲ(1-5종)(수술회당지급)({g}종)", None, None, basis="차등지급")
+    data = Data(gbook.t)
+    h = I.Holding(data, P)
+    core = h.core(GradeBook.SURG)
+    assert core["grade"] == REP.TOP_UNKNOWN and core["val"] is None and "gradeMixed" not in core
+    for res in (SB.compute(data, h, GradeBook.SURG, AGE50), AB.compute(data, h, GradeBook.SURG, AGE50)):
+        assert not res["계산"] and res["사유"] == [SB.REASON_TOP_UNKNOWN]
+
+
+def test_fixed_representative_beside_unknown_grades_is_computed_with_a_note(gbook):
+    """2026-12-14 보완 C1: 대표가 정액 행이면 금액을 알 수 없는 종별 묶음이 같은 항목에 있어도 정액으로 계산하고 알림을 남긴다.
+    담보 비교표 항목에는 종별 표시(grade)를 붙이지 않는다(화면이 읽는 값은 GRADED, TOP_UNKNOWN 둘뿐). 끄면 지금까지처럼 뺀다."""
     t = gbook.rider(P, "S", "상해수술Ⅲ(1-5종)(수술회당지급)")
     for g in range(1, 6):
         gbook.named(t, f"상해수술Ⅲ(1-5종)(수술회당지급)({g}종)", None, None, basis="차등지급")
@@ -607,9 +644,15 @@ def test_unknown_top_grade_is_left_out_of_amount_comparison(gbook):
     data = Data(gbook.t)
     h = I.Holding(data, P)
     core = h.core(GradeBook.SURG)
-    assert core["grade"] == REP.TOP_UNKNOWN and core["val"] is None
-    for res in (SB.compute(data, h, GradeBook.SURG, AGE50), AB.compute(data, h, GradeBook.SURG, AGE50)):
-        assert not res["계산"] and res["사유"] == [SB.REASON_TOP_UNKNOWN]
+    assert "grade" not in core and core["gradeMixed"] is True and h.rep(GradeBook.SURG)["name"] == "상해수술비"
+    sb = SB.compute(data, h, GradeBook.SURG, AGE50)
+    assert sb["계산"] and sb["급부명"] == "상해수술비" and SB.NOTE_GRADE_MIXED in sb["알림"]
+    ab = AB.compute(data, h, GradeBook.SURG, AGE50)
+    assert ab["계산"] and ab["급부명"] == "상해수술비" and SB.NOTE_GRADE_MIXED in ab["알림"]
+    with REP.before_revision_1214():
+        h2 = I.Holding(data, P)
+        assert h2.core(GradeBook.SURG)["grade"] == REP.TOP_UNKNOWN
+        assert SB.compute(data, h2, GradeBook.SURG, AGE50)["사유"] == [SB.REASON_TOP_UNKNOWN]
 
 
 # ---------- 금액 비교 제외 ----------
@@ -985,3 +1028,103 @@ def test_real_snapshot_before_revision5_keeps_the_old_representatives():
             if rep is not None and rep["id"] == bid:
                 same.append((vid, sid))
     assert same == []
+
+
+# ---------- 2026-12-14 보완(C1~C3) ----------
+def test_second_onset_row_is_a_scope_limit():
+    """C2: '두번째 발생'처럼 둘째 이후의 발생에만 주는 행은 범위 한정이다(한화생명 뇌·심장질환 진단비 구조: 두 번째 발생 행 2,000/1,000,
+    첫 번째 발생 행 1,000/1,000). '첫번째'는 한정이 아니고, 담보 이름에 같은 표현이 있으면 보지 않는다."""
+    s = std("STD_CV_DX", "뇌·심장질환 진단비", "진단")
+    for name in ("가나진단자금(뇌심 중 두번째 발생질환)", "가나진단자금(2번째 발생)", "가나 세 번째 진단금"):
+        assert "범위" in REP.flags(name, "가나특약", None, s)[0], name
+    assert REP.flags("가나진단자금(뇌심 중 첫번째 발생질환)", "가나특약", None, s)[0] == []
+    assert "범위" not in REP.flags("[갱신형]두 번째 뇌출혈 진단비", "특약", None,
+                                 std("STD_BR_DX_HEMORRHAGE_2ND", "두 번째 뇌출혈 진단비", "진단"))[0]
+    c = [cand(0, "가나진단자금(뇌심 중 두번째 발생질환)", "가나특약", 2000, 1000, tid="A"),
+         cand(1, "가나진단자금(뇌심 중 첫번째 발생질환)", "가나특약", 1000, 1000, tid="A")]
+    assert C.pick_rep(c, s) == 1
+    with REP.before_revision_1214():
+        assert C.pick_rep(c, s) == 0
+
+
+def test_circulatory_only_row_is_a_scope_limit_outside_circulatory_covers():
+    """C3: '순환계질환' 행은 순환계 밖의 담보에서 범위 한정이다(교보생명 중환자실 입원일당 구조: 순환계질환 한정 행 10/1,000, 한정 없는
+    행 3/1,000). 담보 이름에 '뇌', '심장', '순환계', '혈관'이 있으면 순환계질환이 곧 담보의 범위라서 보지 않는다."""
+    icu = std("STD_CM_HOSP_ICU", "중환자실 입원일당", "입원")
+    assert "범위" in REP.flags("순환계질환 가나입원보험금", "가나특약", None, icu)[0]
+    assert "범위" in REP.flags("가나입원보험금(특정순환계질환)", "가나특약", None, icu)[0]
+    for sid, name, kind in (("STD_CV_DX", "뇌·심장질환 진단비", "진단"), ("STD_BR_SURG", "뇌혈관질환 수술비", "수술"),
+                            ("STD_HT_SURG", "심장질환 수술비", "수술"), ("STD_CV_TX_THROMBOLYSIS", "뇌·심장질환 혈전용해치료비", "치료")):
+        assert "범위" not in REP.flags("순환계질환 가나치료보험금", "가나특약", None, std(sid, name, kind))[0], name
+    # 특약 이름에만 있으면 보지 않는다(원시급부명만 본다)
+    assert "범위" not in REP.flags("가나입원보험금", "순환계질환 가나특약", None, icu)[0]
+    c = [cand(0, "가나입원보험금", "가나특약", 3, 1000, tid="A"), cand(1, "순환계질환 가나입원보험금", "다라특약", 10, 1000, tid="B")]
+    assert C.pick_rep(c, icu) == 0
+    with REP.before_revision_1214():
+        assert C.pick_rep(c, icu) == 1
+
+
+def test_revision_1214_rules_can_be_switched_off_for_comparison():
+    """before_revision_1214 는 블록 안에서 C1~C3 을 끄고, 블록을 나오면(예외로 나와도) 원래 OFF 로 돌린다. 5차 보완 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1214) == {"C1", "C2", "C3"} and not set(REP.REVISION_1214) & set(REP.REVISION5)
+    assert REP.OFF == set()
+    with REP.before_revision_1214():
+        assert REP.OFF == set(REP.REVISION_1214)
+    assert REP.OFF == set()
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1214():
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+# 2026-12-14 보완으로 바뀐 실제 건: (종형, 담보, 보완 뒤 대표 급부ID, 규칙). C1 은 대표가 그대로이고 금액 비교에서 빠지지 않게 된 건이다
+REV1214_CASES = (
+    ("HANWHALIFE_2597_20d049", "STD_CV_DX", "HANWHALIFE_2597_20d049_T1d5f6d3e8d5f_B522d7671", "C2"),
+    ("HANWHALIFE_2597_3c2dbb", "STD_CV_DX", "HANWHALIFE_2597_3c2dbb_T1d5f6d3e8d5f_B522d7671", "C2"),
+    ("HANWHALIFE_2597_aeb54c", "STD_CV_DX", "HANWHALIFE_2597_aeb54c_T1d5f6d3e8d5f_B522d7671", "C2"),
+    ("HANWHALIFE_2597_f279bf", "STD_CV_DX", "HANWHALIFE_2597_f279bf_T1d5f6d3e8d5f_B522d7671", "C2"),
+    ("KYOBO_1001031_c44797", "STD_CM_HOSP_ICU", "KYOBO_1001031_c44797_Tac193d2bf48f_Bde7e4602", "C3"),
+    ("KYOBO_1001042_7e1d2f", "STD_CM_HOSP_ICU", "KYOBO_1001042_7e1d2f_T8a225d0d7c25_Bde7e4602", "C3"),
+    ("KYOBO_1001042_f440fa", "STD_CM_HOSP_ICU", "KYOBO_1001042_f440fa_T8a225d0d7c25_Bde7e4602", "C3"),
+    ("HYUNDAI_11F0_f6ca67", "STD_CM_SURG_INJURY", "HYUNDAI_11F0_f6ca67_Tcc7a035df888_B661714d9", "C1"),
+    ("HYUNDAI_11F0_f6ca67", "STD_CM_SURG_DISEASE", "HYUNDAI_11F0_f6ca67_T2ae599e9322a_B8f258fcb", "C1"),
+    ("HYUNDAI_131A_4be193", "STD_CM_SURG_INJURY", "HYUNDAI_131A_4be193_Tfb989fd7d356_Bfb989fd7", "C1"),
+    ("HYUNDAI_131A_4be193", "STD_CM_SURG_DISEASE", "HYUNDAI_131A_4be193_T7110065a42bc_B7110065a", "C1"),
+    ("MERITZ_6AFLT_64162a", "STD_CM_SURG_INJURY", "MERITZ_6AFLT_64162a_T3cc551eb897d_B3cc551eb", "C1"),
+    ("MERITZ_6AFLT_64162a", "STD_CM_SURG_DISEASE", "MERITZ_6AFLT_64162a_T8d57130c856a_B8d57130c", "C1"),
+    ("MERITZ_6AFMG_32c659", "STD_CM_SURG_INJURY", "MERITZ_6AFMG_32c659_Teb91fcfa6a87_B644efa28", "C1"),
+    ("MERITZ_6AFMG_32c659", "STD_CM_SURG_DISEASE", "MERITZ_6AFMG_32c659_T6bb043f8952e_Bfc3779ed", "C1"),
+    ("MERITZ_6AFMG_3b716f", "STD_CM_SURG_INJURY", "MERITZ_6AFMG_3b716f_Teb91fcfa6a87_B644efa28", "C1"),
+    ("MERITZ_6AFMG_3b716f", "STD_CM_SURG_DISEASE", "MERITZ_6AFMG_3b716f_T6bb043f8952e_Bfc3779ed", "C1"),
+    ("MERITZ_6AFMG_dd5aa0", "STD_CM_SURG_INJURY", "MERITZ_6AFMG_dd5aa0_Teb91fcfa6a87_B644efa28", "C1"),
+    ("MERITZ_6AFMG_dd5aa0", "STD_CM_SURG_DISEASE", "MERITZ_6AFMG_dd5aa0_T6bb043f8952e_Bfc3779ed", "C1"),
+)
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1214_cases():
+    """2026-12-14 보완의 실제 건: 보완 뒤 대표가 기대한 급부이고, C1 건은 종별 표시 없이 금액을 계산하며 알림을 남긴다. 보완을 끄면
+    C2, C3 건은 대표가 바뀌고 C1 건은 "최고 종 금액을 알 수 없음"으로 돌아간다."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    wrong = []
+    for vid, sid, bid, rule in REV1214_CASES:
+        h = I.Holding(data, vid)
+        rep, core = h.rep(sid), h.core(sid)
+        ok = rep is not None and rep["id"] == bid
+        if rule == "C1":
+            res = SB.compute(data, h, sid, SB.default_cond(data))
+            ok = ok and "grade" not in core and core.get("gradeMixed") is True and res["계산"] and SB.NOTE_GRADE_MIXED in res["알림"]
+        if not ok:
+            wrong.append((vid, sid))
+    assert wrong == []
+    back = []
+    with REP.before_revision_1214():
+        for vid, sid, bid, rule in REV1214_CASES:
+            h = I.Holding(data, vid)
+            rep, core = h.rep(sid), h.core(sid)
+            if rule == "C1":
+                if core.get("grade") != REP.TOP_UNKNOWN:
+                    back.append((vid, sid))
+            elif rep is not None and rep["id"] == bid:
+                back.append((vid, sid))
+    assert back == []
