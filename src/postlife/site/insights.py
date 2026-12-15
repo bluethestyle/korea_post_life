@@ -41,7 +41,10 @@
 
 검토 대기 빼기. 대기는 '없음'이 아니라 '모름'으로 본다.
 - 매핑 대기: hum_담보매핑 검토상태가 대기이고 추천 표준담보가 사전에 있는 급부(compare.collect의 두 번째 값).
-  추천 표준담보가 없는 대기 급부는 어느 담보에 걸리는지 몰라 빼는 데 쓰지 않는다(종형별 수는 기준 종형 결과의 추천없는대기급부).
+  추천 표준담보가 없는 대기 급부(compare.collect의 세 번째 값)는 어느 담보에 걸리는지 모른다(종형별 수는 기준 종형 결과의
+  추천없는대기급부). 맞붙는 종형의 것은 빼는 데 쓰지 않는다. 기준 종형의 것은 그 급부가 해당될 수 있는 담보(loose_groups: 같은
+  원시급부명의 다른 급부가 확정된 담보와 보장대분류, 보장중분류가 같은 담보. 같은 이름의 확정 급부가 없으면 모든 담보)를 기준 종형이
+  갖지 않았다고 단정하지 않도록, 그 담보의 빈자리와 범위 차이(기준에 없음)를 뺀다(2026-12-14).
 - 작업 로그 대기: sys_작업로그의 사람검토이관(Data.pending_benefit. extract/rerun.py의 waiting_rows와 같은 규칙).
 - 보유를 따지는 유형(빈자리, 고유, 범위 차이)은 대기 급부가 판정을 바꿀 수 있으면 뺀다. 매핑 대기 급부를 추천 담보로 확정했다고
   쳤을 때 덮임이나 가진 회사 수가 달라지거나, 담보를 가진 쪽의 그 담보 급부가 모두 작업 로그 대기라 가진 회사 수가 모자라면 뺀다.
@@ -369,10 +372,10 @@ def amount_verdict(code: str) -> dict[str, Any]:
 
 # ---------- 보유 ----------
 def variant_label(data: Data, vid: str) -> str:
-    """사유 글에 적는 종형 이름: "한화생명 간편가입형(1년)"(회사 이름과 표시 종형명(names.kind_name). sales 의 _peer_name 과
-    같은 꼴)."""
+    """사유 글에 적는 종형 이름: "한화생명 간편가입형(1년)"(회사 이름과 표시 종형명(names.phrase_kind. 종형명이 "단일"이면 상품 이름).
+    sales 의 _peer_name 과 같은 꼴)."""
     v = data.variants.get(vid) or {}
-    return f"{data.org_name(v.get('기관코드'))} {N.kind_name(data, vid)}"
+    return f"{data.org_name(v.get('기관코드'))} {N.phrase_kind(data, vid)}"
 
 
 def pending_text(data: Data, vid: str, kind: str, n: int) -> str:
@@ -453,7 +456,13 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     가졌다는 이유만으로 종합형이 되면 안 되기 때문이다(사전 전체로 범위를 넓히면 더간편건강보험 2504 의 [암보장형], [2대질병보장형]
     종형이 이 담보를 가진다). 그 담보는 비교 범위(공통보장)에 들지 않으므로 담보 비교 표와 시사점에서도 빠지고, 비교 범위 안내의
     범위 밖 담보 수(sales.scope_note)에 들어간다. 화면 범위의 급부유형에 생활자금이 없으면(2026-12-10 에 넓히기 전의 config.SCREEN_TYPES 가 그랬다)
-    사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다."""
+    사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다.
+
+    보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 종형명이나 가진 담보와 관계없이 그 범위의 보장대분류다(2026-12-14).
+    담보 하나가 범위 안인지는 in_scope 로 본다."""
+    fixed = SC.line_scope(data, vid)
+    if fixed is not None:
+        return [m for m in C.GROUP_ORDER if m in fixed] + sorted(m for m in fixed if m not in C.GROUP_ORDER)
     if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")):
         return None
     h = holding if holding is not None else Holding(data, vid)
@@ -463,6 +472,53 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     if majors & set(COMBINED_PARTS):
         majors.add(COMBINED_MAJOR)
     return [m for m in C.GROUP_ORDER if m in majors] + sorted(m for m in majors if m not in C.GROUP_ORDER)
+
+
+def in_scope(data: Data, vid: str, scope: list[str] | None, sid: str) -> bool:
+    """표준담보 sid 가 기준 종형 vid 의 비교 범위(scope, coverage_scope 의 값) 안인지. 범위가 없으면(종합형) 늘 참이고, 있으면 담보의
+    보장대분류가 범위 안이어야 한다. 보종에 정한 범위(screen.LINE_SCOPES. 상해보험)도 대분류로만 정한다(공통보장은 전체가 든다)."""
+    if scope is None:
+        return True
+    s = data.std.get(sid)
+    return s is not None and s["보장대분류"] in scope
+
+
+LOOSE_UNKNOWN = "모름"        # loose_groups 의 분류: 같은 이름의 확정 급부가 없어 해당될 수 있는 담보를 정하지 못함
+
+
+def _name_key(name: Any) -> str:
+    return "".join(str(name or "").split())
+
+
+def _confirmed_by_name(data: Data) -> dict[str, set[str]]:
+    """원시급부명(띄어쓰기를 뺀 것)마다 그 이름의 급부가 확정(자동확정, 승인, 수정)으로 매핑된 표준담보. 자료마다 한 번만 센다."""
+    cache = data.__dict__.get("_confirmed_by_name")
+    if cache is None:
+        cache = {}
+        for bid, b in data.benefits.items():
+            view = data.benefit_view(bid)
+            if view["std"]:
+                cache.setdefault(_name_key(b.get("원시급부명")), set()).add(view["std"])
+        data.__dict__["_confirmed_by_name"] = cache
+    return cache
+
+
+def loose_groups(data: Data, holding: "Holding") -> list[dict[str, Any]]:
+    """종형의 추천 담보 없는 매핑 대기 급부(Holding.loose)가 해당될 수 있는 담보. 급부마다 {"급부ID", "급부명", "분류", "담보"}이다.
+    분류는 같은 원시급부명의 다른 급부가 확정된 표준담보의 (보장대분류, 보장중분류) 목록이고, 담보는 사전에서 그 분류에 드는 표준담보다.
+    같은 이름의 확정 급부가 없으면 분류는 LOOSE_UNKNOWN 이고 담보는 사전 전부다(어느 담보인지 모르므로 어느 담보도 없다고 단정하지 않는다).
+    담보ID 나 이름 규칙을 적지 않고 매핑 자료에서 읽는다."""
+    named = _confirmed_by_name(data)
+    out = []
+    for view in holding.loose:
+        sids = named.get(_name_key(view.get("name")), set())
+        groups = sorted({(data.std[x]["보장대분류"], data.std[x]["보장중분류"]) for x in sids if x in data.std})
+        if groups:
+            hit = sorted(x for x, r in data.std.items() if (r["보장대분류"], r["보장중분류"]) in groups)
+            out.append({"급부ID": view["id"], "급부명": view.get("name"), "분류": groups, "담보": hit})
+        else:
+            out.append({"급부ID": view["id"], "급부명": view.get("name"), "분류": LOOSE_UNKNOWN, "담보": sorted(data.std)})
+    return out
 
 
 def _cover_key(c: Cover) -> tuple:
@@ -499,6 +555,9 @@ class _Base:
         self.held_pairs: list[dict] = []
         self.spread = {p: Counter() for p in peers}
         self.scope = coverage_scope(data, base, self.B)
+        self.line_scoped = SC.line_scope(data, base) is not None
+        # 기준 종형의 추천 담보 없는 매핑 대기 급부가 해당될 수 있는 담보(loose_groups). 이 담보는 기준 종형에 없다고 단정하지 않는다
+        self.loose = {x for g in loose_groups(data, self.B) for x in g["담보"]}
 
     # ---- 이름 ----
     def org(self, vid: str) -> str:
@@ -554,7 +613,7 @@ class _Base:
         for sid in sorted({s for h in self.P for s in h.possible} - B.has, key=self.sort_key):
             if sid not in self.data.std:
                 continue
-            if self.scope is not None and self.data.std[sid]["보장대분류"] not in self.scope:
+            if not in_scope(self.data, self.base, self.scope, sid):
                 continue
             holders = [h for h in self.P if sid in h.has]
             maybe = [h for h in self.P if sid in h.possible]
@@ -566,6 +625,8 @@ class _Base:
             reasons = []
             if _cover_key(self.rel.cover(sid, B.possible)) != _cover_key(cov):
                 reasons.append(f"기준 종형에 이 담보를 보장할 수 있는 {PENDING_MAPPING} 급부가 있음")
+            if sid in self.loose:
+                reasons.append(f"기준 종형에 이 담보에 해당될 수 있는 {PENDING_MAPPING} 급부(매핑 후보 담보 없음)가 있음")
             if len(holders) < GAP_MIN:
                 reasons.append(f"보유 회사 수가 {PENDING_MAPPING} 급부에 달려 있음")
             elif len(sure) < GAP_MIN:
@@ -591,6 +652,10 @@ class _Base:
         if not self.P:
             return
         for sid in sorted(B.has, key=self.sort_key):
+            # 보종에 비교 범위를 정한 기준 종형(상해보험)은 범위 밖 담보를 담보 비교 표(console4.build_cover)처럼 비교하지 않는다.
+            # 건강보험 범위 한정 종형은 지금처럼 가진 담보를 모두 본다(생활자금 담보는 범위와 관계없이 본다. coverage_scope)
+            if self.line_scoped and not in_scope(self.data, self.base, self.scope, sid):
+                continue
             covs = {h.vid: self.rel.cover(sid, h.has) for h in self.P}
             same = [h for h in self.P if covs[h.vid].kind == COVER_SAME]
             if same:
@@ -715,12 +780,14 @@ def base_variants(data: Data) -> tuple[list[str], list[str]]:
 def order_bases(data: Data, bases: list[str], hold: dict[str, Holding] | None = None) -> list[str]:
     """기준 종형의 화면 차례. 맨 앞은 화면이 처음 여는 기준 종형(종합형 가운데 screen.default_base), 그다음 같은 상품(모상품ID)의
     다른 종합형, 그다음 다른 종합형 상품, 끝에 보장 범위 한정 종형(coverage_scope)이다. 묶음 안은 bases 차례다.
+    보장 범위 한정 종형 가운데 보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 건강보험 범위 한정 종형 뒤에 둔다.
     종합형이 없으면 bases 차례 그대로다. 화면 JS 는 목록의 첫 항목을 기본값으로 쓴다."""
     hold = {} if hold is None else hold
     for b in bases:
         if b not in hold:
             hold[b] = Holding(data, b)
     limited = [b for b in bases if coverage_scope(data, b, hold[b]) is not None]
+    limited.sort(key=lambda b: SC.line_scope(data, b) is not None)       # 안정 정렬이라 묶음 안은 bases 차례다
     wide = [b for b in bases if b not in limited]
     if not wide:
         return list(bases)

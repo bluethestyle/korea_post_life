@@ -11,6 +11,7 @@ from typing import Any
 
 from . import notice as NT
 from . import rep as REP
+from . import screen as SC
 from ..validate import DICTIONARY_GROUPS
 from .model import Cond, Data, HOME_ORG, Limit, WAITING_STATE, _blank
 
@@ -256,9 +257,13 @@ def peers(data: Data, base: str, vids: list[str]) -> list[str]:
     (갱신 구조가 다른 종형끼리 견주지 않게 하려는 것. docs/proposals/영업_인사이트_흐름.md 4.0).
     그것도 없으면 그 회사는 고르지 않는다. 기준 종형의 회사는 기준 종형이 그 몫이다. 순서는 vids(화면의 종형 순서)를 따른다.
     회사와 종형이 늘어도 표가 옆으로 길어지지 않게 하려는 것이고, 우열 판정에는 쓰지 않는다.
+    후보는 기준 종형과 보종(screen.line_of: 건강보험, 상해보험)이 같은 종형뿐이다(2026-12-14. 상해보험 기준 종형은 타사 상해보험 종형과,
+    건강보험 기준 종형은 타사 건강보험 종형과 비교한다).
     """
     home = data.variants[base].get("기관코드")
     me = data.variants[base]
+    line = SC.line_of(data, base)
+    vids = [v for v in vids if v == base or SC.line_of(data, v) == line]
     picked = {base}
     for org in dict.fromkeys(data.variants[v].get("기관코드") for v in vids):
         if org == home:

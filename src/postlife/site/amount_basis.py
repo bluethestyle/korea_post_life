@@ -32,6 +32,7 @@ from typing import Any, Iterable
 
 from . import insights as I
 from . import same_benefit as SB
+from . import screen as SC
 from .lineup import SHORT
 from .model import Cond, Data
 from .sales import has_final, josa, reduction_phrase
@@ -122,6 +123,7 @@ def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
     """한 종형(h.vid), 한 표준담보의 가입금액 기준 보장금액(화면 자료의 한 칸). 열쇠는 proto_src/console4/API.md."""
     num = SB.num
     view, reasons, notes = SB.choose(data, h, sid)
+    notes = notes + SC.benefit_notes(data, h.vid, sid)       # 상품과 담보로 정한 알림(screen.BENEFIT_NOTES)
     out: dict[str, Any] = {"계산": False, "사유": reasons, "형식": None, "급부명": None, "특약명": None, "비율": False,
                            "기준가입": None, "기준지급": None, "지급률": None, "곧지급액": False, "기준금액": None,
                            "지급액": None, "1일당": None, "최저": None, "최고": None, "범위": None, "가능가입": None,

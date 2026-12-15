@@ -18,6 +18,8 @@ proto_src/console4 에 쓰지 않는다(커밋되는 자료다). 시험용 자�
 하므로 proto_src/console4 를 그 폴더에 먼저 복사한다. scripts/dev/build_console4_synthetic.py 의 작업 폴더와 같은 방식).
 표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py). --scope all 은
 사전의 모든 담보를 싣고(넓힌 화면을 미리 만들어 볼 때), 회사와 같은 규칙으로 proto_src/console4 에 쓰지 않는다.
+우체국 상해보험 상품을 기준 종형으로 올릴지는 config.SCREEN_INJURY_BASES(기본 끔)이고 --injury-bases on 으로 켠 자료를 만든다
+(src/postlife/site/screen.py 의 injury_on). 기본과 다른 값도 회사와 같은 규칙으로 proto_src/console4 에 쓰지 않는다.
 모델 호출, 시트 쓰기는 하지 않는다. 사본은 읽기만 한다.
 """
 from __future__ import annotations
@@ -33,6 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from postlife.site import console4  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
 from postlife.site import scope as site_scope  # noqa: E402
+from postlife.site import screen as site_screen  # noqa: E402
 from postlife.site.model import load  # noqa: E402
 
 SRC = ROOT / "proto_src" / "console4"
@@ -44,10 +47,12 @@ def main() -> int:
     p.add_argument("--out", type=Path, default=SRC, help="쓸 폴더(기본 proto_src/console4)")
     site_orgs.add_argument(p)
     site_scope.add_argument(p)
+    site_screen.add_injury_argument(p)
     args = p.parse_args()
     try:
         picked = site_orgs.parse(args.orgs)
         span = site_scope.parse(args.scope)
+        injury = site_screen.parse_injury(args.injury_bases)
     except ValueError as e:
         p.error(str(e))
     if not site_orgs.is_default(picked) and args.out.resolve() == SRC.resolve():
@@ -59,7 +64,12 @@ def main() -> int:
               "--out out/console4_test 처럼 다른 폴더를 준다")
         return 1
 
-    data = load(args.snapshot, picked, span)
+    if not site_screen.injury_is_default(injury) and args.out.resolve() == SRC.resolve():
+        print(f"기본과 다른 기준 종형 설정({site_screen.describe_injury(injury)})의 자료는 proto_src/console4 에 쓰지 않는다"
+              "(커밋되는 자료다). --out out/console4_test 처럼 다른 폴더를 준다")
+        return 1
+
+    data = load(args.snapshot, picked, span, injury)
     texts = console4.export_texts(data, SRC)
     before = {n: (args.out / n).read_text(encoding="utf-8") if (args.out / n).exists() else None for n in console4.FILES}
     console4.write_texts(texts, args.out)
@@ -71,6 +81,7 @@ def main() -> int:
     d = json.loads(texts["d.json"])
     print(f"화면에 올린 회사: {site_orgs.describe(picked)}")
     print(f"화면에 싣는 범위: {site_scope.describe(span)}")
+    print(f"기준 종형 설정: {site_screen.describe_injury(injury)}")
     print(f"자료 시각 {data.meta.get('snapshot_at')}, 기준 종형 {len(sales['기준종형'])}개, 포인트 {len(sales['포인트'])}개, "
           f"D 종형 {len(d['variants'])}개")
     if args.out.resolve() == SRC.resolve():

@@ -513,7 +513,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         sids = sorted({s for v in vids for s in H[v].possible if s in data.std}, key=lambda s: (order.get(s, 9999), s))
         scope = I.coverage_scope(data, bid0, H[bid0])
         if scope is not None:
-            sids = [s for s in sids if data.std[s]['보장대분류'] in scope]
+            sids = [s for s in sids if I.in_scope(data, bid0, scope, s)]
 
         # 비교쌍(같은 담보를 둘 다 가진 짝): 판정, 보류밖판정, 지급 형태, 뺀 사유, 항목
         pair = {}

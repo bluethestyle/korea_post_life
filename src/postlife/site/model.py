@@ -108,6 +108,9 @@ class Data:
     # 화면 범위의 급부유형(site/scope.py 의 screen_types). load 가 정하고, 치료 단계표의 열(sales.journey)이 쓴다. Data 를 직접
     # 만들면 None 이고 그때 치료 단계표는 sales.JOURNEY_TYPES(2026-12-10 에 화면 범위를 넓히기 전의 급부유형 다섯)를 쓴다
     screen_types: tuple[str, ...] | None = None
+    # 우체국 상해보험 상품을 기준 종형으로 올리는지(config.SCREEN_INJURY_BASES 를 load 의 injury 로 바꾼 값). Data 를 직접 만들면
+    # None 이고 그때는 config 값을 따른다(site/screen.py 의 injury_on)
+    injury_bases: bool | None = None
 
     def __init__(self, tables: dict[str, list[dict[str, Any]]], meta: dict[str, Any] | None = None):
         self.tables = {name: list(rows) for name, rows in tables.items()}
@@ -427,9 +430,11 @@ def link_ceiling(rule: dict, base_amount: float | None) -> float | None:
     return None if base_amount is None else base_amount * float(number)
 
 
-def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None, scope: Any = None) -> Data:
+def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None, scope: Any = None,
+         injury: bool | None = None) -> Data:
     """사본을 읽어 화면에 올릴 회사의 행만 남기고(site/orgs.py), 화면에 싣는 범위 밖의 표준담보를 거른다(site/scope.py).
-    orgs 를 주지 않으면 config.SCREEN_ORGS, "all" 이면 모든 회사. scope 를 주지 않으면 config 의 화면 범위, "all" 이면 사전 전부."""
+    orgs 를 주지 않으면 config.SCREEN_ORGS, "all" 이면 모든 회사. scope 를 주지 않으면 config 의 화면 범위, "all" 이면 사전 전부.
+    injury 는 우체국 상해보험 상품을 기준 종형으로 올리는지다(주지 않으면 config.SCREEN_INJURY_BASES. site/screen.py 의 injury_on)."""
     snapshot_dir = Path(snapshot_dir)
     meta_path = snapshot_dir / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
@@ -439,4 +444,5 @@ def load(snapshot_dir: Path, orgs: str | Iterable[str] | None = None, scope: Any
     meta = site_orgs.filter_meta(meta, tables) if picked != site_orgs.ALL else meta
     data = Data(tables, site_scope.filter_meta(meta, tables) if span != site_scope.ALL else meta)
     data.screen_types = site_scope.screen_types(span)
+    data.injury_bases = bool(config.SCREEN_INJURY_BASES) if injury is None else bool(injury)
     return data

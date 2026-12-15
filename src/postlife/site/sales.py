@@ -418,6 +418,9 @@ TEMPLATES = {
     "가_일부나이만": "{일부열림칸수}개 고객군에는 해당 나이 구간 가운데 일부 나이에서만 가입 가능한 타사가 있고, "
                  "그 가운데 {일부나이로만열림칸수}개 고객군은 가입 가능한 타사가 그 타사뿐입니다.",
     "가_자료없음": f"{terms.SEGMENT_TABLE} 표를 만들 가입조건 자료가 없습니다.",
+    # 보종에 비교 범위를 정한 기준 종형(상해보험)의 (가). 고객군 지도는 건강보험 간편심사 상품 기준이라 그 문장을 적지 않는다
+    "가_보종": "{상품약칭:은} {심사} {보종} 상품이라 간편심사 고객군 비교 대상이 아닙니다(고객군 지도는 우체국 건강보험 간편심사 "
+             "상품 기준).",
     "나": "{절1}, {절2}",
     "나_개정": "{개정상품}의 직전 개정 대비 변경 담보는 {개정변동수}개({개정나눔})이고",
     "나_개정_없음": "{개정상품}의 직전 개정 대비 변경 담보는 없고",
@@ -445,7 +448,14 @@ TEMPLATES = {
     "라_범위_모두대기": "타사별 공통 담보 비교 {뺀비교쌍}건이 모두 검수 대기여서 비교한 건은 없습니다.",
     "라_범위_없음": "비교한 공통 담보는 없습니다.",
     "라_범위한정": "{상품약칭:은} {전용표시}이라 이 종형이 보장하는 {범위} 담보만 비교했습니다.",
+    # 보종에 비교 범위를 정한 기준 종형(screen.LINE_SCOPES. 상해보험)의 안내. 범위는 보종의 범위이고 종형이 가진 담보로 정하지 않는다
+    "라_보종범위": "{상품약칭:은} {전용표시}이라 타사 {보종} 상품과만 비교했고, 비교한 담보는 {범위}입니다.",
     "라_범위밖": "보장 범위 밖 담보 {범위밖수}개({범위밖나눔})는 비교하지 않았습니다.",
+    # 기준 종형에 추천 담보 없는 매핑 대기 급부가 있을 때(insights.loose_groups). 그 급부가 해당될 수 있는 담보는 미보유로 보지 않는다
+    "라_추천없는대기": "{대기종형}의 {대기급부:은} 표준담보 매핑이 검수 대기이고 매핑 후보 담보도 없어, {후보분류} 담보는 "
+                 "미보유로 보지 않았습니다.",
+    "라_추천없는대기_모름": "{대기종형}의 {대기급부:은} 표준담보 매핑이 검수 대기이고 매핑 후보 담보도 없어 해당될 수 있는 담보를 "
+                     "정하지 못했으므로, 우체국 미보유 담보는 단정하지 않았습니다.",
     "라_가까운유형": "같은 간편심사 유형({간편고지약칭})의 타사 종형({관문만종형})은 인수기준만 수집돼 있어, 담보는 같은 회사의 "
                 "다른 간편심사 유형 종형({가까운종형})과 비교했습니다.",
     "라_보유": "확정 급부 기준 보유 담보는 우체국 {우리종형} {보유수}개({보유나눔})입니다.",
@@ -478,7 +488,7 @@ TEMPLATES = {
     "마_없음_검토후": "검수를 마친 범위에서 나온 영업 인사이트는 없습니다.",
 }
 # 공시 자료에서 온 이름과 조건 값, 이미 render를 거친 문장. 금지어 검사에서 뺀다.
-DATA_KEYS = {"담보", "우리종형", "상대", "상대회사", "상대종형", "상대회사목록", "덮는담보", "우리조건", "상대조건", "상대문장",
+DATA_KEYS = {"담보", "우리종형", "대기종형", "대기급부", "상대", "상대회사", "상대종형", "상대회사목록", "덮는담보", "우리조건", "상대조건", "상대문장",
              "상품", "우리구조", "상대구조", "머리말", "좁은담보", "우리지급형태", "상대지급형태", "대표강점요약",
              "절1", "절2", "절3", "절목록", "질병", "질병차이", "관문만종형", "나이자료없음회사", "개정상품", "개정전상품",
              "상대보유나눔", "우리질문", "일반종형", "조건문", "상대절", "지급형태", "상품목록", "범위"}
@@ -658,8 +668,8 @@ def _org_name(data: Data, vid: str) -> str:
 
 
 def _kind_name(data: Data, vid: str) -> str:
-    """화면과 문장에 적는 종형 이름(names.kind_name: 공시 종형명에서 같은 이름의 반복을 뺀 것)."""
-    return N.kind_name(data, vid)
+    """화면과 문장에 적는 종형 이름(names.phrase_kind: 공시 종형명에서 같은 이름의 반복을 뺀 것. 종형명이 "단일"이면 상품 이름)."""
+    return N.phrase_kind(data, vid)
 
 
 def _peer_name(data: Data, vid: str) -> str:
@@ -723,10 +733,12 @@ def gate_targets(data: Data, renewal: str | None = None) -> list[str]:
 
 def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[str]:
     """판매 중인 종형 가운데 비교역할구분이 roles 인 것. 화면 비교에서 빼는 종형(screen.excluded: 빼는 상품의 종형과, 대표 종형만
-    쓰는 상품의 관문전용 종형)은 뺀다."""
+    쓰는 상품의 관문전용 종형)은 뺀다. 고객군 지도와 인수기준 비교(관문)는 간편심사 유형별 비교라 건강보험 종형만 쓴다
+    (screen.line_of. 2026-12-14 에 화면에 올린 상해보험 종형은 넣지 않는다)."""
     return [v for v in data.variant_order
             if data.variants[v].get("비교역할구분") in roles and _blank(data.variants[v].get("판매종료일"))
-            and (renewal is None or data.variants[v].get("갱신유형") == renewal) and not SC.excluded(data, v)]
+            and (renewal is None or data.variants[v].get("갱신유형") == renewal) and not SC.excluded(data, v)
+            and SC.line_of(data, v) == SC.LINE_HEALTH]
 
 
 def gate_only(data: Data, vid: str) -> bool:
@@ -1024,7 +1036,10 @@ _FOCUS = I.FOCUS_KIND
 def limited_label(data: Data, vid: str, scope: list[str]) -> str:
     """보장 범위 한정 종형의 상품 표시: 상품약칭이 같은 판매 중인 우리 범위 한정 종형들의 종형명 대괄호("[암보장형]")에서
     "보장형"을 뗀 이름을 그 종형 보장 범위의 첫 보장대분류 차례(compare.GROUP_ORDER)로 잇는다("암, 2대질병 전용 상품").
-    대괄호 이름을 못 찾으면 scope 의 보장대분류에서 "보장"을 뗀 이름이다. 모상품ID 는 보장형마다 다르므로 묶는 데 쓰지 않는다."""
+    대괄호 이름을 못 찾으면 scope 의 보장대분류에서 "보장"을 뗀 이름이다. 모상품ID 는 보장형마다 다르므로 묶는 데 쓰지 않는다.
+    보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 "상해보험 상품"이다."""
+    if SC.line_scope(data, vid) is not None:
+        return f"{SC.line_of(data, vid)} 상품"
     head = product_short(data, vid)
     found: dict[str, int] = {}
     for v in data.variant_order:
@@ -2621,7 +2636,9 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     cols = journey_types(data)
     rows = []
     for vid in [base] + peers:
-        held = sorted((s for s in ctx.holding(vid).has if s in data.std and data.std[s]["보장대분류"] in majors),
+        # 담보 하나씩 비교 범위를 본다(insights.in_scope. 보종에 정한 범위도 보장대분류로 정한다)
+        held = sorted((s for s in ctx.holding(vid).has if s in data.std and data.std[s]["보장대분류"] in majors
+                       and I.in_scope(data, base, scope, s)),
                       key=lambda s: (order.get(s, len(order)), s))
         sids = {m: {t: [] for t in cols} for m in majors}
         other = []
@@ -2724,7 +2741,7 @@ def _variant_keys(data: Data, vid: str) -> set[str]:
     return {_benefit_key(data, b)[0] for t in data.riders_of.get(vid, []) for b in data.benefits_of.get(t, [])}
 
 
-def revision_summary(data: Data) -> dict[str, Any]:
+def revision_summary(data: Data, line: str | None = None) -> dict[str, Any]:
     """우체국 직전 개정과 견준 담보 변동(브리핑 (나)와 내보내기의 개정 변동 요약). revision.diff_pair의 결과를 담보 단위로 센다.
 
     대상은 개정 후 종형이 우리 기관인 짝(revision.variant_pairs)이다. 담보 열쇠는 _benefit_key다.
@@ -2734,8 +2751,10 @@ def revision_summary(data: Data) -> dict[str, Any]:
     - 종료: 없어진 급부(없어진 특약의 급부 포함) 가운데 개정 후 종형에 없는 담보.
     개정 짝이 여럿이면(종형마다 짝이 있다) 담보 열쇠로 합치고, 한 담보는 신설, 종료, 변경 차례로 한 종류로만 센다.
     관문변경은 간편심사 고지 질문(eligibility.gate) 값이 바뀐 짝과 항목, 가입나이변경은 주계약 나이 구간이 바뀐 개정 후 종형이다.
+    line 을 주면 개정 후 종형의 보종(screen.line_of)이 그 보종인 짝만 센다(상해보험 기준 종형의 브리핑 (나). 주지 않으면 모든 짝).
     """
-    pairs = [(o, n) for o, n in RV.variant_pairs(data) if data.variants[n].get("기관코드") == HOME_ORG]
+    pairs = [(o, n) for o, n in RV.variant_pairs(data) if data.variants[n].get("기관코드") == HOME_ORG
+             and (line is None or SC.line_of(data, n) == line)]
     found: dict[str, dict[str, Any]] = {}
     per_pair, gates, ages = [], [], []
 
@@ -2979,9 +2998,10 @@ def product_names(data: Data, vids: Iterable[str]) -> str:
     return ", ".join(f"{head} {and_join(kinds)}" if kinds else head for head, kinds in groups.items())
 
 
-def _line_market(data: Data, rev: dict[str, Any], news: dict[str, Any]) -> dict[str, Any]:
+def _line_market(data: Data, rev: dict[str, Any], news: dict[str, Any], only_news: bool = False) -> dict[str, Any]:
     """(나) 개정과 시장. 개정상품은 개정 짝의 개정 후 종형의 공시상품명(product_names. 여럿이면 모두)이고, 개정전상품은 개정 전
-    종형의 것이다(값에만 싣는다). 목록 열쇠에는 공시상품명을 그대로 싣는다."""
+    종형의 것이다(값에만 싣는다). 목록 열쇠에는 공시상품명을 그대로 싣는다.
+    only_news 가 참이면(상해보험 기준 종형. rev 는 그 보종의 개정만 센 것) 개정 짝이 없을 때 개정 절 없이 시장 동향 문장만 적는다."""
     n = rev["수"]
     # 개정 종류는 화면 이름으로 적는다(종료는 삭제. 용어 대조표 136). 값의 개정신설, 개정변경, 개정종료 열쇠는 그대로다
     split = ", ".join(f"{terms.name(k)} {n[k]}" for k in REVISION_KINDS if n[k])
@@ -2994,6 +3014,8 @@ def _line_market(data: Data, rev: dict[str, Any], news: dict[str, Any]) -> dict[
               "시장소식수": news["건수"], "연결소식수": news["연결"], "소식주차": news["주차"]}
     first = "나_개정_자료없음" if not rev["짝"] else ("나_개정" if n["전체"] else "나_개정_없음")
     second = "나_소식_없음" if not news["건수"] else ("나_소식" if news["연결"] else "나_소식_연결없음")
+    if only_news and not rev["짝"]:
+        return _brief_line("나", SCOPE_ALL, values, render(second, values), TAB_MARKET, [second], 구역=AREA_MARKET)
     text = render("나", {"절1": render(first, values), "절2": render(second, values)})
     return _brief_line("나", SCOPE_ALL, values, text, TAB_MARKET, [first, second], 구역=AREA_MARKET)
 
@@ -3135,8 +3157,24 @@ def briefing(data: Data, base: str, p: Profile, analysis: dict | None, relations
     news = news if news is not None else news_summary(data)
     cautions = cautions if cautions is not None else caution(data, base, None, ctx=ctx, pts=pts)
     grid = grid if grid is not None else journey(data, base, pts["맞붙는종형"], ctx=ctx)
-    return [_line_landscape(data, seg), _line_market(data, rev, news), _line_gate(data, base, p, pts),
+    if SC.line_scope(data, base) is not None:
+        # 보종에 비교 범위를 정한 기준 종형(상해보험): (가)는 고객군 지도(건강보험 간편심사 상품 기준) 문장 대신 비교 대상이 아니라는
+        # 사실 문장, (나)는 그 보종 상품의 개정만 센다(없으면 시장 동향만)
+        first = _line_landscape_line(data, base, _line_landscape(data, seg))
+        second = _line_market(data, revision_summary(data, SC.line_of(data, base)), news, only_news=True)
+    else:
+        first, second = _line_landscape(data, seg), _line_market(data, rev, news)
+    return [first, second, _line_gate(data, base, p, pts),
             _line_position(pts, grid, cautions, _kind_name(data, base), scope_note(ctx, base)), _line_insight(pts)]
+
+
+def _line_landscape_line(data: Data, base: str, line: dict[str, Any]) -> dict[str, Any]:
+    """보종에 비교 범위를 정한 기준 종형(상해보험)의 (가). 고객군 지도와 그 값(값의 열쇠, 칸 수)은 기준 종형과 관계없는 전체 값이라
+    그대로 두고, 문장과 틀만 "가_보종"(간편심사 고객군 비교 대상이 아니라는 사실)으로 바꾼다. 값에 보종, 심사, 상품약칭을 더한다."""
+    values = {**line["값"], "보종": SC.line_of(data, base), "심사": data.variants[base].get("심사유형") or GENERAL,
+              "상품약칭": product_short(data, base)}
+    text = render("가_보종", values)
+    return {**line, "값": values, "문장": text, "틀": ["가_보종"]}
 
 
 def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
@@ -3146,26 +3184,37 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
       맞붙는 종형이 가진 담보 가운데 범위 밖 담보가 있으면 "라_범위밖"(그 수와 보장대분류별 수)이다. 담보 비교 표(console4.build_cover)가
       범위 밖 행을 빼는 것과 같은 담보 집합(기준 종형과 맞붙는 종형의 Holding.possible)을 센다.
     - 기준 종형이 간편심사이고, 같은 간편고지약칭의 타사 종형이 관문전용(인수기준만 수집)뿐이라 맞붙는 종형이 다른 간편고지약칭이면
-      "라_가까운유형"이다(compare.peers 가 같은 심사유형 가운데 고른 종형)."""
+      "라_가까운유형"이다(compare.peers 가 같은 심사유형 가운데 고른 종형).
+    - 기준 종형에 추천 담보 없는 매핑 대기 급부가 있으면 "라_추천없는대기"(그 급부가 해당될 수 있는 담보의 분류. 그 담보는 미보유로
+      보지 않았다)나, 분류를 정하지 못하면 "라_추천없는대기_모름"이다(loose_note, insights.loose_groups).
+    - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text)."""
     data = ctx.data
     peers = ctx.default_peers(base)
     ids: list[str] = []
     values: dict[str, Any] = {}
     scope = I.coverage_scope(data, base, ctx.holding(base))
     if scope is not None:
-        ids.append("라_범위한정")
-        values.update({"상품약칭": product_short(data, base), "전용표시": limited_label(data, base, scope),
-                       "범위": ", ".join(scope)})
+        values.update({"상품약칭": product_short(data, base), "전용표시": limited_label(data, base, scope)})
+        if SC.line_scope(data, base) is not None:
+            ids.append("라_보종범위")
+            values.update({"보종": SC.line_of(data, base), "범위": line_scope_text(data, base, scope)})
+        else:
+            ids.append("라_범위한정")
+            values["범위"] = ", ".join(scope)
         sids = {s for v in [base] + peers for s in ctx.holding(v).possible if s in data.std}
         out: dict[str, int] = {}
         for sid in sids:
             major = data.std[sid]["보장대분류"]
-            if major not in scope:
+            if not I.in_scope(data, base, scope, sid):
                 out[major] = out.get(major, 0) + 1
         if out:
             ids.append("라_범위밖")
             majors = sorted(out, key=lambda m: (C.GROUP_ORDER.index(m) if m in C.GROUP_ORDER else len(C.GROUP_ORDER), m))
             values.update({"범위밖수": sum(out.values()), "범위밖나눔": ", ".join(f"{m} {out[m]}개" for m in majors)})
+    loose = loose_note(data, base, ctx.holding(base))
+    if loose is not None:
+        ids += loose[0]
+        values.update(loose[1])
     grade = data.variants[base].get("간편고지약칭")
     if _is_simple(data, base) and grade:
         # 같은 유형: 간편고지약칭이 같거나, 네 자리 유형이면 대응하는 세 자리 유형이 같은 것(notice.grade)
@@ -3178,6 +3227,39 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
             values.update({"간편고지약칭": grade, "관문만종형": and_join(_peer_name(data, v) for v in gated),
                            "가까운종형": and_join(_peer_name(data, p) for p in near)})
     return (ids, values) if ids else None
+
+
+def line_scope_text(data: Data, base: str, scope: list[str]) -> str:
+    """보종 비교 범위의 글: 공통보장이 아닌 대분류를 쉼표로 잇고 공통보장은 끝에 붙인다("상해보장, 장해보장, 사망보장과 공통보장 담보").
+    범위는 대분류로만 정한다(insights.in_scope)."""
+    rest = [m for m in scope if m != I.GENERAL_MAJOR]
+    text = ", ".join(rest)
+    if I.GENERAL_MAJOR in scope:
+        text = f"{josa(text, '과')} {I.GENERAL_MAJOR}" if text else I.GENERAL_MAJOR
+    return f"{text} 담보"
+
+
+def base_display(data: Data, vid: str) -> str:
+    """문장에 적는 기준 종형의 상품과 종형 이름: "나르미안전보험 2504 1종(일반형)". 종형명이 "단일"이면 상품 이름(names.phrase_kind)만 적는다."""
+    kind = N.phrase_kind(data, vid)
+    if str(data.variants[vid].get("종형명") or "").strip() == N.SINGLE_KIND:
+        return kind
+    return f"{product_short(data, vid)} {kind}"
+
+
+def loose_note(data: Data, base: str, holding: "I.Holding") -> tuple[list[str], dict[str, Any]] | None:
+    """기준 종형에 추천 담보 없는 매핑 대기 급부가 있으면 그 안내(틀 목록, 값). 없으면 None.
+    해당될 수 있는 담보의 분류(insights.loose_groups)를 "장해보장의 장해보험금"처럼 적고, 분류를 정하지 못한 급부가 있으면 _모름 틀이다."""
+    groups = I.loose_groups(data, holding)
+    if not groups:
+        return None
+    names = list(dict.fromkeys(str(g["급부명"]) for g in groups))
+    unknown = any(g["분류"] == I.LOOSE_UNKNOWN for g in groups)
+    pairs = list(dict.fromkeys(pair for g in groups if g["분류"] != I.LOOSE_UNKNOWN for pair in g["분류"]))
+    values = {"대기종형": base_display(data, base), "대기급부": and_join(names) if len(names) < MANY else f"{names[0]} 외 {len(names) - 1}개",
+              "추천없는대기수": len(groups), "추천없는대기급부ID": [g["급부ID"] for g in groups],
+              "후보분류": and_join(f"{m}의 {mid}" for m, mid in pairs), "후보담보수": len({x for g in groups for x in g["담보"]})}
+    return (["라_추천없는대기_모름" if unknown else "라_추천없는대기"], values)
 
 
 def scope_note_text(ctx: _Ctx, base: str) -> str | None:
@@ -3376,7 +3458,8 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         "기준조건": {"나이": p.age, "성별": p.sex, "이력": None},
         "탭": list(TABS), "분류": list(CATEGORIES), "카드분류차례": list(CARD_ORDER), "라벨": list(LABELS.values()),
         "목적": [dict(x) for x in PURPOSE_BASIS],
-        "기준종형": [{"종형ID": b, "이름": _kind_name(data, b), "심사": data.variants[b].get("심사유형"),
+        # 기준 종형 메뉴는 상품약칭을 함께 보이므로 이름은 표시 종형명(names.kind_name. "단일"도 그대로)이다
+        "기준종형": [{"종형ID": b, "이름": N.kind_name(data, b), "심사": data.variants[b].get("심사유형"),
                    "간편고지약칭": data.variants[b].get("간편고지약칭"), "갱신": data.variants[b].get("갱신유형"),
                    "환급": data.variants[b].get("환급유형"), **_base_extra(data, ctx, b)} for b in ctx.bases],
         "종형": {v: _variant_info(data, v) for v in data.variant_order if v in used},
@@ -3427,7 +3510,7 @@ def _base_extra(data: Data, ctx: _Ctx, b: str) -> dict[str, Any]:
     전용표시(범위 한정 종형의 상품 표시, 종합형은 null), 범위안내(비교 범위 안내 문장 scope_note_text, 없으면 null)."""
     scope = I.coverage_scope(data, b, ctx.holding(b))
     short = product_short(data, b)
-    return {"상품약칭": short, "표시이름": f"{short} {_kind_name(data, b)}", "보장범위": scope,
+    return {"상품약칭": short, "표시이름": f"{short} {N.kind_name(data, b)}", "보장범위": scope,
             "전용표시": limited_label(data, b, scope) if scope else None, "범위안내": scope_note_text(ctx, b)}
 
 

@@ -180,9 +180,11 @@ def test_moresimple_limited_variants_stay_limited_when_the_scope_is_widened(span
         assert S.limited_label(wide, vid, scope) == "암, 2대질병 전용 상품"
         note = S.scope_note_text(ctx, vid)
         assert note and note.startswith(f"더간편건강보험 2504는 암, 2대질병 전용 상품이라 이 종형이 보장하는 {', '.join(expected)} 담보만"), vid
-    # 기준 종형 차례에서 범위 한정 종형은 끝에 놓인다
+    # 기준 종형 차례에서 범위 한정 종형은 끝에 놓인다(보종에 비교 범위를 정한 상해보험 종형은 그 뒤)
     order = I.order_bases(wide, bases)
-    assert set(order[-len(MORESIMPLE_LIMITED):]) == set(MORESIMPLE_LIMITED)
+    health = [b for b in order if SC.line_scope(wide, b) is None]
+    assert set(health[-len(MORESIMPLE_LIMITED):]) == set(MORESIMPLE_LIMITED)
+    assert order[len(health):] == [b for b in order if SC.line_scope(wide, b) is not None]
 
 
 # ---------- 화면 비교에서 빼는 상품 ----------
@@ -364,17 +366,306 @@ def test_product_short_names():
 
 
 def test_products_loaded_before_their_mapping_stay_off_the_screen():
-    """이중 추출 경로로 적재한 우체국 상품(대상 설정의 "추출방식" 표시)은 표준담보 매핑이 끝날 때까지 화면 비교에서 뺀다.
-    새 상품을 대상 설정에 더하면 이 목록에도 더해야 하고, 매핑을 마친 상품은 목록에서 뺀 뒤 이 테스트의 기대값을 고친다."""
+    """이중 추출 경로로 적재한 우체국 상품(대상 설정의 "추출방식" 표시)은 표준담보 매핑을 마치고 비교할 타사 상품을 정할 때까지
+    화면 비교에서 뺀다(PENDING_MAPPING_PRODUCTS). 화면에 올린 상품은 보종 표(PRODUCT_LINES)에 있고, 같은 대상의 타사 상품이 없는
+    상품은 화면 비교 제외 목록(EXCLUDED_PRODUCTS)에 있다. 새 상품을 대상 설정에 더하면 셋 가운데 하나에 더해야 한다.
+    2026-12-14: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 3종을 상해보험으로 올리고 만원의행복은 제외 목록으로 옮겼다."""
     import json
     from pathlib import Path
     targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
     marked = {p["모상품ID"] for p in targets["상품"] if p.get("추출방식")}
-    assert marked == set(SC.PENDING_MAPPING_PRODUCTS)
+    shown = {p for p in SC.PRODUCT_LINES if p.startswith("EPOST_")} - set(SC.EXCLUDED_PRODUCTS)
+    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+    assert shown == {"EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE", "EPOST_SHOULDER_INJURY"}
+    assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | {"EPOST_HAPPY"}
+    assert "EPOST_HAPPY" in SC.EXCLUDED_PRODUCTS and "EPOST_TOTAL" in SC.EXCLUDED_PRODUCTS
     assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.EXCLUDED_PRODUCTS)
-    assert SC.DEFAULT_PRODUCT not in SC.PENDING_MAPPING_PRODUCTS
+    assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.PRODUCT_LINES)
+    assert SC.DEFAULT_PRODUCT not in SC.PENDING_MAPPING_PRODUCTS and SC.DEFAULT_PRODUCT not in SC.PRODUCT_LINES
 
     class One:
-        variants = {"v": {"모상품ID": "EPOST_EVERRICH", "비교역할구분": "정밀비교"},
-                    "w": {"모상품ID": "EPOST_SIMPLE", "비교역할구분": "정밀비교"}}
-    assert SC.excluded(One, "v") and not SC.excluded(One, "w")
+        variants = {"v": {"모상품ID": "EPOST_SHOULDER_CANCER", "비교역할구분": "정밀비교"},
+                    "w": {"모상품ID": "EPOST_SIMPLE", "비교역할구분": "정밀비교", "기관코드": "EPOST"},
+                    "x": {"모상품ID": "EPOST_EVERRICH", "비교역할구분": "정밀비교", "기관코드": "EPOST"},
+                    "y": {"모상품ID": "EPOST_HAPPY", "비교역할구분": "정밀비교"},
+                    "z": {"모상품ID": "MERITZ_INJURY_SAFE", "비교역할구분": "정밀비교", "기관코드": "MERITZ"}}
+        injury_bases = True
+    assert SC.excluded(One, "v") and not SC.excluded(One, "w") and not SC.excluded(One, "x") and SC.excluded(One, "y")
+    assert SC.line_of(One, "x") == SC.LINE_INJURY and SC.line_of(One, "w") == SC.LINE_HEALTH
+    # 상해보험 기준 종형을 끄면 우체국 상해보험 상품만 빠지고 타사 상해보험 상품은 그대로다(비교 상대는 compare.peers 가 보종으로 거른다)
+    One.injury_bases = False
+    assert SC.excluded(One, "x") and not SC.excluded(One, "z") and not SC.excluded(One, "w")
+
+
+# ---------- 상해보험 기준 종형 스위치 ----------
+def test_injury_switch_defaults_off_and_follows_load(monkeypatch):
+    """config.SCREEN_INJURY_BASES 는 기본 끔이다(2026-12-14: 화면 코드가 상해보험 기준 종형을 구분할 때까지 공개 화면에 올리지 않는다).
+    load 의 injury 가 값을 정하고, Data 를 직접 만들면 config 값을 따른다. --injury-bases 는 on, off 만 받는다."""
+    from postlife import config
+    assert config.SCREEN_INJURY_BASES is False
+    assert SC.parse_injury(None) is False and SC.parse_injury("on") is True and SC.parse_injury("OFF") is False
+    with pytest.raises(ValueError):
+        SC.parse_injury("yes")
+    assert SC.injury_is_default(False) and not SC.injury_is_default(True)
+    assert SC.injury_on(Data(Book().t)) is False
+    monkeypatch.setattr(config, "SCREEN_INJURY_BASES", True)
+    assert SC.injury_on(Data(Book().t)) is True and SC.injury_is_default(True)
+
+
+def test_injury_switch_refuses_committed_outputs(tmp_path):
+    """켠 자료는 커밋되는 자리(proto_src/console4, proto_src/graph/graph.json)에 쓰지 않고 멈춘다(--orgs, --scope 와 같은 규칙)."""
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[1]
+    for cmd in (["scripts/export_app_data.py", "--injury-bases", "on"], ["proto_src/graph/build_data.py", "--injury-bases", "on"]):
+        r = subprocess.run([sys.executable, *cmd], cwd=root, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 1 and "쓰지 않는다" in r.stdout, cmd
+
+
+# ---------- 보종(건강보험, 상해보험) ----------
+EI, EN = "EPOST_EI_aaaaaa", "EPOST_EN_aaaaaa"              # 우체국 상해보험 종형(종 구분 없는 상품, 1종)
+HI, SI = "HANWHALIFE_HI_bbbbbb", "SAMSUNGFIRE_SI_cccccc"   # 타사 상해보험 종형
+GENERAL = (None,) * 5
+INJURY_EXTRA = [
+    (EI, "EPOST", "단일", "일반심사", "일반", GENERAL, "비갱신", "표준형", "2025-04-03", [(15, 70)]),
+    (EN, "EPOST", "1종(일반형)", "일반심사", "일반", GENERAL, "비갱신", "표준형", "2025-04-03", [(19, 60)]),
+    # HI 는 갱신유형이 우체국 4종(일반가입) EG 와 같아, 보종을 보지 않으면 EG 의 한화생명 짝으로 HG 대신 뽑힌다
+    (HI, "HANWHALIFE", "단일", "일반심사", "일반", GENERAL, "갱신", "표준형", "2026-10-01", [(15, 80)]),
+    (SI, "SAMSUNGFIRE", "1종(운전자용)", "일반심사", "일반", GENERAL, "비갱신", "표준형", "2026-07-01", []),
+]
+INJURY_PRODUCT = {EI: "TEST_INJ_E", EN: "TEST_INJ_E2", HI: "TEST_INJ_H", SI: "TEST_INJ_S"}
+INJURY_TITLE = {EI: "무배당 우체국시험상해보험 2504", EN: "무배당 시험안전보험 2504 1종(일반형)",
+                HI: "한화생명 시험상해보험(무배당)", SI: "무배당 시험화재 운전자상해보험 1종(운전자용)"}
+INJ = {"STD_IJ_T": ("상해보장", "골절 시험", "진단"), "STD_IJ_GAP": ("상해보장", "상해 빈자리 시험", "진단"),
+       "STD_DT_T": ("사망보장", "재해 사망 시험", "사망"), "STD_CL_T": ("비용배상보장", "운전자 비용 시험", "비용"),
+       "STD_CM_INJ_T": ("공통보장", "상해 입원 시험", "입원"), "STD_CM_ER_T": ("공통보장", "응급실 시험", "통원"),
+       "STD_IJ_ER_T": ("상해보장", "교통재해 응급실 시험", "통원"), "STD_CM_REHAB_T": ("공통보장", "재활 시험", "치료"),
+       "STD_SD_T": ("특정질병보장", "관절 질환 시험", "진단"), "STD_DS_T": ("장해보장", "교통재해 장해 시험", "장해"),
+       "STD_DS_GAP": ("장해보장", "상해 후유장해 시험", "장해")}
+
+
+@pytest.fixture
+def lines(monkeypatch):
+    """보종 표를 지어낸 상품으로 바꾼다."""
+    monkeypatch.setattr(SC, "PRODUCT_LINES", {p: SC.LINE_INJURY for p in INJURY_PRODUCT.values()})
+
+
+def make_lines(injury: bool = True, on: bool = True) -> Data:
+    """test_site_sales 의 Book(건강보험 종형)에 상해보험 종형 넷과 그 급부를 더한 자료. injury 가 거짓이면 더하지 않은 같은 자료다
+    (건강보험 쪽 결과가 그대로인지 비교할 때 쓴다). 건강보험 급부는 fill 이 먼저 만들어 두 자료의 급부ID 가 같다. on 은 상해보험 기준
+    종형 스위치(Data.injury_bases)다."""
+    b = Book(extra=INJURY_EXTRA if injury else ())
+    fill(b)
+    if not injury:
+        d = Data(b.t)
+        d.injury_bases = on
+        return d
+    b.t["hum_표준담보사전"] += [std(sid, *v) for sid, v in INJ.items()]
+    for r in b.t["sys_상품종형"]:
+        if r["종형ID"] in INJURY_PRODUCT:
+            r["모상품ID"] = INJURY_PRODUCT[r["종형ID"]]
+            r["공시상품명"] = INJURY_TITLE[r["종형ID"]]
+    for sid in ("STD_IJ_T", "STD_DT_T", "STD_CM_INJ_T", "STD_SD_T"):
+        b.ben(EI, sid)                            # STD_SD_T: 우체국 상해 상품이 가진 범위 밖 담보(앞세울 강점으로 나오면 안 된다)
+    b.ben(EN, "STD_IJ_ER_T"); b.ben(EN, "STD_DT_T")
+    for v in (HI, SI):
+        for sid in ("STD_IJ_T", "STD_IJ_GAP", "STD_CM_INJ_T", "STD_CM_ER_T", "STD_CM_REHAB_T", "STD_SD_T", "STD_CL_T",
+                    "STD_DS_T", "STD_DS_GAP"):
+            b.ben(v, sid)
+    b.ben(HI, "STD_CA_GAP")                       # 상해 상품의 암 담보(비교 범위 밖)
+    d = Data(b.t)
+    d.injury_bases = on
+    return d
+
+
+def test_line_of_reads_the_product_table(lines):
+    d = make_lines()
+    assert [SC.line_of(d, v) for v in (EI, EN, HI, SI)] == [SC.LINE_INJURY] * 4
+    assert SC.line_of(d, E1) == SC.LINE_HEALTH and SC.line_of(d, HG) == SC.LINE_HEALTH   # 표에 없는 상품은 건강보험
+    assert SC.line_scope(d, E1) is None and SC.line_scope(d, EI) == SC.LINE_SCOPES[SC.LINE_INJURY]
+    # 2026-12-14 결정: 상해보장, 장해보장, 사망보장과 공통보장 전체. 비용배상보장은 우체국이 팔 수 없는 보장이라 넣지 않는다
+    assert set(SC.LINE_SCOPES[SC.LINE_INJURY]) == {"공통보장", "상해보장", "장해보장", "사망보장"}
+
+
+def test_peers_stay_inside_the_line(lines):
+    d = make_lines()
+    vids, bases = I.base_variants(d)
+    assert {EI, EN} <= set(bases) and {HI, SI} <= set(vids)
+    assert compare.peers(d, EI, vids) == [EI, HI, SI]                            # 상해보험 기준 종형은 타사 상해보험 종형과
+    assert compare.peers(d, EG, vids) == compare.peers(make_lines(False), EG, I.base_variants(make_lines(False))[0])
+    assert not {HI, SI} & set(compare.peers(d, EG, vids))                        # HI 는 갱신유형이 같아도 뽑히지 않는다
+    assert HG in compare.peers(d, EG, vids)
+    # 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다
+    assert not {EI, EN, HI, SI} & set(S.gate_targets(d)) and not {EI, EN, HI, SI} & set(S.targets(d))
+
+
+def test_switch_off_keeps_injury_bases_off_and_peers_inside_the_line(lines):
+    """끈 상태: 우체국 상해보험 종형은 기준 종형도 비교 상대 종형도 아니고, 타사 상해보험 종형은 비교 상대 종형에 남지만 보종이 달라 건강보험
+    기준 종형의 짝이 되지 않는다. 건강보험 기준 종형의 결과는 켠 상태와 같다."""
+    off, on = make_lines(on=False), make_lines()
+    vids, bases = I.base_variants(off)
+    assert not {EI, EN} & set(vids) and {HI, SI} <= set(vids)
+    assert set(bases) == set(I.base_variants(on)[1]) - {EI, EN}
+    assert not {HI, SI} & set(compare.peers(off, EG, vids))
+    ra = {r["종형ID"]: r for r in I.analyze(off, REL)["기준"]}
+    rb = {r["종형ID"]: r for r in I.analyze(on, REL)["기준"]}
+    assert set(ra) == set(rb) - {EI, EN}
+    for base in ra:
+        assert ra[base] == rb[base], base
+    sa, sb = S.export(off, None, REL), S.export(on, None, REL)
+    assert [b["종형ID"] for b in sa["기준종형"]] == [b["종형ID"] for b in sb["기준종형"] if b["종형ID"] not in (EI, EN)]
+    assert not {EI, EN} & set(sa["기준별"]) and sa["지도"] == sb["지도"]
+
+
+def test_injury_scope_uses_majors_only(lines):
+    """상해보험 기준 종형의 비교 범위는 대분류로만 정한다: 공통보장은 이름과 관계없이 모두 들고, 비용배상보장과 특정질병보장은 빠진다."""
+    d = make_lines()
+    scope = I.coverage_scope(d, EI)
+    assert scope == [m for m in compare.GROUP_ORDER if m in SC.LINE_SCOPES[SC.LINE_INJURY]]
+    assert I.coverage_scope(d, E1) is None                                       # 건강보험 종합형은 그대로
+    inside = {sid: I.in_scope(d, EI, scope, sid) for sid in INJ}
+    assert inside == {"STD_IJ_T": True, "STD_IJ_GAP": True, "STD_DT_T": True, "STD_CL_T": False, "STD_CM_INJ_T": True,
+                      "STD_CM_ER_T": True, "STD_IJ_ER_T": True, "STD_CM_REHAB_T": True, "STD_SD_T": False,
+                      "STD_DS_T": True, "STD_DS_GAP": True}
+    assert I.in_scope(d, E1, None, "STD_SD_T") and not I.in_scope(d, EI, scope, "STD_CA_GAP")
+    assert not hasattr(I, "line_common") and not hasattr(SC, "LINE_COMMON_WORDS")      # 이름 규칙은 쓰지 않는다
+
+
+def test_injury_base_compares_only_injury_cover(lines):
+    d = make_lines()
+    res = {r["종형ID"]: r for r in I.analyze(d, REL)["기준"]}
+    ei = res[EI]
+    assert [p["종형ID"] for p in ei["맞붙는종형"]] == [HI, SI] and ei["보장범위"] == I.coverage_scope(d, EI)
+    gaps = {x["표준담보ID"] for x in ei["시사점"] if x["유형"] == I.GAP}
+    assert {"STD_IJ_GAP", "STD_CM_REHAB_T", "STD_DS_GAP"} <= gaps                 # 두 회사가 가진 상해, 공통보장, 장해 담보
+    every = {x["표준담보ID"] for x in ei["시사점"] + ei["뺀시사점"]}
+    assert not {"STD_SD_T", "STD_CL_T", "STD_CA_GAP"} & every                     # 범위 밖 담보는 빈자리도, 고유(앞세울 강점)도 아니다
+    assert not {x["표준담보ID"] for x in ei["시사점"] if x["유형"] == I.UNIQUE} & {"STD_SD_T"}
+    assert {p["표준담보ID"] for p in ei["비교쌍목록"]} <= {s for s in INJ if I.in_scope(d, EI, ei["보장범위"], s)}
+    sales_obj = S.export(d, None, REL)
+    cover = C4.build_cover(d, sales_obj, REL)
+    rows = [r[0] for r in cover["b"][EI]["rows"]]
+    assert {"STD_IJ_GAP", "STD_CM_REHAB_T"} <= set(rows) and not {"STD_SD_T", "STD_CL_T", "STD_CA_GAP"} & set(rows)
+    row = next(b for b in sales_obj["기준종형"] if b["종형ID"] == EI)
+    assert row["전용표시"] == "상해보험 상품" and row["이름"] == "단일" and row["상품약칭"] == "시험상해보험 2504"
+    assert row["범위안내"].startswith("시험상해보험 2504는 상해보험 상품이라 타사 상해보험 상품과만 비교했고, 비교한 담보는 "
+                                  "상해보장, 장해보장, 사망보장과 공통보장 담보입니다.")
+    assert "보장 범위 밖 담보 3개(암보장 1개, 특정질병보장 1개, 비용배상보장 1개)" in row["범위안내"]
+    # 기준 종형 차례: 건강보험 종형 뒤에 상해보험 종형
+    order = [b["종형ID"] for b in sales_obj["기준종형"]]
+    assert set(order[-2:]) == {EI, EN} and all(SC.line_scope(d, b) is None for b in order[:-2])
+    # 치료 여정 격자의 행도 비교 범위다
+    grid = sales_obj["기준별"][EI]["치료여정"]
+    assert set(grid["행"]) <= set(SC.LINE_SCOPES[SC.LINE_INJURY])
+    held = {s for r in grid["종형"] for per in r["담보"].values() for xs in per.values() for s in xs}
+    assert not {"STD_SD_T", "STD_CL_T"} & held and {"STD_IJ_GAP", "STD_CM_REHAB_T"} <= held
+
+
+def test_injury_briefing_drops_the_simple_underwriting_sentences(lines):
+    """상해보험 기준 종형의 브리핑 (가)는 고객군 지도(건강보험 간편심사 기준) 문장 대신 비교 대상이 아니라는 문장이고, (나)는 그
+    보종 상품의 개정이 없으면 시장 동향 문장만 적는다. 다섯 줄의 차례와 열쇠, (가)의 값은 그대로다. 건강보험 기준 종형은 그대로다."""
+    d = make_lines()
+    sales_obj = S.export(d, None, REL)
+    brief = {x["줄"]: x for x in sales_obj["기준별"][EI]["브리핑"]}
+    assert list(brief) == ["가", "나", "다", "라", "마"]
+    health = {x["줄"]: x for x in sales_obj["기준별"][E1]["브리핑"]}
+    assert brief["가"]["틀"] == ["가_보종"] and brief["가"]["문장"] == (
+        "시험상해보험 2504는 일반심사 상해보험 상품이라 간편심사 고객군 비교 대상이 아닙니다(고객군 지도는 우체국 건강보험 간편심사 "
+        "상품 기준).")
+    assert set(health["가"]["값"]) <= set(brief["가"]["값"]) and brief["가"]["갈곳"] == health["가"]["갈곳"]
+    assert "고객군 가운데" in health["가"]["문장"] and health["가"]["틀"] != ["가_보종"]
+    assert "개정" not in brief["나"]["문장"] and brief["나"]["문장"] and brief["나"]["틀"][0].startswith("나_소식")
+    assert set(health["나"]["값"]) == set(brief["나"]["값"])
+    plain = S.export(make_lines(False), None, REL)
+    assert {x["줄"]: x for x in plain["기준별"][E1]["브리핑"]} == health
+
+
+def test_loose_waiting_benefit_is_not_called_missing(lines):
+    """기준 종형에 매핑 후보 담보가 없는 매핑 검수 대기 급부가 있으면, 같은 이름의 다른 급부가 확정된 담보와 대분류, 중분류가 같은
+    담보의 미보유(빈자리)를 단정하지 않고 뺀 시사점으로 세며, 비교 범위 안내에 그 사실을 적는다. 같은 이름의 확정 급부가 없으면
+    해당될 수 있는 담보를 정하지 못하므로 모든 미보유를 뺀다."""
+    d0 = make_lines()
+    gaps0 = {x["표준담보ID"] for x in {r["종형ID"]: r for r in I.analyze(d0, REL)["기준"]}[EN]["시사점"] if x["유형"] == I.GAP}
+    assert {"STD_DS_T", "STD_DS_GAP", "STD_IJ_GAP"} <= gaps0
+
+    def with_loose(name):
+        b = Book(extra=INJURY_EXTRA)
+        fill(b)
+        b.t["hum_표준담보사전"] += [std(sid, *v) for sid, v in INJ.items()]
+        for r in b.t["sys_상품종형"]:
+            if r["종형ID"] in INJURY_PRODUCT:
+                r["모상품ID"] = INJURY_PRODUCT[r["종형ID"]]
+                r["공시상품명"] = INJURY_TITLE[r["종형ID"]]
+        for sid in ("STD_IJ_T", "STD_DT_T", "STD_CM_INJ_T", "STD_SD_T"):
+            b.ben(EI, sid)
+        b.ben(EI, "STD_DS_T", name="시험교통장해")                         # 같은 이름의 확정 급부(장해보장)
+        b.ben(EN, "STD_IJ_ER_T"); b.ben(EN, "STD_DT_T")
+        b.ben(EN, None, state="대기", name=name)                             # 매핑 후보 담보 없는 대기 급부
+        for v in (HI, SI):
+            for sid in ("STD_IJ_T", "STD_IJ_GAP", "STD_CM_INJ_T", "STD_CM_ER_T", "STD_CM_REHAB_T", "STD_SD_T", "STD_CL_T",
+                        "STD_DS_T", "STD_DS_GAP"):
+                b.ben(v, sid)
+        d = Data(b.t)
+        d.injury_bases = True
+        return d
+
+    d = with_loose("시험교통장해")
+    assert [g["분류"] for g in I.loose_groups(d, I.Holding(d, EN))] == [[("장해보장", "장해시험")]]
+    res = {r["종형ID"]: r for r in I.analyze(d, REL)["기준"]}[EN]
+    gaps = {x["표준담보ID"] for x in res["시사점"] if x["유형"] == I.GAP}
+    held = {x["표준담보ID"] for x in res["뺀시사점"] if any("매핑 후보 담보 없음" in r for r in x["사유"])}
+    assert held == {"STD_DS_T", "STD_DS_GAP"} and not held & gaps and "STD_IJ_GAP" in gaps
+    assert res["추천없는대기급부"][EN] == 1
+    note = S.scope_note_text(S._Ctx(d, None, REL), EN)
+    assert note.endswith("시험안전보험 2504 1종(일반형)의 시험교통장해는 표준담보 매핑이 검수 대기이고 매핑 후보 담보도 없어, "
+                         "장해보장의 장해시험 담보는 미보유로 보지 않았습니다.")
+    # 같은 이름의 확정 급부가 없으면 분류를 정하지 못해 미보유를 모두 뺀다
+    d = with_loose("처음 보는 급부")
+    res = {r["종형ID"]: r for r in I.analyze(d, REL)["기준"]}[EN]
+    assert not [x for x in res["시사점"] if x["유형"] == I.GAP]
+    assert "해당될 수 있는 담보를 정하지 못했으므로" in S.scope_note_text(S._Ctx(d, None, REL), EN)
+    # 맞붙는 종형의 매핑 후보 없는 대기 급부는 빼는 데 쓰지 않는다(지금 규칙 그대로)
+    assert I.loose_groups(d, I.Holding(d, HI)) == []
+
+
+def test_health_bases_are_unchanged_by_injury_products(lines):
+    """상해보험 종형을 더해도 건강보험 기준 종형의 비교 상대, 영업 인사이트, 담보 비교 행, 고객군 지도, 관문 나무가 그대로다."""
+    with_inj, plain = make_lines(), make_lines(False)
+    a, b = I.analyze(with_inj, REL), I.analyze(plain, REL)
+    ra, rb = {r["종형ID"]: r for r in a["기준"]}, {r["종형ID"]: r for r in b["기준"]}
+    assert set(rb) <= set(ra) and set(ra) - set(rb) == {EI, EN}
+    for base in rb:
+        assert ra[base] == rb[base], base
+    sa, sb = S.export(with_inj, a, REL), S.export(plain, b, REL)
+    assert sa["지도"] == sb["지도"] and sa["고지유형속성"] == sb["고지유형속성"] and sa["주석"] == sb["주석"]
+    ca, cb = C4.build_cover(with_inj, sa, REL, a), C4.build_cover(plain, sb, REL, b)
+    for base in rb:
+        assert [r[0] for r in ca["b"][base]["rows"]] == [r[0] for r in cb["b"][base]["rows"]], base
+        assert ca["b"][base]["판정요약"] == cb["b"][base]["판정요약"], base
+    assert C4.build_gate(with_inj)["종형"] == C4.build_gate(plain)["종형"]
+
+
+def test_single_variant_names_in_sentences(lines):
+    """종형명이 "단일"인 종형은 문장과 사유 글에 상품 이름으로 적는다(기준 종형 메뉴의 이름은 "단일" 그대로)."""
+    from postlife.site import names as N
+    d = make_lines()
+    assert N.kind_name(d, EI) == "단일" and N.phrase_kind(d, EI) == "시험상해보험 2504"
+    assert N.phrase_kind(d, HI) == "시험상해보험"                                  # 회사명 낱말과 괄호 안 글을 뗀다
+    assert N.phrase_kind(d, EN) == "1종(일반형)" and N.phrase_kind(d, E1) == N.kind_name(d, E1)
+    assert S._kind_name(d, EI) == "시험상해보험 2504" and I.variant_label(d, HI) == "한화생명 시험상해보험"
+
+
+def test_benefit_notes_reach_the_amount_cells(lines, monkeypatch):
+    """상품과 담보로 정한 알림(screen.BENEFIT_NOTES)은 같은 보장금액 칸과 가입금액 기준 보장금액 칸의 알림에 붙는다."""
+    from postlife.site import amount_basis as AB
+    from postlife.site import same_benefit as SB
+    assert set(SC.BENEFIT_NOTES) == {("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"), ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC")}
+    assert all("플러스적립금" in t for t in SC.BENEFIT_NOTES.values())
+    monkeypatch.setattr(SC, "BENEFIT_NOTES", {("TEST_INJ_E", "STD_DT_T"): "알림 시험"})
+    d = make_lines()
+    h = I.Holding(d, EI)
+    cond = SB.default_cond(d)
+    assert "알림 시험" in AB.compute(d, h, "STD_DT_T", cond)["알림"]
+    assert "알림 시험" in SB.compute(d, h, "STD_DT_T", cond)["알림"]
+    assert "알림 시험" not in AB.compute(d, h, "STD_IJ_T", cond)["알림"]
+    assert SC.benefit_notes(d, EN, "STD_DT_T") == []

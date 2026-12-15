@@ -39,6 +39,7 @@ from typing import Any, Iterable
 
 from . import insights as I
 from . import rep as REP
+from . import screen as SC
 from .compare import pick_rep, scaled
 from .lineup import SHORT
 from .model import GROUP_COLUMN, NOT_OFFERED, SUM_LINK, Cond, Data, MAIN_KIND, _blank
@@ -385,6 +386,7 @@ def compute_detail(data: Data, h: I.Holding, sid: str, cond: Cond) -> tuple[dict
     std = data.std.get(sid) or {}
     target = std.get("비교기준단위만원")
     view, reasons, notes = choose(data, h, sid)
+    notes = notes + SC.benefit_notes(data, h.vid, sid)       # 상품과 담보로 정한 알림(screen.BENEFIT_NOTES)
     if target is None and not reasons:
         reasons = [REASON_NO_UNIT_T]
     out: dict[str, Any] = {"계산": False, "사유": reasons, "급부명": None, "특약명": None, "비율": False,

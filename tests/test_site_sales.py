@@ -14,6 +14,7 @@ from postlife.site import console4 as C4
 from postlife.site import compare as C
 from postlife.site import insights as I
 from postlife.site import sales as S
+from postlife.site import screen as SC
 from postlife.site.model import Data, load
 from postlife.site.relations import Relations
 
@@ -1704,9 +1705,11 @@ def test_real_snapshot_runs():
         base = data.variants[b["종형ID"]]
         for p in b["맞붙는종형"]:
             peer = data.variants[p["종형ID"]]
-            # 같은 등급에 갱신유형이 같은 후보가 있었으면 그 후보를 골랐다
+            # 같은 등급에 갱신유형이 같은 후보가 있었으면 그 후보를 골랐다(후보는 보종이 같은 종형. screen.line_of)
             same = [v for v in vids if data.variants[v]["기관코드"] == peer["기관코드"]
+                    and SC.line_of(data, v) == SC.line_of(data, b["종형ID"])
                     and C._uw_key(data.variants[v]) == C._uw_key(base) and data.variants[v].get("갱신유형") == base.get("갱신유형")]
+            assert SC.line_of(data, p["종형ID"]) == SC.line_of(data, b["종형ID"]), (b["종형ID"], p["종형ID"])
             if same and C._uw_key(peer) == C._uw_key(base):
                 assert peer.get("갱신유형") == base.get("갱신유형"), (b["종형ID"], p["종형ID"])
         r = S.points(data, b["종형ID"], S.Profile(age=50, sex="M", since=2), analysis)

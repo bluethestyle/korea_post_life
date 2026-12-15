@@ -1,12 +1,15 @@
 """스냅샷(data/snapshot)에서 관계 그래프 자료(graph.json)를 만든다. 값은 스냅샷 그대로 옮긴다.
 
 쓰기: python proto_src/graph/build_data.py [출력 경로] [--snapshot 스냅샷 폴더] [--orgs all | EPOST,HANWHALIFE,...] [--scope all]
+      [--injury-bases on]
       출력 경로를 주지 않으면 proto_src/graph/graph.json 에 쓴다. 그다음 python proto_src/graph/build.py 로 합친다.
       화면에 올릴 회사(config.SCREEN_ORGS)만 싣는다(src/postlife/site/orgs.py 가 스냅샷을 읽은 자리에서 거른다). --orgs 로 바꾸며,
       기본과 다른 묶음은 proto_src/graph/graph.json 에 쓰지 않는다(커밋되는 자료다. out/graph_all.json 처럼 다른 곳에 쓴다).
       표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py 가 회사와
       같은 자리에서 거른다. 범위 밖 담보는 스냅샷 사전에서 빠지므로 아래 "스냅샷 사전에도 있는 담보만" 규칙으로 노드와 관계가 빠지고,
       그 담보에 매핑된 급부는 미연결사유가 대상외다). --scope all 은 거르지 않으며, 회사와 같은 규칙으로 graph.json 에 쓰지 않는다.
+      --injury-bases on 은 우체국 상해보험 상품을 기준 종형으로 올린 자료다(config.SCREEN_INJURY_BASES 가 기본이고 끔. 요약의
+      기준종형과 맞붙는종형만 달라진다). 기본과 다른 값도 같은 규칙으로 graph.json 에 쓰지 않는다.
 읽는 것(모두 저장소 안)
 - data/snapshot/ 의 sys_상품종형, sys_특약, sys_급부, hum_담보매핑, sys_결합제약, sys_시장동향, sys_작업로그, hum_기준값,
   meta.json(자료 시각)
@@ -54,6 +57,7 @@ from postlife.site import insights  # noqa: E402
 from postlife.site import names  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
 from postlife.site import scope as site_scope  # noqa: E402
+from postlife.site import screen as site_screen  # noqa: E402
 from postlife.site import sales  # noqa: E402
 from postlife.site import terms  # noqa: E402
 from postlife.site import weekly  # noqa: E402
@@ -290,12 +294,13 @@ def rider_lineages(nl: list[dict], idx: dict[str, int], riders: dict[str, dict],
     return out
 
 
-def build(snap_dir: Path = SNAP, orgs=None, scope=None) -> tuple[dict, dict, list]:
+def build(snap_dir: Path = SNAP, orgs=None, scope=None, injury=None) -> tuple[dict, dict, list]:
     snap_dir = Path(snap_dir)
     picked = site_orgs.parse(orgs)
     snap = site_scope.filter_tables(site_orgs.filter_tables(read_snapshot(snap_dir), picked), scope)
     meta = json.loads((snap_dir / 'meta.json').read_text(encoding='utf-8'))
     data = Data(snap, meta)              # 화면 자료(sales.json)와 같은 모델. 종형 차례와 맞붙는 종형을 여기서 얻는다
+    data.injury_bases = site_screen.parse_injury(injury)     # 상해보험 기준 종형을 올리는지(기준 종형과 맞붙는 종형에만 쓰인다)
     std = [r for r in jl(STD) if r.get('사용여부')]
     pending: set[str] = set()            # 시드 사전에는 있고 스냅샷 사전에는 아직 없는 담보(시트에 올리기 전)
     if snap.get('hum_표준담보사전'):
@@ -517,10 +522,12 @@ def main() -> int:
     ap.add_argument('--snapshot', type=Path, default=SNAP, help='스냅샷 폴더(기본 data/snapshot)')
     site_orgs.add_argument(ap)
     site_scope.add_argument(ap)
+    site_screen.add_injury_argument(ap)
     args = ap.parse_args()
     try:
         picked = site_orgs.parse(args.orgs)
         span = site_scope.parse(args.scope)
+        injury = site_screen.parse_injury(args.injury_bases)
     except ValueError as e:
         ap.error(str(e))
     out_path = args.out
@@ -532,8 +539,12 @@ def main() -> int:
         print(f'기본과 다른 화면 범위({site_scope.describe(span)})의 자료는 {OUT_DEFAULT} 에 쓰지 않는다(커밋되는 자료다). '
               '출력 경로를 out/graph_test.json 처럼 따로 준다')
         return 1
+    if not site_screen.injury_is_default(injury) and out_path.resolve() == OUT_DEFAULT.resolve():
+        print(f'기본과 다른 기준 종형 설정({site_screen.describe_injury(injury)})의 자료는 {OUT_DEFAULT} 에 쓰지 않는다(커밋되는 자료다). '
+              '출력 경로를 out/graph_test.json 처럼 따로 준다')
+        return 1
     try:
-        out, nodes, edges = build(args.snapshot, picked, span)
+        out, nodes, edges = build(args.snapshot, picked, span, injury)
     except GraphDataError as e:
         print('오류:', e)
         print('graph.json 을 쓰지 않았다.')
@@ -543,6 +554,7 @@ def main() -> int:
     summary = out['summary']
     print('화면에 올린 회사:', site_orgs.describe(picked))
     print('화면에 싣는 범위:', site_scope.describe(span))
+    print('기준 종형 설정:', site_screen.describe_injury(injury))
     print(out_path, 'bytes', len(s.encode('utf-8')), '(요약', len(dumps(summary).encode('utf-8')), 'bytes)')
     print('nodes', len(nodes), dict(Counter(n['k'] for n in nodes.values())))
     print('edges', len(edges), dict(Counter(e['k'] for e in edges)))

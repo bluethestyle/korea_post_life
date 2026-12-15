@@ -10,25 +10,69 @@
   급부 수)는 적재 자료 전체를 그대로 센다.
 - 화면이 처음 여는 기준 종형: insights.order_bases(기준 종형 목록의 첫 항목. 화면 JS 는 목록의 첫 항목을 기본값으로 쓴다).
 - 등급별 대표 종형(lineup.pick_lineup): 한 등급에 우리 정밀비교 판매 종형이 둘 이상이면 화면 기본 상품의 종형을 고른다.
+- 보종(line_of, PRODUCT_LINES): 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이다(compare.peers). 보종에 정한 비교 범위가 있으면
+  (LINE_SCOPES) 그 범위의 담보만 비교한다(insights.coverage_scope, insights.in_scope). 고객군 지도와 인수기준 비교(sales._selling)는
+  건강보험 종형만 쓴다(간편심사 유형별 비교라서).
+- 상해보험 기준 종형을 화면에 올릴지(injury_on, config.SCREEN_INJURY_BASES): 끄면 우체국 상해보험 상품을 화면 비교에서 뺀다(excluded).
+  보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
+- 급부 알림(benefit_notes): 모상품ID 와 표준담보ID 로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
 """
 from __future__ import annotations
 
-from .model import Data, _blank
+import argparse
+from typing import Any
+
+from .. import config
+from .model import HOME_ORG, Data, _blank
 
 # 화면 비교에서 빼는 상품(모상품ID).
 # 2026-11-25 담당자 결정. 우체국통합건강보험 2504 는 실무자 의견(비교 상대로 알맞지 않음)에 따라 화면 비교에서 뺀다.
 # 정답 대조와 첫 실행의 오류 사례가 제출 설명 문서의 검증 근거라 적재 자료와 매핑과 검증 기록은 지우지 않는다.
-EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL",)
+# 2026-12-14. 우체국만원의행복보험 2504 는 가입 대상을 차상위계층 이하로 한정한 공익형 상해보험이라 같은 대상의 타사 상품이 없어
+# 화면 비교에서 뺀다(대상 설정 epost.json 의 근거와 조사 문서의 권고). 적재 자료와 매핑은 지우지 않는다.
+EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
 
 # 표준담보 매핑이 끝날 때까지 화면 비교에서 빼는 상품(모상품ID).
 # 2026-12-02. 우체국 상해와 재해 상품(에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)은 급부와 가입조건을
-# 적재했지만, 표준담보 사전을 재해와 상해, 사망, 장해까지 넓히기 전이라 급부에 매핑이 없다. 그대로 화면에 넣으면 담보 비교의
-# 우체국 쪽이 모두 비고, 건강보험 담보를 기준으로 한 영업 인사이트의 "미보유" 항목이 상해 상품에 생긴다. 사전을 넓혀 매핑을 마치고
-# 비교할 타사 상품을 정하면 이 목록에서 뺀다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = (
-    "EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE",
-    "EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER", "EPOST_SHOULDER_INJURY", "EPOST_HAPPY",
-)
+# 적재했지만, 표준담보 사전을 재해와 상해, 사망, 장해까지 넓히기 전이라 급부에 매핑이 없었다. 사전을 넓혀 매핑을 마치고 타사 상해 상품
+# 셋(메리츠화재 상해안심보험2610, 현대해상 마음플러스상해종합보험 1종, 교보생명 교보일잘러케어보험)을 적재해 2026-12-14 에 에버리치상해,
+# 안전벨트, 나르미안전 두 종, 어깨동무 3종(상해보장형)을 이 목록에서 빼고 보종 표(PRODUCT_LINES)에 상해보험으로 올렸다. 이 상품들을
+# 기준 종형으로 화면에 올릴지는 config.SCREEN_INJURY_BASES 가 정한다(injury_on).
+# 남은 둘은 그대로 둔다. 어깨동무 2종(암보장형)은 종형명의 보장형 표기가 대괄호가 아니라 괄호라서 보장 범위 한정 규칙
+# (insights.FOCUS_KIND)에 걸리지 않아 건강보험 종합형처럼 비교되고, 급부가 암 진단비 둘뿐이라 상해보험으로 올려도 상해보험 비교 범위
+# (LINE_SCOPES)에 드는 담보가 없다. 어깨동무 1종(생활보장형)은 주된 급부가 장애인 생활안정자금(주피보험자 사망 시)이라 타사 상해 상품과
+# 겹치는 담보가 상해 후유장해 하나뿐이다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+
+# 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
+# 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
+# 우체국 상품 가운데 보종이 상해보험인 상품을 기준 종형으로 올릴지는 config.SCREEN_INJURY_BASES 가 정한다(injury_on, excluded).
+LINE_HEALTH, LINE_INJURY = "건강보험", "상해보험"
+PRODUCT_LINES: dict[str, str] = {
+    # 우체국 상해와 재해 상품. 나르미안전보험 2종(이륜자동차전용)은 인수기준비교 종형이라 기준 종형이 되지 않는다
+    "EPOST_EVERRICH": LINE_INJURY, "EPOST_SAFETYBELT": LINE_INJURY, "EPOST_NARUMI_GENERAL": LINE_INJURY,
+    "EPOST_NARUMI_BIKE": LINE_INJURY, "EPOST_SHOULDER_INJURY": LINE_INJURY, "EPOST_HAPPY": LINE_INJURY,
+    # 타사 상해 상품(2026-12-14 적재). 현대해상 마음플러스상해종합보험은 1종(운전자용)이 정밀비교, 2종과 3종은 인수기준비교다
+    "MERITZ_INJURY_SAFE": LINE_INJURY, "KYOBO_ILJALLER_CARE": LINE_INJURY,
+    "HYUNDAI_MAEUMPLUS_DRIVER": LINE_INJURY, "HYUNDAI_MAEUMPLUS_SAFE_DRIVER": LINE_INJURY,
+    "HYUNDAI_MAEUMPLUS_NON_DRIVER": LINE_INJURY,
+}
+# 보종별 비교 범위(보장대분류). 이 표에 있는 보종의 기준 종형은 이 대분류의 담보만 비교한다(insights.coverage_scope, in_scope).
+# 건강보험은 범위를 정하지 않는다(종형명의 보장형 표기로 범위를 정하는 기존 규칙).
+# 상해보험(2026-12-14 결정): 상해보장, 장해보장, 사망보장과 공통보장 전체. 상해 상품의 급부는 원인이 상해이므로 상해 상품끼리 비교할
+# 때는 공통보장 담보를 이름으로 구분하지 않는다. 비용배상보장(운전자 벌금, 변호사선임비용, 교통사고처리지원금, 배상책임, 가전제품
+# 수리비용 등)은 우체국이 팔 수 없는 보장이라 넣지 않고, 특정질병보장 등 그 밖의 대분류도 넣지 않는다. 범위 밖 담보의 수는 비교 범위
+# 안내 문장에 적는다(sales.scope_note).
+LINE_SCOPES: dict[str, tuple[str, ...]] = {LINE_INJURY: ("공통보장", "상해보장", "장해보장", "사망보장")}
+
+# 급부 알림: (모상품ID, 표준담보ID) → 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더할 문구.
+# 에버리치상해보험 2504 의 재해 사망보험금 넷(휴일과 평일, 교통재해와 일반재해)은 정한 금액에 플러스적립금을 더해 지급하는데
+# 플러스적립금은 공시이율에 따라 달라지고 생기지 않을 수도 있어 급부표 금액에 넣지 않았다(요약서 3쪽 주계약 표와 4쪽 주석 7).
+NOTE_PLUS_RESERVE = "사망보험금에 플러스적립금을 더해 지급(공시이율에 따라 달라지고 생기지 않을 수도 있어 금액에는 넣지 않음)"
+BENEFIT_NOTES: dict[tuple[str, str], str] = {
+    ("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"): NOTE_PLUS_RESERVE,
+    ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC"): NOTE_PLUS_RESERVE,
+}
 
 # 화면에는 대표 종형만 쓰는 상품(모상품ID). 이 상품들은 화면의 모든 비교(기준 종형 목록, 담보 비교, 고객군 지도, 인수기준 비교,
 # 영업 인사이트, 구성 예시, 한도 표, 등급별 대표)에서 비교역할구분이 정밀비교(REPRESENTATIVE_ROLE)인 종형만 쓰고 관문전용 종형은 쓰지 않는다.
@@ -51,12 +95,74 @@ def product_of(data: Data, vid: str) -> str | None:
 
 def excluded(data: Data, vid: str) -> bool:
     """화면 비교에서 빼는 종형인지. 화면 비교에서 빼는 상품(EXCLUDED_PRODUCTS)이나 매핑을 기다리는 상품(PENDING_MAPPING_PRODUCTS)의
-    종형이거나, 화면에는 대표 종형만 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 종형 가운데 비교역할구분이 정밀비교가 아닌 종형
-    (관문전용 등)이면 참이다."""
+    종형이거나, 상해보험 기준 종형을 끈 상태(injury_on 이 거짓)에서 우체국 상해보험 상품(is_injury_home)의 종형이거나, 화면에는 대표
+    종형만 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 종형 가운데 비교역할구분이 정밀비교가 아닌 종형(관문전용 등)이면 참이다.
+    타사 상해보험 상품은 켜고 끄는 것과 관계없이 빼지 않는다(비교 상대는 compare.peers 가 보종으로 거른다)."""
     product = product_of(data, vid)
     if product in EXCLUDED_PRODUCTS or product in PENDING_MAPPING_PRODUCTS:
         return True
+    if not injury_on(data) and is_injury_home(data, vid):
+        return True
     return product in REPRESENTATIVE_ONLY_PRODUCTS and data.variants[vid].get("비교역할구분") != REPRESENTATIVE_ROLE
+
+
+def line_of(data: Data, vid: str) -> str:
+    """종형의 보종(PRODUCT_LINES. 표에 없는 상품은 LINE_HEALTH)."""
+    return PRODUCT_LINES.get(product_of(data, vid), LINE_HEALTH)
+
+
+def line_scope(data: Data, vid: str) -> tuple[str, ...] | None:
+    """종형의 보종에 정한 비교 범위(LINE_SCOPES 의 보장대분류). 정하지 않은 보종(건강보험)은 None."""
+    return LINE_SCOPES.get(line_of(data, vid))
+
+
+def injury_on(data: Data) -> bool:
+    """우체국 상해보험 상품을 기준 종형으로 화면에 올리는지. model.load 가 정한 값(Data.injury_bases)이고, Data 를 직접 만들어 값이
+    없으면 config.SCREEN_INJURY_BASES 다."""
+    value = getattr(data, "injury_bases", None)
+    return bool(config.SCREEN_INJURY_BASES) if value is None else bool(value)
+
+
+def is_injury_home(data: Data, vid: str) -> bool:
+    """우리 기관(HOME_ORG)의 상해보험 종형인지(보종 표 PRODUCT_LINES)."""
+    return data.variants[vid].get("기관코드") == HOME_ORG and line_of(data, vid) == LINE_INJURY
+
+
+# ---------- 상해보험 기준 종형 스위치의 명령 인자(site/orgs.py 의 --orgs, site/scope.py 의 --scope 와 같은 방식) ----------
+ON, OFF = "on", "off"
+
+
+def parse_injury(value: Any = None) -> bool:
+    """--injury-bases 값이나 load 의 injury 인자를 참 거짓으로. None 은 config.SCREEN_INJURY_BASES 다."""
+    if value is None:
+        return bool(config.SCREEN_INJURY_BASES)
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in (ON, OFF):
+        return text == ON
+    raise ValueError(f"상해보험 기준 종형은 {ON} 이나 {OFF} 다: {value!r}")
+
+
+def injury_is_default(on: bool) -> bool:
+    """config.SCREEN_INJURY_BASES 와 같은지. 커밋되는 화면 자료는 기본값으로만 만든다."""
+    return bool(on) == bool(config.SCREEN_INJURY_BASES)
+
+
+def describe_injury(on: bool) -> str:
+    return "상해보험 기준 종형 올림" if on else "상해보험 기준 종형 뺌(건강보험 기준 종형만)"
+
+
+def add_injury_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--injury-bases", default=None, choices=(ON, OFF),
+                        help="우체국 상해보험 상품을 기준 종형으로 올릴지. 주지 않으면 config.SCREEN_INJURY_BASES"
+                             f"({ON if config.SCREEN_INJURY_BASES else OFF}). 기본과 다른 값의 자료는 커밋되는 자리에 쓰지 않는다")
+
+
+def benefit_notes(data: Data, vid: str, sid: str) -> list[str]:
+    """종형 vid 의 표준담보 sid 칸에 더할 급부 알림(BENEFIT_NOTES). 없으면 빈 목록."""
+    note = BENEFIT_NOTES.get((product_of(data, vid), sid))
+    return [note] if note else []
 
 
 def default_grade() -> str:

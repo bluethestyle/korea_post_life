@@ -497,7 +497,10 @@ def test_tab3_shape_and_ids(files):
         assert set(v["C"]) <= set(g["P"]), vid
         assert all(r[2] < len(v["X"]) and r[0] <= r[1] for per in v["C"].values() for rows in per.values() for r in rows), vid
     q = T["관문"]
-    assert set(q["I"]) == set(q["V"]) and set(S["종형"]) & set(q["V"]) >= {b["종형ID"] for b in S["기준종형"]}
+    # 관문 나무에는 건강보험 기준 종형이 모두 있다. 보종에 비교 범위를 정한 기준 종형(상해보험)은 관문 나무에 넣지 않는다(sales._selling)
+    health = {b["종형ID"] for b in S["기준종형"] if b.get("전용표시") not in LINE_LABELS}
+    assert set(q["I"]) == set(q["V"]) and set(S["종형"]) & set(q["V"]) >= health
+    assert not ({b["종형ID"] for b in S["기준종형"]} - health) & set(q["V"])
     for x in q["X"]:
         assert len(x["s"]) == len(q["V"])
         assert all(s[0] < len(q["ST"]) and s[1] < len(q["Q"]) and s[2] < len(q["A"]) for s in x["s"])
@@ -804,6 +807,8 @@ def test_screen_code_reads_only_d_keys_it_has(files):
 # 아래 검사기(added_value_errors)는 가상 자료(회사 20곳)로 내보낸 작업 폴더에도 그대로 건다
 # (scripts/dev/build_console4_synthetic.py --work 폴더 로 남긴 자료를 unpack 해 넘긴다).
 HOME = "EPOST"
+# 보종에 비교 범위를 정한 기준 종형의 전용표시(sales.limited_label: "상해보험 상품")
+LINE_LABELS = {f"{line} 상품" for line in SCR.LINE_SCOPES}
 CELL_CODES = {"열린상대코드": "열린상대수", "관문만열린상대코드": "관문만열린상대수", "닫힌상대코드": "닫힌상대수",
               "모르는상대코드": "모르는상대수", "일부열린상대코드": "일부열린상대수"}
 PARTIAL = "일부 나이만 열림"
@@ -982,9 +987,19 @@ def added_value_errors(f: dict) -> list[str]:
             errs.append(f"gate {vid}: 고지유형열쇠 {key!r}, 고지 열로는 {want!r}")
         if T["관문"]["I"].get(vid, {}).get("고지유형열쇠") != key:
             errs.append(f"tab3 {vid}: 고지유형열쇠가 gate.json 과 다르다")
+    line_bases = {b["종형ID"] for b in S["기준종형"] if b.get("전용표시") in LINE_LABELS}
     for bid, b in S["기준별"].items():
         groups = b["고지유형별"]
         keys = [g["열쇠"] for g in groups]
+        if bid not in info:
+            # 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling). 관문 나무에 없는 기준 종형은 보종에 비교 범위를
+            # 정한 기준 종형(상해보험)뿐이고, 그 고지유형별은 관문 나무(건강보험 종형)의 수를 그대로 싣는다
+            if bid not in line_bases:
+                errs.append(f"기준별 {bid}: 관문 나무에 없는 건강보험 기준 종형")
+            if len(keys) != len(set(keys)) or [g["열쇠"] for g in groups if g["기준"]] != ["일반심사"] or \
+                    sum(g["종형수"] + g["우리종형수"] for g in groups) != len(gate["종형"]):
+                errs.append(f"기준별 {bid}: 관문 나무에 없는 기준 종형의 고지유형별이 관문 나무의 수와 다르다")
+            continue
         if len(keys) != len(set(keys)) or [g["열쇠"] for g in groups if g["기준"]] != [info[bid]["고지유형열쇠"]]:
             errs.append(f"기준별 {bid}: 고지유형별 열쇠가 겹치거나 기준 묶음이 기준 종형의 열쇠와 다르다")
         for g in groups:

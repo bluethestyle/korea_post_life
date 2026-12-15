@@ -9,6 +9,10 @@
 줄이지 않는 경우: "7종(해약환급금 미지급형) 355·5"(마지막 낱말에 글자 이름이 없다), "간편가입형(1년)"(낱말이 하나),
 "3종 2형(간편고지형 3.5.5)"(앞 낱말과 겹치는 글자가 없다). 우체국, 한화생명, 삼성화재의 종형명은 하나도 줄지 않는다(시험).
 공시 종형명(sys_상품종형.종형명)은 바꾸지 않는다. 이 이름은 화면 자료를 만들 때만 쓴다.
+
+종 구분이 없는 상품의 종형명은 "단일"이라 문장에 "우체국 단일"처럼 적으면 어느 상품인지 알 수 없다. 영업 인사이트 문장과 사유 글에
+적는 이름(phrase_kind)은 이런 종형만 상품 이름(single_name: 공시상품명에서 "무배당", 괄호 안 글, 회사명 머리를 뗀 것)으로 적는다
+(2026-12-14 상해보험 기준 종형을 올리며 더함. 우체국 에버리치상해보험, 안전벨트보험과 교보생명, 메리츠화재 상해 상품이 "단일"이다).
 """
 from __future__ import annotations
 
@@ -68,6 +72,35 @@ def short_kind(name: str) -> str | None:
     if not any(_overlap(letters, _letters(w)) >= OVERLAP for w in ws[:-1]):
         return None
     return last
+
+
+SINGLE_KIND = "단일"
+EPOST_HEAD = "우체국"                 # 우체국 상품명 앞의 회사명 머리("우체국안전벨트보험")
+
+
+def single_name(data: Data, vid: str) -> str:
+    """종 구분이 없는 상품의 이름: 공시상품명에서 "무배당"과 괄호 안 글을 빼고, 회사명이나 그 앞부분과 같은 낱말("메리츠")과
+    우체국 상품명 앞의 "우체국"을 뗀 것. "무배당 에버리치상해보험 2504" → "에버리치상해보험 2504",
+    "교보일잘러케어보험(무배당)" → "교보일잘러케어보험", "무배당 메리츠 상해안심보험2610" → "상해안심보험2610"."""
+    v = data.variants.get(vid) or {}
+    product = re.sub(r"\([^()]*\)", "", str(v.get("공시상품명") or ""))
+    org = str(data.org_name(v.get("기관코드")) or "")
+    out = []
+    for w in product.split():
+        if w == "무배당" or (org and org.startswith(w)):
+            continue
+        if v.get("기관코드") == "EPOST" and w.startswith(EPOST_HEAD) and len(w) > len(EPOST_HEAD):
+            w = w[len(EPOST_HEAD):]
+        out.append(w)
+    return " ".join(out) or str(v.get("공시상품명") or vid)
+
+
+def phrase_kind(data: Data, vid: str) -> str:
+    """문장과 사유 글에 적는 종형 이름. 종형명이 "단일"이면 상품 이름(single_name), 아니면 kind_name 이다."""
+    v = data.variants.get(vid) or {}
+    if str(v.get("종형명") or "").strip() == SINGLE_KIND:
+        return single_name(data, vid)
+    return kind_name(data, vid)
 
 
 def kind_name(data: Data, vid: str) -> str:
