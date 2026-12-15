@@ -510,9 +510,10 @@ def test_real_constraints_carry_every_snapshot_row(real):
 @REAL
 def test_real_relations_follow_the_seed_ids(real):
     """담보 관계 엣지는 시드 파일의 ID 와 관계로 만들고(좁은 담보 → 넓은 담보), 확신 값만 이중 추출 파일에서 붙인다(2026-12-03 시드에
-    옮긴 2행은 표준담보_관계_이동후.jsonl 에서)."""
+    옮긴 2행은 표준담보_관계_이동후.jsonl 에서, 2026-12-15 사전 보완으로 더한 14행은 표준담보_관계_사전보완_20261215.jsonl 에서.
+    빌드가 읽는 파일 목록 G.REL_SOURCES 와 같은 파일을 읽는다)."""
     ids = [n[0] for n in real["nodes"]]
-    conf = {(r["관계"], r["넓은담보"], r["좁은담보"]): r for path in (G.REL, G.REL_MOVED) for r in G.jl(path)}
+    conf = {(r["관계"], r["넓은담보"], r["좁은담보"]): r for path in G.REL_SOURCES if path.exists() for r in G.jl(path)}
     # 화면 자료에 실린 담보(스냅샷 사전에 있고, 화면 범위 안이고, 급부가 이어진 담보. site/scope.py) 사이의 관계만 싣는다
     sheet = {n[0] for n in real["nodes"] if real["kinds"][n[1]] == "표준담보"}
     want = []

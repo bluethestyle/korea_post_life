@@ -170,7 +170,8 @@ SALES = {
     "기준조건": {"나이": int, "성별": str, "이력": Opt(NUM)},
     "탭": Seq(str), "분류": Seq(str), "카드분류차례": Seq(str), "라벨": Seq(str),
     "목적": Seq({"이름": str, "기준": str, "값": Seq(str)}),
-    "기준종형": Seq({"종형ID": str, "이름": str, "심사": str, "간편고지약칭": Opt(str), "갱신": Opt(str), "환급": Opt(str)}),
+    "기준종형": Seq({"종형ID": str, "이름": str, "심사": str, "간편고지약칭": Opt(str), "갱신": Opt(str), "환급": Opt(str),
+                    "보종": str, "요약이름": str}),
     "종형": Map({"회사": str, "기관코드": str, "종형명": str, "이름": str, "전체이름": str, "심사": str,
                  "간편고지약칭": Opt(str), "갱신": Opt(str), "환급": Opt(str), "적용시작일": Opt(str)}),
     "표준담보": Map({"이름": str, "대분류": str, "중분류": str, "급부유형": str}),
@@ -190,7 +191,11 @@ SALES = {
     "포인트": Map(POINT),
     "글": Seq(str),
     "표시명": Map(str),          # 화면 코드가 키로 쓰는 값 → 화면에 보일 이름(tests/test_display_names.py)
+    # 보종마다 같은 표시 글(sales.line_display. 상해보험 기준 종형을 끈 상태에서는 빈 dict. API.md "상해보험 기준 종형과 보종")
+    "보종표시": Map({"해당없음": str, "해당없음설명": str, "인수기준차이설명": str, "조건안내": str, "요약지타사안내": str}),
 }
+# 상해보험 기준 종형에만 있는 기준별의 보종안내(sales.line_notice)
+LINE_NOTICE = {"보종": str, "인수기준": str, "고객군현황": str, "개정내역": str, "개정짝수": int, "틀": Seq(str)}
 
 # ---------- tab3.js 의 자료 줄 (const T3) ----------
 T3 = {
@@ -424,6 +429,14 @@ def test_added_keys_are_the_only_change_on_three_companies(made, committed):
 
 def test_sales_shape(files):
     assert check(files["S"], SALES) == []
+    S = files["S"]
+    # 보종안내는 보종표시에 든 보종(상해보험)의 기준 종형에만 있다. 건강보험 기준 종형에는 열쇠가 없다
+    lines = {b["종형ID"]: b["보종"] for b in S["기준종형"]}
+    for bid, b in S["기준별"].items():
+        if lines[bid] in S["보종표시"]:
+            assert check(b["보종안내"], LINE_NOTICE) == [] and b["보종안내"]["보종"] == lines[bid], bid
+        else:
+            assert "보종안내" not in b, bid
 
 
 def test_sales_ids(files):
@@ -487,7 +500,8 @@ def test_tab3_shape_and_ids(files):
     assert check(T, T3) == []
     g = T["구성"]
     assert g["P"] == [p["이름"] for p in S["목적"]]
-    assert list(g["V"]) == [b["종형ID"] for b in S["기준종형"]]
+    # 구성 예시는 건강보험 기준 종형만이다(상해보험 기준 종형은 싣지 않는다. console4.build_combo)
+    assert list(g["V"]) == [b["종형ID"] for b in S["기준종형"] if b["보종"] == SCR.LINE_HEALTH]
     assert set(g["S"]) <= set(S["표준담보"])
     for vid, v in g["V"].items():
         for x in v["X"]:

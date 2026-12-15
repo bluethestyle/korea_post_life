@@ -418,9 +418,31 @@ TEMPLATES = {
     "가_일부나이만": "{일부열림칸수}개 고객군에는 해당 나이 구간 가운데 일부 나이에서만 가입 가능한 타사가 있고, "
                  "그 가운데 {일부나이로만열림칸수}개 고객군은 가입 가능한 타사가 그 타사뿐입니다.",
     "가_자료없음": f"{terms.SEGMENT_TABLE} 표를 만들 가입조건 자료가 없습니다.",
-    # 보종에 비교 범위를 정한 기준 종형(상해보험)의 (가). 고객군 지도는 건강보험 간편심사 상품 기준이라 그 문장을 적지 않는다
-    "가_보종": "{상품약칭:은} {심사} {보종} 상품이라 간편심사 고객군 비교 대상이 아닙니다(고객군 지도는 우체국 건강보험 간편심사 "
-             "상품 기준).",
+    # 보종에 비교 범위를 정한 기준 종형(상해보험)의 (가). 고객군 지도는 건강보험 간편심사 상품 기준이라 그 문장을 적지 않는다.
+    # 지도의 화면 이름은 용어 대조표 9번의 확정 용어(terms.SEGMENT_TABLE)다(2026-12-15. "고객군 지도"는 바꾼 말이라 자료에 쓰지 않는다)
+    "가_보종": f"{{상품약칭:은}} {{심사}} {{보종}} 상품이라 간편심사 고객군 비교 대상이 아닙니다({terms.SEGMENT_TABLE}은 우체국 "
+             "건강보험 간편심사 상품 기준).",
+    # 보종에 비교 범위를 정한 기준 종형(상해보험)을 고른 화면의 안내(2026-12-15, 지시서 66. API.md "상해보험 기준 종형과 보종").
+    # 기준 종형마다 다른 문장은 기준별[].보종안내(line_notice), 보종마다 같은 문장은 보종표시(line_display)에 둔다
+    "보종_인수기준": "{상품약칭:은} {심사} {보종} 상품이라 간편심사 고지항목별 인수기준 비교 대상이 아닙니다(인수기준 비교는 "
+               "우체국 건강보험 간편심사 상품 기준). {절1}",
+    "보종_인수_나이": "가입나이는 {우리최저}~{우리최고}세이고 {나이}세 기준 주계약 가입한도는 {주계약한도만원}만원입니다.",
+    "보종_인수_나이밖": "가입나이는 {우리최저}~{우리최고}세입니다({나이}세는 가입나이 범위 밖).",
+    "보종_인수_한도모름": "가입나이는 {우리최저}~{우리최고}세입니다({나이}세 기준 주계약 가입한도 자료 없음).",
+    "보종_인수_나이만": "가입나이는 {우리최저}~{우리최고}세입니다.",
+    "보종_인수_나이없음": "가입나이 자료는 없습니다.",
+    "보종_고객군현황": f"{{상품약칭:은}} {{심사}} {{보종}} 상품이라 간편심사 고객군 비교 대상이 아닙니다. {terms.SEGMENT_TABLE}은 "
+                "우체국 건강보험 간편심사 상품 기준입니다.",
+    "보종_개정내역": "우체국 {보종} 상품의 직전 개정 대비 변경 담보는 {개정변동수}개입니다.",
+    "보종_개정내역_없음": "우체국 {보종} 상품의 직전 개정 대비 변경 내역은 수집된 자료에 없습니다.",
+    "보종_해당없음": "해당 없음",
+    "보종_해당없음설명": "{보종} 상품은 간편심사 고객군과 인수기준 비교 대상이 아닙니다.",
+    "보종_인수기준차이설명": "{보종} 상품이라 해당 없음",
+    "보종_조건안내": "{보종} 상품에는 간편심사 고객군 조건(최종 입원 또는 수술 시점, 이력 구분)과 갱신 유형 필터를 적용하지 "
+               "않습니다. 나이와 성별은 가입나이와 가입한도에 적용합니다.",
+    # {names}, {n}, {m} 은 화면 코드가 채운다(core.js 의 insTalkPeerPickTpl 과 같은 자리표시). line_display 가 그대로 남긴다
+    "보종_요약지타사": "요약지에 포함한 타사: {names}(비교 타사 {n}개사 가운데 {m}개사. {보종} 상품을 비교한 타사를 화면의 회사 "
+                "차례로 포함했고, 비교 타사 선택에서 변경할 수 있습니다)",
     "나": "{절1}, {절2}",
     "나_개정": "{개정상품}의 직전 개정 대비 변경 담보는 {개정변동수}개({개정나눔})이고",
     "나_개정_없음": "{개정상품}의 직전 개정 대비 변경 담보는 없고",
@@ -3177,6 +3199,54 @@ def _line_landscape_line(data: Data, base: str, line: dict[str, Any]) -> dict[st
     return {**line, "값": values, "문장": text, "틀": ["가_보종"]}
 
 
+# (다)의 가입나이 틀(첫 절) → 인수기준 비교 탭 안내의 가입나이 문장 틀(line_notice)
+_LINE_AGE = {"다_나이": "보종_인수_나이", "다_나이_나이밖": "보종_인수_나이밖", "다_나이_한도모름": "보종_인수_한도모름",
+             "다_나이_나이없음": "보종_인수_나이만", "다_나이없음": "보종_인수_나이없음"}
+
+
+def line_notice(data: Data, base: str, brief_lines: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """보종에 비교 범위를 정한 기준 종형(상해보험)을 고른 화면의 안내 문장(기준별[].보종안내). 그 밖의 기준 종형은 None.
+    화면 코드는 이 열쇠가 있으면 건강보험 간편심사 기준의 구역(관문 나무, 고객군별 표, 고객군별 가입 가능 현황, 개정 내역) 대신 이
+    문장을 보인다(API.md "상해보험 기준 종형과 보종"의 "화면 코드가 할 일").
+    - 인수기준: 인수기준 비교 탭 안내(틀 보종_인수기준). 가입나이와 한도는 브리핑 (다)의 값(대표 조건의 나이)을 그대로 쓰고, 문장
+      틀은 (다)의 첫 절 틀에 맞춰 고른다(_LINE_AGE).
+    - 고객군현황: 고객군과 시장 탭의 고객군별 가입 가능 현황 구역 안내(틀 보종_고객군현황).
+    - 개정내역: 고객군과 시장 탭의 개정 내역 구역 안내. 그 보종 상품의 개정 전후 비교 건(브리핑 (나)의 개정짝수. revision_summary 의
+      line)이 없으면 보종_개정내역_없음, 있으면 보종_개정내역이다. 개정짝수도 함께 싣는다(0이면 화면은 목록 대신 문장만 보인다).
+    값은 브리핑 (다), (나)의 값에서 읽고 새로 계산하지 않는다."""
+    if SC.line_scope(data, base) is None:
+        return None
+    lines = {x["줄"]: x for x in brief_lines}
+    gate, market = lines["다"], lines["나"]
+    values = {**gate["값"], "상품약칭": product_short(data, base), "보종": SC.line_of(data, base),
+              "심사": data.variants[base].get("심사유형") or GENERAL, "개정변동수": market["값"]["개정변동수"]}
+    age = _LINE_AGE[gate["틀"][0]]
+    rev = "보종_개정내역" if market["값"]["개정짝수"] else "보종_개정내역_없음"
+    return {"보종": values["보종"],
+            "인수기준": render("보종_인수기준", {**values, "절1": render(age, values)}),
+            "고객군현황": render("보종_고객군현황", values),
+            "개정내역": render(rev, values), "개정짝수": market["값"]["개정짝수"],
+            "틀": ["보종_인수기준", age, "보종_고객군현황", rev]}
+
+
+# 보종표시(보종마다 같은 표시 글)의 열쇠 → 틀
+_LINE_DISPLAY = {"해당없음": "보종_해당없음", "해당없음설명": "보종_해당없음설명", "인수기준차이설명": "보종_인수기준차이설명",
+                 "조건안내": "보종_조건안내", "요약지타사안내": "보종_요약지타사"}
+# 보종_요약지타사의 자리표시 가운데 화면 코드가 채우는 것(core.js 의 insTalkPeerPickTpl 과 같은 이름)
+_SCREEN_SLOTS = ("names", "n", "m")
+
+
+def line_display(data: Data, bases: list[str]) -> dict[str, dict[str, str]]:
+    """보종표시: 기준 종형 가운데 보종에 비교 범위를 정한 보종(상해보험)마다 화면이 같은 글로 보일 표시(전체 요약과 탭 바의 게이지
+    자리 표시와 그 설명, 영업 인사이트 분류 목차의 인수기준 차이 설명, 조건 변경 패널 안내, 비교 요약지의 타사 안내 틀).
+    그런 기준 종형이 없으면(상해보험 기준 종형을 끈 상태) 빈 dict 다. 요약지타사안내의 {names}, {n}, {m} 은 화면 코드가 채운다."""
+    out: dict[str, dict[str, str]] = {}
+    for line in dict.fromkeys(SC.line_of(data, b) for b in bases if SC.line_scope(data, b) is not None):
+        values = {"보종": line, **{k: "{" + k + "}" for k in _SCREEN_SLOTS}}
+        out[line] = {key: render(tid, values) for key, tid in _LINE_DISPLAY.items()}
+    return out
+
+
 def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
     """기준 종형의 비교 범위 안내(틀 목록, 값). 안내할 것이 없으면 None.
 
@@ -3443,6 +3513,10 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
             "브리핑": briefing(data, base, p, None, ctx=ctx, seg=segs["전체"], rev=rev, news=news, pts=pts,
                             cautions=cautions, grid=grid),
         }
+        # 보종에 비교 범위를 정한 기준 종형(상해보험)만 보종안내를 싣는다(건강보험 기준 종형에는 열쇠가 없다. line_notice)
+        notice = line_notice(data, base, by_base[base]["브리핑"])
+        if notice is not None:
+            by_base[base]["보종안내"] = notice
     maps = {k: _export_map(ctx, seg, pool, texts) for k, seg in segs.items()}
     for m in maps.values():
         for line in m["칸"] + [m["이력없음"]]:
@@ -3477,6 +3551,8 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         "포인트": pool,
         "글": texts.items,
         "표시명": terms.display_names(),
+        # 보종마다 같은 표시 글(line_display). 상해보험 기준 종형을 끈 상태에서는 빈 dict 다
+        "보종표시": line_display(data, ctx.bases),
     }
 
 
@@ -3507,11 +3583,14 @@ def summary_peers(data: Data, base: str, peers: list[str]) -> list[str]:
 
 def _base_extra(data: Data, ctx: _Ctx, b: str) -> dict[str, Any]:
     """기준 종형 목록의 표시 열쇠: 상품약칭, 표시이름(상품약칭 + 종형명), 보장범위(범위 한정 종형의 보장대분류, 종합형은 null),
-    전용표시(범위 한정 종형의 상품 표시, 종합형은 null), 범위안내(비교 범위 안내 문장 scope_note_text, 없으면 null)."""
+    전용표시(범위 한정 종형의 상품 표시, 종합형은 null), 범위안내(비교 범위 안내 문장 scope_note_text, 없으면 null),
+    보종(screen.line_of: "건강보험" 또는 "상해보험". 화면 코드가 상해보험 기준 종형을 판별하는 열쇠), 요약이름(상단 조건 요약과 기준
+    종형 메뉴에 적을 종형 이름 names.phrase_kind. 종형명이 "단일"이면 상품 이름, 아니면 이름과 같다. 2026-12-15 지시서 66)."""
     scope = I.coverage_scope(data, b, ctx.holding(b))
     short = product_short(data, b)
     return {"상품약칭": short, "표시이름": f"{short} {N.kind_name(data, b)}", "보장범위": scope,
-            "전용표시": limited_label(data, b, scope) if scope else None, "범위안내": scope_note_text(ctx, b)}
+            "전용표시": limited_label(data, b, scope) if scope else None, "범위안내": scope_note_text(ctx, b),
+            "보종": SC.line_of(data, b), "요약이름": N.phrase_kind(data, b)}
 
 
 def to_json(value: Any) -> Any:
