@@ -82,6 +82,19 @@
 | `scripts/export_presentation_facts.py` | 발표 덱과 영상이 읽는 사실 자료 `presentation_animation/facts.json` 만들기 |
 | `scripts/build_site.py` | `data/snapshot/`으로 초기 버전 `site/v1/index.html` 만들기 |
 
+### 분석 화면의 보종과 상해보험 기준 종형 스위치 (2026-12-14)
+
+분석 화면에 올릴 회사와 담보 범위는 `src/postlife/config.py`의 설정(`SCREEN_ORGS`, `SCREEN_GROUPS`, `SCREEN_TYPES`)으로 정하고, 화면 자료를 만드는 명령의 인자(`--orgs`, `--scope`)로 바꾼 자료는 커밋되는 자리에 쓰지 않습니다. 우체국 상해보험 상품을 기준 종형으로 올리는 일도 같은 방식입니다.
+
+| 설정 | 위치 | 뜻 |
+| --- | --- | --- |
+| `SCREEN_INJURY_BASES` | `config.py` | 우체국 상해보험 상품을 기준 종형으로 올릴지. 기본 `False`(끔). 끄면 `screen.excluded`가 그 종형을 화면 비교에서 빼고, 기준 종형은 건강보험 10개입니다. 상해보험 기준 종형에서도 건강보험 간편심사 내용을 보이는 화면 코드가 고쳐질 때까지 끕니다 |
+| `PRODUCT_LINES` | `site/screen.py` | 보종 표(모상품ID에서 건강보험이나 상해보험). 스키마에 보종 열이 없어 코드의 표로 두고, 표에 없는 상품은 건강보험입니다. 비교 상대는 기준 종형과 보종이 같은 종형에서만 고르고(`compare.peers`, 스위치와 관계없이 늘 적용), 고객군 지도와 인수기준 비교는 건강보험 종형만 씁니다 |
+| `LINE_SCOPES` | `site/screen.py` | 보종별 비교 범위(보장대분류). 상해보험은 상해보장, 장해보장, 사망보장과 공통보장 전체이고, 건강보험은 정하지 않습니다(종형명의 보장형 표기로 범위를 정하는 기존 규칙) |
+| `--injury-bases on\|off` | `scripts/export_app_data.py`, `proto_src/graph/build_data.py` | 주지 않으면 `SCREEN_INJURY_BASES`. 기본과 다른 값은 커밋되는 자리(`proto_src/console4`, `proto_src/graph/graph.json`)에 쓰지 않고 멈추므로, 켠 화면은 `--out`과 출력 경로를 git 제외 폴더(`out/`)나 저장소 밖으로 주어 만듭니다. 초기 버전 화면(`scripts/build_site.py`)은 기준 종형을 쓰지 않아 스위치와 관계없이 같습니다 |
+
+켠 빌드의 명령과 자료 규약, 화면 코드가 할 일은 `proto_src/console4/API.md`의 "상해보험 기준 종형과 보종 (2026-12-14 추가)" 절에 있습니다.
+
 ## 시장 소식 수집 흐름
 
 1. 검색: `gemini-2.5-flash-lite`에 검색 그라운딩을 붙여 그날 요일의 기관을 조회합니다. 질의에는 "최근" 같은 말 대신 날짜를 적습니다.
@@ -140,6 +153,7 @@ python scripts/export_app_data.py                                    # 분석 �
 python proto_src/graph/build_data.py                                 # 관계 그래프 자료: data/snapshot → proto_src/graph/graph.json (분석 화면이 내장하므로 다음 행보다 먼저)
 python proto_src/console4/build.py                                   # 분석 화면 빌드: proto_src/console4 → site/proto/console4.html
 python proto_src/graph/build.py                                      # 관계 그래프 화면 빌드: proto_src/graph → site/proto/graph2.html
+python scripts/export_app_data.py --out out/injury_on/console4 --injury-bases on   # 상해보험 기준 종형을 켠 화면 자료(먼저 proto_src/console4 를 out/injury_on/console4 로 복사. 저장소 밖이나 out/ 에만 만들고, 나머지 명령은 proto_src/console4/API.md)
 python proto_src/console4/shoot.py <사진 폴더>                        # 분석 화면 여러 해상도 점검
 python scripts/export_presentation_facts.py                          # 발표 사실 자료: presentation_animation/facts.json
 python proto_src/deck/build.py --out site/deck/index.html --used proto_src/deck/facts_used.json --strict   # 발표 덱
