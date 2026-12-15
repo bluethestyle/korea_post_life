@@ -659,7 +659,9 @@ def test_fixed_representative_beside_unknown_grades_is_computed_with_a_note(gboo
 def test_amount_excluded_dictionary_entries():
     notes = std_notes.notes()
     off = sorted(sid for sid, n in notes.items() if n["금액비교"] is False)
-    assert len(off) == 20
+    # 2026-12-02 사전 확장의 20개에 2026-12-15 사전 보완의 넷(상해 한방치료비, 자동차사고 부상 한방치료비, 자동차사고 상해 진단비(진단
+    # 주수별), 암 입통원일당(통합))을 더했다. 넷 모두 항목, 진단 주수, 치료 종류마다 금액이 달라 금액으로 비교하지 않는다
+    assert len(off) == 24
     assert REP.no_amount_form({"표준담보ID": "STD_CA_LIVING", "급부유형": "생활자금"}) == "분할지급"
     assert REP.no_amount_form({"표준담보ID": "STD_CL_LIABILITY", "급부유형": "비용"}) == "실손보상"
     assert REP.no_amount_form({"표준담보ID": "STD_IJ_DX_FRACTURE_TIER", "급부유형": "진단"}) == "차등지급"
@@ -672,7 +674,8 @@ def test_amount_excluded_dictionary_entries():
     kinds = {json.loads(l)["표준담보ID"]: json.loads(l)["급부유형"]
              for l in (ROOT / "data/seed/hum_표준담보사전.jsonl").read_text(encoding="utf-8").splitlines() if l}
     assert {sid for sid in off if kinds[sid] not in ("생활자금", "비용")} == {
-        "STD_CM_TX_PROCEDURE", "STD_IJ_DX_FRACTURE_TIER", "STD_IJ_DX_BURN_TIER", "STD_IJ_TX_AUTO", "STD_IJ_SURG_FRACTURE_TIER"}
+        "STD_CM_TX_PROCEDURE", "STD_IJ_DX_FRACTURE_TIER", "STD_IJ_DX_BURN_TIER", "STD_IJ_TX_AUTO", "STD_IJ_SURG_FRACTURE_TIER",
+        "STD_IJ_TX_KOREAN_MED", "STD_IJ_TX_KOREAN_MED_AUTO", "STD_IJ_DX_AUTO_WEEKS", "STD_CA_HOSP_OUT_INTEGRATED"}
 
 
 def test_excluded_dictionary_entry_is_not_compared_by_amount(gbook):
@@ -1148,3 +1151,101 @@ def test_real_snapshot_revision_1214_cases():
             elif rep is not None and rep["id"] == bid:
                 back.append((vid, sid))
     assert back == []
+
+
+# ---------- 2026-12-15 보완(D1, D2) ----------
+def test_narrowed_traffic_rows_are_scope_limits():
+    """D1: 자동차 운전 중, 고속도로, 뺑소니와 무면허 가해 사고 피해, 자동차사고 조건, 비운전자용 행은 범위 한정이다(현대해상 1종 교통재해
+    사망보험금 구조: 운전자 교통상해사망 행과 운전 중, 고속도로, 피해자 행). '운전자'(운전자용)는 한정이 아니고, 담보 이름에 같은 표현이
+    있으면 그 표현은 보지 않으며, 비용 담보에서는 보지 않는다."""
+    death = std("STD_DT_INJURY_TRAFFIC", "교통재해 사망보험금", "사망")
+    for name in ("가나교통상해사망(자동차운전중)", "가나교통상해사망(고속도로)", "음주・뺑소니・무면허・약물(피해자)교통상해사망",
+                 "비운전자용 가나교통상해사망"):
+        assert "범위" in REP.flags(name, "가나특약", None, death)[0], name
+    assert REP.flags("가나교통상해사망(운전자)", "가나특약", None, death)[0] == []
+    assert REP.flags("운전자용 가나교통상해사망", "가나특약", None, death)[0] == []
+    imaging = std("STD_CM_EXAM_IMAGING", "영상 검사비(CT, MRI, PET)", "검사")
+    assert "범위" in REP.flags("자동차사고주요치료비(상해MRI검사)", "자동차사고주요치료비", None, imaging)[0]
+    auto = std("STD_IJ_TX_AUTO", "자동차사고 부상치료비(부상등급별)", "치료")
+    assert REP.flags("운전자용 자동차사고부상치료비(1-5급)", "가나특약", None, auto)[0] == []
+    assert "범위" in REP.flags("비운전자용 자동차사고부상치료비(1-5급)", "가나특약", None, auto)[0]
+    fine = std("STD_CL_FINE", "운전자 벌금", "비용")
+    assert REP.flags("자동차사고벌금(대인, 고속도로)", "가나특약", None, fine)[0] == []
+    c = [cand(0, "가나교통상해사망(고속도로)", "가", 100, 100, tid="A"), cand(1, "가나교통상해사망(자동차운전중)", "나", 100, 100, tid="B"),
+         cand(2, "가나교통상해사망(운전자)", "다", 100, 100, tid="C")]
+    assert C.pick_rep(c, death) == 2
+    with REP.before_revision_1215():
+        assert C.pick_rep(c, death) == 0          # 고치기 전: 이름 순서
+    pair = [cand(0, "비운전자용 가나교통상해사망", "가", 100, 100, tid="A"), cand(1, "운전자용 가나교통상해사망", "나", 100, 100, tid="B")]
+    assert C.pick_rep(pair, death) == 1
+    with REP.before_revision_1215():
+        assert C.pick_rep(pair, death) == 0
+
+
+def test_traffic_only_row_is_a_scope_limit_outside_traffic_covers():
+    """D2: 교통 한정 행은 교통 담보가 아닌 담보에서 범위 한정이다(현대해상 1종 상해 후유장해 생활자금 구조: 교통상해 월지급형 행과 상해
+    월지급형 행). '교통재해외', '교통재해 제외', '교통사고처리지원금'은 맞지 않고, 담보 이름에 '교통', '자동차', '스쿨존'이 있으면 보지
+    않는다."""
+    living = std("STD_DS_LIVING", "상해 후유장해 생활자금(분할지급)", "생활자금")
+    assert "범위" in REP.flags("교통상해후유장해(운전자,50%이상, 월지급형)", "가나특약", None, living)[0]
+    death = std("STD_DT_INJURY", "상해사망보험금", "사망")
+    assert REP.flags("재해사망보험금(교통재해외)", "가나특약", None, death)[0] == []
+    assert REP.flags("재해사망보험금(교통재해 제외)", "가나특약", None, death)[0] == []
+    assert "범위" not in REP.flags("교통상해사망", "가나특약", None, std("STD_DT_INJURY_TRAFFIC", "교통재해 사망보험금", "사망"))[0]
+    assert REP.flags("교통사고처리지원금(6주미만)", "가나특약", None, std("STD_CL_TRAFFIC", "교통사고처리지원금", "비용"))[0] == []
+    c = [cand(0, "교통상해후유장해(50%이상, 월지급형)", "가", None, None, tid="A"),
+         cand(1, "상해후유장해(50%이상, 월지급형)", "나", None, None, tid="B")]
+    assert C.pick_rep(c, living) == 1
+    with REP.before_revision_1215():
+        assert C.pick_rep(c, living) == 0
+
+
+def test_revision_1215_rules_can_be_switched_off_for_comparison():
+    """before_revision_1215 는 블록 안에서 D1, D2 를 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1215) == {"D1", "D2"}
+    assert not set(REP.REVISION_1215) & (set(REP.REVISION5) | set(REP.REVISION_1214))
+    assert REP.OFF == set()
+    with REP.before_revision_1215():
+        assert REP.OFF == set(REP.REVISION_1215)
+    assert REP.OFF == set()
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1215():
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+# 2026-12-15 보완으로 바뀐 실제 건(2026-12-14 18:15 주간 마감 자료, 8개사): (종형, 담보, 보완 뒤 대표 급부ID, 보완 전 대표 급부ID, 규칙)
+REV1215_CASES = (
+    ("HYUNDAI_131A_4be193", "STD_IJ_SURG_SCAR", "HYUNDAI_131A_4be193_T3862b542c0e8_B3862b542",
+     "HYUNDAI_131A_4be193_Ta72fcb6fc168_Ba72fcb6f", "D1"),
+    ("HYUNDAI_1960_d0f094", "STD_IJ_SURG_SCAR", "HYUNDAI_1960_d0f094_Tc73bc100f881_Bc73bc100",
+     "HYUNDAI_1960_d0f094_Ta72fcb6fc168_Ba72fcb6f", "D1"),
+    ("HYUNDAI_1960_d0f094", "STD_DS_LIVING", "HYUNDAI_1960_d0f094_T522aaa3ccf89_B730613f8",
+     "HYUNDAI_1960_d0f094_T0b2ed69d82f3_B99abf969", "D2"),
+    ("MERITZ_6AFMU_00c863", "STD_DS_INJURY_TRAFFIC", "MERITZ_6AFMU_00c863_T6c866317c27c_B28423abe",
+     "MERITZ_6AFMU_00c863_Tc5c98aa857b5_B890b6ae0", "D1"),
+    ("MERITZ_6AFMU_00c863", "STD_DT_INJURY_TRAFFIC", "MERITZ_6AFMU_00c863_T9ae6f604a085_B9ae6f604",
+     "MERITZ_6AFMU_00c863_T2cc6184f1b28_B2cc6184f", "D1"),
+    ("MERITZ_6AFMU_00c863", "STD_IJ_HOSP_TRAFFIC", "MERITZ_6AFMU_00c863_T898207221b48_Bb87c4f5c",
+     "MERITZ_6AFMU_00c863_Td51c6b85937c_B9a2076d2", "D1"),
+    ("MERITZ_6AFMU_00c863", "STD_IJ_TX_AUTO", "MERITZ_6AFMU_00c863_T7eaff827a0c5_Bd33b6382",
+     "MERITZ_6AFMU_00c863_Tcbe5e3e1c314_B4861d7ad", "D1"),
+)
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1215_cases():
+    """2026-12-15 보완의 실제 건: 보완 뒤 대표가 범위가 넓은 행(운전자용, 상해 월지급형, 한정 없는 상해 흉터 성형수술)이고, 보완을 끄면
+    전의 대표(비운전자용, 교통상해 월지급형, 자동차사고성형수술)로 돌아간다. 주간 마감 자료가 바뀌어 급부가 없어지면 실패한다."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    wrong, back = [], []
+    for vid, sid, after, before, _rule in REV1215_CASES:
+        rep = I.Holding(data, vid).rep(sid)
+        if rep is None or rep["id"] != after:
+            wrong.append((vid, sid, rep and rep["id"]))
+    with REP.before_revision_1215():
+        for vid, sid, after, before, _rule in REV1215_CASES:
+            rep = I.Holding(data, vid).rep(sid)
+            if rep is None or rep["id"] != before:
+                back.append((vid, sid, rep and rep["id"]))
+    assert wrong == [] and back == []

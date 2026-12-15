@@ -408,7 +408,8 @@ def test_current_screen_data_is_byte_identical_to_committed_files(now):
 def make_preview(tmp_path_factory, name: str, mapping: Path | None) -> Path:
     snap = tmp_path_factory.mktemp(name) / "snapshot"
     info = P.make(SNAPSHOT, snap, SEED, mapping)
-    assert info["사전 행"] == 416
+    # 시드 사전: 2026-12-02 사전 확장의 416행, 2026-12-15 사전 보완(17행 추가, 시트 반영 전)부터 433행
+    assert info["사전 행"] == 433
     return snap
 
 
@@ -419,7 +420,7 @@ def built(snap: Path, scope=None) -> dict:
 
 @pytest.fixture(scope="module")
 def preview_a(tmp_path_factory):
-    """사전만 시드 416행으로 바꾼 스냅샷과 기본 범위로 만든 화면 자료, 초기 버전 화면. "five" 는 FIVE 로 만든 화면 자료다
+    """사전만 시드(433행)로 바꾼 스냅샷과 기본 범위로 만든 화면 자료, 초기 버전 화면. "five" 는 FIVE 로 만든 화면 자료다
     (기본 범위가 FIVE 와 같으면 다시 만들지 않고 기본 범위 자료를 쓴다)."""
     snap = make_preview(tmp_path_factory, "previewA", None)
     out = {"snap": snap, **built(snap)}
@@ -479,7 +480,8 @@ def test_dictionary_only_preview_keeps_five_groups_and_types(preview_a):
 
 @REAL
 def test_dictionary_only_preview_makes_the_same_screen_data(preview_a, now):
-    """사전만 416행으로 올려도(매핑은 그대로) 화면 자료는 지금과 바이트까지 같다: 새 담보는 매핑이 없어 급부가 없는 담보로 빠진다."""
+    """사전만 시드로 올려도(매핑은 그대로) 화면 자료는 지금과 바이트까지 같다: 새 담보는 매핑이 없어 급부가 없는 담보로 빠진다.
+    2026-12-15 사전 보완의 17행(시트 반영 전)도 같다."""
     # (스냅샷의 사전이 이미 416행이면 미리보기 스냅샷은 지금 스냅샷과 같은 내용이다. 2026-12-03 사전을 시트에 올린 뒤)
     diff = [n for n in C4.FILES if preview_a["texts"][n] != now["texts"][n]]
     assert not diff, f"사전만 올린 스냅샷의 {diff} 가 지금 화면 자료와 다르다"

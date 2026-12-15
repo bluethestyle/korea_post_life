@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "data" / "seed"
 PROPOSAL = ROOT / "data" / "proposals" / "표준담보_관계_두판독.jsonl"
 MOVED = ROOT / "data" / "proposals" / "표준담보_관계_이동후.jsonl"
+ADDED_1215 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261215.jsonl"
 
 
 def read(path):
@@ -25,14 +26,16 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     dictionary = read(SEED / "hum_표준담보사전.jsonl")
     seed = read(R.RELATIONS_PATH)
     assert R.RELATIONS_PATH == SEED / "표준담보_관계.jsonl"
-    # 두 판독 의견의 행 뒤에, 매핑 이동 뒤에만 성립하던 관계 2행(표준담보_관계_이동후.jsonl)을 붙였다(2026-12-03)
-    assert seed == R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
-    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함)을 더했다
-    assert len(seed) == 32 + 83 + 2
+    # 두 판독 의견의 행 뒤에, 매핑 이동 뒤에만 성립하던 관계 2행(표준담보_관계_이동후.jsonl)을 붙였다(2026-12-03). 그 뒤에 2026-12-15
+    # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을 붙였다
+    assert seed == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
+                    + R.rows_from_names(read(ADDED_1215), dictionary))
+    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 117
+    assert len(relations) == 131
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -52,10 +55,11 @@ def test_relations_after_the_move_are_in_the_seed():
     assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
         [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
     seed = read(R.RELATIONS_PATH)
-    assert seed[-2:] == [{k: r[k] for k in R.FIELDS} for r in later]
+    tail = len(read(ADDED_1215))
+    assert seed[-2 - tail:len(seed) - tail] == [{k: r[k] for k in R.FIELDS} for r in later]
     # 두 판독 의견의 행과 겹치지 않는다(고리와 겹침은 Relations 가 막는다)
     pairs = {(r["넓은담보ID"], r["좁은담보ID"]) for r in later}
-    assert not (pairs & {(r["넓은담보ID"], r["좁은담보ID"]) for r in seed[:-2]})
+    assert not (pairs & {(r["넓은담보ID"], r["좁은담보ID"]) for r in seed[:-2 - tail]})
     assert R.load_relations().check(dictionary) == []
 
 
@@ -167,3 +171,18 @@ def test_missing_file_means_no_relations(tmp_path):
     r = R.load_relations(tmp_path / "없음.jsonl")
     assert len(r) == 0
     assert r.cover("A", {"B"}).kind == R.NONE
+
+
+def test_relations_added_1215():
+    """2026-12-15 사전 보완(사용자 승인)의 관계 14행: 새 담보가 한쪽에 있고(그래서 시트 반영 전 주간 마감 자료에서는 화면 자료와 관계
+    그래프에 나오지 않는다), 확신 값은 판독 안 함이다. 교통재해 후유장해는 기존 상해 후유장해 구성(지급률형 ⊃ 50% 이상 ⊃ 80% 이상)을
+    따른다."""
+    from test_seed import ADDED_1215 as NEW
+    rows = read(ADDED_1215)
+    assert len(rows) == 14 and {r["확신_gemini"] for r in rows} == {r["확신_claude"] for r in rows} == {"판독 안 함"}
+    assert all(r["넓은담보ID"] in NEW or r["좁은담보ID"] in NEW for r in rows)
+    assert sum(r["관계"] == "포함" for r in rows) == 6 and sum(r["관계"] == "통합" for r in rows) == 8
+    r = R.load_relations()
+    assert r.ancestors("STD_DS_INJURY_TRAFFIC_80") >= {"STD_DS_INJURY_TRAFFIC_50", "STD_DS_INJURY_TRAFFIC", "STD_DS_INJURY_80",
+                                                      "STD_DS_INJURY_50"}
+    assert r.cover("STD_CA_HOSP", {"STD_CA_HOSP_OUT_INTEGRATED"}).kind == R.BROADER

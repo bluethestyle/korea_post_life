@@ -103,8 +103,9 @@ def test_existing_rows_are_not_asked_again_and_reviewed_rows_survive():
 
 def test_options_come_from_the_dictionary_and_thresholds_from_the_sheet():
     options = M.criteria(DICTIONARY + [{"표준담보명": "안 쓰는 담보", "보장대분류": "x", "보장중분류": "y", "급부유형": "진단", "사용여부": False}])
-    # 사전 416개(2026-12-02 사전 확장) 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
-    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 416
+    # 사전 433개(2026-12-02 사전 확장 416개, 2026-12-15 사전 보완 17개) 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
+    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 433
+    assert "소액암, 유사암 복합치료비(연간 횟수 조건)" in options and "교통재해 후유장해(50% 이상)" in options
     # 해당없음 설명은 이제 사전에 담보가 있는 사망, 장해, 골절, 검사를 들지 않는다
     assert options[M.NONE] == M.NONE_TEXT and "사망" not in M.NONE_TEXT.replace("플러스사망보험금", "")
     assert "심혈관질환 진단비" not in options and "뇌·심장질환 주요치료비" in options
@@ -142,22 +143,40 @@ def test_rules_no_longer_send_expanded_kinds_to_none():
     assert "연간 1회 한도여도 '항암방사선·약물치료비(치료당)'" in M.RULES
 
 
+def test_rules_1215_dictionary_supplement():
+    """2026-12-15 사전 보완(사용자 승인) 7절: 새 담보를 고르는 문장과 일반상해 문장, 범위를 좁힌 교통상해 문장, 대상외 비용 문장."""
+    assert "범위를 원문으로 확인하기 전까지 해당없음을 고른다" not in M.RULES
+    assert ("교통상해를 빼지 않은 상해 전체임을 확인한 일반상해사망과 일반상해후유장해는 '상해사망보험금', "
+            "'상해 후유장해 보험금(지급률형)'을 고른다") in M.RULES
+    for name in ("교통재해 후유장해(50% 이상)", "교통재해 후유장해(80% 이상)", "팔, 손가락 상해 후유장해(지급률형)",
+                 "상해 한방치료비", "자동차사고 부상 한방치료비", "자동차사고 상해 진단비(진단 주수별)", "상해 치아보철치료비",
+                 "특정 중증치료비(인공호흡기, 저체온요법, 대동맥내풍선펌프, 체외순환)", "눈 질환 수술비(눈과 눈부속기 질환 전체)",
+                 "VDT질환 수술비(손목터널증후군, 힘줄, 연조직 질환)", "소액암, 유사암 복합치료비(연간 횟수 조건)",
+                 "기타피부암, 갑상선암 재진단 진단비", "무릎연골 재생치료비(카티스템, 카티라이프)", "암 입통원일당(통합)"):
+        assert f"'{name}'" in M.RULES, name
+    assert "교통재해, 교통상해로만 주는 월지급형도 같다" in M.RULES
+    assert "자동차사고 부상등급 조건으로 범위를 더 좁힌 급부도 같은 담보를 고른다" in M.RULES
+    assert "층간소음 피해는 해당없음을 고른다" in M.RULES and "운전면허 정지와 취소 위로금" in M.RULES
+
+
 def test_choice_tables_split_by_major_with_definitions():
     """두 모델에게 줄 선택지 표: 대분류별로 나누고(14개, 화면 순서), 정의 시드의 정의를 붙인다. 쓰지 않는 담보는 넣지 않는다."""
     from postlife.validate import DICTIONARY_GROUPS
     tables = M.choice_tables(DICTIONARY)
     assert list(tables) == list(DICTIONARY_GROUPS)
     rows = M.choice_rows(DICTIONARY)
-    assert len(rows) == 415 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
+    assert len(rows) == 432 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
     body = "".join(tables.values())
-    assert body.count("\n| STD_") == 415
+    assert body.count("\n| STD_") == 432
     for r in rows:
         assert f"| {r['표준담보ID']} | {r['표준담보명']} |" in tables[r["보장대분류"]]
     # 새 담보는 정의가 있고, 정의가 없는 기존 담보는 빈칸이다
     by = {r["표준담보ID"]: r for r in rows}
     assert by["STD_CA_DX_STAGE4"]["정의"].startswith("4기 암이나 원격전이 암")
     assert by["STD_CA_DX_GENERAL"]["정의"] == ""
-    assert "| 장해보장 | 15 |" in M.choice_index(DICTIONARY)
+    assert "| 장해보장 | 18 |" in M.choice_index(DICTIONARY)
+    # 2026-12-15 에 더한 담보는 정의가 있다
+    assert by["STD_CM_TX_CARTILAGE"]["정의"].startswith("무릎연골 결손이나 손상의 재생")
     # 정의 시드를 넘기면 그것을 쓴다
     assert M.choice_rows(DICTIONARY[:1], {DICTIONARY[0]["표준담보ID"]: {"정의": "시험 정의"}})[0]["정의"] == "시험 정의"
 
@@ -278,7 +297,7 @@ def test_plan_counts_questions_and_calls_without_asking():
     variants, riders, benefits, existing = state_world()
     p = M.plan(riders, benefits, DICTIONARY, existing, M.Remap(match="1인실|응급실"))
     assert p["처음 묻는 급부"] == 1 and p["다시 묻는 급부"] == {"대기": 2, "대상외": 1, "자동확정": 1}
-    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 416
+    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 433
     assert p["호출당 입력 글자 최대"] >= p["호출당 입력 글자 평균"] > 0
     g = FakeGemini()
     M.run(g, variants, riders, benefits, DICTIONARY, existing, NOW, remap=M.Remap(match="1인실|응급실"))
