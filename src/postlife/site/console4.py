@@ -28,6 +28,7 @@ from . import insights as I
 from . import sales as SA
 from . import terms
 from . import rep as REP
+from . import screen as SC
 from .model import FORM_TEXT, MAX_AGE, Data
 from .relations import Relations, load_relations
 
@@ -134,9 +135,11 @@ def merge(items):
 def build_combo(data: Data) -> dict:
     """구성 예시(combo.json). 우체국 판매 중 기준 종형(insights.base_variants)마다, 목적 셋마다, 나이 구간(Data.conds)과
     성별마다 목적에 드는 특약을 모두 고른 조합(가입금액은 고를 수 있는 최대)을 combo.evaluate 에 넣고, 켜진 특약의 급부를
-    combo.payouts 로 묶는다. 이웃 나이 구간의 결과가 같으면 합친다. 한도 표(sales.limit_steps)의 구간도 함께 싣는다."""
+    combo.payouts 로 묶는다. 이웃 나이 구간의 결과가 같으면 합친다. 한도 표(sales.limit_steps)의 구간도 함께 싣는다.
+    보종에 비교 범위를 정한 기준 종형(상해보험)은 싣지 않는다(2026-12-15, 지시서 66. 구성 예시의 목적 셋이 암, 3대 질병, 입원과
+    수술이라 상해보험 상품에는 맞지 않는다. 화면은 그 기준 종형에서 "자료가 없어 구성 예시를 산출할 수 없습니다"를 보인다)."""
     conds = data.conds()
-    bases = I.order_bases(data, I.base_variants(data)[1])
+    bases = [b for b in I.order_bases(data, I.base_variants(data)[1]) if SC.line_scope(data, b) is None]
     benefits = {bid: data.benefit_view(bid) for bid in data.benefits}
     limits = {x['종형ID']: x for x in SA.limit_steps(data)}
     out = {'형식': 1, '자료시각': data.meta.get('snapshot_at'), '목적': [p['이름'] for p in SA.PURPOSE_BASIS],
@@ -373,10 +376,13 @@ def _has(cell) -> bool:
     return isinstance(cell, dict) and bool(cell.get('i'))
 
 
-def _waiting(label: str, cell) -> list[str]:
+def _waiting(label: str, cell, loose: bool = True) -> list[str]:
     """매핑 검수 대기 급부가 있는 칸의 사유 글. insights 의 Holding.blockers 와 같은 꼴("{종형 이름} 매핑 검수 대기 N건")이다.
-    label 은 종형 이름(insights.variant_label)이다."""
-    return [f'{label} {I.PENDING_MAPPING} {cell["w"]}건'] if isinstance(cell, dict) and cell.get('w') else []
+    label 은 종형 이름(insights.variant_label)이다. loose 가 거짓이면 매핑 후보 담보 없는 대기 급부(칸의 u)는 세지 않는다."""
+    if not isinstance(cell, dict):
+        return []
+    n = (cell.get('w') or 0) - (0 if loose else (cell.get('u') or 0))
+    return [f'{label} {I.PENDING_MAPPING} {n}건'] if n > 0 else []
 
 
 def pair_verdict(sid: str, vids: list[str], cells: list, k: int, pair: dict, cautious: dict,
@@ -413,7 +419,8 @@ def pair_verdict(sid: str, vids: list[str], cells: list, k: int, pair: dict, cau
         if isinstance(cell, dict) and cell.get('c'):
             return [COVER_KEY, []]
         return [ONLY_KEY, []]
-    waits = _waiting(name(vids[0], vids[0]), base) + _waiting(name(peer, peer), cell)
+    # 기준 종형의 매핑 후보 담보 없는 대기 급부(u)는 상대도 갖지 않은 담보의 판정에 쓰지 않는다(둘 다 없음 그대로)
+    waits = _waiting(name(vids[0], vids[0]), base, loose=False) + _waiting(name(peer, peer), cell)
     return [PENDING_KEY, waits] if waits else None
 
 
@@ -514,6 +521,13 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         scope = I.coverage_scope(data, bid0, H[bid0])
         if scope is not None:
             sids = [s for s in sids if I.in_scope(data, bid0, scope, s)]
+        # 기준 종형의 매핑 후보 담보 없는 대기 급부가 해당될 수 있는 담보(insights.loose_groups)마다 그 급부 수. 그 담보의 기준 종형 칸은
+        # 확정 급부가 없으면 "없음"이 아니라 매핑 검수 대기(w)로 적고 그 수를 u 에도 적는다(2026-12-15, 지시서 66. API.md "매핑 후보
+        # 담보 없는 매핑 검수 대기 급부"). 맞붙는 종형의 것은 쓰지 않는다(insights 와 같은 규칙)
+        loose: dict[str, int] = {}
+        for g in I.loose_groups(data, H[bid0]):
+            for s in g['담보']:
+                loose[s] = loose.get(s, 0) + 1
 
         # 비교쌍(같은 담보를 둘 다 가진 짝): 판정, 보류밖판정, 지급 형태, 뺀 사유, 항목
         pair = {}
@@ -548,7 +562,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                 h = H[v]
                 conf = h.confirmed.get(sid, [])
                 waiting = h.waiting.get(sid, [])
-                if not conf and not waiting:
+                extra = loose.get(sid, 0) if v == bid0 and not conf else 0
+                if not conf and not waiting and not extra:
                     cov = rel.cover(sid, h.has)
                     cells.append(0 if cov.kind == I.COVER_NONE else {'c': [cov.kind, list(cov.via), bool(cov.partial)]})
                     continue
@@ -567,8 +582,10 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                     if grade:
                         # 수술 담보의 종별 표시(rep.GRADED, rep.TOP_UNKNOWN). 종별 급부가 없는 칸에는 열쇠가 없다
                         cell['g'] = grade
-                if waiting:
-                    cell['w'] = len(waiting)
+                if waiting or extra:
+                    cell['w'] = len(waiting) + extra
+                if extra:
+                    cell['u'] = extra
                 logs = [x['id'] for x in conf if x['id'] in data.pending_benefit]
                 if logs:
                     cell['l'] = len(logs)

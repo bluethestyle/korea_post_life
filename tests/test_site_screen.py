@@ -1,6 +1,7 @@
 """화면 비교 대상과 기본값(site/screen.py), 보장 범위 한정 종형(insights.coverage_scope)의 비교 범위, 기준 종형 차례(insights.order_bases),
 등급별 대표 종형(lineup.pick_lineup)의 우리 종형 고르기. 자료는 손으로 지어낸 회사다(test_site_sales 의 Book). 공시 원문은 옮기지 않는다.
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -570,14 +571,38 @@ def test_injury_briefing_drops_the_simple_underwriting_sentences(lines):
     assert list(brief) == ["가", "나", "다", "라", "마"]
     health = {x["줄"]: x for x in sales_obj["기준별"][E1]["브리핑"]}
     assert brief["가"]["틀"] == ["가_보종"] and brief["가"]["문장"] == (
-        "시험상해보험 2504는 일반심사 상해보험 상품이라 간편심사 고객군 비교 대상이 아닙니다(고객군 지도는 우체국 건강보험 간편심사 "
-        "상품 기준).")
+        "시험상해보험 2504는 일반심사 상해보험 상품이라 간편심사 고객군 비교 대상이 아닙니다(고객군별 가입 가능 현황은 우체국 건강보험 "
+        "간편심사 상품 기준).")
     assert set(health["가"]["값"]) <= set(brief["가"]["값"]) and brief["가"]["갈곳"] == health["가"]["갈곳"]
     assert "고객군 가운데" in health["가"]["문장"] and health["가"]["틀"] != ["가_보종"]
     assert "개정" not in brief["나"]["문장"] and brief["나"]["문장"] and brief["나"]["틀"][0].startswith("나_소식")
     assert set(health["나"]["값"]) == set(brief["나"]["값"])
     plain = S.export(make_lines(False), None, REL)
     assert {x["줄"]: x for x in plain["기준별"][E1]["브리핑"]} == health
+
+
+def with_loose(name: str) -> Data:
+    """make_lines 의 자료에서 EN 에 매핑 후보 담보 없는 매핑 검수 대기 급부(name)를 더하고, EI 에 같은 이름 "시험교통장해"의 확정
+    급부(장해보장)를 둔 자료(나르미안전보험 1종의 교통재해장해보험금 흉내)."""
+    b = Book(extra=INJURY_EXTRA)
+    fill(b)
+    b.t["hum_표준담보사전"] += [std(sid, *v) for sid, v in INJ.items()]
+    for r in b.t["sys_상품종형"]:
+        if r["종형ID"] in INJURY_PRODUCT:
+            r["모상품ID"] = INJURY_PRODUCT[r["종형ID"]]
+            r["공시상품명"] = INJURY_TITLE[r["종형ID"]]
+    for sid in ("STD_IJ_T", "STD_DT_T", "STD_CM_INJ_T", "STD_SD_T"):
+        b.ben(EI, sid)
+    b.ben(EI, "STD_DS_T", name="시험교통장해")                         # 같은 이름의 확정 급부(장해보장)
+    b.ben(EN, "STD_IJ_ER_T"); b.ben(EN, "STD_DT_T")
+    b.ben(EN, None, state="대기", name=name)                             # 매핑 후보 담보 없는 대기 급부
+    for v in (HI, SI):
+        for sid in ("STD_IJ_T", "STD_IJ_GAP", "STD_CM_INJ_T", "STD_CM_ER_T", "STD_CM_REHAB_T", "STD_SD_T", "STD_CL_T",
+                    "STD_DS_T", "STD_DS_GAP"):
+            b.ben(v, sid)
+    d = Data(b.t)
+    d.injury_bases = True
+    return d
 
 
 def test_loose_waiting_benefit_is_not_called_missing(lines):
@@ -587,27 +612,6 @@ def test_loose_waiting_benefit_is_not_called_missing(lines):
     d0 = make_lines()
     gaps0 = {x["표준담보ID"] for x in {r["종형ID"]: r for r in I.analyze(d0, REL)["기준"]}[EN]["시사점"] if x["유형"] == I.GAP}
     assert {"STD_DS_T", "STD_DS_GAP", "STD_IJ_GAP"} <= gaps0
-
-    def with_loose(name):
-        b = Book(extra=INJURY_EXTRA)
-        fill(b)
-        b.t["hum_표준담보사전"] += [std(sid, *v) for sid, v in INJ.items()]
-        for r in b.t["sys_상품종형"]:
-            if r["종형ID"] in INJURY_PRODUCT:
-                r["모상품ID"] = INJURY_PRODUCT[r["종형ID"]]
-                r["공시상품명"] = INJURY_TITLE[r["종형ID"]]
-        for sid in ("STD_IJ_T", "STD_DT_T", "STD_CM_INJ_T", "STD_SD_T"):
-            b.ben(EI, sid)
-        b.ben(EI, "STD_DS_T", name="시험교통장해")                         # 같은 이름의 확정 급부(장해보장)
-        b.ben(EN, "STD_IJ_ER_T"); b.ben(EN, "STD_DT_T")
-        b.ben(EN, None, state="대기", name=name)                             # 매핑 후보 담보 없는 대기 급부
-        for v in (HI, SI):
-            for sid in ("STD_IJ_T", "STD_IJ_GAP", "STD_CM_INJ_T", "STD_CM_ER_T", "STD_CM_REHAB_T", "STD_SD_T", "STD_CL_T",
-                        "STD_DS_T", "STD_DS_GAP"):
-                b.ben(v, sid)
-        d = Data(b.t)
-        d.injury_bases = True
-        return d
 
     d = with_loose("시험교통장해")
     assert [g["분류"] for g in I.loose_groups(d, I.Holding(d, EN))] == [[("장해보장", "장해시험")]]
@@ -669,3 +673,122 @@ def test_benefit_notes_reach_the_amount_cells(lines, monkeypatch):
     assert "알림 시험" in SB.compute(d, h, "STD_DT_T", cond)["알림"]
     assert "알림 시험" not in AB.compute(d, h, "STD_IJ_T", cond)["알림"]
     assert SC.benefit_notes(d, EN, "STD_DT_T") == []
+
+
+# ---------- 상해보험 기준 종형의 화면 표시 자료(2026-12-15, 지시서 66. API.md "상해보험 기준 종형과 보종") ----------
+def _strip_line_keys(obj: dict) -> dict:
+    """export 결과에서 지시서 66 에 더한 열쇠(기준종형[].보종, 요약이름, 기준별[].보종안내, 보종표시)를 뺀 사본."""
+    import copy
+    out = copy.deepcopy(obj)
+    out.pop("보종표시", None)
+    for b in out["기준종형"]:
+        b.pop("보종", None); b.pop("요약이름", None)
+    for b in out["기준별"].values():
+        b.pop("보종안내", None)
+    return out
+
+
+def test_line_keys_in_both_switch_states(lines):
+    """기준 종형마다 보종과 요약이름이 있고, 보종안내는 상해보험 기준 종형에만, 보종표시는 상해보험 기준 종형이 있을 때만 있다.
+    끈 상태는 새 열쇠를 빼면 지시서 66 앞과 같은 자료이고, 켠 상태의 건강보험 기준 종형 값은 끈 상태와 같다."""
+    off, on = S.export(make_lines(on=False), None, REL), S.export(make_lines(), None, REL)
+    for obj in (off, on):
+        for b in obj["기준종형"]:
+            assert b["보종"] == (SC.LINE_INJURY if b["종형ID"] in (EI, EN) else SC.LINE_HEALTH), b["종형ID"]
+            # 요약이름: 종형명이 "단일"이면 상품 이름, 아니면 이름 그대로(건강보험 기준 종형의 표시는 바뀌지 않는다)
+            assert b["요약이름"] == ("시험상해보험 2504" if b["종형ID"] == EI else b["이름"]), b["종형ID"]
+            assert b["요약이름"] == obj["종형"][b["종형ID"]]["종형명"]
+        health = [b["종형ID"] for b in obj["기준종형"] if b["보종"] == SC.LINE_HEALTH]
+        assert health and not any("보종안내" in obj["기준별"][v] for v in health)
+    assert off["보종표시"] == {} and not {EI, EN} & set(off["기준별"])
+    assert set(on["보종표시"]) == {SC.LINE_INJURY} and all("보종안내" in on["기준별"][v] for v in (EI, EN))
+    shown = on["보종표시"][SC.LINE_INJURY]
+    assert shown == {
+        "해당없음": "해당 없음",
+        "해당없음설명": "상해보험 상품은 간편심사 고객군과 인수기준 비교 대상이 아닙니다.",
+        "인수기준차이설명": "상해보험 상품이라 해당 없음",
+        "조건안내": "상해보험 상품에는 간편심사 고객군 조건(최종 입원 또는 수술 시점, 이력 구분)과 갱신 유형 필터를 적용하지 "
+                "않습니다. 나이와 성별은 가입나이와 가입한도에 적용합니다.",
+        "요약지타사안내": "요약지에 포함한 타사: {names}(비교 타사 {n}개사 가운데 {m}개사. 상해보험 상품을 비교한 타사를 화면의 "
+                    "회사 차례로 포함했고, 비교 타사 선택에서 변경할 수 있습니다)"}
+    # 켠 상태의 건강보험 기준 종형과 전체 값은 끈 상태와 같다(새 열쇠를 빼고, 상해보험 기준 종형을 빼면)
+    a, b = _strip_line_keys(off), _strip_line_keys(on)
+    b["기준종형"] = [x for x in b["기준종형"] if x["종형ID"] not in (EI, EN)]
+    for v in (EI, EN):
+        b["기준별"].pop(v)
+    assert a["기준종형"] == b["기준종형"] and a["기준별"] == b["기준별"] and a["지도"] == b["지도"]
+
+
+def test_line_notice_sentences(lines):
+    """보종안내: 인수기준 비교 탭, 고객군별 가입 가능 현황, 개정 내역 구역에 보일 문장. 가입나이와 한도는 브리핑 (다)의 값 그대로다."""
+    on = S.export(make_lines(), None, REL)
+    ei, en = on["기준별"][EI]["보종안내"], on["기준별"][EN]["보종안내"]
+    gate = {x["줄"]: x for x in on["기준별"][EI]["브리핑"]}["다"]
+    assert ei["보종"] == SC.LINE_INJURY and ei["개정짝수"] == 0
+    # 지어낸 자료의 대표 조건에는 나이가 없어 가입나이 문장은 보종_인수_나이만이다(실제 자료는 보종_인수_나이. API.md)
+    assert ei["틀"][1] == S._LINE_AGE[gate["틀"][0]] == "보종_인수_나이만"
+    assert ei["인수기준"] == ("시험상해보험 2504는 일반심사 상해보험 상품이라 간편심사 고지항목별 인수기준 비교 대상이 아닙니다(인수기준 "
+                          f"비교는 우체국 건강보험 간편심사 상품 기준). 가입나이는 {gate['값']['우리최저']}~{gate['값']['우리최고']}세입니다.")
+    assert S.render("보종_인수_나이", {"우리최저": 15, "우리최고": 70, "나이": 50, "주계약한도만원": "1,000"}) == (
+        "가입나이는 15~70세이고 50세 기준 주계약 가입한도는 1,000만원입니다.")
+    assert ei["고객군현황"] == ("시험상해보험 2504는 일반심사 상해보험 상품이라 간편심사 고객군 비교 대상이 아닙니다. 고객군별 가입 "
+                           "가능 현황은 우체국 건강보험 간편심사 상품 기준입니다.")
+    assert ei["개정내역"] == "우체국 상해보험 상품의 직전 개정 대비 변경 내역은 수집된 자료에 없습니다."
+    assert ei["틀"][0] == "보종_인수기준" and ei["틀"][2:] == ["보종_고객군현황", "보종_개정내역_없음"]
+    assert en["인수기준"].startswith("시험안전보험 2504는 일반심사 상해보험 상품이라")
+    # 빈 문장, 조사 오류, 건강보험 상품 이름, 대조표에서 바꾼 말이 없다
+    from test_display_names import OLD
+    texts = [ei["인수기준"], ei["고객군현황"], ei["개정내역"], en["인수기준"], *on["보종표시"][SC.LINE_INJURY].values(),
+             {x["줄"]: x for x in on["기준별"][EI]["브리핑"]}["가"]["문장"]]
+    for t in texts:
+        assert t and not re.search(r"(은는|는은|이가|가이|을를|를을)(?=\s|$)", t), t
+        assert "간편한건강보험" not in t and "더간편건강보험" not in t, t
+        assert not OLD.search(t), t
+        assert not S.forbidden_in(t), t
+
+
+def test_line_notice_age_sentence_follows_the_gate_line():
+    """(다)의 가입나이 틀마다 인수기준 비교 탭 안내의 가입나이 문장 틀이 하나씩 있다."""
+    assert set(S._LINE_AGE) == {"다_나이", "다_나이_나이밖", "다_나이_한도모름", "다_나이_나이없음", "다_나이없음"}
+    assert all(t in S.TEMPLATES for t in S._LINE_AGE.values())
+
+
+def test_combo_leaves_out_injury_bases(lines):
+    """구성 예시(combo.json 과 tab3.js 의 구성.V)에는 상해보험 기준 종형이 없다. 건강보험 기준 종형은 끈 상태와 같다."""
+    off, on = C4.build_combo(make_lines(on=False)), C4.build_combo(make_lines())
+    assert not {EI, EN} & set(on["종형"]) and on["종형"] == off["종형"]
+    on_sales = S.export(make_lines(), None, REL)
+    assert list(on["종형"]) == [b["종형ID"] for b in on_sales["기준종형"] if b["보종"] == SC.LINE_HEALTH]
+    assert list(C4.compact_combo(on)["V"]) == list(on["종형"])
+
+
+def test_loose_waiting_cell_is_pending_not_missing(lines):
+    """기준 종형의 매핑 후보 담보 없는 대기 급부가 해당될 수 있는 담보의 기준 종형 칸은 매핑 검수 대기(w, 그 가운데 그런 급부 수 u)이고,
+    상대가 가진 담보의 쌍판정은 우체국에 없음이 아니라 검토 대기다. 상대도 갖지 않은 담보는 둘 다 없음 그대로다."""
+    d = with_loose("시험교통장해")
+    sales_obj = S.export(d, None, REL)
+    cover = C4.build_cover(d, sales_obj, REL)
+    b = cover["b"][EN]
+    rows = {r[0]: r for r in b["rows"]}
+    loose = {x for g in I.loose_groups(d, I.Holding(d, EN)) for x in g["담보"]}
+    hit = [sid for sid in rows if sid in loose]
+    assert set(hit) == {"STD_DS_GAP", "STD_DS_T"}
+    for sid in hit:
+        cell = rows[sid][1][0]
+        assert cell == {"r": None, "i": [], "n": 0, "w": 1, "u": 1}, sid
+        assert all(v is None or v[0] == C4.PENDING_KEY for v in b["쌍판정"][sid]), sid
+        assert any(v and v[0] == C4.PENDING_KEY for v in b["쌍판정"][sid]), sid
+        assert all(v is None or v[1] == [f"{I.variant_label(d, EN)} {I.PENDING_MAPPING} 1건"] for v in b["쌍판정"][sid])
+    # 대기 급부가 없는 같은 자료와 견주면 바뀐 것은 그 담보의 우체국 칸과 판정뿐이고, 우체국에 없음은 그만큼 줄어든다
+    plain = make_lines()
+    c0 = C4.build_cover(plain, S.export(plain, None, REL), REL)["b"][EN]
+    none = C4.VERDICT_NAME[C4.NONE_KEY]
+    before = sum(per.get(none, 0) for per in c0["판정요약"].values())
+    after = sum(per.get(none, 0) for per in b["판정요약"].values())
+    moved = sum(1 for sid in hit for v in b["쌍판정"][sid] if v and v[0] == C4.PENDING_KEY)
+    assert before - after == moved > 0
+    both = C4.BOTH_NONE
+    assert sum(per.get(both, 0) for per in c0["판정요약"].values()) == sum(per.get(both, 0) for per in b["판정요약"].values())
+    # 건강보험 기준 종형과 상대 칸에는 u 가 없다
+    assert not any(isinstance(c, dict) and "u" in c for vid, x in cover["b"].items() for r in x["rows"]
+                   for k, c in enumerate(r[1]) if vid != EN or k > 0)
