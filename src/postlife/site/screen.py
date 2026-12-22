@@ -42,7 +42,9 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
 # (insights.FOCUS_KIND)에 걸리지 않아 건강보험 종합형처럼 비교되고, 급부가 암 진단비 둘뿐이라 상해보험으로 올려도 상해보험 비교 범위
 # (LINE_SCOPES)에 드는 담보가 없다. 어깨동무 1종(생활보장형)은 주된 급부가 장애인 생활안정자금(주피보험자 사망 시)이라 타사 상해 상품과
 # 겹치는 담보가 상해 후유장해 하나뿐이다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+# 2026-12-22. New건강클리닉보험 2509(일반형, 실속형)는 표준담보 매핑을 확정하기 전이라 더한다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                             "EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).

@@ -370,13 +370,15 @@ def test_products_loaded_before_their_mapping_stay_off_the_screen():
     """이중 추출 경로로 적재한 우체국 상품(대상 설정의 "추출방식" 표시)은 표준담보 매핑을 마치고 비교할 타사 상품을 정할 때까지
     화면 비교에서 뺀다(PENDING_MAPPING_PRODUCTS). 화면에 올린 상품은 보종 표(PRODUCT_LINES)에 있고, 같은 대상의 타사 상품이 없는
     상품은 화면 비교 제외 목록(EXCLUDED_PRODUCTS)에 있다. 새 상품을 대상 설정에 더하면 셋 가운데 하나에 더해야 한다.
-    2026-12-14: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 3종을 상해보험으로 올리고 만원의행복은 제외 목록으로 옮겼다."""
+    2026-12-14: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 3종을 상해보험으로 올리고 만원의행복은 제외 목록으로 옮겼다.
+    2026-12-22: New건강클리닉보험 2509(일반형, 실속형)를 매핑 확정 전까지 뺀다."""
     import json
     from pathlib import Path
     targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
     marked = {p["모상품ID"] for p in targets["상품"] if p.get("추출방식")}
     shown = {p for p in SC.PRODUCT_LINES if p.startswith("EPOST_")} - set(SC.EXCLUDED_PRODUCTS)
-    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                           "EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")
     assert shown == {"EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE", "EPOST_SHOULDER_INJURY"}
     assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | {"EPOST_HAPPY"}
     assert "EPOST_HAPPY" in SC.EXCLUDED_PRODUCTS and "EPOST_TOTAL" in SC.EXCLUDED_PRODUCTS

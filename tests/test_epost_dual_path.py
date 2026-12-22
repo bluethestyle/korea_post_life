@@ -149,11 +149,12 @@ def test_the_mark_splits_targets_and_leaves_variant_rows_alone():
         VV.for_dual(bad)
 
 
-def test_the_real_epost_targets_mark_only_the_eight_new_variants_and_keep_their_rows():
+def test_the_real_epost_targets_mark_only_the_new_variants_and_keep_their_rows():
     data = json.loads((ROOT / "data/targets/epost.json").read_text(encoding="utf-8"))
     dual = VV.for_dual(data)
     assert sorted(VV.codes_of(dual)) == sorted(["P510059", "P500095", "P500101", "P500105", "P410061", "P610182",
-                                                "P510060", "P510062"])
+                                                "P510060", "P510062",
+                                                "P610200", "P610201", "P600157", "P600158"])     # New건강클리닉보험 2509
     assert len(VV.variant_ids(VV.for_batch(data))) == 20
     plain = {**data, "상품": [{k: v for k, v in p.items() if k != VV.EXTRACTION_KEY} for p in data["상품"]]}
     index = [{"기관": "EPOST", "상품코드": c, "상품명": f"무배당 가나보험 {c}", "문서": "상품요약서", "해시": f"h{c}",

@@ -28,9 +28,11 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     # 더간편건강보험은 보장형마다 상품 항목이 나뉘어 [암보장형] 두 종 다음에 [2대질병보장형] 두 종이 온다
     # 하나로OK보험은 주계약 보험기간(종신, 90세와 100세만기)과 환급유형(표준형, 50%지급형)마다 상품 항목이 나뉜다
     # 상해와 재해 상품(2026-12-02 등록: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)도 INDEX에 없다
+    # New건강클리닉보험 2509 네 종(2026-12-22 등록)도 INDEX에 없다
     assert [p[:7] for p in problems] == ["P500109", "P500110", "P610196", "P610198", "P610197", "P610199",
                                          "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089",
-                                         "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062"]
+                                         "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062",
+                                         "P610200", "P610201", "P600157", "P600158"]
     rows = [v.row for v in variants]
     assert check_rows("sys_상품종형", rows) == {}
     assert len({r["종형ID"] for r in rows}) == 6
@@ -42,6 +44,7 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
 
 
 INJURY_CODES = ("P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062")
+NEWCLINIC_CODES = ("P610200", "P610201", "P600157", "P600158")      # New건강클리닉보험 2509. 아직 적재하지 않아 스냅샷에 없다
 
 
 def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
@@ -69,8 +72,28 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES + NEWCLINIC_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
+
+
+def test_newclinic_four_variants_get_separate_lineage_keys():
+    """New건강클리닉보험 2509의 네 종형은 한 요약서를 함께 쓰고, 종형계보키가 서로, 그리고 다른 종형과 겹치지 않는다.
+
+    보장유형(일반형, 실속형)은 계보키에 없어 모상품ID로 나누고, 1종(20년갱신형)과 2종(비갱신형)은 갱신유형으로 나뉜다.
+    상품명은 지어낸 것이다.
+    """
+    codes = sorted({v["공시상품코드"] for p in TARGETS["상품"] for v in p["종형"]})
+    index = [entry(c, f"무배당 가나보험 {c}", "상품요약서", "hnew" if c in NEWCLINIC_CODES else f"h{c}") for c in codes]
+    variants, problems = VV.build(TARGETS, index)
+    assert problems == []
+    mine = [v for v in variants if v.row["공시상품코드"] in NEWCLINIC_CODES]
+    assert len(mine) == 4 and check_rows("sys_상품종형", [v.row for v in mine]) == {}
+    keys = {v.row["종형계보키"] for v in mine}
+    assert len(keys) == 4 and not keys & {v.row["종형계보키"] for v in variants if v not in mine}
+    assert [len(g) for g in VV.by_summary(mine)] == [4]
+    assert {v.row["공시상품코드"]: (v.row["갱신유형"], v.row["갱신주기년"], v.row["납입면제적용"]) for v in mine} == {
+        "P610200": ("갱신", 20, False), "P610201": ("갱신", 20, False),
+        "P600157": ("비갱신", None, True), "P600158": ("비갱신", None, True)}
 
 
 def test_hanarook_eight_variants_get_separate_lineage_keys():
