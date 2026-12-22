@@ -660,8 +660,9 @@ def test_amount_excluded_dictionary_entries():
     notes = std_notes.notes()
     off = sorted(sid for sid, n in notes.items() if n["금액비교"] is False)
     # 2026-12-02 사전 확장의 20개에 2026-12-15 사전 보완의 넷(상해 한방치료비, 자동차사고 부상 한방치료비, 자동차사고 상해 진단비(진단
-    # 주수별), 암 입통원일당(통합))을 더했다. 넷 모두 항목, 진단 주수, 치료 종류마다 금액이 달라 금액으로 비교하지 않는다
-    assert len(off) == 24
+    # 주수별), 암 입통원일당(통합))을 더했다. 넷 모두 항목, 진단 주수, 치료 종류마다 금액이 달라 금액으로 비교하지 않는다.
+    # 2026-12-22 사전 보완의 둘(질병, 상해 입원치료비(연간 정액))은 질병, 상해 구분과 병원 등급마다 금액이 다르다
+    assert len(off) == 26
     assert REP.no_amount_form({"표준담보ID": "STD_CA_LIVING", "급부유형": "생활자금"}) == "분할지급"
     assert REP.no_amount_form({"표준담보ID": "STD_CL_LIABILITY", "급부유형": "비용"}) == "실손보상"
     assert REP.no_amount_form({"표준담보ID": "STD_IJ_DX_FRACTURE_TIER", "급부유형": "진단"}) == "차등지급"
@@ -675,7 +676,8 @@ def test_amount_excluded_dictionary_entries():
              for l in (ROOT / "data/seed/hum_표준담보사전.jsonl").read_text(encoding="utf-8").splitlines() if l}
     assert {sid for sid in off if kinds[sid] not in ("생활자금", "비용")} == {
         "STD_CM_TX_PROCEDURE", "STD_IJ_DX_FRACTURE_TIER", "STD_IJ_DX_BURN_TIER", "STD_IJ_TX_AUTO", "STD_IJ_SURG_FRACTURE_TIER",
-        "STD_IJ_TX_KOREAN_MED", "STD_IJ_TX_KOREAN_MED_AUTO", "STD_IJ_DX_AUTO_WEEKS", "STD_CA_HOSP_OUT_INTEGRATED"}
+        "STD_IJ_TX_KOREAN_MED", "STD_IJ_TX_KOREAN_MED_AUTO", "STD_IJ_DX_AUTO_WEEKS", "STD_CA_HOSP_OUT_INTEGRATED",
+        "STD_CM_TX_HOSP_DISEASE_ANNUAL", "STD_CM_TX_HOSP_INJURY_ANNUAL"}
 
 
 def test_excluded_dictionary_entry_is_not_compared_by_amount(gbook):
@@ -1249,3 +1251,46 @@ def test_real_snapshot_revision_1215_cases():
             if rep is None or rep["id"] != before:
                 back.append((vid, sid, rep and rep["id"]))
     assert wrong == [] and back == []
+
+
+# ---------- 2026-12-22 보완(E1. 메리츠화재 개정 문서의 제외형 급부를 범위가 넓은 담보에 매핑) ----------
+IHD = ("STD_HT_DX_IHD", "허혈성심장질환 진단비", "진단")
+CEREBRO = ("STD_BR_DX_CEREBRO", "뇌혈관질환 진단비", "진단")
+STENOSIS = ("STD_BR_DX_INFARCT_STENOSIS", "뇌경색증, 뇌혈관 협착증 진단비", "진단")
+
+
+def test_row_excluding_a_narrower_disease_is_a_scope_limit():
+    """E1: 담보의 병명에서 그보다 좁은 병명을 뺀 행은 범위 한정이라, 값이 같으면 범위가 넓은 행이 대표다(메리츠화재 통합간편건강보험의
+    허혈성심장질환 진단비 구조. 급부역할과 금액, 감액이 모두 같아 이름 순서로 제외형 행이 앞서던 것)."""
+    ihd = std(*IHD)
+    c = [cand(0, "통합2대질환진단비Ⅱ(통합간편가입) 허혈성심장질환(급성심근경색증제외)진단비", "가", 100, 100, role="대등복합"),
+         cand(1, "허혈성심장질환진단및치료비Ⅱ(통합간편가입) 허혈성심장질환진단비Ⅱ", "가", 100, 100, role="대등복합"),
+         cand(2, "허혈성심장질환진단비Ⅱ(통합간편가입)", "가", 100, 100, role="대등복합")]
+    assert C.pick_rep(c, ihd) == 1
+    with REP.before_revision_1222():
+        assert C.pick_rep(c, ihd) == 0          # 고치기 전: 이름 순서
+    assert C.pick_rep(c[:1], ihd) == 0          # 범위가 넓은 행이 없으면 제외형 행이 그대로 대표다
+    assert REP.flags("뇌혈관질환(뇌졸중 제외)", "통합2대질환 진단비", None, std(*CEREBRO))[0] == ["범위"]
+
+
+def test_disease_exclusion_outside_the_cover_disease_is_not_a_scope_limit():
+    """E1 이 맞지 않는 행: 담보의 병명이 아닌 병명에서 뺀 표현, 뇌와 심장을 함께 다루는 담보, 뺀 병명이 담보의 병명보다 좁지 않은 행, 뒤의
+    '제외'가 다른 말을 가리키는 행."""
+    assert REP.flags("뇌졸중(뇌출혈제외)", "통합2대질환 진단비", None, std(*STENOSIS))[0] == []
+    both = std("STD_CV_DX", "뇌·심장질환 진단비", "진단")
+    assert REP.flags("뇌혈관질환(뇌졸중제외)", "가나특약", None, both)[0] == []
+    assert REP.flags("뇌혈관질환진단비", "가나특약", None, std(*CEREBRO))[0] == []
+    assert REP.flags("뇌졸중진단비(뇌혈관질환제외)", "가나특약", None, std("STD_BR_DX_STROKE", "뇌졸중 진단비", "진단"))[0] == []
+    assert REP.flags("뇌혈관질환통원(뇌졸중, 요양병원제외)", "가나특약", None, std("STD_BR_OUT", "뇌혈관질환 통원일당", "통원"))[0] == []
+
+
+def test_revision_1222_rule_can_be_switched_off_for_comparison():
+    """before_revision_1222 는 블록 안에서 E1 을 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1222) == {"E1"}
+    assert not set(REP.REVISION_1222) & (set(REP.REVISION5) | set(REP.REVISION_1214) | set(REP.REVISION_1215))
+    assert REP.OFF == set()
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1222():
+            assert REP.OFF == set(REP.REVISION_1222)
+            raise RuntimeError
+    assert REP.OFF == set()

@@ -20,9 +20,10 @@ ID_HEAD = {"암보장": "STD_CA_", "뇌혈관보장": "STD_BR_", "심장보장":
            "특정질병보장": "STD_SD_", "치매간병보장": "STD_DM_", "상해보장": "STD_IJ_", "장해보장": "STD_DS_", "사망보장": "STD_DT_",
            "어린이보장": "STD_KD_", "임신출산보장": "STD_MT_", "치아보장": "STD_DN_", "비용배상보장": "STD_CL_"}
 # 2026-12-02 사전 확장 전의 87행(ID와 값을 바꾸지 않는다). 확장한 담보는 88행째부터다. 2026-12-15 사전 보완(사용자 승인)의 17행은
-# 확장 구역 안에서 같은 대분류, 중분류의 이웃 담보 뒤에 넣었다(시트에는 사전 동기화가 끝에 붙인다. 주간 마감 자료는 ID 차례다)
+# 확장 구역 안에서 같은 대분류, 중분류의 이웃 담보 뒤에 넣었다(시트에는 사전 동기화가 끝에 붙인다. 주간 마감 자료는 ID 차례다).
+# 2026-12-22 사전 보완(사용자 승인)의 2행도 같은 방식이다
 OLD_ROWS = 87
-NEW_ROWS = 329 + 17
+NEW_ROWS = 329 + 17 + 2
 # 정의 시드에서 대표선정이나 정의를 적은 기존 87행의 담보: 2026-12-02~03 의 8개와 2026-12-15 정의 보완의 중환자실 치료비
 OLD_NOTES = 9
 
@@ -47,8 +48,9 @@ def expected_unit(row):
 def test_dictionary_size_and_units():
     rows = load("hum_표준담보사전")
     # 2026-12-02 사전 확장(재해와 상해, 사망, 장해까지 전 담보): 87행에서 416행. 그 전의 상한 100개(확장안 9절 3번)는 이 결정으로 풀었다.
-    # 2026-12-15 사전 보완(타사 상해 상품 적재 뒤 사전 보완안, 사용자 승인)으로 17행을 더해 433행
-    assert len(rows) == OLD_ROWS + NEW_ROWS == 433
+    # 2026-12-15 사전 보완(타사 상해 상품 적재 뒤 사전 보완안, 사용자 승인)으로 17행을 더해 433행,
+    # 2026-12-22 사전 보완(메리츠화재 개정 문서의 새 급부, 사용자 승인)으로 2행을 더해 435행
+    assert len(rows) == OLD_ROWS + NEW_ROWS == 435
     old = rows[:OLD_ROWS]
     wrong = {r["표준담보ID"]: r["비교기준단위만원"] for r in old if r["비교기준단위만원"] != expected_unit(r)}
     assert wrong == {}
@@ -75,8 +77,8 @@ def test_expansion_keeps_the_old_rows():
 
 
 def test_definition_seed_matches_the_dictionary():
-    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 346개(2026-12-02 의 329개와 2026-12-15 의 17개)와
-    기존 담보 9개(대표선정을 적은 질병 수술비, 상해 수술비, 2026-12-02 4차 보완에서 재해우선을 준 창상봉합술 치료비, 2026-12-03 5차
+    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 348개(2026-12-02 의 329개, 2026-12-15 의 17개,
+    2026-12-22 의 2개)와 기존 담보 9개(대표선정을 적은 질병 수술비, 상해 수술비, 2026-12-02 4차 보완에서 재해우선을 준 창상봉합술 치료비, 2026-12-03 5차
     보완에서 질병우선을 준 입원일당 다섯: 중환자실, 간호·간병통합서비스, 간병인 사용, 1인실, 2~3인실. 2026-12-15 정의 보완에서 정의를
     적은 중환자실 치료비)."""
     from postlife import std_notes
@@ -111,7 +113,8 @@ def test_dictionary_groups_ids_and_names():
     assert {r["보장대분류"] for r in rows} <= set(GROUP_ORDER)
     assert GROUP_ORDER.index("뇌심장보장") == GROUP_ORDER.index("심장보장") + 1
     assert len(GROUP_ORDER) == 14 and set(GROUP_ORDER) == set(ID_HEAD)
-    # 기존 87행은 앞의 다섯 대분류 차례로, 확장 구역(2026-12-02 의 329행과 2026-12-15 의 17행)은 14개 대분류 차례로 묶여 있다
+    # 기존 87행은 앞의 다섯 대분류 차례로, 확장 구역(2026-12-02 의 329행, 2026-12-15 의 17행, 2026-12-22 의 2행)은
+    # 14개 대분류 차례로 묶여 있다
     assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[:OLD_ROWS])] == GROUP_ORDER[:5]
     assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[OLD_ROWS:])] == GROUP_ORDER
     assert [r["표준담보ID"] for r in rows if not r["표준담보ID"].startswith(ID_HEAD[r["보장대분류"]])] == []
@@ -157,3 +160,21 @@ def test_dictionary_additions_1215():
     for sid in ("STD_DT_INJURY_TRAFFIC", "STD_IJ_HOSP_TRAFFIC", "STD_IJ_SURG_TRAFFIC", "STD_IJ_DX_FRACTURE_TRAFFIC",
                 "STD_CM_EXAM_IMAGING", "STD_CM_TX_ICU", "STD_CM_TX_REHAB"):
         assert "정의 보완(2026-12-15 사전 보완안)" in notes[sid]["출처"], sid
+
+
+# 2026-12-22 사전 보완(메리츠화재 개정 문서의 새 급부, 사용자 승인)으로 더한 담보 2개
+ADDED_1222 = ("STD_CM_TX_HOSP_DISEASE_ANNUAL", "STD_CM_TX_HOSP_INJURY_ANNUAL")
+
+
+def test_dictionary_additions_1222():
+    """2026-12-22 사전 보완: 입원일수에 비례하지 않는 연간 정액 입원치료비라 급부유형은 입원(1일당 금액)이 아니라 치료다. 질병, 상해 구분과
+    병원 등급마다 가입금액의 3~100%라서 금액 비교를 하지 않고, 비교 단위는 가장 낮은 3%에서도 필요 가입금액이 5천만 원 이하인 가장 큰
+    값(100만 원)이다."""
+    from postlife import std_notes
+    by_id = {r["표준담보ID"]: r for r in load("hum_표준담보사전")[OLD_ROWS:]}
+    notes = {n["표준담보ID"]: n for n in std_notes.read()}
+    for sid, name in zip(ADDED_1222, ("질병 입원치료비(연간 정액)", "상해 입원치료비(연간 정액)")):
+        assert by_id[sid] == {"표준담보ID": sid, "보장대분류": "공통보장", "보장중분류": "치료비", "표준담보명": name, "급부유형": "치료",
+                              "비교기준단위만원": 100.0, "사용여부": True}
+        assert notes[sid]["금액비교"] is False and notes[sid]["출처"] == "사전 보완(2026-12-22 사용자 승인)"
+    assert max(u for u in DICTIONARY_UNIT_STEPS if u / 0.03 <= 5000) == 100.0

@@ -72,6 +72,9 @@
 - 범위(교통 한정, 2026-12-15 보완 D2): 원시급부명에 '교통상해', '교통재해', '교통사고'가 있는 행(뒤에 '외', '이외', '제외', '처리'가 붙으면
   아님). 담보 이름에 '교통', '자동차', '스쿨존'이 있으면 보지 않고, 비용 담보에서도 보지 않는다(현대해상 상해 후유장해 생활자금의 교통상해
   월지급형 행)
+- 범위(병명 제외, 2026-12-22 보완 E1): 원시급부명이 담보 이름의 병명에서 그보다 좁은 병명(DISEASE_TREE)을 '제외'한 행('허혈성심장질환
+  (급성심근경색증제외)', '뇌혈관질환(뇌졸중제외)'). 뇌와 심장을 함께 다루는 담보에서는 보지 않는다. 뇌경색증, 뇌혈관 협착증 진단비의
+  '뇌졸중(뇌출혈제외)'는 담보 이름의 병명에서 뺀 표현이 아니라서 한정이 아니다
 - 지급 횟수(최초 1회, 연간 1회, 1회당), 갱신형, 간편고지는 한정으로 보지 않는다
 
 5차 보완(2026-12-03. 표준담보 매핑을 새 사전으로 옮긴 뒤 화면 8개사의 (회사, 담보) 대표 검토에서 나온 안. 규칙 이름은 REVISION5)
@@ -113,6 +116,12 @@
   사망보험금, 교통재해 장해보험금)이나 교통상해 월지급형 행(현대해상 상해 후유장해 생활자금)이 대표가 되던 것도 고쳐진다
 - 같은 종형에 범위가 넓은 행이 없으면(현대해상 1종의 교통재해 수술비, 교통재해 골절 진단비) 좁힌 행이 그대로 대표다
 - before_revision_1215 는 이 규칙들을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
+
+2026-12-22 보완(메리츠화재 개정 문서의 새 급부를 매핑한 뒤. 규칙 이름은 REVISION_1222)
+- E1 병명 제외: 위 "한정"의 범위다. 좁은 병명을 뺀 범위의 담보가 사전에 없어 범위가 넓은 담보에 매핑한 행을 범위가 넓은 행 뒤로 보낸다
+  (메리츠화재 통합간편건강보험의 '통합2대질환진단비Ⅱ(통합간편가입) 허혈성심장질환(급성심근경색증제외)진단비'가 값이 같은
+  허혈성심장질환진단비Ⅱ보다 이름 순서로 앞서던 것)
+- before_revision_1222 는 이 규칙을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
 
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
 - 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
@@ -228,6 +237,24 @@ def before_revision_1215():
         OFF.update(saved)
 
 
+# 2026-12-22 보완의 규칙. 모듈 설명의 "2026-12-22 보완" 절과 번호가 같다. OFF 에 열쇠를 넣으면 그 규칙을 끈다(비교 스크립트와 테스트용)
+REVISION_1222 = {
+    "E1": "범위 한정 표현 추가(담보의 병명에서 그보다 좁은 병명을 제외한 행. 뇌와 심장을 함께 다루는 담보에서는 보지 않음)",
+}
+
+
+@contextmanager
+def before_revision_1222():
+    """with 블록 안에서 2026-12-22 보완 규칙(E1)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1222)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
+
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
 NO_AMOUNT_OTHER_FORM = "차등지급"
@@ -316,6 +343,8 @@ DISEASE = re.compile("|".join(
     ("(?<!특정)(?<!류마티스)" + x if x == "심장질환" else x)
     for x in sorted({k for k in DISEASE_TREE} | {x for v in DISEASE_TREE.values() for x in v}, key=len, reverse=True)))
 ISCHEMIC = re.compile(r"허혈성(?!심장질환)")
+# 병명 바로 뒤의 '제외'(2026-12-22 보완 E1). '급성심근경색증제외', '뇌졸중 제외'
+DISEASE_EXCLUDED = re.compile("(" + DISEASE.pattern + r")증?제외")
 # 급여와 비급여를 모두 주는 표현(비급여 한정이 아님). '비급여1회이상포함'처럼 '비급여' 뒤 몇 글자 안에 '포함'이 오는 형태도 같다
 BOTH_PAY = re.compile(r"비급여[^()\[\]|]{0,6}?포함|급여[·∙・,/및와과]*비급여")
 # 급부명의 급여 표기(비급여가 아닌 급여): '급여'로 시작하거나 '(급여)'
@@ -410,18 +439,32 @@ def _narrower(term: str) -> set[str]:
     return out
 
 
-def _disease_scope(name: str, sname: str) -> bool:
-    """원시급부명에 담보 이름의 병명보다 좁은 병명만 있는지(공백을 뗀 이름). 뇌와 심장을 함께 다루는 담보('뇌·심장질환 …',
-    '심뇌혈관 …')에서는 보지 않는다(뇌 행과 심장 행이 각각 담보의 일부라서)."""
+def _cover_diseases(sname: str) -> set[str]:
+    """담보 이름(공백을 뗀 것)의 병명. 병명이 없거나 뇌와 심장을 함께 다루는 담보이면 빈 집합이다."""
     # 담보 이름의 '허혈성'만 적힌 표기는 허혈성심장질환으로 본다('심장질환 혈전용해치료비(허혈성, 특정심장질환 포함)')
     sname = ISCHEMIC.sub("허혈성심장질환", sname)
     cov = set(DISEASE.findall(sname))
-    if not cov:
-        return False
     rest = DISEASE.sub("", sname)
     brain = bool(cov & BRAIN) or "뇌" in rest
     heart = bool(cov - BRAIN) or "심장" in rest or "심뇌" in sname
-    if brain and heart:
+    return set() if brain and heart else cov
+
+
+def _disease_excluded(name: str, sname: str) -> bool:
+    """원시급부명이 담보 이름의 병명에서 그보다 좁은 병명을 뺀 행인지(공백을 뗀 이름, 2026-12-22 보완 E1). 급부명에 담보의 병명이 있고
+    ('허혈성심장질환(급성심근경색증제외)'), 뺀 병명이 담보의 병명 아래에 있을 때만 참이다."""
+    cov = _cover_diseases(sname)
+    if not cov & set(DISEASE.findall(name)):
+        return False
+    below = set().union(*(_narrower(c) for c in cov)) - cov
+    return any(m.group(1) in below for m in DISEASE_EXCLUDED.finditer(name))
+
+
+def _disease_scope(name: str, sname: str) -> bool:
+    """원시급부명에 담보 이름의 병명보다 좁은 병명만 있는지(공백을 뗀 이름). 뇌와 심장을 함께 다루는 담보('뇌·심장질환 …',
+    '심뇌혈관 …')에서는 보지 않는다(뇌 행과 심장 행이 각각 담보의 일부라서)."""
+    cov = _cover_diseases(sname)
+    if not cov:
         return False
     own = set(DISEASE.findall(name))
     if not own or own & cov:
@@ -471,8 +514,10 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
     auto = (_on("D1") and ctype != COST
             and any(m.group(0) not in sname for m in AUTO_SCOPE.finditer(bn)))
     traffic = _on("D2") and ctype != COST and bool(TRAFFIC_ONLY.search(bn)) and not TRAFFIC_COVER.search(sname)
+    excluded = _on("E1") and _disease_excluded(bn, sname)
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
-            or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing or nth or circ or auto or traffic):
+            or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing or nth or circ or auto or traffic
+            or excluded):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0

@@ -103,8 +103,9 @@ def test_existing_rows_are_not_asked_again_and_reviewed_rows_survive():
 
 def test_options_come_from_the_dictionary_and_thresholds_from_the_sheet():
     options = M.criteria(DICTIONARY + [{"표준담보명": "안 쓰는 담보", "보장대분류": "x", "보장중분류": "y", "급부유형": "진단", "사용여부": False}])
-    # 사전 433개(2026-12-02 사전 확장 416개, 2026-12-15 사전 보완 17개) 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
-    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 433
+    # 사전 435개(2026-12-02 사전 확장 416개, 2026-12-15 사전 보완 17개, 2026-12-22 사전 보완 2개) 가운데
+    # 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
+    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 435
     assert "소액암, 유사암 복합치료비(연간 횟수 조건)" in options and "교통재해 후유장해(50% 이상)" in options
     # 해당없음 설명은 이제 사전에 담보가 있는 사망, 장해, 골절, 검사를 들지 않는다
     assert options[M.NONE] == M.NONE_TEXT and "사망" not in M.NONE_TEXT.replace("플러스사망보험금", "")
@@ -159,15 +160,23 @@ def test_rules_1215_dictionary_supplement():
     assert "층간소음 피해는 해당없음을 고른다" in M.RULES and "운전면허 정지와 취소 위로금" in M.RULES
 
 
+def test_rules_1222_annual_hospital_treatment():
+    """2026-12-22 사전 보완(사용자 승인): 입원하면 연간 정액으로 주는 입원치료비는 입원일당이 아니라 새 담보를 고른다."""
+    names = {r["표준담보명"] for r in DICTIONARY}
+    for name in ("질병 입원치료비(연간 정액)", "상해 입원치료비(연간 정액)"):
+        assert name in names and f"'{name}'" in M.RULES, name
+    assert "입원 1일당 주면 '질병 입원일당'이나 '상해 입원일당'이다" in M.RULES
+
+
 def test_choice_tables_split_by_major_with_definitions():
     """두 모델에게 줄 선택지 표: 대분류별로 나누고(14개, 화면 순서), 정의 시드의 정의를 붙인다. 쓰지 않는 담보는 넣지 않는다."""
     from postlife.validate import DICTIONARY_GROUPS
     tables = M.choice_tables(DICTIONARY)
     assert list(tables) == list(DICTIONARY_GROUPS)
     rows = M.choice_rows(DICTIONARY)
-    assert len(rows) == 432 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
+    assert len(rows) == 434 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
     body = "".join(tables.values())
-    assert body.count("\n| STD_") == 432
+    assert body.count("\n| STD_") == 434
     for r in rows:
         assert f"| {r['표준담보ID']} | {r['표준담보명']} |" in tables[r["보장대분류"]]
     # 새 담보는 정의가 있고, 정의가 없는 기존 담보는 빈칸이다
@@ -297,7 +306,7 @@ def test_plan_counts_questions_and_calls_without_asking():
     variants, riders, benefits, existing = state_world()
     p = M.plan(riders, benefits, DICTIONARY, existing, M.Remap(match="1인실|응급실"))
     assert p["처음 묻는 급부"] == 1 and p["다시 묻는 급부"] == {"대기": 2, "대상외": 1, "자동확정": 1}
-    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 433
+    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 435
     assert p["호출당 입력 글자 최대"] >= p["호출당 입력 글자 평균"] > 0
     g = FakeGemini()
     M.run(g, variants, riders, benefits, DICTIONARY, existing, NOW, remap=M.Remap(match="1인실|응급실"))
