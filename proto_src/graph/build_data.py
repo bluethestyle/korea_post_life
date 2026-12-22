@@ -1,14 +1,14 @@
 """스냅샷(data/snapshot)에서 관계 그래프 자료(graph.json)를 만든다. 값은 스냅샷 그대로 옮긴다.
 
 쓰기: python proto_src/graph/build_data.py [출력 경로] [--snapshot 스냅샷 폴더] [--orgs all | EPOST,HANWHALIFE,...] [--scope all]
-      [--injury-bases on]
+      [--injury-bases off]
       출력 경로를 주지 않으면 proto_src/graph/graph.json 에 쓴다. 그다음 python proto_src/graph/build.py 로 합친다.
       화면에 올릴 회사(config.SCREEN_ORGS)만 싣는다(src/postlife/site/orgs.py 가 스냅샷을 읽은 자리에서 거른다). --orgs 로 바꾸며,
       기본과 다른 묶음은 proto_src/graph/graph.json 에 쓰지 않는다(커밋되는 자료다. out/graph_all.json 처럼 다른 곳에 쓴다).
       표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py 가 회사와
       같은 자리에서 거른다. 범위 밖 담보는 스냅샷 사전에서 빠지므로 아래 "스냅샷 사전에도 있는 담보만" 규칙으로 노드와 관계가 빠지고,
       그 담보에 매핑된 급부는 미연결사유가 대상외다). --scope all 은 거르지 않으며, 회사와 같은 규칙으로 graph.json 에 쓰지 않는다.
-      --injury-bases on 은 우체국 상해보험 상품을 기준 종형으로 올린 자료다(config.SCREEN_INJURY_BASES 가 기본이고 끔. 요약의
+      --injury-bases off 는 우체국 상해보험 상품을 기준 종형에서 뺀 자료다(기본값은 config.SCREEN_INJURY_BASES 이고 켬. 요약의
       기준종형과 맞붙는종형만 달라진다). 기본과 다른 값도 같은 규칙으로 graph.json 에 쓰지 않는다.
 읽는 것(모두 저장소 안)
 - data/snapshot/ 의 sys_상품종형, sys_특약, sys_급부, hum_담보매핑, sys_결합제약, sys_시장동향, sys_작업로그, hum_기준값,

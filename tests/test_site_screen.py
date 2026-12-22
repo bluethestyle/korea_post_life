@@ -399,28 +399,51 @@ def test_products_loaded_before_their_mapping_stay_off_the_screen():
 
 
 # ---------- 상해보험 기준 종형 스위치 ----------
-def test_injury_switch_defaults_off_and_follows_load(monkeypatch):
-    """config.SCREEN_INJURY_BASES 는 기본 끔이다(2026-12-14: 화면 코드가 상해보험 기준 종형을 구분할 때까지 공개 화면에 올리지 않는다).
+def test_injury_switch_defaults_on_and_follows_load(monkeypatch):
+    """config.SCREEN_INJURY_BASES 는 기본 켬이다(2026-12-22: 상해보험 기준 종형을 구분하는 화면 코드를 머지해 공개 화면에 올렸다).
     load 의 injury 가 값을 정하고, Data 를 직접 만들면 config 값을 따른다. --injury-bases 는 on, off 만 받는다."""
     from postlife import config
-    assert config.SCREEN_INJURY_BASES is False
-    assert SC.parse_injury(None) is False and SC.parse_injury("on") is True and SC.parse_injury("OFF") is False
+    assert config.SCREEN_INJURY_BASES is True
+    assert SC.parse_injury(None) is True and SC.parse_injury("on") is True and SC.parse_injury("OFF") is False
     with pytest.raises(ValueError):
         SC.parse_injury("yes")
-    assert SC.injury_is_default(False) and not SC.injury_is_default(True)
-    assert SC.injury_on(Data(Book().t)) is False
-    monkeypatch.setattr(config, "SCREEN_INJURY_BASES", True)
-    assert SC.injury_on(Data(Book().t)) is True and SC.injury_is_default(True)
+    assert SC.injury_is_default(True) and not SC.injury_is_default(False)
+    assert SC.injury_on(Data(Book().t)) is True
+    monkeypatch.setattr(config, "SCREEN_INJURY_BASES", False)
+    assert SC.parse_injury(None) is False and SC.parse_injury("on") is True
+    assert SC.injury_on(Data(Book().t)) is False and SC.injury_is_default(False) and not SC.injury_is_default(True)
 
 
 def test_injury_switch_refuses_committed_outputs(tmp_path):
-    """켠 자료는 커밋되는 자리(proto_src/console4, proto_src/graph/graph.json)에 쓰지 않고 멈춘다(--orgs, --scope 와 같은 규칙)."""
+    """기본과 다른 값인 끈 자료는 커밋되는 자리(proto_src/console4, proto_src/graph/graph.json)에 쓰지 않고 멈춘다(--orgs, --scope 와
+    같은 규칙). 커밋되는 파일은 바뀌지 않는다."""
     import subprocess
     import sys
     root = Path(__file__).resolve().parents[1]
-    for cmd in (["scripts/export_app_data.py", "--injury-bases", "on"], ["proto_src/graph/build_data.py", "--injury-bases", "on"]):
+    files = [root / "proto_src" / "console4" / n for n in C4.FILES] + [root / "proto_src" / "graph" / "graph.json"]
+    before = [p.read_bytes() for p in files]
+    for cmd in (["scripts/export_app_data.py", "--injury-bases", "off"], ["proto_src/graph/build_data.py", "--injury-bases", "off"]):
         r = subprocess.run([sys.executable, *cmd], cwd=root, capture_output=True, text=True, timeout=120)
         assert r.returncode == 1 and "쓰지 않는다" in r.stdout, cmd
+    assert [p.read_bytes() for p in files] == before
+
+
+def test_committed_screen_data_has_injury_bases():
+    """커밋된 화면 자료(sales.json, cover.json, graph.json)는 켠 상태다: 우체국 상해보험 상품 넷이 건강보험 기준 종형 뒤에 있고,
+    화면이 처음 여는 기준 종형(목록의 첫 항목)은 건강보험 화면 기본 상품이다."""
+    import json
+    src = Path(__file__).resolve().parents[1] / "proto_src"
+    sales, cover, graph = (json.loads((src / p).read_text(encoding="utf-8"))
+                           for p in ("console4/sales.json", "console4/cover.json", "graph/graph.json"))
+    bases = sales["기준종형"]
+    injury = [b for b in bases if b["보종"] == SC.LINE_INJURY]
+    names = {b["상품약칭"].rsplit(" ", 1)[0] for b in injury}                          # 뒤의 개정 연월(2504)은 뗀다
+    assert names == {"어깨동무보험", "에버리치상해보험", "나르미안전보험", "안전벨트보험"}
+    assert len(injury) == 4 and bases[-4:] == injury and all(b["보종"] == SC.LINE_HEALTH for b in bases[:-4])
+    assert bases[0]["상품약칭"].startswith("간편한건강보험")
+    ids = [b["종형ID"] for b in bases]
+    assert set(sales["기준별"]) == set(cover["b"]) == set(ids) and graph["summary"]["기준종형"] == ids
+    assert set(sales["보종표시"]) == {SC.LINE_INJURY}
 
 
 # ---------- 보종(건강보험, 상해보험) ----------

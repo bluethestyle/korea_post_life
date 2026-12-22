@@ -13,8 +13,8 @@
 - 보종(line_of, PRODUCT_LINES): 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이다(compare.peers). 보종에 정한 비교 범위가 있으면
   (LINE_SCOPES) 그 범위의 담보만 비교한다(insights.coverage_scope, insights.in_scope). 고객군 지도와 인수기준 비교(sales._selling)는
   건강보험 종형만 쓴다(간편심사 유형별 비교라서).
-- 상해보험 기준 종형을 화면에 올릴지(injury_on, config.SCREEN_INJURY_BASES): 끄면 우체국 상해보험 상품을 화면 비교에서 뺀다(excluded).
-  보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
+- 상해보험 기준 종형을 화면에 올릴지(injury_on, config.SCREEN_INJURY_BASES. 2026-12-22 부터 기본 켬): 끄면 우체국 상해보험 상품을
+  화면 비교에서 뺀다(excluded). 보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
 - 급부 알림(benefit_notes): 모상품ID 와 표준담보ID 로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
 """
 from __future__ import annotations

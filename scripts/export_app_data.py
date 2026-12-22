@@ -18,7 +18,7 @@ proto_src/console4 에 쓰지 않는다(커밋되는 자료다). 시험용 자�
 하므로 proto_src/console4 를 그 폴더에 먼저 복사한다. scripts/dev/build_console4_synthetic.py 의 작업 폴더와 같은 방식).
 표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py). --scope all 은
 사전의 모든 담보를 싣고(넓힌 화면을 미리 만들어 볼 때), 회사와 같은 규칙으로 proto_src/console4 에 쓰지 않는다.
-우체국 상해보험 상품을 기준 종형으로 올릴지는 config.SCREEN_INJURY_BASES(기본 끔)이고 --injury-bases on 으로 켠 자료를 만든다
+우체국 상해보험 상품을 기준 종형으로 올릴지는 config.SCREEN_INJURY_BASES(기본 켬)이고 --injury-bases off 로 끈 자료를 만든다
 (src/postlife/site/screen.py 의 injury_on). 기본과 다른 값도 회사와 같은 규칙으로 proto_src/console4 에 쓰지 않는다.
 모델 호출, 시트 쓰기는 하지 않는다. 사본은 읽기만 한다.
 """
