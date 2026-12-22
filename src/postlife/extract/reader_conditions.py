@@ -367,9 +367,18 @@ def line_differences(a: Mapping[str, Any], b: Mapping[str, Any]) -> list[str]:
 _DASH = re.compile("[‐-―−－]")
 
 
+# "90,100세만기", "10, 15, 20년납"처럼 기간 여럿을 쉼표로 이어 한 칸에 적은 표(우체국 New건강클리닉보험 사업방법서). 쉼표를 그냥
+# 떼면 숫자가 붙어("90100세만기") 앞의 기간을 찾지 못하므로, 기간 단위 바로 앞의 숫자 나열에 든 쉼표만 빗금으로 바꿔
+# 빗금 목록(_period_in)과 같게 읽는다. 금액의 쉼표("1,000만원")는 뒤에 기간 단위가 없어 걸리지 않는다. 나열은 한 줄 안에서만
+# 보고(줄이 바뀌면 다른 칸의 숫자일 수 있다. 현대해상 "1~9," 다음 줄의 "90세만기"), 가운뎃점이나 물결표, 줄표로 앞 숫자와
+# 이어진 숫자("간편고지유형355·5, 30년만기"의 5)는 나열의 첫 숫자로 보지 않는다
+_PERIOD_LIST = re.compile(r"(?<![\d,.·ᆞㆍ・~∼〜-])\d{1,3}(?:[ \t]*,[ \t]*\d{1,3})+(?=[ \t]*(?:세만기|년만기|년납|세납))")
+
+
 def _flat(text: str) -> str:
-    """쪽 글자를 견주기 좋게: 전각을 맞추고, 줄표를 "-"로, 빈칸과 쉼표를 뗀다."""
-    return re.sub(r"[\s,]", "", _DASH.sub("-", unicodedata.normalize("NFKC", text or "")))
+    """쪽 글자를 견주기 좋게: 전각을 맞추고, 줄표를 "-"로, 빈칸과 쉼표를 뗀다. 기간 나열의 쉼표는 빗금으로 바꾼다."""
+    text = _DASH.sub("-", unicodedata.normalize("NFKC", text or ""))
+    return re.sub(r"[\s,]", "", _PERIOD_LIST.sub(lambda m: m.group(0).replace(",", "/"), text))
 
 
 def _age_in(age: int, text: str) -> bool:

@@ -257,6 +257,32 @@ def test_min_formula_end_age_formula_and_slash_joined_periods_are_checked():
     assert RC.check_line(line("90세만기", "10년납", 15, 70, "MAX(85-납입기간,70)")) != []
 
 
+def test_comma_joined_periods_are_read_as_a_list():
+    # 지어낸 쪽 글자. 우체국 사업방법서는 만기 나이 여럿을 "90,100세만기"처럼 쉼표로 이어 한 칸에 적는다. 쉼표를 그냥 떼면
+    # "90100세만기"가 되어 "90세만기"를 찾지 못한다. 금액의 쉼표("1,000만원")는 그대로 뗀다
+    pages = {"사업방법서": {2: "구 분 보험기간 납입기간 가입나이\n주계약 가나건강 90,100세만기 10, 15, 20년납 만15세 ~ 60세"}}
+    table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"],
+             "줄": [line("90세만기", "10년납", 15, 60, page=2), line("100세만기", "20년납", 15, 60, page=2)],
+             "한도없음": True, "한도": [], "모름": []}
+    assert RC.check_table(table) == []
+    assert RC.machine_checks(table, pages, [2, 2]) == ([], [])
+    other = copy.deepcopy(table)
+    other["줄"][0]["보험기간"] = "95세만기"
+    other["줄"][1]["납입기간"] = "25년납"
+    problems = RC.machine_checks(other, pages, [2, 2])[0]
+    assert any("보험기간 '95세만기'이 2쪽에 없음" in p for p in problems)
+    assert any("납입기간 '25년납'이 2쪽에 없음" in p for p in problems)
+    assert RC._flat("90,100세만기 1,000만원") == "90/100세만기1000만원"
+    assert RC._money_in(1000, "보험가입금액 1,000만원 90,100세만기")
+    assert not RC._period_in("90세만기", RC._flat("가입금액 90,100만원 100세만기"))
+    # 가운뎃점으로 앞 숫자와 이어진 숫자, 줄이 바뀐 뒤의 숫자는 기간 나열이 아니다(지어낸 쪽 글자)
+    dotted = {"사업방법서": {2: "구 분 보험기간 납입기간 가입나이\n주계약 간편고지유형355·5, 30년만기 10년납 만15세 ~ 60세"}}
+    five = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"], "줄": [line("5년만기", "10년납", 15, 60, page=2)],
+            "한도없음": True, "한도": [], "모름": []}
+    assert any("보험기간 '5년만기'이 2쪽에 없음" in p for p in RC.machine_checks(five, dotted, [2, 2])[0])
+    assert "/" not in RC._flat("보장 1~9,\n90세만기") and "/" not in RC._flat("1~9, 90세만기")
+
+
 def test_unknown_in_one_reading_needs_judgement_and_reasons_are_not_stored():
     other = reading("opus", 모름=[{"칸": "한도", "이유": "가입한도 절을 찾지 못함"}])
     result = RC.compare_task(task(), {"sonnet": reading(), "opus": other}, ["sonnet", "opus"], PAGES)
