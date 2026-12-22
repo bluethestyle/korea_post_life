@@ -1425,15 +1425,28 @@
   let scopeOpen = false;
   let lastRenderedTab = 'brief';
 
+  // ---------- 보종 기준 종형(상해보험 등) ----------
+  // 판별은 자료의 S.기준별[ID].보종안내(상해보험 기준 종형에만 있다)로 한다. 없으면 null 이고 화면은 기존 경로 그대로다(API.md "상해보험 기준 종형과 보종")
+  const lineNoteOf = (baseId = st.base) => { const b = S['기준별'][baseId]; return (b && b['보종안내']) || null; };
+  const lineDispOf = (baseId = st.base) => { const n = lineNoteOf(baseId); return n ? ((S['보종표시'] || {})[n['보종']] || {}) : null; };
+  // 비교 타사 후보: 보종 기준 종형이면 그 기준 종형의 비교 상대(맞붙는종형)가 있는 회사만, 아니면 화면의 타사 전체
+  function peerPool(s = st) {
+    const b = S['기준별'][s.base];
+    if (!b || !b['보종안내']) return PEER_ORGS;
+    const have = new Set((b['맞붙는종형'] || []).map(v => (vinfo(v) || {})['기관코드']).filter(Boolean));
+    return PEER_ORGS.filter(o => have.has(o));
+  }
+
   function activePeerOrgs(s = st) {
     const sc = s.peerScope || 'all';
-    if (sc === 'life') return PEER_ORGS.filter(o => orgSector(o) === 'life');
-    if (sc === 'nonlife') return PEER_ORGS.filter(o => orgSector(o) === 'nonlife');
+    const pool = peerPool(s);
+    if (sc === 'life') return pool.filter(o => orgSector(o) === 'life');
+    if (sc === 'nonlife') return pool.filter(o => orgSector(o) === 'nonlife');
     if (sc === 'custom') {
       const picked = new Set(Array.isArray(s.peerPick) ? s.peerPick : []);
-      return PEER_ORGS.filter(o => picked.has(o));
+      return pool.filter(o => picked.has(o));
     }
-    return PEER_ORGS.slice();
+    return pool.slice();
   }
   function activeOrgs(s = st) { return ['EPOST'].concat(activePeerOrgs(s)); }
   function summaryPeerOrgs(s = st) {
@@ -1669,7 +1682,8 @@
     const lo = seg.length ? seg[0].lo : null, hi = seg.length ? seg[seg.length - 1].hi : null;
     return { table: t, hit: hit || null, lo, hi };
   }
-  const isRefCond = () => st.age === REF['나이'] && st.sex === REF['성별'] && st.since === REF['이력'] && !st.surg;
+  // 보종 기준 종형은 간편심사 이력 조건을 적용하지 않으므로 나이와 성별만으로 기본 조건 여부를 본다
+  const isRefCond = () => st.age === REF['나이'] && st.sex === REF['성별'] && (lineNoteOf() ? true : (st.since === REF['이력'] && !st.surg));
 
   function ctx(changed) {
     const base = S['기준별'][st.base];
@@ -1695,6 +1709,7 @@
       gateFlowRows: (m, cell) => gateFlowRows(m, cell, st),
       coverStageStacks: bid => coverStageStacks(bid || st.base, st),
       seg: cellOf(), limit: limitOf(), ref: REF, isRef: isRefCond(),
+      line: lineNoteOf(), lineDisp: lineDispOf(),
       ui: UI, txt: TXT, t: cp,
     };
   }
@@ -2083,6 +2098,7 @@
     el.innerHTML = `<button type="button" class="p" aria-label="${esc(o.label + cp('chevPrevSuffix'))}">${IC.chevL}</button><span class="v" aria-live="polite"></span><button type="button" class="n" aria-label="${esc(o.label + cp('chevNextSuffix'))}">${IC.chevR}</button>`;
     const opts = o.options;
     let idx = Math.max(0, opts.findIndex(x => x.v === o.value));
+    let dis = false;
     const vEl = $('.v', el), pB = $('.p', el), nB = $('.n', el);
     function sync() {
       const cur = opts[idx];
@@ -2090,9 +2106,11 @@
       if (cur.s) { vEl.classList.add('two'); vEl.innerHTML = `<span class="vs">${esc(cur.s)}</span><span class="vt">${esc(cur.t)}</span>`; }
       else { vEl.classList.remove('two'); vEl.textContent = cur.t; }
       vEl.title = cur.title || '';
-      if (!o.wrap) { pB.disabled = idx <= 0; nB.disabled = idx >= opts.length - 1; }
+      if (dis) { pB.disabled = true; nB.disabled = true; }
+      else if (!o.wrap) { pB.disabled = idx <= 0; nB.disabled = idx >= opts.length - 1; }
     }
     function step(d) {
+      if (dis) return;
       const next = o.wrap ? (idx + d + opts.length) % opts.length : Math.max(0, Math.min(opts.length - 1, idx + d));
       if (next === idx) return;
       idx = next; sync(); o.onChange(opts[idx].v);
@@ -2107,6 +2125,17 @@
       if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); step(1); }
     });
     el.set = val => { const i = opts.findIndex(x => x.v === val); if (i >= 0) { idx = i; sync(); } };
+    // 값은 그대로 두고 바꾸지 못하게 한다(보종 기준 종형에서 적용하지 않는 조건). 다시 풀면 같은 값이 적용된다
+    el.setDisabled = on => {
+      const next = !!on;
+      if (next === dis) return;
+      dis = next;
+      el.classList.toggle('is-dis', dis);
+      el.setAttribute('aria-disabled', String(dis));
+      el.tabIndex = dis ? -1 : 0;
+      if (!dis && o.wrap) { pB.disabled = false; nB.disabled = false; }
+      sync();
+    };
     sync();
     return el;
   }
@@ -2175,9 +2204,11 @@
       : [];
     const shownOrgs = st.peerScope === 'all' ? rawOrgs : rawOrgs.filter(o => pSet.has(o));
     const peers = peerNamesShort(shownOrgs.map(orgShort));
-    return `${st.age}${cp('condAgeUnit')} ${sexText(st.sex)}, ${hist} / ${cp('condBasePrefix')} ${vkind(st.base)} / ${cp('condPeerPrefix')} ${peers}`;
+    const who = lineNoteOf() ? `${st.age}${cp('condAgeUnit')} ${sexText(st.sex)}` : `${st.age}${cp('condAgeUnit')} ${sexText(st.sex)}, ${hist}`;
+    return `${who} / ${cp('condBasePrefix')} ${vkind(st.base)} / ${cp('condPeerPrefix')} ${peers}`;
   }
   function condSegOnly() {
+    if (lineNoteOf()) return `${st.age}${cp('condAgeUnit')} ${sexText(st.sex)}`;
     const hist = st.since == null ? cp('condNoHist') : `${st.surg ? cp('condSurgOnly') : cp('condHospOrSurg')} ${sinceText(st.since)}`;
     return `${st.age}${cp('condAgeUnit')} ${sexText(st.sex)}, ${hist}`;
   }
@@ -2497,7 +2528,7 @@
       </div>`;
     C.age = stepper({ label: cp('condAge'), value: st.age, min: 1, max: 100, unit: cp('condAgeUnit'), onChange: (v, keepCond) => set({ age: v }, { keepCond }) });
     C.sex = chevSel({ label: cp('condSex'), options: [{ v: 'M', t: cp('condMale') }, { v: 'F', t: cp('condFemale') }], value: st.sex, w: '56px', onChange: v => set({ sex: v }) });
-    C.base = chevSel({ label: cp('condBase'), options: BASES.map(b => ({ v: b['종형ID'], t: b['이름'], s: b['상품약칭'] || '', title: (vinfo(b['종형ID']) ? vinfo(b['종형ID'])['전체이름'] : (b['표시이름'] || '')) + (b['전용표시'] ? ` (${b['전용표시']})` : '') })), value: st.base, w: '150px', onChange: v => set({ base: v }) });
+    C.base = chevSel({ label: cp('condBase'), options: BASES.map(b => ({ v: b['종형ID'], t: b['요약이름'] || b['이름'], s: (b['요약이름'] && b['요약이름'] === b['상품약칭']) ? '' : (b['상품약칭'] || ''), title: (vinfo(b['종형ID']) ? vinfo(b['종형ID'])['전체이름'] : (b['표시이름'] || '')) + (b['전용표시'] ? ` (${b['전용표시']})` : '') })), value: st.base, w: '150px', onChange: v => set({ base: v }) });
     C.ren = chevSel({ label: cp('condRenewal'), options: [{ v: null, t: cp('condRenAll') }, { v: '갱신', t: cp('condRenRenew') }, { v: '비갱신', t: cp('condRenNon') }], value: st.renewal, w: '64px', onChange: v => set({ renewal: v }) });
     $('[data-slot="age"]', el).replaceWith(C.age);
     $('[data-slot="sex"]', el).replaceWith(C.sex);
@@ -2518,6 +2549,7 @@
     const sel = $('#c-since'); sel.value = String(SINCE_OPTS.findIndex(o => o.v === st.since));
     const sw = $('#c-surg'); sw.setAttribute('aria-checked', String(!!st.surg)); sw.disabled = st.since == null;
     sw.title = st.since == null ? cp('condSurgDisHint') : cp('condSurgHint');
+    syncCondLine(sel, sw);
     const base = S['기준별'][st.base];
     const pSet = new Set(activePeerOrgs());
     const peerVids = base ? (st.peerScope === 'all' ? base['맞붙는종형'] : base['맞붙는종형'].filter(v => pSet.has((vinfo(v) || {})['기관코드']))) : [];
@@ -2527,6 +2559,25 @@
     if (pt) pt.textContent = cp('peerBtnTpl', { s: peerScopeLabel() });
     const cs = $('#cond-sum-t');
     if (cs) cs.textContent = condSummary();
+  }
+
+  // 보종 기준 종형: 화면 값에 영향이 없는 간편심사 이력 조건과 갱신 유형을 비활성으로 하고 자료의 안내 문장을 보인다(값은 지우지 않는다)
+  function syncCondLine(sel, sw) {
+    const ld = lineDispOf();
+    const on = !!ld;
+    if (on || sel.disabled) sel.disabled = on;
+    if (on) { sw.disabled = true; sw.title = ld['조건안내'] || ''; }
+    if (C.ren && C.ren.setDisabled) C.ren.setDisabled(on);
+    const grp = $('#cond .cg[data-g="seg"]');
+    let note = $('#c-line-note');
+    if (!on) { if (note) note.remove(); return; }
+    if (!note && grp) {
+      note = document.createElement('div');
+      note.className = 'cf cf-line';
+      note.id = 'c-line-note';
+      grp.appendChild(note);
+    }
+    if (note) note.innerHTML = `<span class="hint">${esc(ld['조건안내'] || '')}</span>`;
   }
 
   const STATE_IC = { '열림': IC.open, '일부 나이만 열림': IC.open, '닫힘': IC.lock, '심사로 확인': IC.check, '나이 자료 없음': IC.hatch, '질문 자료 없음': IC.hatch };
@@ -2558,8 +2609,12 @@
       <span class="it">${esc(cp('scopePairTpl', { total: fmt(pairTot), wait: fmt(pairWait) }))}</span> ${pairScoped ? '' : fullScopeTag()}
       ${scope('base')}</div>`;
     const g = cellOf();
+    const ld = lineDispOf();
     let line2;
-    if (!g.cell) {
+    if (ld) {
+      // 보종 기준 종형: 간편심사 고객군 지도의 칸을 보이지 않고 해당 없음 안내(자료)를 보인다
+      line2 = `<div class="scope-l"><span class="k">${esc(cp('scopeNowSeg'))}</span><span class="it">${esc(condSegOnly())}</span><span class="why">${esc(ld['해당없음설명'] || '')}</span></div>`;
+    } else if (!g.cell) {
       line2 = `<div class="scope-l"><span class="k">${esc(cp('scopeNowSeg'))}</span><span class="it">${esc(condSegOnly())}</span><span class="why">${esc(g.reason)}</span></div>`;
     } else {
       const c = g.cell;
@@ -2581,7 +2636,7 @@
         <span class="it" style="display:inline-flex;align-items:center;gap:6px">${swatch(c['라벨'])}<b style="font-weight:600">${esc(label(c['라벨']))}</b>${ns.length ? `<span style="color:var(--ink-1)">(${esc(ns.join(', '))})</span>` : ''}</span>
         ${states}${repT}${why.concat(g.sexNote ? [g.sexNote] : []).map(w => `<span class="why">${esc(w)}</span>`).join('')}${act}</div>`;
     }
-    if (!g.cell && g.sexNote) line2 += `<div class="scope-l"><span class="k">${esc(cp('scopeNoData'))}</span><span class="why">${esc(g.sexNote)}</span></div>`;
+    if (!ld && !g.cell && g.sexNote) line2 += `<div class="scope-l"><span class="k">${esc(cp('scopeNoData'))}</span><span class="why">${esc(g.sexNote)}</span></div>`;
     if (!el._closingBand) el.hidden = !scopeOpen;
     el.innerHTML = fadeBand(line1 + line2);
   }
@@ -2648,7 +2703,7 @@
       });
     }
 
-    return {
+    const out = {
       market: {
         id: 'market', name: TAB_NAME.market,
         val: gaOpen, denom: gaTotal, revCnt,
@@ -2691,6 +2746,22 @@
         fullBadge: false,
       },
     };
+    // 보종 기준 종형: 고객군과 시장, 인수기준 비교의 수치는 건강보험 간편심사 지도에서 센 값이라 보이지 않고 해당 없음(자료)을 보인다
+    const ln = curC.line || null;
+    const ld = curC.lineDisp || null;
+    if (ln && ld) {
+      const revN = ln['개정짝수'] || 0;
+      ['market', 'gate'].forEach(id => {
+        const m = out[id];
+        m.na = true;
+        m.naText = ld['해당없음'] || '';
+        m.naTip = ld['해당없음설명'] || '';
+        m.val = null; m.denom = null; m.numHTML = ''; m.segs = []; m.fullBadge = false;
+        m.subText = id === 'market' && revN > 0 ? `${m.naText}, ${cp('homeRevBadgeTpl', { n: fmt(revN) })}` : m.naText;
+        if (id === 'market') m.revCnt = revN;
+      });
+    }
+    return out;
   }
 
   function graphGlyphSVG() {
@@ -2963,7 +3034,7 @@
       const on = st.tab === id;
       const badge = m.fullBadge ? ` <span class="tag" title="${esc(cp('fullScopeHint'))}">${esc(cp('fullScopeBadge'))}</span>` : '';
       const sub = m.subText ? `<span class="rt-sub">${esc(m.subText)}</span>` : '';
-      return `<button class="rtab" type="button" role="tab" id="tab-${id}" data-rtab="${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}">
+      return `<button class="rtab" type="button" role="tab" id="tab-${id}" data-rtab="${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${m.naTip ? ` title="${esc(m.naTip)}"` : ''}>
         <span class="rt-ring">${rtabRingSVG(m, false)}${m.numHTML ? `<span class="rt-num num">${m.numHTML}</span>` : ''}</span>
         <span class="rt-txt"><span class="rt-name"><span>${esc(m.name)}</span>${badge}</span>${sub}</span>
       </button>`;
@@ -5144,8 +5215,8 @@
     ];
     const picked = new Set(st.peerPick || []);
     const groups = [
-      { k: 'life', t: cp('peerLifeGroup'), list: PEER_ORGS.filter(o => orgSector(o) === 'life') },
-      { k: 'nonlife', t: cp('peerNonLifeGroup'), list: PEER_ORGS.filter(o => orgSector(o) === 'nonlife') },
+      { k: 'life', t: cp('peerLifeGroup'), list: peerPool().filter(o => orgSector(o) === 'life') },
+      { k: 'nonlife', t: cp('peerNonLifeGroup'), list: peerPool().filter(o => orgSector(o) === 'nonlife') },
     ].filter(g => g.list.length > 0);
     return `<div class="help-h"><span>${esc(cp('peerTitle'))}</span><button type="button" class="help-x" data-help-close="1" aria-label="${esc(cp('legendCloseAria'))}"><svg width="11" height="11" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
       <div class="peer-modes" role="radiogroup" aria-label="${esc(cp('peerTitle'))}">
@@ -6357,7 +6428,7 @@
     ui: UI, txt: TXT, mode, motionOn, motionRich, motionScale,
     cellOf, cellCounts, gateFlowRows, coverStageStacks, scopedPairs, firstSentence,
     segPatch, segPatchText, samePatch, activePeerOrgs, activeOrgs, summaryPeerOrgs, summaryPeerIds, orgSector, inScope, filterScopeCodes, ringTabMetrics,
-    limitOf, mapOf, condSummary, condSegOnly, scopeLine, asofText,
+    limitOf, mapOf, condSummary, condSegOnly, scopeLine, asofText, lineNoteOf, lineDispOf, peerPool,
     copyText, copyRows, copyTable, print, toast, fitSel,
     boot,
   };

@@ -18,6 +18,8 @@
   const rowName = b => (ROW_NAME_KEY[b['줄']] ? t(ROW_NAME_KEY[b['줄']]) : '');
   const lineOf = (base, k) => ((base && base['브리핑']) || []).find(x => x['줄'] === k) || null;
   const refCondText = () => `${S['기준조건']['나이']}${t('condAgeUnit')} ${txt.sexText(S['기준조건']['성별'])}, ${txt.sinceText(S['기준조건']['이력'])}`;
+  // 보종 기준 종형은 간편심사 이력 조건을 적용하지 않으므로 기본 조건도 나이와 성별만 적는다
+  const refAgeSexText = () => `${S['기준조건']['나이']}${t('condAgeUnit')} ${txt.sexText(S['기준조건']['성별'])}`;
 
   function limitLine(c) {
     const L = c.limit;
@@ -371,8 +373,8 @@
     const metrics = App.ringTabMetrics(c);
     const maxW = colBudgets();
     const svgByTab = {
-      market: marketPillarsSVG(c, maxW.market),
-      gate: gatePillarsSVG(c, maxW.gate),
+      market: metrics.market.na ? '' : marketPillarsSVG(c, maxW.market),
+      gate: metrics.gate.na ? '' : gatePillarsSVG(c, maxW.gate),
       cover: coverPillarsSVG(c, maxW.cover),
       insight: insightPillarsSVG(c, maxW.insight),
       graph: graphNodesSVG(maxW.graph),
@@ -384,9 +386,11 @@
         const den = m.denom != null ? `<small>/${esc(fmt(m.denom))}</small>` : '';
         bigHTML = `<span class="hm-big num"><span class="hm-val" data-count-to="${esc(m.val)}">${esc(fmt(m.val))}</span>${den}</span>`;
       }
-      const extraTag = id === 'market' && m.subText
-        ? `<span class="hm-sub">${esc(m.subText)}</span>`
-        : (m.fullBadge ? `<span class="tag" title="${esc(t('fullScopeHint'))}">${esc(t('fullScopeBadge'))}</span>` : '');
+      const extraTag = m.na
+        ? `<span class="hm-sub" title="${esc(m.naTip || '')}">${esc(m.subText)}</span>`
+        : id === 'market' && m.subText
+          ? `<span class="hm-sub">${esc(m.subText)}</span>`
+          : (m.fullBadge ? `<span class="tag" title="${esc(t('fullScopeHint'))}">${esc(t('fullScopeBadge'))}</span>` : '');
       const descHTML = groupDescHTML(id, base, c);
       return `<button type="button" class="hm-grp" id="tab-${id}" data-rtab="${id}" data-aim="rect" tabindex="${idx === 0 ? 0 : -1}">
         <div class="hm-head">
@@ -414,7 +418,7 @@
     const rows = (base && base['브리핑']) || [];
     const lim = !c.isRef ? limitLine(c) : '';
     const refBanner = !c.isRef
-      ? `<p class="hp-ref">${esc(t('briefOffCondTpl', { cond: App.condSegOnly(), ref: refCondText() }))}${lim ? ' ' + esc(lim) : ''}</p>`
+      ? `<p class="hp-ref">${esc(t('briefOffCondTpl', { cond: App.condSegOnly(), ref: c.line ? refAgeSexText() : refCondText() }))}${lim ? ' ' + esc(lim) : ''}</p>`
       : '';
     const listHTML = `<div class="panel flat">
       ${refBanner}

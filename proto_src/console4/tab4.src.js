@@ -2645,7 +2645,7 @@ function concl(c) {
 function refNote(c) {
   const parts = [];
   if (!c.isRef) parts.push(t('cvRefCondTpl', { cond: App.condSegOnly() }));
-  if (c.st.renewal) parts.push(t('cvRefRenewal'));
+  if (c.st.renewal && !c.line) parts.push(t('cvRefRenewal'));
   return parts.length ? `<p class="cv-ref">${esc(parts.join(' '))}</p>` : '';
 }
 

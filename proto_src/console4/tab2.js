@@ -182,7 +182,15 @@ App.registerTab((function () {
     });
   }
 
+  // 보종 기준 종형(상해보험 등): 고객군별 가입 가능 현황은 건강보험 간편심사 상품 기준이라 지도 대신 자료의 안내 문장을 보인다
+  function renderLineStage(center, c) {
+    center.innerHTML = `<div class="mkc-stage" id="mk-map" data-line-note="market">
+      <p class="concl">${esc(c.line['고객군현황'] || '')}</p>
+    </div>`;
+  }
+
   function renderStage(center, c) {
+    if (c.line) { renderLineStage(center, c); return; }
     const map = App.mapOf(c.st.renewal);
     const gm = buildRowsModel(map);
     const basisTxt = c.seg && c.seg.sexNote ? c.seg.sexNote : t('mkMaleBasis');
@@ -285,7 +293,7 @@ App.registerTab((function () {
 
   function conclFullText(c) {
     const map = App.mapOf(c.st.renewal);
-    if (c.st.renewal == null) {
+    if (c.st.renewal == null || c.line) {
       const b = ((c.base && c.base['브리핑']) || []).find(x => x['줄'] === '가');
       if (b) return b['문장'];
     }
@@ -438,8 +446,9 @@ App.registerTab((function () {
   }
 
   // ---------- [개정과 시장] 모달과 [표로 보기(집계와 일러두기)] 모달 ----------
-  function renderRevModalHTML() {
+  function renderRevModalHTML(c) {
     const n = REV['수'];
+    const ln = c && c.line;
     const pairSum = REV['짝'].reduce((a, p) => a + p['신설'] + p['변경'] + p['종료'], 0);
     const pairs = REV['짝'].map(p => `<li><b>${esc(vk(p['후']))}</b><span class="num">${esc(t('mkRevNew'))} ${fmt(p['신설'])}, ${esc(t('mkRevChg'))} ${fmt(p['변경'])}, ${esc(t('mkRevEnd'))} ${fmt(p['종료'])}</span></li>`).join('');
     const ages = (REV['가입나이변경'] || []).map(vk);
@@ -468,7 +477,9 @@ App.registerTab((function () {
       </li>`;
     }).join('');
 
-    const revBody = `<div class="mk-pane-scroll">
+    // 보종 기준 종형: 개정 전후 비교 건(건강보험 상품)이 그 보종에 없으면 목록 대신 자료의 문장을, 있으면 목록 위에 그 문장을 보인다
+    const lineRev = ln ? `<p class="concl">${esc(ln['개정내역'] || '')}</p>` : '';
+    const revBody = ln && !(ln['개정짝수'] > 0) ? `<div class="mk-pane-scroll">${lineRev}</div>` : `<div class="mk-pane-scroll">${lineRev}
       <div class="mkc-head">
         <h2>${esc(t('mkRevHead'))}</h2>
         ${ui.btn(t('mkRevCopyBtn'), { sm: true, ghost: true, icon: 'copy', attrs: 'data-copy="mk-rev-tbl" data-title="' + esc(t('mkRevHead')) + '"' })}
@@ -497,7 +508,7 @@ App.registerTab((function () {
     return `<div class="mk-pane-scroll" id="mk-news">
       <div class="mkc-head">
         <div class="mk-subtabs" role="tablist">
-          <button type="button" class="mk-subtab${revSub === 'rev' ? ' is-on' : ''}" data-mk-sub="rev">${esc(t('mkRevTabVar'))} <span class="num">${fmt(n['전체'])}</span></button>
+          <button type="button" class="mk-subtab${revSub === 'rev' ? ' is-on' : ''}" data-mk-sub="rev">${esc(t('mkRevTabVar'))} <span class="num">${fmt(ln ? (ln['개정짝수'] || 0) : n['전체'])}</span></button>
           <button type="button" class="mk-subtab${revSub === 'news' ? ' is-on' : ''}" data-mk-sub="news">${esc(t('mkRevTabNews'))} <span class="num">${fmt(NEWS['건수'])}</span></button>
         </div>
       </div>
@@ -512,7 +523,7 @@ App.registerTab((function () {
       kicker: App.TAB_NAME.market,
       title: t('mkRevModalTitle'),
       badges: [ui.scope('all')],
-      html: lead + renderRevModalHTML(),
+      html: lead + renderRevModalHTML(c),
       after(body) { syncModalTables(body); },
     };
   }
@@ -607,6 +618,8 @@ App.registerTab((function () {
   }
 
   function actions() {
+    // 보종 기준 종형: 지도 집계 표(표로 보기)는 건강보험 간편심사 상품 기준이라 버튼을 두지 않는다
+    if (App.lineNoteOf()) return ui.btn(t('mkGroupRev'), { sm: true, ghost: true, icon: 'doc', attrs: 'id="mk-btn-rev" data-mk-modal="rev"' });
     return [
       ui.btn(t('actModeTable'), { sm: true, ghost: true, icon: 'table', attrs: 'id="mk-btn-tally" data-mk-modal="tally"' }),
       ui.btn(t('mkGroupRev'), { sm: true, ghost: true, icon: 'doc', attrs: 'id="mk-btn-rev" data-mk-modal="rev"' }),
@@ -615,6 +628,10 @@ App.registerTab((function () {
 
   function copyCells() {
     const c = App.ctx();
+    if (c.line) {
+      App.copyRows([App.TAB_NAME.market], [[c.line['고객군현황'] || '']], { title: App.TAB_NAME.market });
+      return;
+    }
     const map = App.mapOf(c.st.renewal);
     const allCats = CATS.concat(['검토 대기']);
     const rows = [];
@@ -642,7 +659,7 @@ App.registerTab((function () {
     if (key === 'news' || key === 'rev') {
       revSub = key === 'news' ? 'news' : 'rev';
       App.openModal({ trigger: document.getElementById('mk-btn-rev'), render: renderRevModal });
-    } else if (key === 'tally') {
+    } else if (key === 'tally' && !App.lineNoteOf()) {
       App.openModal({ trigger: document.getElementById('mk-btn-tally'), render: renderTallyModal });
     }
   }
