@@ -3926,3 +3926,39 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 ### 3. 알림에 대한 의견 (3절)
 
 - 3절의 세 항목(감액 예외 판정 보류 표시 방식, 현대해상 자료 적재 후 가이드 그림 재캡처 여부, 금액 급부와 금액 없는 급부의 빈 감액 구분)은 지시서대로 이번 PR에서 건드리지 않았습니다. `redUnread`가 `noAmtKindOf(sid)`를 먼저 확인해 자료 쪽 `cut_unread` 규약과 정확히 일치합니다.
+
+## 2026-12-22 요청 66: 상해보험 기준 종형 화면 표시
+
+- 시작 조건 확인: `origin/main` (`2873b10`) 기준 `API.md` `"2026-12-15 화면 코드 변경 요구(지시서 66번)"` `1`, `sales.json` `'"보종표시"'` `1`, `core.js` `peerScope === 'life'` 행 `1`, `tab5.js` `subNames` 행 `1` 모두 통과.
+- 고친 파일(허용 파일 10개 한정): `proto_src/console4/core.js`, `style.css`, `tab1.js`, `tab2.js`, `tab3.js`(자료 행 밖), `tab4.src.js`, `tab4.js`(`gen_cover.py --assemble`), `tab5.js`, `site/proto/console4.html`(스위치 끈 빌드 `build.py`), `docs/antigravity_log.md`.
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, 분석 화면 `proto_src/console4/shoot.py` 9개 해상도, `graph_check.py`, 가이드 그림 캡처, `config.SCREEN_INJURY_BASES` 스위치 켜기는 Claude 검수·머지 단계로 생략).
+
+### 1. 고친 방법
+
+- `core.js`: `lineNoteOf`/`lineDispOf`/`peerPool` 추가 및 `ctx()`에 `line`/`lineDisp` 노출. 상해보험 기준 종형(`S.기준별[ID].보종안내` 존재)에서 R4(`ringTabMetrics`/`renderRingTabs`의 `해당없음`·설명), R7(`isRefCond` 나이·성별 기준, `chevSel.setDisabled`, `syncCondLine`으로 `#c-since`·`#c-surg`·`C.ren` 비활성화 및 `#c-line-note` 안내, `condSummary`/`condSegOnly`/`renderScope` 정리), R8(`peerPool`로 `맞붙는종형` 존재 회사만 비교 타사·메뉴에 포함), R9(`요약이름` 기반 기준 종형 표시)를 반영. 건강보험 기준 종형은 `보종안내`가 없어 기존 경로 100% 유지(R1).
+- `style.css`: 2-1절 허용 범위 4개 규칙(`.cf-line`, `.cf-line .hint`, `.chev-sel.is-dis .v`, `.sel:disabled`)만 기존 변수(`--ink-3`)로 추가.
+- `tab1.js`·`tab2.js`·`tab3.js`·`tab4.src.js`·`tab5.js`: R2(`tab3.js` 가운데 `보종안내.인수기준`과 상세 표 보기 한도 표 전용), R3(`tab2.js` 가운데 `고객군현황`, 개정 모달 `개정내역`/`개정짝수`, 지도 집계 버튼 숨김), R4(`tab1.js` 카드 `해당없음`·기둥 생략, 요약 텍스트 `refAgeSexText`), R5/R6(`tab4.src.js`·`tab5.js` 갱신 안내 생략, 요약지 관문 절 생략 및 `요약지타사안내`, 분류 목차 `인수기준차이설명`)을 반영.
+
+### 2. 확인 결과
+
+- **빌드 크기·SHA-256 앞 16글자**:
+  - 고치기 전 끈 빌드(`out/before_off/console4.html`): `19,512,662`바이트, `7c587e5b2860ef3d` (`origin/main`과 동일)
+  - 고치기 전 켠 빌드(`out/before_on/console4.html`, W52 `2026-12-21T03:49:18+09:00`): `20,012,443`바이트, `888ad7edf630ecc0`
+  - 고친 끈 빌드(`site/proto/console4.html`, 커밋됨): `19,520,606`바이트, `6b4367012c488115` (5-4절 참고 수정안과 바이트 단위 일치)
+  - 고친 켠 빌드(`out/injury_on/console4.html`, 미커밋): `20,020,387`바이트, `29b5881b7b2b7866` (JSON 6종은 고치기 전 켠 빌드와 바이트 동일)
+- **`check66.py` 1차 — 고치기 전 켠 빌드 (`out/c66_before.json`, 종료 코드 `1`)**:
+  - `항목별 실패: a-R2 8, a-R3 20, a-R4 56, a-R5 72, a-R5b 8, a-R6 4, a-R7 40, a-R7b 4, a-R8 8, a-R9 2, a-R10 0, b 0, c 0, console 20`
+  - `실패 242`
+- **`check66.py` 2차 — 고친 켠 빌드 `--before --off --off-before` (`out/c66_after.json`, 종료 코드 `0`)**:
+  - `(b) R1 켠 빌드`: 건강보험 10개·상태 80개·도구 결과 180개 비교 `실패 0` / `(b) R1 끈 빌드`: 동일 `실패 0` / `(c)` 네 해상도 144개 상태 `실패 0`
+  - `항목별 실패: a-R2 0, a-R3 0, a-R4 0, a-R5 0, a-R5b 0, a-R6 0, a-R7 0, a-R7b 0, a-R8 0, a-R9 0, a-R10 0, b 0, c 0, console 0`
+  - `실패 0`
+- **용어 검사 (`python proto_src/console4/terms_check.py --built`)**: `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
+- **끝내는 기준 4**:
+  - `git diff origin/main --stat`: 허용 파일 9개(`core.js`, `style.css`, `tab1.js`, `tab2.js`, `tab3.js`, `tab4.js`, `tab4.src.js`, `tab5.js`, `site/proto/console4.html`) + 본 기록 파일만 변경.
+  - `*.js`/`*.css` 추가 행 글자 크기·색상 regex 일치: `0건`.
+  - 금지 경로(`tpl.html`, `tab6.js`, `API.md`, `terms_check.py`, `proto_src/console4/*.json`, `src`, `scripts`, `tests`, `data`) diff: 출력 없음.
+- **커밋 뒤 재생성·재빌드 확인**:
+  - `python scripts/export_app_data.py` 실행 시 `origin/main` 최신 커밋 `2873b10`(`주간 사본 2026-W52`, `2026-12-21T03:49:18+09:00`)이 `data/snapshot/`만 갱신하고 `proto_src/console4/*.json`(`2026-12-15T11:36:32+09:00`)은 미재생성 상태여서 JSON 5개(`sales/combo/gate/cover/d.json`)·`tab4.js`·`site/proto/console4.html`에 W52 사본 반영 diff가 발생함(4절 금지 파일 규정에 따라 `git checkout`으로 원복).
+  - 원복 뒤 `python proto_src/console4/gen_cover.py --assemble && python proto_src/console4/build.py` 재실행 시 `site/proto/console4.html` 동일(`6b4367012c488115`), `tab4.js` 내용 diff `0`(Windows CRLF 경고만 발생, 원복 후 `git status --short` 깨끗함).
+  - 독립 QA 검수(`pro`): **PASS**.
