@@ -1,5 +1,5 @@
-"""시스템 탭의 기존 행 일부 셀을 결정 파일에 따라 고치는 경로 (scripts/apply_cell_fixes.py).
-상품, 특약, 급부 이름과 ID는 지어낸 것이다. 저장소의 스냅샷을 읽는 테스트는 마지막 하나뿐이다(결정 파일은 테스트 안에서 만든다).
+"""시스템 탭과 표준담보 사전의 기존 행 일부 셀을 결정 파일에 따라 고치는 경로 (scripts/apply_cell_fixes.py).
+상품, 특약, 급부 이름과 ID는 지어낸 것이다. 저장소의 스냅샷을 읽는 테스트는 "스냅샷으로 계획만" 절의 셋뿐이다.
 시트는 sheets_io.MemoryBackend에 읽기 직전과 쓰기 직후의 훅을 붙여 흉내 낸다. 외부 접속은 없다."""
 import copy
 import importlib.util
@@ -22,7 +22,7 @@ _spec.loader.exec_module(S)
 
 # 이 경로가 쓸 수 있는 탭과 열. 구현 상수와 따로 고정한다
 EDITABLE = {"sys_급부": {"지급횟수제한"}, "sys_특약": {"최소가입금액만원", "최대가입금액만원", "가입단위만원"},
-            "sys_상품종형": {"비교역할구분"}}
+            "sys_상품종형": {"비교역할구분"}, "hum_표준담보사전": {"비교기준단위만원"}}
 HB, HT, HV = (TABS[t].header for t in ("sys_급부", "sys_특약", "sys_상품종형"))
 
 
@@ -192,7 +192,7 @@ def test_id_columns_and_id_sources_are_never_editable():
     assert {"종형ID", "기관코드", "공시상품코드", "종형명", "개정판ID", "모상품ID", "종형계보키"} <= set(S.ID_SOURCES["sys_상품종형"])
 
 
-@pytest.mark.parametrize("tab", ["hum_담보매핑", "sys_작업로그", "sys_가입조건", "hum_표준담보사전", "없는탭"])
+@pytest.mark.parametrize("tab", ["hum_담보매핑", "hum_기준값", "hum_표준질병군", "sys_작업로그", "sys_가입조건", "없는탭"])
 def test_tab_not_in_the_list_is_rejected(monkeypatch, tmp_path, tab):
     line = {**fix("sys_급부", "B1", "지급횟수제한", "최초 1회", "연간 1회"), "탭": tab}
     assert "고칠 수 없는 탭" in only_error(monkeypatch, tmp_path, [line])
@@ -511,7 +511,8 @@ def test_no_work_log_and_no_whole_tab_write():
     source = (ROOT / "scripts/apply_cell_fixes.py").read_text(encoding="utf-8")
     for word in ("WorkLog", "worklog", "write_tab", "overwrite", "replace_variants", ".append(\"sys_작업로그\""):
         assert word not in source
-    assert "sys_작업로그" not in S.EDITABLE and not any(t.startswith("hum_") for t in S.EDITABLE)
+    # 담당자 탭은 표준담보 사전의 비교기준단위만원 하나뿐이다
+    assert "sys_작업로그" not in S.EDITABLE and [t for t in S.EDITABLE if t.startswith("hum_")] == ["hum_표준담보사전"]
 
 
 # ---------- 결정 파일과 실행 조건의 종료 코드 ----------
@@ -553,6 +554,86 @@ def test_missing_credentials_exit_1(monkeypatch, tmp_path, capsys, missing):
     assert S.main(["--decisions", str(path)]) == 1
     assert S.main(["--decisions", str(path), "--dry-run"]) == 1
     assert "접속 정보" in capsys.readouterr().out
+
+
+# ---------- 표준담보 사전의 비교 단위 ----------
+DICT, UNIT = "hum_표준담보사전", "비교기준단위만원"
+HD = TABS[DICT].header
+
+
+def drow(sid, kind, unit):
+    return {"표준담보ID": sid, "보장대분류": "공통보장", "보장중분류": "가나", "표준담보명": f"담보 {sid}", "급부유형": kind,
+            UNIT: unit, "사용여부": True}
+
+
+def unit_fix(sid, old, new, col=UNIT):
+    return fix(DICT, sid, col, old, new, "사용자 결정. 비교 단위 재계산")
+
+
+def run_on_dictionary(monkeypatch, tmp_path, lines, *extra):
+    """사전 탭은 시트에서 읽은 것처럼 정수 셀(1000)로 둔다. D1(2행) 진단 10, D2(3행) 수술 100, D3(4행) 검사 1, D4(5행) 치료 10."""
+    grid = make_grid()
+    grid[DICT] = [list(HD)] + rows_to_values(TABS[DICT], [drow("D1", "진단", 10), drow("D2", "수술", 100), drow("D3", "검사", 1),
+                                                          drow("D4", "치료", 10)])
+    backend = Backend(grid)
+    before = copy.deepcopy(backend.data)
+    connect(monkeypatch, backend)
+    code, body = run(tmp_path, lines, *extra)
+    return code, body, backend, before
+
+
+def dictionary_error(monkeypatch, tmp_path, line):
+    code, body, backend, before = run_on_dictionary(monkeypatch, tmp_path, [line, unit_fix("D4", 10, 100)])
+    assert code == 1 and backend.updates == [] and backend.data == before and body["written"] is False
+    assert [e["행"] for e in body["plan"]["errors"]] == [1]        # 다른 행이 맞아도 아무 셀도 쓰지 않는다
+    return body["plan"]["errors"][0]["이유"]
+
+
+def test_dictionary_unit_is_written_to_the_target_cells_only(monkeypatch, tmp_path):
+    lines = [unit_fix("D1", 10.0, 1000.0), unit_fix("D2", 100, 10)]     # 결정 파일의 1000.0 도 시트에는 정수로 쓴다
+    code, body, backend, before = run_on_dictionary(monkeypatch, tmp_path, lines)
+    c = HD.index(UNIT) + 1
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 2, "이미 반영됨": 0, "오류": 0}
+    assert changed_cells(before, backend.data) == {(DICT, 2, c), (DICT, 3, c)}
+    got = [r[c - 1] for r in backend.data[DICT][1:]]
+    assert got == [1000, 10, 1, 10] and all(type(v) is int for v in got)
+    assert body["address_check"]["결과"] == "일치" and body["address_check"]["건수"] == 2 and body["verify"]["결과"] == "일치"
+
+
+def test_dictionary_unit_dry_run_checks_addresses_without_writing(monkeypatch, tmp_path):
+    code, body, backend, before = run_on_dictionary(monkeypatch, tmp_path, [unit_fix("D1", 10, 1000)], "--dry-run")
+    assert code == 0 and backend.updates == [] and backend.data == before
+    assert body["plan"]["changes"][0]["시트행"] == 2 and body["address_check"]["결과"] == "일치"
+
+
+@pytest.mark.parametrize("line, why", [
+    (unit_fix("D2", 100, 1000), "급부유형 수술의 상한 100을 넘습니다"),
+    (unit_fix("D3", 1, 100), "급부유형 검사의 상한 10을 넘습니다"),
+    (unit_fix("D1", 10, 500), "1, 10, 100, 1000 가운데 하나입니다"),
+    (unit_fix("D1", 10, 0), "1, 10, 100, 1000 가운데 하나입니다"),
+    (unit_fix("D1", 10, "1000"), "JSON 숫자로 적습니다"),
+    (unit_fix("D1", 10, None), "필수 열이 비어 있음"),
+    (unit_fix("D1", 100, 1000), "시트의 지금 값이 기존값과 다릅니다"),
+    (unit_fix("D9", 10, 1000), "키값이 hum_표준담보사전에 없습니다"),
+])
+def test_dictionary_unit_errors_write_nothing(monkeypatch, tmp_path, line, why):
+    assert why in dictionary_error(monkeypatch, tmp_path, line)
+
+
+@pytest.mark.parametrize("col, old, new", [("급부유형", "진단", "수술"), ("표준담보명", "담보 D1", "담보"),
+                                           ("보장대분류", "공통보장", "암보장"), ("사용여부", None, "FALSE")])
+def test_other_dictionary_columns_are_rejected(monkeypatch, tmp_path, col, old, new):
+    assert "고칠 수 없는 열" in dictionary_error(monkeypatch, tmp_path, unit_fix("D1", old, new, col))
+
+
+def test_dictionary_id_is_rejected(monkeypatch, tmp_path):
+    assert "ID 열이나 ID의 재료" in dictionary_error(monkeypatch, tmp_path, unit_fix("D1", "D1", "D7", "표준담보ID"))
+
+
+def test_dictionary_units_already_applied_are_skipped(monkeypatch, tmp_path):
+    code, body, backend, before = run_on_dictionary(monkeypatch, tmp_path, [unit_fix("D1", 1000, 10), unit_fix("D2", 10, 100.0)])
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 0, "이미 반영됨": 2, "오류": 0}
+    assert backend.updates == [] and backend.data == before
 
 
 # ---------- 스냅샷으로 계획만 ----------
@@ -618,6 +699,25 @@ def test_role_decision_file_plans_on_the_repository_snapshot(monkeypatch, tmp_pa
     code, body = run(tmp_path, lines, "--snapshot", str(ROOT / "data/snapshot"))
     stats = body["plan"]["stats"]
     assert code == 0 and stats["오류"] == 0 and stats["바꿀 셀"] + stats["이미 반영됨"] == 50, body["plan"]["errors"][:3]
+
+
+UNIT_FIX = ROOT / "data/decisions/cell_fixes_20261222_units.jsonl"
+
+
+@pytest.mark.skipif(not UNIT_FIX.exists(), reason="결정 파일 없음")
+def test_unit_decision_file_plans_on_the_repository_snapshot(monkeypatch, tmp_path):
+    """비교 단위 결정 파일(2026-12-22 사용자 결정)은 10행이고 새값은 시드의 값과 같다. 시트를 고치기 전의 주간 마감 자료에서는 모두
+    바꿀 셀이고, 고친 뒤에는 모두 이미 반영됨이다(어느 쪽이든 오류 0)."""
+    no_sheet(monkeypatch)
+    lines = [json.loads(line) for line in UNIT_FIX.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 10 and len({x["키값"] for x in lines}) == 10 and all(x["근거"].strip() for x in lines)
+    assert {(x["탭"], x["키열"], x["열"]) for x in lines} == {(DICT, "표준담보ID", UNIT)}
+    seed = {r["표준담보ID"]: r[UNIT] for r in (json.loads(line) for line in (ROOT / "data/seed/hum_표준담보사전.jsonl").read_text(
+        encoding="utf-8").splitlines() if line.strip())}
+    assert {x["키값"]: x["새값"] for x in lines} == {x["키값"]: seed[x["키값"]] for x in lines}
+    code, body = run(tmp_path, lines, "--snapshot", str(ROOT / "data/snapshot"))
+    stats = body["plan"]["stats"]
+    assert code == 0 and stats["오류"] == 0 and stats["바꿀 셀"] + stats["이미 반영됨"] == 10, body["plan"]["errors"][:3]
 
 
 # ---------- 워크플로 ----------

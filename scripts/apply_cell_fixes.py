@@ -1,4 +1,5 @@
-"""시스템 탭(sys_)에 이미 있는 행의 일부 셀을 결정 파일에 따라 고친다. 모델을 부르지 않는다.
+"""시스템 탭(sys_)과 표준담보 사전에 이미 있는 행의 일부 셀을 결정 파일에 따라 고친다. 모델을 부르지 않는다.
+담당자 탭은 표준담보 사전(hum_표준담보사전)의 비교기준단위만원만 받고, 이 값은 사용자가 정한 것만 결정 파일로 반영한다.
 
   python scripts/apply_cell_fixes.py --decisions data/decisions/cell_fixes_20261214.jsonl \\
       --snapshot data/snapshot                                    # 접속 정보 없이 스냅샷으로 계획만 출력
@@ -10,7 +11,8 @@
 - 탭과 열은 허용 목록(EDITABLE)에 있어야 한다. 키열은 그 탭의 기본키 열(스키마의 key)이어야 한다.
 - 기존값과 새값은 열의 자료형으로 적는다. 문자열 열은 문자열, 숫자 열은 JSON 숫자다. 빈 값은 null이나 빈 문자열이다.
   기존값과 새값이 같으면 오류다. 새값의 앞뒤에 공백이 있으면 오류다.
-- 근거는 비울 수 없다(공시 문서의 종류와 쪽 번호, 요지). 근거는 시트에 쓰지 않고 결과 JSON에만 남는다.
+- 근거는 비울 수 없다(공시 문서의 종류와 쪽 번호, 요지. 사전의 비교 단위는 사용자 결정의 날짜와 사유). 근거는
+  시트에 쓰지 않고 결과 JSON에만 남는다.
 
 계획
 - 시트 행의 지금 값이 기존값과 같으면 새값으로 바꿀 셀이다. 이미 새값이면 "이미 반영됨"으로 세고 쓰지 않는다(같은 파일을
@@ -19,6 +21,8 @@
   않고 몇 건인지만 알린다. 같은 (탭, 키값, 열)이 결정 파일에 두 번 나와도 오류다.
 - 바꾼 뒤의 행을 형식 검사(validate.check_row)에 넣어, 바꾸기 전에 없던 문제가 생기거나 고친 열에 문제가 있으면 오류다
   (허용 값 집합이 있는 열은 그 집합 안이어야 하고, 필수 열은 비울 수 없다). 같은 행의 여러 셀은 함께 바꾼 행으로 본다.
+- 표준담보 사전의 비교기준단위만원은 새값이 1, 10, 100, 1000 가운데 하나이고 그 행의 급부유형 상한을 넘지 않아야 한다
+  (validate.dictionary_unit_problem. 시드 테스트와 같은 정의다). 이미 새값인 셀에도 적용한다.
 오류가 하나라도 있으면 아무 셀도 쓰지 않고 종료 코드 1이다(잘못된 값이 섞여 일부만 쓰이는 일을 막는다).
 결정 파일 자체를 읽지 못하면(파일 없음, 빈 파일, JSON이 아님, 빠진 항목, 자료형이 다름) 종료 코드 2다.
 
@@ -61,23 +65,27 @@ from apply_mapping_decisions import _at, _redact, same  # noqa: E402  같은 규
 from postlife.schema import TABS  # noqa: E402
 from postlife.sheets_io import _from_cell, a1_cell  # noqa: E402
 from postlife.snapshot import read_snapshot  # noqa: E402
-from postlife.validate import check_row  # noqa: E402
+from postlife.validate import check_row, dictionary_unit_problem  # noqa: E402
 
 FIELDS = ("탭", "키열", "키값", "열", "기존값", "새값", "근거")
 CREDENTIALS = ("GOOGLE_SERVICE_ACCOUNT_JSON", "SPREADSHEET_ID")
 
-# 고칠 수 있는 탭과 열. 여기에 없는 탭(담당자 탭 hum_, 작업 로그, 그 밖의 sys_ 탭)과 열은 모두 거부한다.
-# - 탭: 키가 시트에서 유일한 세 탭만 받는다. 담당자 탭은 담당자가 정하는 값이라 이 도구로 고치지 않는다(매핑은
-#   apply_mapping_decisions.py). 작업 로그는 배치의 기록이라 고치지 않는다.
+# 고칠 수 있는 탭과 열. 여기에 없는 탭(다른 담당자 탭 hum_, 작업 로그, 그 밖의 sys_ 탭)과 열은 모두 거부한다.
+# - 탭: 키가 시트에서 유일한 네 탭만 받는다. 담당자 탭은 표준담보 사전의 비교기준단위만원만 받고, 이 값은 사용자가 정한 것만 결정
+#   파일로 반영한다(매핑은 apply_mapping_decisions.py). 작업 로그는 배치의 기록이라 고치지 않는다.
 # - 열: 공시 문서를 다시 대조해 고칠 일이 생긴 값만 받는다. ID 열과 ID의 재료가 되는 열(ID_SOURCES)은 넣지 않는다.
 #   sys_급부 지급횟수제한: 지급 한도 문구 보완(재진단 주기, 연간 한도, 입원 4일째부터 지급 등).
 #   sys_특약 최소가입금액만원, 최대가입금액만원, 가입단위만원: 가입 한도 조회 결과를 빈 셀에 채움.
 #   sys_상품종형 비교역할구분: 값 이전. 새값은 validate.ALLOWED의 허용 값 안이어야 한다.
+#   hum_표준담보사전 비교기준단위만원: 비교 단위 재계산 결과 가운데 사용자가 승인한 값. 사전 동기화(mapping.sync_dictionary)는 행
+#   추가와 사용여부 변경만 하므로 이미 있는 행의 단위는 이 도구로 고친다.
 EDITABLE: dict[str, tuple[str, ...]] = {
     "sys_급부": ("지급횟수제한",),
     "sys_특약": ("최소가입금액만원", "최대가입금액만원", "가입단위만원"),
     "sys_상품종형": ("비교역할구분",),
+    "hum_표준담보사전": ("비교기준단위만원",),
 }
+DICTIONARY_UNIT = ("hum_표준담보사전", "비교기준단위만원")
 
 # ID 열과 ID의 재료가 되는 열(src/postlife/ids.py). 이 열을 고치면 다시 추출할 때 다른 ID가 나오거나, 이미 있는 ID와 내용이
 # 어긋나 hum_담보매핑(급부ID로 연결)과 보험료, 결합 제약(특약ID로 연결)의 연결이 끊긴다. EDITABLE과 겹치면 불러올 때 멈춘다.
@@ -90,6 +98,7 @@ ID_SOURCES: dict[str, tuple[str, ...]] = {
     "sys_특약": ("특약ID", "종형ID", "특약계보키", "원시특약명"),
     "sys_상품종형": ("종형ID", "개정판ID", "모상품ID", "종형계보키", "기관코드", "공시상품코드", "종형명",
                     "심사유형", "간편고지약칭", "갱신유형", "환급유형"),
+    "hum_표준담보사전": ("표준담보ID",),      # 매핑(확정표준담보ID)과 정의, 관계 시드가 이 ID로 연결된다
 }
 
 KINDS = ("str", "int", "float")      # 허용 열의 자료형. bool, date 열은 값 비교 규칙이 달라 받지 않는다
@@ -259,6 +268,13 @@ def static_error(d: dict[str, Any]) -> str | None:
     return None
 
 
+def value_rule_error(tab: str, col: str, row: dict[str, Any], new: Any) -> str | None:
+    """열에 따로 정한 값 규칙. 표준담보 사전의 비교기준단위만원만 있다(단계와 그 행의 급부유형 상한). 빈 값은 형식 검사가 본다."""
+    if (tab, col) != DICTIONARY_UNIT or new == "":
+        return None
+    return dictionary_unit_problem(row.get("급부유형"), new)
+
+
 def _equal(a: Any, b: Any) -> bool:
     """canon 값끼리 같은지. 숫자는 값만 보고(1과 1.0은 같다), 그 밖에는 자료형까지 본다."""
     if _is_number(a) and _is_number(b):
@@ -310,6 +326,10 @@ def plan(fixes: list[dict[str, Any]], tables: dict[str, Table]) -> Plan:
         index = found[0]
         now, old, new = table.rows[index][col], canon(d["기존값"]), canon(d["새값"])
         number = table.numbers[index] if table.numbers is not None else None
+        why = value_rule_error(tab, col, table.rows[index], new)
+        if why:
+            fail(why)
+            continue
         item = {"행": d["_행"], "탭": tab, "키값": kv, "열": col, "시트행": number, "근거": d["근거"]}
         if _equal(now, new):
             out.already.append({**item, "값": now})

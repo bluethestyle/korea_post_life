@@ -5,7 +5,7 @@ from pathlib import Path
 
 from postlife import config
 from postlife.site.compare import GROUP_ORDER
-from postlife.validate import check_rows
+from postlife.validate import DICTIONARY_UNIT_MAX, DICTIONARY_UNIT_STEPS, check_rows, dictionary_unit_problem
 
 SEED = Path(__file__).resolve().parents[1] / "data" / "seed"
 
@@ -25,10 +25,6 @@ OLD_ROWS = 87
 NEW_ROWS = 329 + 17
 # 정의 시드에서 대표선정이나 정의를 적은 기존 87행의 담보: 2026-12-02~03 의 8개와 2026-12-15 정의 보완의 중환자실 치료비
 OLD_NOTES = 9
-# 비교기준단위만원은 1, 10, 100, 1,000 가운데 하나이고 급부유형의 기본값을 넘지 않는다(확장안 6차 4.3절)
-UNIT_STEPS = {1.0, 10.0, 100.0, 1000.0}
-TYPE_MAX = {"진단": 1000.0, "수술": 100.0, "입원": 1.0, "통원": 1.0, "치료": 1000.0, "검사": 10.0, "장해": 1000.0, "사망": 1000.0,
-            "생활자금": 1000.0, "비용": 1000.0}
 
 
 def load(tab):
@@ -57,8 +53,10 @@ def test_dictionary_size_and_units():
     wrong = {r["표준담보ID"]: r["비교기준단위만원"] for r in old if r["비교기준단위만원"] != expected_unit(r)}
     assert wrong == {}
     assert all(r["급부유형"] == "치료" for r in old if r["표준담보ID"] in UNIT_EXCEPTIONS)
-    assert {r["표준담보ID"]: r["비교기준단위만원"] for r in rows
-            if r["비교기준단위만원"] not in UNIT_STEPS or r["비교기준단위만원"] > TYPE_MAX[r["급부유형"]]} == {}
+    # 1, 10, 100, 1,000 가운데 하나이고 급부유형의 상한을 넘지 않는다(확장안 6차 4.3절). 정의는 셀 수정 도구와 같은 것을 쓴다
+    assert set(DICTIONARY_UNIT_STEPS) == {1.0, 10.0, 100.0, 1000.0} and set(DICTIONARY_UNIT_MAX) == {r["급부유형"] for r in rows}
+    problems = {r["표준담보ID"]: dictionary_unit_problem(r["급부유형"], r["비교기준단위만원"]) for r in rows}
+    assert {sid: why for sid, why in problems.items() if why} == {}
 
 
 def test_expansion_keeps_the_old_rows():

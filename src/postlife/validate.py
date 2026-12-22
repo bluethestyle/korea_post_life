@@ -51,6 +51,28 @@ ALLOWED: dict[tuple[str, str], set[str]] = {
 }
 
 
+# 표준담보 사전의 비교기준단위만원(같은 보장금액 기준 비교의 기준 지급액, docs/planning.md 의 hum_표준담보사전)이 가질 수 있는 값과
+# 급부유형별 상한. 시드 테스트(tests/test_seed.py)와 셀 수정 도구(scripts/apply_cell_fixes.py)가 함께 쓴다. 시트에 쓰기 전의
+# 형식 검사(check_row)에는 넣지 않는다.
+DICTIONARY_UNIT_STEPS: tuple[float, ...] = (1.0, 10.0, 100.0, 1000.0)
+DICTIONARY_UNIT_MAX: dict[str, float] = {
+    "진단": 1000.0, "수술": 100.0, "입원": 1.0, "통원": 1.0, "치료": 1000.0, "검사": 10.0, "장해": 1000.0, "사망": 1000.0,
+    "생활자금": 1000.0, "비용": 1000.0,
+}
+
+
+def dictionary_unit_problem(benefit_type: Any, unit: Any) -> str | None:
+    """표준담보 사전의 비교기준단위만원이 단계(DICTIONARY_UNIT_STEPS)와 급부유형 상한(DICTIONARY_UNIT_MAX)에 맞지 않으면 그 이유."""
+    if isinstance(unit, bool) or unit not in DICTIONARY_UNIT_STEPS:
+        return f"비교기준단위만원은 {', '.join(f'{s:g}' for s in DICTIONARY_UNIT_STEPS)} 가운데 하나입니다: {unit!r}"
+    top = DICTIONARY_UNIT_MAX.get(benefit_type)
+    if top is None:
+        return f"급부유형의 비교 단위 상한이 정해져 있지 않습니다: {benefit_type!r}"
+    if unit > top:
+        return f"비교기준단위만원이 급부유형 {benefit_type}의 상한 {top:g}을 넘습니다: {unit!r}"
+    return None
+
+
 # 제약묶음키를 쓰는 제약유형. 선행가입은 같은 종형, 같은 대상특약, 같은 묶음키의 행 가운데 하나만 충족하면 되고(기준 특약 중 하나 이상),
 # 의무부가는 같은 종형, 같은 기준특약, 같은 묶음키의 행 가운데 하나만 가입하면 된다(대상 특약 중 하나 이상). 합산연동은 같은 종형,
 # 같은 묶음키의 행들의 기준특약ID 집합(기준 묶음)과 대상특약ID 집합(대상 묶음)을 가리킨다
