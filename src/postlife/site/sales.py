@@ -39,7 +39,8 @@
 - 지도 행의 경계(since_cuts)는 최근 소견 질문의 기간과 정밀비교 간편심사 종형의 고지입원수술년수에서 나온다.
   맨 끝 입원 행("5년 넘음이나 없음")은 마지막 입원이 5년 전인 고객으로 계산하므로, 관문전용 종형처럼 5년보다 긴 기간을 묻는
   종형은 그 칸에서 닫힌다. 이력이 없는 고객의 값은 지도마다 열 수만큼 따로 계산해 이력없음에 싣는다(segment_map, NO_HISTORY_ROW).
-- 지도 열의 경계(map_columns)는 우리 기관 종형의 주계약 가입나이에서만 나온다(회사 수에 매이지 않게. 2026-11-23). 상대 회사는
+- 지도 열의 경계(map_columns)는 우리 기관 종형의 주계약 가입나이에서만 나온다(회사 수에 매이지 않게. 2026-11-23). 맨 앞과 맨 뒤에서
+  간편심사 종형이 어느 회사에도 없는 나이 구간은 지도에 넣지 않는다(2026-12-22. 우체국 일반심사 종형만 있는 0~14세). 상대 회사는
   열 안의 모든 나이를 놓고 칸 상태를 낸다(span_cell): 모든 나이에서 열리면 열림, 나이에 따라 열리고 닫히면 일부 나이만 열림
   (PARTIAL. 열리는 나이를 일부열린나이에 싣는다), 열린 나이 없이 갈리면 STATE_ORDER로 앞선 상태. 칸 분류는 일부 나이만 열린
   상대를 열린 상대로 친다.
@@ -1039,12 +1040,14 @@ class _Ctx:
 def product_short(data: Data, vid: str) -> str:
     """상품 약칭: 공시상품명에서 끝의 종형명, "무배당", 회사명 머리("우체국"), 괄호 안 글, 종 번호만 남은 낱말("1종")을 뺀 것.
     "간편한건강보험 2606". 공시상품명이 종형명으로 끝나지 않는 상품(예: "…하나로OK보험(해약환급금50%지급형) 2609 1종(일반가입)(종신)")도
-    괄호와 종 번호를 빼면 "하나로OK보험 2609"가 된다."""
+    괄호와 종 번호를 빼면 "하나로OK보험 2609"가 된다. 종 번호 뒤에 쉼표로 이어 적은 보장유형("…2509 1종(20년갱신형), 일반형")도
+    종형명에 있는 글이라 종 번호와 함께 뺀다("New건강클리닉보험 2509")."""
     v = data.variants[vid]
     product, kind = str(v.get("공시상품명") or ""), str(v.get("종형명") or "")
     if kind and product.endswith(kind):
         product = product[:-len(kind)]
     product = re.sub(r"\([^()]*\)", "", product)
+    product = re.sub(r"\s\d+종\s*(?:,\s*[^\s,]+\s*)+$", "", product)
     words = [w for w in product.split() if w != "무배당" and not re.fullmatch(r"\d+종", w)]
     short = SHORT_ORG.get(_org(data, vid))
     words = [w[len(short):] if short and w.startswith(short) and len(w) > len(short) else w for w in words]
@@ -1535,11 +1538,30 @@ def home_age_edges(data: Data) -> list[int]:
     return sorted(e for e in edges if 0 <= e <= MAX_AGE)
 
 
+def simple_age_ranges(data: Data) -> list[tuple[int, int]]:
+    """간편심사 종형(gate_targets. 회사와 갱신 거르개를 가리지 않는다)의 주계약 가입조건 행마다의 가입나이 범위."""
+    out: list[tuple[int, int]] = []
+    for vid in gate_targets(data):
+        if data.variants[vid].get("심사유형") != SIMPLE:
+            continue
+        main = data.main_rider(vid)
+        out += [(int(r["최저가입나이"]), int(r["최고가입나이"])) for r in (data.condition_rows(main) if main else [])]
+    return out
+
+
 def map_columns(data: Data) -> list[tuple[int, int]]:
     """우리 기관의 가입나이 경계(home_age_edges)마다 끊은 구간. 맨 앞 경계부터 맨 뒤 경계 앞까지만 본다. 우리 종형에 가입나이
-    자료가 하나도 없으면 모든 회사의 경계(Data.age_edges)로 끊는다."""
+    자료가 하나도 없으면 모든 회사의 경계(Data.age_edges)로 끊는다.
+
+    지도는 고지 이력이 있는 고객의 간편심사 가입 가능 여부를 보는 표라, 맨 앞과 맨 뒤에서 간편심사 종형이 어느 회사에도 없는 나이
+    구간(simple_age_ranges와 겹치지 않는 구간)은 뺀다(2026-12-22. 우체국 일반심사 종형의 가입나이가 0세부터라 0~14세 구간이 생겨
+    칸이 모두 "간편 모두 닫힘"이던 것). 가운데 구간은 빼지 않아 열이 끊기지 않는다. 간편심사 종형이 하나도 없거나 겹치는 구간이
+    하나도 없으면 빼지 않는다. 그 나이의 일반심사 가입 가능 여부는 인수기준 비교(gate)에서 본다."""
     edges = home_age_edges(data) or data.age_edges()
-    return [(a, b - 1) for a, b in zip(edges, edges[1:])]
+    cols = [(a, b - 1) for a, b in zip(edges, edges[1:])]
+    simple = simple_age_ranges(data)
+    kept = [i for i, (lo, hi) in enumerate(cols) if any(a <= hi and lo <= b for a, b in simple)]
+    return cols[kept[0]:kept[-1] + 1] if kept else cols
 
 
 def _row_profile(r: dict[str, Any], age: int, sex: str, renewal: str | None) -> Profile:

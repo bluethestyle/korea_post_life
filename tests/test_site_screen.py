@@ -364,23 +364,29 @@ def test_product_short_names():
             r["공시상품명"] = "무배당 우체국하나로OK보험(해약환급금50%지급형) 2609 2종(간편가입)(종신)"
             r["종형명"] = "2종(간편가입)[해약환급금50%지급형, 종신]"
     assert S.product_short(d, EO) == "하나로OK보험 2609"
+    for r in d.variants.values():                    # 종 번호 뒤에 보장유형을 쉼표로 이어 적은 꼴(New건강클리닉보험 공시실 목록)
+        if r["종형ID"] == EO:
+            r["공시상품명"], r["종형명"] = "무배당 우체국New건강클리닉보험 2509 1종(20년갱신형), 일반형", "1종(20년갱신형)[일반형]"
+    assert S.product_short(d, EO) == "New건강클리닉보험 2509"
 
 
 def test_products_loaded_before_their_mapping_stay_off_the_screen():
     """이중 추출 경로로 적재한 우체국 상품(대상 설정의 "추출방식" 표시)은 표준담보 매핑을 마치고 비교할 타사 상품을 정할 때까지
-    화면 비교에서 뺀다(PENDING_MAPPING_PRODUCTS). 화면에 올린 상품은 보종 표(PRODUCT_LINES)에 있고, 같은 대상의 타사 상품이 없는
-    상품은 화면 비교 제외 목록(EXCLUDED_PRODUCTS)에 있다. 새 상품을 대상 설정에 더하면 셋 가운데 하나에 더해야 한다.
+    화면 비교에서 뺀다(PENDING_MAPPING_PRODUCTS). 화면에 올린 상품은 보종 표(PRODUCT_LINES)에 있거나 건강보험 상품으로 확인한 것(아래
+    health)이고, 같은 대상의 타사 상품이 없는 상품은 화면 비교 제외 목록(EXCLUDED_PRODUCTS)에 있다. 새 상품을 대상 설정에 더하면 이
+    넷 가운데 하나에 더해야 한다.
     2026-12-14: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 3종을 상해보험으로 올리고 만원의행복은 제외 목록으로 옮겼다.
-    2026-12-22: New건강클리닉보험 2509(일반형, 실속형)를 매핑 확정 전까지 뺀다."""
+    2026-12-22: New건강클리닉보험 2509(일반형, 실속형)는 매핑을 확정해 건강보험 기준 종형으로 올렸다."""
     import json
     from pathlib import Path
     targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
     marked = {p["모상품ID"] for p in targets["상품"] if p.get("추출방식")}
     shown = {p for p in SC.PRODUCT_LINES if p.startswith("EPOST_")} - set(SC.EXCLUDED_PRODUCTS)
-    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
-                                           "EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")
+    health = {"EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY"}           # 보종 표에 없으면 건강보험이다
+    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
     assert shown == {"EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE", "EPOST_SHOULDER_INJURY"}
-    assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | {"EPOST_HAPPY"}
+    assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | health | {"EPOST_HAPPY"}
+    assert not health & (set(SC.PENDING_MAPPING_PRODUCTS) | set(SC.EXCLUDED_PRODUCTS) | set(SC.PRODUCT_LINES))
     assert "EPOST_HAPPY" in SC.EXCLUDED_PRODUCTS and "EPOST_TOTAL" in SC.EXCLUDED_PRODUCTS
     assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.EXCLUDED_PRODUCTS)
     assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.PRODUCT_LINES)
@@ -446,6 +452,28 @@ def test_committed_screen_data_has_injury_bases():
     ids = [b["종형ID"] for b in bases]
     assert set(sales["기준별"]) == set(cover["b"]) == set(ids) and graph["summary"]["기준종형"] == ids
     assert set(sales["보종표시"]) == {SC.LINE_INJURY}
+
+
+def test_committed_screen_data_has_new_clinic_bases():
+    """커밋된 화면 자료에 New건강클리닉보험 2509 네 종형이 건강보험 기준 종형으로 있다(2026-12-22). 보장 범위를 한정하지 않는
+    종합형이라 하나로OK보험 뒤, 더간편건강보험(보장 범위 한정)과 상해보험 기준 종형 앞에 오고, 요약이름으로 서로 구별된다."""
+    import json
+    src = Path(__file__).resolve().parents[1] / "proto_src" / "console4"
+    sales, cover = (json.loads((src / p).read_text(encoding="utf-8")) for p in ("sales.json", "cover.json"))
+    bases = sales["기준종형"]
+    at = [i for i, b in enumerate(bases) if b["상품약칭"] == "New건강클리닉보험 2509"]
+    new = [bases[i] for i in at]
+    assert {b["요약이름"] for b in new} == {f"{k}[{f}]" for k in ("1종(20년갱신형)", "2종(비갱신형)") for f in ("일반형", "실속형")}
+    assert len(new) == 4 and all(b["보종"] == SC.LINE_HEALTH and not b.get("보장범위") for b in new)
+    assert at == list(range(at[0], at[0] + 4))
+    assert [b["상품약칭"].rsplit(" ", 1)[0] for b in (bases[at[0] - 1], bases[at[-1] + 1])] == ["하나로OK보험", "더간편건강보험"]
+    # 플러스적립금 알림은 1종(20년갱신형)에만 붙는다
+    for b in new:
+        cells = [cover["가입금액기준보장칸"][v["칸"][0]] for v in cover["b"][b["종형ID"]]["가입금액기준보장"].values()
+                 if v["칸"][0] is not None]
+        noted = {c["급부명"] for c in cells if any("플러스적립금" in n for n in c.get("알림", []))}
+        assert bool(noted) == b["요약이름"].startswith("1종"), b["요약이름"]
+        assert all(n.endswith("진단보험금") and n != "소액암진단보험금" for n in noted), noted
 
 
 # ---------- 보종(건강보험, 상해보험) ----------
@@ -688,7 +716,14 @@ def test_benefit_notes_reach_the_amount_cells(lines, monkeypatch):
     """상품과 담보로 정한 알림(screen.BENEFIT_NOTES)은 같은 보장금액 칸과 가입금액 기준 보장금액 칸의 알림에 붙는다."""
     from postlife.site import amount_basis as AB
     from postlife.site import same_benefit as SB
-    assert set(SC.BENEFIT_NOTES) == {("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"), ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC")}
+    whole = {k for k in SC.BENEFIT_NOTES if len(k) == 2}
+    assert whole == {("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"), ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC")}
+    # New건강클리닉보험은 1종(20년갱신형)에만 있다. 실속형에는 뇌출혈과 급성심근경색증 진단보험금이 없다
+    part = {p: {k[1] for k in SC.BENEFIT_NOTES if len(k) == 3 and k[0] == p and k[2] == "갱신"}
+            for p in ("EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")}
+    assert len(SC.BENEFIT_NOTES) == 2 + sum(map(len, part.values())) and len(part["EPOST_NEWCLINIC_ECONOMY"]) == 6
+    assert part["EPOST_NEWCLINIC_GENERAL"] - part["EPOST_NEWCLINIC_ECONOMY"] == {"STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI"}
+    assert part["EPOST_NEWCLINIC_ECONOMY"] < part["EPOST_NEWCLINIC_GENERAL"] and "STD_CA_DX_PSEUDO" not in part["EPOST_NEWCLINIC_GENERAL"]
     assert all("플러스적립금" in t for t in SC.BENEFIT_NOTES.values())
     monkeypatch.setattr(SC, "BENEFIT_NOTES", {("TEST_INJ_E", "STD_DT_T"): "알림 시험"})
     d = make_lines()
@@ -698,6 +733,11 @@ def test_benefit_notes_reach_the_amount_cells(lines, monkeypatch):
     assert "알림 시험" in SB.compute(d, h, "STD_DT_T", cond)["알림"]
     assert "알림 시험" not in AB.compute(d, h, "STD_IJ_T", cond)["알림"]
     assert SC.benefit_notes(d, EN, "STD_DT_T") == []
+    # 갱신유형까지 적은 알림은 그 갱신유형의 종형에만 붙는다(EI 는 비갱신)
+    monkeypatch.setattr(SC, "BENEFIT_NOTES", {("TEST_INJ_E", "STD_DT_T", "갱신"): "갱신 알림"})
+    assert SC.benefit_notes(d, EI, "STD_DT_T") == []
+    monkeypatch.setattr(SC, "BENEFIT_NOTES", {("TEST_INJ_E", "STD_DT_T", "비갱신"): "비갱신 알림"})
+    assert SC.benefit_notes(d, EI, "STD_DT_T") == ["비갱신 알림"]
 
 
 # ---------- 상해보험 기준 종형의 화면 표시 자료(2026-12-15, 지시서 66. API.md "상해보험 기준 종형과 보종") ----------

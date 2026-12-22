@@ -15,7 +15,7 @@
   건강보험 종형만 쓴다(간편심사 유형별 비교라서).
 - 상해보험 기준 종형을 화면에 올릴지(injury_on, config.SCREEN_INJURY_BASES. 2026-12-22 부터 기본 켬): 끄면 우체국 상해보험 상품을
   화면 비교에서 뺀다(excluded). 보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
-- 급부 알림(benefit_notes): 모상품ID 와 표준담보ID 로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
+- 급부 알림(benefit_notes): 모상품ID 와 표준담보ID(필요하면 갱신유형)로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
 """
 from __future__ import annotations
 
@@ -42,9 +42,9 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
 # (insights.FOCUS_KIND)에 걸리지 않아 건강보험 종합형처럼 비교되고, 급부가 암 진단비 둘뿐이라 상해보험으로 올려도 상해보험 비교 범위
 # (LINE_SCOPES)에 드는 담보가 없다. 어깨동무 1종(생활보장형)은 주된 급부가 장애인 생활안정자금(주피보험자 사망 시)이라 타사 상해 상품과
 # 겹치는 담보가 상해 후유장해 하나뿐이다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
-# 2026-12-22. New건강클리닉보험 2509(일반형, 실속형)는 표준담보 매핑을 확정하기 전이라 더한다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
-                                             "EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")
+# 2026-12-22. New건강클리닉보험 2509(일반형, 실속형)는 적재한 날 매핑 확정 전까지 이 목록에 넣었다가, 급부 118행의 매핑이 모두 확정돼
+# 같은 날 뺐다. 보종 표에 없는 건강보험 상품이라 네 종형이 건강보험 기준 종형으로 화면에 나온다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
@@ -67,13 +67,26 @@ PRODUCT_LINES: dict[str, str] = {
 # 안내 문장에 적는다(sales.scope_note).
 LINE_SCOPES: dict[str, tuple[str, ...]] = {LINE_INJURY: ("공통보장", "상해보장", "장해보장", "사망보장")}
 
-# 급부 알림: (모상품ID, 표준담보ID) → 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더할 문구.
+# 급부 알림: (모상품ID, 표준담보ID) → 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더할 문구. 한 모상품ID 의 종형 가운데
+# 일부에만 해당하면 (모상품ID, 표준담보ID, 갱신유형)으로 적는다(갱신유형은 sys_상품종형의 값).
 # 에버리치상해보험 2504 의 재해 사망보험금 넷(휴일과 평일, 교통재해와 일반재해)은 정한 금액에 플러스적립금을 더해 지급하는데
 # 플러스적립금은 공시이율에 따라 달라지고 생기지 않을 수도 있어 급부표 금액에 넣지 않았다(요약서 3쪽 주계약 표와 4쪽 주석 7).
-NOTE_PLUS_RESERVE = "사망보험금에 플러스적립금을 더해 지급(공시이율에 따라 달라지고 생기지 않을 수도 있어 금액에는 넣지 않음)"
-BENEFIT_NOTES: dict[tuple[str, str], str] = {
+# New건강클리닉보험 2509 의 1종(20년갱신형)은 진단보험금 일곱(실속형은 뇌출혈과 급성심근경색증이 없어 다섯)과 건강관리자금에 같은
+# 규정이 있다(2026-12-22. 요약서 일반형 10~11쪽 주계약 표와 주석 2, 14쪽 주석 27, 실속형 18~19쪽 표와 주석 2). 소액암진단보험금은
+# 그 주석에 없고, 2종(비갱신형)은 플러스적립금을 급부에 더하지 않으므로(플러스보험기간의 재원으로 쓴다) 넣지 않는다.
+_PLUS_RESERVE = "에 플러스적립금을 더해 지급(공시이율에 따라 달라지고 생기지 않을 수도 있어 금액에는 넣지 않음)"
+NOTE_PLUS_RESERVE = "사망보험금" + _PLUS_RESERVE
+NOTE_PLUS_RESERVE_DX = "진단보험금" + _PLUS_RESERVE
+NOTE_PLUS_RESERVE_LIVING = "건강관리자금" + _PLUS_RESERVE
+_NEWCLINIC_DX = ("STD_CA_DX_GENERAL", "STD_BR_DX_CEREBRO", "STD_HT_DX_IHD", "STD_HT_DX_ARRHYTHMIA", "STD_IJ_DX_TRAUMATIC")
+_NEWCLINIC_DX_GENERAL = _NEWCLINIC_DX + ("STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI")
+BENEFIT_NOTES: dict[tuple[str, ...], str] = {
     ("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"): NOTE_PLUS_RESERVE,
     ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC"): NOTE_PLUS_RESERVE,
+    **{("EPOST_NEWCLINIC_GENERAL", s, "갱신"): NOTE_PLUS_RESERVE_DX for s in _NEWCLINIC_DX_GENERAL},
+    **{("EPOST_NEWCLINIC_ECONOMY", s, "갱신"): NOTE_PLUS_RESERVE_DX for s in _NEWCLINIC_DX},
+    ("EPOST_NEWCLINIC_GENERAL", "STD_CM_LIVING_MATURITY", "갱신"): NOTE_PLUS_RESERVE_LIVING,
+    ("EPOST_NEWCLINIC_ECONOMY", "STD_CM_LIVING_MATURITY", "갱신"): NOTE_PLUS_RESERVE_LIVING,
 }
 
 # 화면에는 대표 종형만 쓰는 상품(모상품ID). 이 상품들은 화면의 모든 비교(기준 종형 목록, 담보 비교, 고객군 지도, 인수기준 비교,
@@ -162,9 +175,10 @@ def add_injury_argument(parser: argparse.ArgumentParser) -> None:
 
 
 def benefit_notes(data: Data, vid: str, sid: str) -> list[str]:
-    """종형 vid 의 표준담보 sid 칸에 더할 급부 알림(BENEFIT_NOTES). 없으면 빈 목록."""
-    note = BENEFIT_NOTES.get((product_of(data, vid), sid))
-    return [note] if note else []
+    """종형 vid 의 표준담보 sid 칸에 더할 급부 알림(BENEFIT_NOTES. 상품 전체에 정한 것과 그 갱신유형에만 정한 것). 없으면 빈 목록."""
+    key = (product_of(data, vid), sid)
+    found = (BENEFIT_NOTES.get(key), BENEFIT_NOTES.get((*key, data.variants[vid].get("갱신유형"))))
+    return [note for note in found if note]
 
 
 def default_grade() -> str:

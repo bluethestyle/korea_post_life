@@ -156,6 +156,22 @@ def test_map_columns_come_from_our_ages_only(data):
             assert c["열린상대수"] + c["일부열린상대수"] + c["닫힌상대수"] + c["모르는상대수"] == c["상대수"] == 5
 
 
+def test_map_drops_edge_columns_without_any_simple_variant():
+    """우체국 일반심사 종형의 가입나이가 간편심사 종형보다 넓으면(0~90세) 경계는 늘지만, 맨 앞과 맨 뒤에서 간편심사 종형이 어느
+    회사에도 없는 나이 구간(0~14세, 81~90세)은 지도에 넣지 않는다. 가운데 구간과 기존 열은 그대로다."""
+    wide = ("EPOST_EW_aaaaaa", "EPOST", "5종(일반가입)", "일반심사", "일반", (None,) * 5, "갱신", "표준형", "2026-06-17", [(0, 90)])
+    data = Data(Book(extra=[wide]).t)
+    assert S.home_age_edges(data) == [0, 15, 20, 66, 81, 91]
+    assert S.map_columns(data) == [(15, 19), (20, 65), (66, 80)] == S.map_columns(Data(Book().t))
+    m = S.segment_map(data, "M", None, None, REL)
+    assert m["열"][0]["lo"] == 15 and m["열"][-1]["hi"] == 80
+    assert all(len(line) == len(m["열"]) for line in m["칸"]) and len(m["이력없음"]) == len(m["열"])
+    # 간편심사 종형이 하나도 없으면(일반심사 종형만) 빼지 않는다
+    general_only = Data(Book(skip=(E1, "EPOST_E5_aaaaaa", H1, S1), extra=[wide]).t)
+    assert S.simple_age_ranges(general_only) == []
+    assert S.map_columns(general_only) == [(0, 14), (15, 65), (66, 90)]
+
+
 def test_partial_peer_counts_as_open_and_marks_the_cell():
     """열린 상대가 일부 나이만 열린 상대뿐이면 라벨은 열린 상대가 있는 것으로 치고 칸에 표시(일부나이로만열림)를 남긴다.
     칸의 세부 값은 칸의 라벨과 같은 라벨이 나오는 나이(17세)에서 계산하고, 브리핑 (가)의 둘째 문장 끝에 그 칸 수를 적는다."""
