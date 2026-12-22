@@ -25,13 +25,32 @@ reader_rows.cover_fingerprint로 만든다. 적재(scripts/load_reader_product.p
   python scripts/compare_readers.py 묶음폴더/6AFLT_B*.json --answers 판독폴더 --readers sonnet opus --pieces 조각.json --out 값.jsonl
     (--answers 폴더에서는 묶음마다 <묶음>.<판독자>.json을 찾는다)
   python scripts/compare_readers.py 묶음.json --check 묶음.sonnet.json     # 판독 파일 하나의 꼴만 본다
+
+이월(--carry). 공시 문서가 같은 상품 이름으로 교체되면 쪽과 추출 단위 순번이 밀려 조각지문이 모두 달라진다. 내용이 같은
+세부보장은 다시 추출하지 않고 이전 값 파일의 검증 결과를 새 번호로 옮긴다(carry). 옮기는 조건은 다음과 같고, 하나라도 맞지
+않으면 옮기지 않고 다시 추출할 번호로 낸다.
+- 이전 값 파일의 조각지문이 이전 추출 단위(--carry-pieces)와 같다.
+- 쪽을 뺀 조각지문(이름, 지급사유, 지급금액, 적용범위, 특약 머리, 주석)이 새 추출 단위에 있고, 같은 지문의 건수가 두 문서에서 같다.
+- 같은 특약 안에 이름이 같은 세부보장이 있으면 그 모두가 옮길 수 있고 건수가 같다.
+- 판정이 끝난 값은 기계 검사 결과가 이전 쪽 글자와 새 쪽 글자에서 같다(면책 날수를 면책근거쪽에서 찾는 행 때문).
+바꾸는 항목은 번호, 쪽, 조각지문, 면책근거쪽, 요약서를 가리키는 지급단위근거의 쪽뿐이고, 옮긴 행에는 이월({"번호", "쪽"}: 이전
+문서의 값)을 적는다. 판정사유의 글은 고치지 않으므로 쪽 번호가 적혀 있으면 화면에 낸다. 새로 추출한 배치를 함께 주면 그 결과와
+옮긴 행을 번호순으로 합쳐 쓴다(같은 번호는 새 추출이 먼저다).
+이전 값 파일의 모델 이름은 --readers로 준다(비우면 sonnet, opus). 그 이름의 항목이 아예 없는 행이 있으면 옮기지 않고 멈춘다(missing_values). 한 모델의 값만 빈 행은 그대로 옮긴다.
+세부보장 표 밖의 쪽에 새로 생긴 면책과 감액은 알아채지 못한다. 이월의 한계는 docs/developer.md에 있다.
+
+  python scripts/compare_readers.py --carry <이전 값 파일> --carry-pieces <이전 추출 단위.json> --carry-pages <이전 쪽 글자.json> \\
+      --pieces <새 추출 단위.json> --page-text <새 쪽 글자.json> --out <새 값 파일> --carry-report <이월 결과.json>
+  python scripts/compare_readers.py <배치 폴더>/6AFLT_B*.json --answers <추출 결과 폴더> --readers sonnet opus --carry … (위와 같음)
 """
 from __future__ import annotations
 
 import argparse
 import collections
 import json
+import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -40,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from postlife.extract import reader_rows as RR  # noqa: E402
 
 MISSING = "판독 없음"
+WAITING = "검토 대기"           # 판정이 끝나지 않은 행의 판정 값(비어 있는 것과 같이 다룬다)
 
 
 def _load(path: Path) -> Any:
@@ -159,6 +179,149 @@ def check_file(bundle: Mapping[str, Any], answer: Any) -> list[str]:
     return problems
 
 
+# 옮기지 않은 사유
+NO_OLD_PIECE = "이전 추출 단위와 조각지문이 다름"
+GONE = "새 추출 단위에 없음(없어졌거나 내용이 달라짐)"
+COUNT = "같은 내용의 건수가 두 문서에서 다름"
+SAME_NAME = "이름이 같은 세부보장 가운데 옮기지 못하는 것이 있음"
+OTHER_DOC = "지급단위근거가 다른 문서를 가리킴"
+NO_PAGE = "근거 쪽을 새 문서에서 찾지 못함"
+CHECKS = "기계 검사 결과가 이전 문서와 다름"
+
+
+class MissingValues(ValueError):
+    """이전 값 파일에 지정한 두 모델 이름의 값이 없는 행이 있음."""
+
+
+def missing_values(lines: Sequence[Mapping[str, Any]], names: Sequence[str]) -> dict[str, list[str]]:
+    """이전 값 파일에서 두 모델 이름의 항목이 없는 행. {번호: 항목이 없는 모델 이름들}.
+
+    이름의 항목 자체가 없는 행만 넣는다(모델 이름이 파일과 다르다). 항목은 있고 값이 비어 있는 행(한 모델의 추출 결과가 없어
+    다른 모델의 값이나 수정 값으로 판정한 행, 판정이 아직 빈 행)은 넣지 않는다. 그런 행은 있는 값만 쪽을 옮기고 그대로 옮긴다."""
+    out = {}
+    for line in lines:
+        absent = [x for x in names if x not in line]
+        if absent:
+            out[line["번호"]] = absent
+    return out
+
+
+def matching_page(page: int, old: Mapping[int, str], new: Mapping[int, str]) -> int | None:
+    """이전 문서의 쪽과 같은 글이 가장 많은 새 문서의 쪽. 겹치는 줄 수가 같으면 쪽 번호가 가까운 쪽. 이전 쪽의 줄 절반이 겹치지
+    않으면 None(쪽이 없어졌거나 크게 바뀜)."""
+    def rows(text: str) -> collections.Counter[str]:
+        return collections.Counter(x for x in (RR._squash(line) for line in text.split("\n")) if len(x) > 3)
+    want = rows(old.get(page) or "")
+    if not want:
+        return None
+    score, _, best = max((sum((want & rows(text)).values()), -abs(n - page), n) for n, text in new.items())
+    return best if score * 2 >= sum(want.values()) else None
+
+
+def carry(lines: Sequence[Mapping[str, Any]], old: Sequence[RR.PieceView], new: Sequence[RR.PieceView],
+          old_pages: Mapping[int, str], new_pages: Mapping[int, str], names: Sequence[str]) -> dict[str, Any]:
+    """이전 값 파일의 줄을 새 추출 단위의 번호로 옮긴다. 조건은 파일 머리의 "이월".
+
+    돌려주는 값: 줄(옮긴 행. 새 번호순), 옮기지 않음({이전 번호: 사유}), 추출할 번호(새 추출 단위에 있는데 옮긴 행이 없는 번호.
+    이전 값 파일에 든 형의 추출 단위만 보고, 이전 문서에 내용이 같은 행이 있는데 값 파일에 없던 번호는 넣지 않는다).
+    두 모델 이름(names)의 값이 없는 행이 있으면 MissingValues(값이 없으면 쪽을 옮기지 못하고 기계 검사도 하지 못한다)."""
+    absent = missing_values(lines, names)
+    if absent:
+        shown = [f"{n}({', '.join(absent[n])})" for n in sorted(absent, key=RR._order)[:20]]
+        raise MissingValues(f"이전 값 파일에 모델 {', '.join(names)}의 값이 없는 행 {len(absent)}개: {', '.join(shown)}"
+                            f"{' …' if len(absent) > 20 else ''}. --readers가 이전 값 파일의 모델 이름과 같은지 확인하세요")
+    was, now = RR.covers_by_number(old), RR.covers_by_number(new)
+
+    def keys(found: Mapping[str, tuple[RR.PieceView, RR.CoverView]]) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for n, (p, c) in found.items():
+            out.setdefault(RR.cover_fingerprint(p, replace(c, page=0)), []).append(n)
+        return out
+
+    old_keys, new_keys = keys(was), keys(now)
+    to_new = {o: n for k, nums in old_keys.items() if len(new_keys.get(k, ())) == len(nums) for o, n in zip(nums, new_keys[k])}
+    dropped: dict[str, str] = {}
+    for line in lines:
+        n = line["번호"]
+        if n not in was or RR.cover_fingerprint(*was[n]) != line.get("조각지문"):
+            dropped[n] = NO_OLD_PIECE
+        elif n not in to_new:
+            k = RR.cover_fingerprint(was[n][0], replace(was[n][1], page=0))
+            dropped[n] = COUNT if k in new_keys else GONE
+    old_groups = {c.number: {x.number for x in g} for p in old for g in RR.same_name_groups(p) for c in g}
+    new_groups = {c.number: {x.number for x in g} for p in new for g in RR.same_name_groups(p) for c in g}
+    values = RR.final_readings(lines, *names)
+    moved_page: dict[int, int | None] = {}
+
+    def page_of(page: int) -> int | None:
+        if page not in moved_page:
+            moved_page[page] = matching_page(page, old_pages, new_pages)
+        return moved_page[page]
+
+    def moved_value(v: Mapping[str, Any], at: tuple[int, int]) -> tuple[dict[str, Any], str | None]:
+        """판독 값 하나의 쪽들을 새 문서의 쪽으로. (값, 옮기지 못한 사유)."""
+        out, why = dict(v), None
+        if out.get("쪽") is not None:
+            out["쪽"] = at[1] if out["쪽"] == at[0] else page_of(out["쪽"])
+            why = why or (NO_PAGE if out["쪽"] is None else None)
+        if out.get("면책근거쪽") is not None:
+            out["면책근거쪽"] = page_of(out["면책근거쪽"])
+            why = why or (NO_PAGE if out["면책근거쪽"] is None else None)
+        basis = out.get("지급단위근거")
+        if basis:
+            if basis["문서"] != "상품요약서":
+                return out, OTHER_DOC
+            out["지급단위근거"] = {**basis, "쪽": page_of(basis["쪽"])}
+            why = why or (NO_PAGE if out["지급단위근거"]["쪽"] is None else None)
+        return out, why
+
+    kept: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        n = line["번호"]
+        if n in dropped:
+            continue
+        target = to_new[n]
+        if {to_new.get(x) for x in old_groups.get(n, ())} != new_groups.get(target, set()):
+            dropped[n] = SAME_NAME
+            continue
+        (old_piece, old_cover), (piece, cover) = was[n], now[target]
+        out = {**line, "번호": target, "쪽": cover.page, "조각지문": RR.cover_fingerprint(piece, cover)}
+        why = None
+        for name in (*names, "판정값"):
+            if isinstance(line.get(name), Mapping):
+                out[name], problem = moved_value(line[name], (old_cover.page, cover.page))
+                why = why or problem
+        if not why and n in values:
+            new_value = RR.final_readings([out], *names)[target]
+            if RR.machine_checks(old_cover, values[n], old_piece, old_pages) != \
+                    _repaged(RR.machine_checks(cover, new_value, piece, new_pages), new_value, values[n]):
+                why = CHECKS
+        if why:
+            dropped[n] = why
+            continue
+        out["이월"] = {"번호": n, "쪽": line["쪽"]}
+        kept[target] = out
+    # 이름이 같은 세부보장은 모두 옮기거나 모두 다시 추출한다
+    for n in [x for x in old_groups if x not in dropped and to_new.get(x) in kept]:
+        if any(x in dropped for x in old_groups[n]):
+            dropped[n] = SAME_NAME
+            del kept[to_new[n]]
+    segments = {was[line["번호"]][0].segment for line in lines if line["번호"] in was}
+    had = {line["번호"] for line in lines}
+    never_read = {to_new[o] for o in to_new if o not in had}
+    need = [n for n, (p, _) in now.items() if p.segment in segments and n not in kept and n not in never_read]
+    return {"줄": [kept[n] for n in sorted(kept, key=RR._order)],
+            "옮기지 않음": {n: dropped[n] for n in sorted(dropped, key=RR._order)}, "추출할 번호": sorted(need, key=RR._order)}
+
+
+def _repaged(found: tuple[list[str], list[str]], new: Mapping[str, Any], old: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """기계 검사 문구에 적힌 면책근거쪽을 이전 쪽으로 바꾼다(쪽 번호만 다른 같은 문제를 다르다고 보지 않게)."""
+    a, b = new.get("면책근거쪽"), old.get("면책근거쪽")
+    if a is None or a == b:
+        return found
+    return tuple([re.sub(rf"(?<!\d){a}쪽", f"{b}쪽", x) for x in part] for part in found)  # type: ignore[return-value]
+
+
 def summary(results: Sequence[Mapping[str, Any]]) -> str:
     lines = [x for r in results for x in r["줄"]]
     names = results[0]["판독"] if results else ["A", "B"]
@@ -203,19 +366,58 @@ def summary(results: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(out)
 
 
+def _with_carried(args: argparse.Namespace, lines: list[dict[str, Any]], pages: Mapping[int, str]) -> list[dict[str, Any]]:
+    """새로 추출한 줄에 이월한 줄을 합친다(번호순. 같은 번호는 새 추출이 먼저). 이월 결과를 화면과 --carry-report에 낸다."""
+    before = [json.loads(x) for x in args.carry.read_text(encoding="utf-8").splitlines() if x.strip()]
+    result = carry(before, RR.load_pieces(_load(args.carry_pieces)), RR.load_pieces(_load(args.pieces)),
+                   {int(k): v for k, v in _load(args.carry_pages).items()}, pages, args.readers or ["sonnet", "opus"])
+    fresh = {x["번호"] for x in lines}
+    moved = [x for x in result["줄"] if x["번호"] not in fresh]
+    need = [n for n in result["추출할 번호"] if n not in fresh]
+    print(f"이월: 이전 값 {len(before)}, 옮김 {len(moved)}, 옮기지 않음 {len(result['옮기지 않음'])}, 새로 추출한 줄 {len(fresh)}, "
+          f"추출할 번호 {len(need)}")
+    for n, why in result["옮기지 않음"].items():
+        print(f"- 옮기지 않음 {n}: {why}")
+    if need:
+        print(f"- 추출할 번호: {' '.join(need)}")
+    for x in moved:
+        if re.search(r"\d+쪽", x.get("판정사유") or ""):
+            print(f"- 판정사유에 이전 문서의 쪽 번호가 있음(손으로 확인): {x['번호']}")
+    if args.carry_report:
+        args.carry_report.parent.mkdir(parents=True, exist_ok=True)
+        args.carry_report.write_text(json.dumps(
+            {"이전 값": len(before), "옮김": {x["이월"]["번호"]: x["번호"] for x in moved}, "옮기지 않음": result["옮기지 않음"],
+             "새로 추출한 번호": sorted(fresh, key=RR._order), "추출할 번호": need}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return sorted(lines + moved, key=lambda x: RR._order(x["번호"]))
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("bundles", type=Path, nargs="+", help="split_pieces.py가 쓴 묶음 파일")
+    p.add_argument("bundles", type=Path, nargs="*", help="split_pieces.py가 쓴 묶음 파일. --carry만 쓸 때는 비운다")
     p.add_argument("--a", type=Path, help="첫째 판독 파일(묶음이 하나일 때)")
     p.add_argument("--b", type=Path, help="둘째 판독 파일(묶음이 하나일 때)")
     p.add_argument("--answers", type=Path, help="판독 파일 폴더. 묶음마다 <묶음>.<판독자>.json을 찾는다")
-    p.add_argument("--readers", nargs=2, default=None, help="두 판독의 이름. 비우면 판독 파일의 판독자 칸")
+    p.add_argument("--readers", nargs=2, default=None, help="두 판독의 이름. 비우면 판독 파일의 판독자 칸. "
+                   "--carry에서는 이전 값 파일의 모델 이름이기도 하다(비우면 sonnet, opus)")
     p.add_argument("--page-text", type=Path, help="쪽별 글자 JSON({쪽: 글자}, tables.page_texts). 조각에 없는 면책 날수를 판독의 면책근거쪽에서 찾는다")
     p.add_argument("--pieces", type=Path, help="묶음을 만든 조각 파일(dump_tables.py, dump_blocks.py의 결과). 줄마다 조각지문을 적는다")
     p.add_argument("--out", type=Path, help="값 파일(JSONL). data/crosscheck/에 둘 꼴")
     p.add_argument("--report", type=Path, help="견줌 결과 전체(JSON). 원문을 싣지 않지만 리포 밖에 둔다")
     p.add_argument("--check", type=Path, help="판독 파일 하나의 꼴만 본다(판독자가 내기 전에 스스로 돌린다). 견주지 않는다")
+    p.add_argument("--carry", type=Path, help="교체되기 전 문서의 값 파일(JSONL). 내용이 같은 세부보장의 검증 결과를 새 번호로 옮긴다. "
+                   "한계: 세부보장 표 밖의 쪽(특약별 면책기간 표 등)에 새로 생기거나 바뀐 면책과 감액은 알아채지 못하므로, 그런 문서는 "
+                   "이월 전에 두 문서의 쪽 글자 전체를 따로 비교한다. 이전에도 기계 검사 문제가 있던 확정 행은 검사 결과가 같으면 근거 쪽의 "
+                   "값이 바뀌어도 옮겨질 수 있다. 기계검사 메시지와 판정사유의 글에는 이전 문서의 쪽 번호가 남는다")
+    p.add_argument("--carry-pieces", type=Path, help="그 값 파일을 만든 이전 추출 단위 파일. --carry와 함께 준다")
+    p.add_argument("--carry-pages", type=Path, help="이전 문서의 쪽별 글자 JSON. --carry와 함께 준다")
+    p.add_argument("--carry-report", type=Path, help="옮긴 수, 옮기지 않은 번호와 사유, 추출할 번호(JSON). 원문을 싣지 않는다")
     args = p.parse_args(argv)
+    if args.carry and not (args.carry_pieces and args.carry_pages and args.pieces and args.page_text):
+        p.error("--carry에는 --carry-pieces, --carry-pages, --pieces, --page-text가 필요합니다")
+    if args.carry and args.check:
+        p.error("--carry와 --check는 함께 쓰지 않습니다")
+    if not args.bundles and not args.carry:
+        p.error("묶음 파일을 주세요")
 
     if args.check:
         if len(args.bundles) != 1:
@@ -247,13 +449,19 @@ def main(argv: list[str] | None = None) -> int:
             names = [f"{names[0]}1", f"{names[1]}2"]
         results.append(compare_bundle(bundle, dict(zip(names, answers)), names, pages, prints))
 
-    print(summary(results))
+    if results:
+        print(summary(results))
+    lines = [line for r in results for line in r["줄"]]
+    if args.carry:
+        try:
+            lines = _with_carried(args, lines, pages or {})
+        except MissingValues as e:
+            p.error(str(e))
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("w", encoding="utf-8") as f:
-            for r in results:
-                for line in r["줄"]:
-                    f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            for line in lines:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
         print(f"\n값 파일: {args.out}")
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

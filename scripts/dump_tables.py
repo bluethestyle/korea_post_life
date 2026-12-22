@@ -9,6 +9,7 @@ PDF는 저장소에 두지 않는다. 받은 자리에서 조각만 뽑아 두�
   python scripts/dump_tables.py <요약서.pdf> --org kblife --out 조각.json
   python scripts/dump_tables.py <요약서.pdf> --org hyundai --out <추출 단위.json>
   python scripts/dump_tables.py <요약서.pdf> --org meritz --read-option 세부보장행 --out <추출 단위.json>
+  python scripts/dump_tables.py <요약서.pdf> --org meritz --read-option 세부보장행 --read-rider "<특약명>" --out <추출 단위.json>
 --read-option은 대상 설정의 상품 항목 "표읽기"에 적은 값과 같게 준다(tables.with_options. 적재가 같은 형식으로 다시 읽는다).
 """
 from __future__ import annotations
@@ -36,8 +37,13 @@ def main() -> int:
     p.add_argument("--variant", help='이 종에 해당하는 줄만 남긴다. 예: "8종(일반형)"')
     p.add_argument("--read-option", action="append", default=[], choices=sorted(tables.READ_OPTIONS),
                    help='대상 설정의 상품 항목 "표읽기"에 적은 보완. 여러 번 지정할 수 있다')
+    p.add_argument("--read-rider", action="append", default=[], metavar="특약명",
+                   help='--read-option을 이 특약에만 적용한다("표읽기"의 {"보완", "특약"}). 여러 번 지정할 수 있다')
     args = p.parse_args()
-    layout = tables.with_options(tables.LAYOUTS[args.org], args.read_option)
+    if args.read_rider and len(args.read_option) != 1:
+        p.error("--read-rider는 --read-option 하나와 함께 씁니다")
+    options = [{"보완": args.read_option[0], "특약": args.read_rider}] if args.read_rider else args.read_option
+    layout = tables.with_options(tables.LAYOUTS[args.org], options)
 
     if args.pages:
         first, last = (int(n) for n in args.pages.split("-"))
@@ -46,8 +52,7 @@ def main() -> int:
         found = tables.benefit_pages(pages, args.section, layout)
         first, last = found.first_page, found.last_page
     misses: list[dict] = []
-    read = tables.read_tables(args.pdf, first, last, layout, misses)
-    riders = tables.riders_from_tables(read, layout)
+    read, riders = tables.read_riders_of(args.pdf, first, last, layout, misses)
     if args.variant:
         riders = tables.for_variant(riders, args.variant)
     if not riders:

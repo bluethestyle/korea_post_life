@@ -18,11 +18,15 @@
 그대로 두고, 그 특약의 주석(뺀 단계의 단계 줄과 그 아래 ※ 문단 포함)도 그대로 싣는다. 남은 줄의 번호는 원래 차례 그대로이고,
 배치 파일에 "읽을단계"를 적는다. --stage가 없으면 배치는 이 기능이 생기기 전과 같다.
 
+--numbers를 주면 그 번호의 세부보장만 배치에 담는다. 공시 문서가 교체됐을 때 다시 추출할 세부보장(scripts/compare_readers.py
+--carry가 내는 "추출할 번호")만 나눌 때 쓴다. 남은 줄의 번호와 특약의 주석은 그대로다. 조각 파일에 없는 번호가 있으면 멈춘다.
+
 조각에는 공시 문서의 원문 글자가 들어 있으므로 묶음 파일은 리포 밖(임시 폴더)에 쓴다.
 
   python scripts/split_pieces.py 조각.json --out 묶음폴더 [--name 6AFLT] [--pages 10] [--segment 통합간편심사형 --segment 공통] [--pdf 요약서.pdf]
   python scripts/split_pieces.py 조각.json --out 묶음폴더 --name LP0842003AB01V10A01 --kind 2종 --pdf /절대경로/요약서.pdf
   python scripts/split_pieces.py <추출 단위.json> --out <배치 폴더> --name 1001031 --stage 최초계약 --stage "보장형 계약" --pdf /절대경로/요약서.pdf
+  python scripts/split_pieces.py <새 추출 단위.json> --out <배치 폴더> --name 6AFLT --numbers R254-1 R255-1 --pdf /절대경로/요약서.pdf
 """
 from __future__ import annotations
 
@@ -118,9 +122,10 @@ class Dropped:
 
 def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[str] = (),
           pdf: str | None = None, kind: str | None = None, dropped: Dropped | None = None,
-          stages: Sequence[str] = ()) -> list[dict[str, Any]]:
+          stages: Sequence[str] = (), numbers: Sequence[str] = ()) -> list[dict[str, Any]]:
     """kind(읽을 종, "2종")를 주면 그 종이 아닌 조각과 줄을 빼고(reader_rows.for_kind) dropped에 적는다.
-    stages(읽을 계약 단계들)를 주면 적용범위가 다른 계약 단계인 줄을 빼고(reader_rows.for_stages) dropped에 적는다."""
+    stages(읽을 계약 단계들)를 주면 적용범위가 다른 계약 단계인 줄을 빼고(reader_rows.for_stages) dropped에 적는다.
+    numbers(세부보장 번호들)를 주면 그 번호의 줄만 담는다. 조각 파일에 없는 번호가 있으면 ValueError."""
     if data.get("형식") != RR.PIECES_FORMAT:
         raise ValueError("급부 표 조각 파일이 아닙니다")
     dropped = dropped if dropped is not None else Dropped()
@@ -137,6 +142,11 @@ def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[s
             dropped.pieces += [f"R{i:03d}" for i in out_pieces]
             dropped.covers += out_covers
         kept = {c.number for p in left for c in p.covers}
+    if numbers:
+        absent = sorted(set(numbers) - set(RR.covers_by_number(RR.load_pieces(data))), key=RR._order)
+        if absent:
+            raise ValueError(f"조각 파일에 없는 번호: {', '.join(absent)}")
+        kept = set(numbers) if kept is None else kept & set(numbers)
     chosen = []
     for i, p in enumerate(data["조각"], 1):
         if segments and (p.get("형") or "") not in segments:
@@ -164,12 +174,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stage", action="append", default=[],
                    help='읽을 계약 단계(예: 최초계약). 여러 번 줄 수 있다. 적용범위가 다른 계약 단계인 세부보장을 빼고 '
                         '배치 파일에 "읽을단계"를 적는다')
+    p.add_argument("--numbers", nargs="+", default=[], help="이 번호의 세부보장만 담는다(예: R254-1 R523-13)")
     args = p.parse_args(argv)
 
     data = json.loads(args.pieces.read_text(encoding="utf-8"))
     name = args.name or ((data.get("출처") or {}).get("문서", "") or args.pieces.stem).split("_")[0]
     dropped = Dropped()
-    bundles = split(data, name, args.pages, args.segment, args.pdf, args.kind, dropped, args.stage)
+    bundles = split(data, name, args.pages, args.segment, args.pdf, args.kind, dropped, args.stage,
+                    args.numbers)
     args.out.mkdir(parents=True, exist_ok=True)
     index: list[dict[str, Any]] = []
     for b in bundles:

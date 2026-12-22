@@ -30,7 +30,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from .segment import Block
 
@@ -110,6 +110,9 @@ class Layout:
     # 작은 표의 선으로 보아 세부보장 여럿이 한 행으로 합쳐진다. 기존 상품의 추출 단위가 바뀌지 않게 회사 형식에는 켜지 않고,
     # 대상 설정의 상품 항목에 "표읽기": ["세부보장행"]을 적은 상품에만 켠다(with_options, dump_tables.py --read-option)
     cover_rows: bool = False
+    # cover_rows를 이 이름의 특약에만 적용한다(read_riders_of). 이미 적재한 상품의 요약서가 교체되며 새로 생긴 특약에만 세부보장 행을
+    # 나누고, 기존 특약의 추출 단위와 급부ID는 그대로 두려는 설정이다. 대상 설정에는 {"보완": "세부보장행", "특약": [이름들]}로 적는다
+    cover_rows_for: tuple[str, ...] = ()
     # 쪽이나 단의 첫 행을 새 세부보장으로 읽는 경우를 넓힌다. 특약 이름 셀이 쪽을 넘어 병합되어 이름 셀이 빈 첫 행도, 앞 행의
     # 지급사유가 문장으로 끝났고("경우", 닫는 괄호, 마침표) 이 행에 새 지급사유와 지급금액이 따로 있으면 앞 행에 합치지
     # 않는다(_new_row). 또 지급사유 셀만 위쪽에 글자 없는 얇은 행으로 나뉘고 이름 셀과 지급금액 셀은 다음 행까지 병합된 경우
@@ -180,13 +183,27 @@ LAYOUTS = {layout.name: layout for layout in (SAMSUNGFIRE, MERITZ, KBLIFE, HYUND
 READ_OPTIONS = {"세부보장행": "cover_rows"}
 
 
-def with_options(layout: Any, options: Iterable[str] | None) -> Any:
-    """대상 설정의 상품 항목 "표읽기"에 적은 보완을 켠 표 형식. 적은 것이 없으면 layout 그대로다. 모르는 값이면 ValueError."""
-    flags = {}
+def with_options(layout: Any, options: Iterable[str | Mapping[str, Any]] | None) -> Any:
+    """대상 설정의 상품 항목 "표읽기"에 적은 보완을 켠 표 형식. 적은 것이 없으면 layout 그대로다. 모르는 값이면 ValueError.
+
+    값이 이름("세부보장행")이면 요약서 전체에, {"보완": "세부보장행", "특약": [이름들]}이면 그 특약에만 켠다(cover_rows_for).
+    같은 보완에 특약을 적은 항목이 여럿이면 특약 목록을 적은 순서대로 합친다(중복은 한 번). 요약서 전체에 켠 항목과 특약을 적은
+    항목이 함께 있으면 특약 목록이 쓰이지 않으므로(read_riders_of) ValueError."""
+    flags: dict[str, Any] = {}
     for option in options or ():
-        if option not in READ_OPTIONS:
-            raise ValueError(f"표읽기에 모르는 값: {option} (가능한 값: {', '.join(READ_OPTIONS)})")
-        flags[READ_OPTIONS[option]] = True
+        name = option.get("보완") if isinstance(option, Mapping) else option
+        if name not in READ_OPTIONS:
+            raise ValueError(f"표읽기에 모르는 값: {name} (가능한 값: {', '.join(READ_OPTIONS)})")
+        if not isinstance(option, Mapping):
+            flags[READ_OPTIONS[name]] = True
+        elif option.get("특약"):
+            key = READ_OPTIONS[name] + "_for"
+            flags[key] = tuple(dict.fromkeys((*flags.get(key, ()), *option["특약"])))
+        else:
+            raise ValueError(f"표읽기의 {name}에 특약 이름이 없음")
+    for name, key in READ_OPTIONS.items():
+        if key in flags and key + "_for" in flags:
+            raise ValueError(f"표읽기의 {name}을 요약서 전체에 켠 항목과 특약을 골라 켠 항목이 함께 있음: {', '.join(flags[key + '_for'])}")
     return replace(layout, **flags) if flags else layout
 
 
@@ -1854,6 +1871,30 @@ def read_tables(source: Path | str | bytes, first_page: int, last_page: int, lay
             tables += found
             page.flush_cache()
     return tables
+
+
+def read_riders_of(source: Path | str | bytes, first_page: int, last_page: int, layout: Layout,
+                   misses: list[dict[str, Any]] | None = None) -> tuple[list[PageTable], list[Rider]]:
+    """쪽 범위의 급부 표와 특약 조각. Layout.cover_rows_for가 있으면 cover_rows를 켜고 한 번 더 읽어 그 이름의 특약만 바꾼다.
+    두 읽기의 특약 이름과 순서가 다르거나(번호가 어긋난다) 이름을 찾지 못하면 ValueError."""
+    read = read_tables(source, first_page, last_page, layout, misses)
+    riders = riders_from_tables(read, layout)
+    if not layout.cover_rows_for or layout.cover_rows:
+        return read, riders
+    rows = replace(layout, cover_rows=True, cover_rows_for=())
+    return read, swap_riders(riders, riders_from_tables(read_tables(source, first_page, last_page, rows), rows),
+                             layout.cover_rows_for)
+
+
+def swap_riders(riders: Sequence[Rider], other: Sequence[Rider], names: Iterable[str]) -> list[Rider]:
+    """riders 가운데 이름(빈칸 무시)이 names에 있는 특약을 같은 순번의 other로 바꾼 목록."""
+    if [r.title for r in riders] != [r.title for r in other]:
+        raise ValueError("표읽기: 보완을 켜고 읽은 특약의 이름이나 순서가 달라 특약 하나만 바꿀 수 없음")
+    wanted = {squash(n) for n in names}
+    missing = wanted - {squash(r.title) for r in riders}
+    if missing:
+        raise ValueError(f"표읽기의 특약이 요약서에 없음: {', '.join(sorted(missing))}")
+    return [b if squash(a.title) in wanted else a for a, b in zip(riders, other)]
 
 
 def riders_from_pdf(source: Path | str | bytes, first_page: int | None = None, last_page: int | None = None,

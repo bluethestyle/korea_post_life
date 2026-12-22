@@ -218,8 +218,7 @@ def read_pieces(pdf: Path, layout: Layout) -> tuple[list[RR.PieceView], dict[int
         data = tables.riders_to_json(result.riders, {"문서": pdf.stem, **source}, result.notes)
         return RR.load_pieces(data), pages
     found = tables.benefit_pages(pages, None, layout)
-    read = tables.read_tables(pdf, found.first_page, found.last_page, layout)
-    riders = tables.riders_from_tables(read, layout)
+    read, riders = tables.read_riders_of(pdf, found.first_page, found.last_page, layout)
     data = tables.riders_to_json(riders, {"문서": pdf.stem, "쪽": [found.first_page, found.last_page]},
                                  tables.table_notes(read, layout))
     return RR.load_pieces(data), pages
