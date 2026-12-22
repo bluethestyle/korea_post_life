@@ -190,7 +190,10 @@ App.registerTab((function () {
   function catHTML(c, cat, i, sel) {
     const all = pts(c).filter(p => p['분류'] === cat);
     const shown = all.filter(inPurpose);
-    const subNames = (SUB[cat] || []).map(k => subLabel(k)).filter(Boolean).join(', ');
+    // 보종 기준 종형: 인수기준 차이 분류의 설명은 자료의 보종 문구(인수기준차이설명)로 바꾼다
+    const subNames = (cat === '관문 차이' && c.lineDisp && c.lineDisp['인수기준차이설명'])
+      ? c.lineDisp['인수기준차이설명']
+      : (SUB[cat] || []).map(k => subLabel(k)).filter(Boolean).join(', ');
     const heads = [...new Set(shown.map(head))];
     const groupHead = heads.length === 1 ? heads[0] : '';
     const cLab = catLabel(cat);
@@ -211,6 +214,13 @@ App.registerTab((function () {
       ${list}
       ${omitHTML(c, cat)}
     </section>`;
+  }
+
+  // 기본 조건 글. 보종 기준 종형은 간편심사 이력 조건을 적용하지 않으므로 나이와 성별만 적는다
+  function refText(c) {
+    return c.line
+      ? `${c.ref['나이']}세 ${txt.sexText(c.ref['성별'])}`
+      : `${c.ref['나이']}세 ${txt.sexText(c.ref['성별'])}, ${txt.sinceText(c.ref['이력'])}`;
   }
 
   function emptyWhy(c, cat) {
@@ -305,7 +315,8 @@ App.registerTab((function () {
     }
     const n = (c.activePeerOrgs || []).length;
     if (m === n) return '';
-    return `<p class="icd-sm ins-peer-pick-note">${esc(t('insTalkPeerPickTpl', { names, n: fmt(n), m: fmt(m) }))}</p>`;
+    const lineTpl = c.lineDisp && c.lineDisp['요약지타사안내'];
+    return `<p class="icd-sm ins-peer-pick-note">${esc(t(lineTpl || 'insTalkPeerPickTpl', { names, n: fmt(n), m: fmt(m) }))}</p>`;
   }
 
   function cardHTML(c) {
@@ -341,8 +352,8 @@ App.registerTab((function () {
       <h3>우체국 ${esc(kindN(c.baseId))}<br><span class="gold-t">${esc(App.condSegOnly())}</span></h3>
       <div class="sec">${esc(t('insTalkSecCmp'))}</div>
       <p class="icd-sm">${esc(t('insTalkCmpBodyTpl', { base: `${kindN(c.baseId)}(${vinfo(c.baseId)['적용시작일'] || '기준일 자료 없음'})`, peers: txt.josa(peers, '를'), asof: App.asofText() }))}</p>${peerNote ? `\n      ${peerNote}` : ''}
-      <div class="sec">${esc(t('insTalkSecGate'))}</div>
-      <p class="icd-sm">${esc(gateLine(c))}</p>
+      ${c.line ? '' : `<div class="sec">${esc(t('insTalkSecGate'))}</div>
+      <p class="icd-sm">${esc(gateLine(c))}</p>`}
       ${n ? body : `<div class="sec">${esc(t('insTalkSecAdded'))}</div><p class="icd-sm">${esc(t('insTalkAddedEmpty'))}</p>`}
       <div class="sec" data-sec="compose">${esc(t('insTalkSecCompose'))}</div>
       <p class="icd-sm">${esc(comp.t)}</p>
@@ -352,7 +363,7 @@ App.registerTab((function () {
         <li>보험료와 질병코드는 반영하지 않았습니다.</li>
         <li>유지 중인 다른 회사 계약의 해지를 권하지 않습니다.</li>
         <li data-src-note="sheet">${esc(t('srcNoteSheet'))}</li>
-        <li>${esc(t('insTalkNoticeRefTpl', { ref: `${c.ref['나이']}세 ${txt.sexText(c.ref['성별'])}, ${txt.sinceText(c.ref['이력'])}` }))}</li>
+        <li>${esc(t('insTalkNoticeRefTpl', { ref: refText(c) }))}</li>
       </ul>
     </div>`;
   }
@@ -554,8 +565,8 @@ App.registerTab((function () {
 
   function refNote(c) {
     const parts = [];
-    if (!c.isRef) parts.push(t('insRefNoteCondTpl', { cond: App.condSegOnly(), ref: `${c.ref['나이']}세 ${txt.sexText(c.ref['성별'])}, ${txt.sinceText(c.ref['이력'])}` }));
-    if (c.st.renewal) parts.push(t('insRefNoteRenewal'));
+    if (!c.isRef) parts.push(t('insRefNoteCondTpl', { cond: App.condSegOnly(), ref: refText(c) }));
+    if (c.st.renewal && !c.line) parts.push(t('insRefNoteRenewal'));
     return parts.length ? `<p class="ins-ref">${esc(parts.join(' '))}</p>` : '';
   }
 

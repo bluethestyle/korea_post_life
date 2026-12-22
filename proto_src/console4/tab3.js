@@ -178,7 +178,16 @@ App.registerTab((function () {
     lastGateSelRowKey = selRowKey || null;
   }
 
+  // 보종 기준 종형(상해보험 등): 간편심사 관문 나무와 고객군별 표 대신 자료의 안내 문장을 보인다
+  function renderLineStage(center, c) {
+    center.innerHTML = `<div class="gtf-stage" id="gt-flow-stage" data-line-note="gate">
+      <p class="note" data-src-note="gate" style="margin:0">${esc(t('srcNoteGate'))}</p>
+      <p class="concl">${esc(c.line['인수기준'] || '')}</p>
+    </div>`;
+  }
+
   function renderStage(center, c) {
+    if (c.line) { renderLineStage(center, c); return; }
     const map = App.mapOf(c.st.renewal);
     const g = gateAt(c.st);
     const cell = c.seg ? c.seg.cell : null;
@@ -660,6 +669,19 @@ App.registerTab((function () {
   }
 
   function renderFullTablesModal(c) {
+    if (c.line) {
+      // 보종 기준 종형: 관문 나무, 고지항목 비교, 구성 예시는 건강보험 간편심사 상품 기준이라 넣지 않고 나이 구간별 한도 표(S.한도표)만 남긴다
+      return {
+        kicker: App.TAB_NAME.gate,
+        title: t('gtLimTitle'),
+        badges: [ui.scope('base'), ui.fullScopeTag()].filter(Boolean),
+        html: `<div id="view-gate-modal" class="gt-modal-root">
+      <p class="concl">${esc(c.line['인수기준'] || '')}</p>
+      <div class="dm-sec">${limitPanel(c)}</div>
+    </div>`,
+        after: body => { if (typeof window.__syncModalTables === 'function') window.__syncModalTables(body); },
+      };
+    }
     const g = gateAt(c.st);
     const html = `<div id="view-gate-modal" class="gt-modal-root">
       <p class="concl">${esc(conclText(c, g))}</p>
