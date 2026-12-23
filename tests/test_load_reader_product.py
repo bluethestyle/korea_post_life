@@ -3,6 +3,7 @@
 조각, 값 파일, 대상 설정은 메리츠화재 요약서의 꼴만 본떠 지어낸 것이다. 담보 이름도 지어냈다.
 표 읽기(PDF)는 지어낸 조각으로 바꿔 끼운다.
 """
+import dataclasses
 import json
 import sys
 from datetime import datetime
@@ -223,6 +224,19 @@ def test_renewal_years_leave_out_banned_and_non_renewal_names():
     years = L.renewal_years(views(), 20, [BANNED.replace(" ", "")])
     assert years == {"갱신형 다라 수술비": 20}
     assert L.renewal_years(views(), None, []) == {}
+
+
+def test_renewal_years_read_the_cycle_written_in_the_rider_name():
+    """이름에 주기가 적힌 갱신형 특약은 그 연수를 쓰고, 주기가 없는 갱신형 특약만 대상 설정의 값을 쓴다(한 상품에 10년갱신형과
+    20년갱신형 특약이 함께 있는 경우). 특약 이름은 지어낸 것이다."""
+    def piece(name):
+        return dataclasses.replace(views()[0], title=name, names=())
+    names = ["무배당 가나특약(10년갱신형) 2511", "무배당 다라특약(20년갱신형) 2511", "무배당 마바특약(갱신형) 2511", "무배당 사아특약 2511"]
+    pieces = [piece(n) for n in names]
+    assert all(RR.is_renewal(n) for n in names[:3]) and not RR.is_renewal(names[3])
+    assert L.renewal_years(pieces, 20, []) == {names[0]: 10, names[1]: 20, names[2]: 20}
+    assert L.renewal_years(pieces, None, []) == {names[0]: 10, names[1]: 20}      # 설정 값이 없어도 이름의 주기는 쓴다
+    assert L.renewal_years(pieces, 20, [names[0].replace(" ", "")]) == {names[1]: 20, names[2]: 20}   # 제외에 적은 특약은 넣지 않는다
 
 
 def test_each_benefit_without_amount_leaves_one_extraction_log(docs, values):

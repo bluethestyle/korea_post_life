@@ -80,6 +80,7 @@ import collections
 import copy
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -301,14 +302,25 @@ def basis_pages(index: Sequence[Mapping[str, Any]], codes: Sequence[str], readin
     return out, notes
 
 
+NAMED_YEARS = re.compile(r"(\d+)\s*년\s*갱신형")
+
+
 def renewal_years(pieces: Sequence[RR.PieceView], years: int | None, excluded: Sequence[str]) -> dict[str, int]:
-    """조각의 갱신형 특약 이름마다 갱신주기년. 갱신형특약제외에 적은 특약(빈칸 무시)과 주기가 없으면 넣지 않는다."""
+    """조각의 갱신형 특약 이름마다 갱신주기년. 갱신형특약제외에 적은 특약(빈칸 무시)과 주기가 없으면 넣지 않는다.
+
+    이름에 "(10년갱신형)"처럼 주기가 적혀 있으면 그 연수를 쓰고, "(갱신형)"만 있으면 대상 설정의 갱신형특약주기년(years)을 쓴다
+    (2026-12-23. 한 상품에 10년갱신형과 20년갱신형 특약이 함께 있는 우체국암케어보험 2603 등. 그 전에는 모든 갱신형 특약에 years 하나를
+    썼다). 이름에 주기가 없고 years 도 없으면 넣지 않는다."""
     banned = {RR._squash(n) for n in excluded}
     out = {}
     for p in pieces:
         for name in p.names or (p.title,):
-            if RR.is_renewal(name) and years is not None and RR._squash(name) not in banned:
-                out[name] = years
+            if not RR.is_renewal(name) or RR._squash(name) in banned:
+                continue
+            named = NAMED_YEARS.search(name)
+            mine = int(named.group(1)) if named else years
+            if mine is not None:
+                out[name] = mine
     return out
 
 
