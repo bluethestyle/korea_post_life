@@ -46,7 +46,7 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
 
 INJURY_CODES = ("P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062")
 NEWCLINIC_CODES = ("P610200", "P610201", "P600157", "P600158")      # New건강클리닉보험 2509(2026-12-22 적재)
-# 온라인 상품 7개 2504. 아직 적재하지 않아 스냅샷에 없다
+# 온라인 상품 7개 2504(2026-12-23 적재)
 ONLINE_CODES = ("P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039")
 
 
@@ -75,7 +75,7 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES + ONLINE_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
