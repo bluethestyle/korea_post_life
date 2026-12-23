@@ -3962,3 +3962,17 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
   - `python scripts/export_app_data.py` 실행 시 `origin/main` 최신 커밋 `2873b10`(`주간 사본 2026-W52`, `2026-12-21T03:49:18+09:00`)이 `data/snapshot/`만 갱신하고 `proto_src/console4/*.json`(`2026-12-15T11:36:32+09:00`)은 미재생성 상태여서 JSON 5개(`sales/combo/gate/cover/d.json`)·`tab4.js`·`site/proto/console4.html`에 W52 사본 반영 diff가 발생함(4절 금지 파일 규정에 따라 `git checkout`으로 원복).
   - 원복 뒤 `python proto_src/console4/gen_cover.py --assemble && python proto_src/console4/build.py` 재실행 시 `site/proto/console4.html` 동일(`6b4367012c488115`), `tab4.js` 내용 diff `0`(Windows CRLF 경고만 발생, 원복 후 `git status --short` 깨끗함).
   - 독립 QA 검수(`pro`): **PASS**.
+
+## 2026-12-23 요청 64: New건강클리닉보험과 온라인 상품 기준 종형 추가 뒤의 화면에 맞춘 가이드 그림 다시 찍기
+
+- 시작 조건 확인(`origin/main` `e126432`): `console4.html`·`sales.json` `2026-12-23T10:47:05` `ok`, `"요약이름"` `21`, `48개 고객군 가운데`, `site/guide/index.html` `당사 기준 종형 선택 (총 21종)` `1`, `우체국 기준 종형 선택 (10개 종형 전환)` 모두 일치.
+- 캡처(`python proto_src/guide/shoot.py`): `그림 13장, 핀 49개, 찾지 못한 핀 0, 페이지 오류 0`.
+- 적용 확인(`python proto_src/guide/apply.py --check`): `그림 13장, 핀 49개, 바꾼 핀 문구 3개 (--check: 쓰지 않음)`.
+- 적용(`python proto_src/guide/apply.py`): `그림 13장, 핀 49개, 바꾼 핀 문구 3개`.
+- 바뀐 핀 문구 3개(2-2절 예상과 일치):
+  - `guide_02_cond_outpatient` 3번: `우체국 기준 종형 선택 (10개 종형 전환)` -> `우체국 기준 종형 선택 (21개 종형 전환)`
+  - `guide_03b_gate_table` 2번: `스크롤 시에도 열 머리글이 상단에 고정되는 77개 종형 고지항목 대조표` -> `스크롤 시에도 열 머리글이 상단에 고정되는 84개 종형 고지항목 대조표`
+  - `guide_06b_insight_missing` 1번: `'05 미보유 담보 (117건)' 선택, ...` -> `'05 미보유 담보 (119건)' 선택, ...`
+- 바뀐 그림 13장(`1520x950` webp 전부 갱신, 육안 확인 이상 없음, `guide_05_cover_detail` 급부유형 요약 바 **2행**): `guide_01_home_overview`, `guide_02_cond_outpatient`, `guide_03_gate_breakthrough`, `guide_03b_gate_table`, `guide_04_market_matrix`(`입원 3개월~1년 전, 30~80세` / `우체국 간편만 가입 가능`), `guide_05_cover_detail`, `guide_05b_cover_table`, `guide_06_insight_talk`, `guide_06b_insight_missing`, `guide_07_graph_cover`, `guide_08a_graph_variant`, `guide_08b_graph_news`(이번 주차 통과 `9`, 배타적사용권 `4건`), `guide_09_dark_mode`.
+- 2-2절 예상과 다른 점: 없음(핀 상자 변화 2개도 `guide_05_cover_detail` 1·2번으로 2-2절 수치와 소수점 둘째 자리까지 일치).
+- `git diff origin/main --stat`(로그 커밋 전): `docs/guide_assets/*.webp` 13장 + `site/guide/index.html`(`14 files changed, 1 insertion(+), 1 deletion(-)`), `out/` 미포함. 독립 QA 검수(`pro`): **PASS**(`guide-json` 밖 HTML 및 `data` 바이트 동일, `images` 13장 webp 바이트 일치).
