@@ -1,5 +1,7 @@
 """시사점(site/insights.py): 지급 형태 꼬리표, 조건 우열, 시사점 네 유형과 범위 차이, 검토 대기 빼기."""
 import itertools
+import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -116,13 +118,91 @@ def view(wait=0, red=None, limit="최초 1회한", exc=None):
 
 
 def test_reduction_exception_holds_the_reduction_and_the_whole_verdict():
-    out = I.compare_conditions(view(red=[[12, 0.5]], exc="갱신계약의 경우 감액 적용 안 함"), view())
+    out = I.compare_conditions(view(red=[[12, 0.5]], exc="재해가 원인이면 감액 적용 안 함"), view())
     red = next(i for i in out["항목"] if i["항목"] == I.REDUCTION)
     assert (red["판정"], red["사유"]) == (I.HOLD, I.HOLD_EXCEPTION)
     assert (out["판정"], out["보류밖판정"]) == (I.HOLD, I.SAME)
     # 보류가 있으면 나머지에 나음이 있어도 보류로 두고, 나머지만 모은 판정을 따로 적는다
     out = I.compare_conditions(view(wait=0, red=[[12, 0.5]], exc="재해는 감액 없음"), view(wait=90))
     assert (out["판정"], out["보류밖판정"]) == (I.HOLD, I.BETTER)
+
+
+# ---------- 2026-12-23 보완(R1. 갱신계약에만 걸리는 감액예외) ----------
+RENEWAL = "갱신계약에는 1년 미만 감액을 적용하지 않음"          # 지어낸 글
+
+
+@pytest.mark.parametrize("text", [
+    RENEWAL,
+    "갱신계약은 감액하지 않음",
+    "갱신시 감액 없음",
+    "갱신된 계약의 경우, 보험금 감액은 적용 안 함",
+    "갱신계약의 경우에는 적용하지 않습니다.",                          # 감액예외 열의 글이라 적용하지 않는 것은 감액이다
+    "3. 상기 지급기준표의 내용 중 '계약일부터 2년 이내'의 감액과 관련된 사항은 갱신 계약의 경우 적용하지 않습니다",
+    "1. 1년 미만의 감액은 갱신계약에 적용하지 않음 / 2. 갱신계약은 감액하지 않음",
+])
+def test_renewal_only_exception_texts(text):
+    assert I.renewal_only(text)
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "   ", "3.", "[참고사항]",
+    "재해는 감액하지 않음",                                         # 다른 예외
+    "감액은 적용하지 않음",                                         # 갱신계약이라는 말이 없음
+    f"{RENEWAL} / 재해는 감액하지 않음",                             # 갱신계약과 다른 예외가 함께 있음
+    f"재해가 원인이면 감액하지 않음. {RENEWAL}",
+    "재해로 진단받거나 갱신계약인 경우 감액을 적용하지 않음",
+    "갱신계약에서 재해로 수술하면 감액을 적용하지 않음",
+    "갱신계약의 경우 암 진단보험금의 감액은 적용하지 않음",              # 특정 급부만
+    "태아가 가입한 갱신계약은 감액하지 않음",
+    "최초계약과 갱신계약의 감액은 적용하지 않음",                       # 최초계약에도 걸림
+    "갱신계약에도 1년 미만 감액을 적용함",                            # 반대의 뜻
+    "갱신계약은 1년 미만 50% 지급",                                 # 감액 규정
+    "갱신계약의 경우 면책기간을 적용하지 않음",                        # 감액이 아닌 조건
+    f"{RENEWAL}. 자세한 내용은 약관 참고",                          # 정해 둔 형식 밖의 글
+])
+def test_other_exception_texts_are_not_renewal_only(text):
+    assert not I.renewal_only(text)
+
+
+def test_renewal_only_exception_compares_the_written_reduction():
+    def red(out):
+        return next(i for i in out["항목"] if i["항목"] == I.REDUCTION)
+    half = [[12, 0.5]]
+    ours = view(red=half, exc=RENEWAL)
+    out = I.compare_conditions(ours, view())
+    assert (red(out)["판정"], red(out)["사유"], red(out)["기준"], red(out)["상대"]) == (I.WORSE, None, "1년 50%", "감액 없음")
+    assert (out["판정"], out["보류밖판정"]) == (I.WORSE, None)
+    assert I.compare_conditions(view(), ours)["판정"] == I.BETTER                       # 타사 쪽 글도 같다
+    assert I.compare_conditions(ours, view(red=half))["판정"] == I.SAME
+    assert I.compare_conditions(ours, view(red=half, exc="갱신시 감액 없음"))["판정"] == I.SAME  # 양쪽 다
+    # 다른 예외가 한쪽에라도 있으면 판정 보류다
+    for base, other in ((view(red=half, exc=f"{RENEWAL} / 재해는 감액하지 않음"), view()),
+                        (ours, view(red=half, exc="재해는 감액하지 않음"))):
+        assert (red(I.compare_conditions(base, other))["판정"], red(I.compare_conditions(base, other))["사유"]) == (
+            I.HOLD, I.HOLD_EXCEPTION)
+    # 감액 값이 비어 있으면 감액 없음으로 보지 않는다(최초계약의 감액을 읽지 못한 것일 수 있다)
+    assert red(I.compare_conditions(view(exc=RENEWAL), view()))["사유"] == I.HOLD_EXCEPTION
+
+
+def test_condition_signature_ignores_a_renewal_only_exception():
+    half = [[12, 0.5]]
+    plain, renewal, accident = (I.condition_signature(view(red=half, exc=x)) for x in (None, RENEWAL, "재해는 감액하지 않음"))
+    assert plain == renewal != accident
+    with I.before_revision_1223():
+        assert I.condition_signature(view(red=half, exc=RENEWAL)) == accident
+
+
+def test_revision_1223_rule_can_be_switched_off_for_comparison():
+    """before_revision_1223 는 블록 안에서 R1 을 끄고(감액예외에 글이 있으면 모두 판정 보류), 블록을 나오면 원래 OFF 로 돌린다."""
+    ours = view(red=[[12, 0.5]], exc=RENEWAL)
+    assert set(I.REVISION_1223) == {"R1"} and I.OFF == set()
+    with pytest.raises(RuntimeError):
+        with I.before_revision_1223():
+            out = I.compare_conditions(ours, view())
+            assert next(i for i in out["항목"] if i["항목"] == I.REDUCTION)["사유"] == I.HOLD_EXCEPTION
+            assert (out["판정"], out["보류밖판정"]) == (I.HOLD, I.SAME)
+            raise RuntimeError
+    assert I.OFF == set() and I.compare_conditions(ours, view())["판정"] == I.WORSE
 
 
 @pytest.mark.parametrize("results, verdict", [
@@ -245,7 +325,7 @@ def book():
     b.ben(BASE, "STD_CM_C1", wait=90); b.peers("STD_CM_C1", wait=0, pay=2000)  # 조건 격차(못함), 지급액도 못함
     b.ben(BASE, "STD_CA_C2", limit="수술 1회당"); b.ben(HW, "STD_CA_C2", limit="최초 1회한"); b.ben(SS, "STD_CA_C2", limit="1회당")
     b.ben(BASE, "STD_CA_C3", limit="수술 1회당"); b.ben(HW, "STD_CA_C3", limit="연간 1회한"); b.ben(SS, "STD_CA_C3", limit="수술 1회당")
-    b.ben(BASE, "STD_CA_C4", red=(12, 0.5), exc="갱신계약은 감액하지 않음"); b.peers("STD_CA_C4")  # 판정 보류
+    b.ben(BASE, "STD_CA_C4", red=(12, 0.5), exc="재해는 감액하지 않음"); b.peers("STD_CA_C4")  # 판정 보류
     b.ben(BASE, "STD_CM_C5", wait=90); b.ben(HW, "STD_CM_C5", logged=True); b.ben(SS, "STD_CM_C5")
     b.ben(BASE, "STD_CM_C6", wait=90); b.peers("STD_CM_C6")
     b.ben(HW, "STD_CM_C6", state="대기"); b.ben(SS, "STD_CM_C6", state="대기")
@@ -325,6 +405,18 @@ def test_held_verdict_is_not_an_insight(result):
     assert base["조건우열분포"][HW][I.HOLD] == 1
 
 
+def test_renewal_only_exception_becomes_a_condition_gap(book):
+    for b in book.t["sys_급부"]:
+        if b["감액예외"]:
+            b["감액예외"] = RENEWAL
+    with I.before_revision_1223():
+        old = I.analyze(Data(book.t), REL)["기준"][0]
+    new = I.analyze(Data(book.t), REL)["기준"][0]
+    assert kinds(old, "STD_CA_C4") == [] and old["조건우열분포"][HW][I.HOLD] == 1
+    assert find(new, I.CONDITION, "STD_CA_C4", I.WORSE)["비교종형ID"] == [HW, SS]
+    assert not [x for x in new["보류비교"] if x["표준담보ID"] == "STD_CA_C4"] and new["조건우열분포"][HW][I.HOLD] == 0
+
+
 def test_pending_rows_are_left_out_and_counted(result):
     base = result["기준"][0]
     for sid in ("STD_CA_GAP2", "STD_CM_GAP3", "STD_CM_GAP4", "STD_CM_C6"):
@@ -361,6 +453,25 @@ def test_summary_counts_and_order(result):
 
 
 # ---------- 실제 사본 ----------
+# 감액예외 글을 하나씩 읽고 분류한 사본의 시각과 그때의 수: (서로 다른 글, 급부 행). 다른 사본에서는 수를 비교하지 않는다
+EXCEPTION_COUNTS = ("2026-12-23T10:47", {"통과": (19, 299), "보류": (82, 538)})
+OTHER_CASE = re.compile(r"재해|상해|질병|질환|암|태아|수술|입원|진단|치료|사망")
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_snapshot_reduction_exceptions_are_classified():
+    data = load(SNAPSHOT, "all", "all")
+    rows = Counter(b["감액예외"] for b in data.benefits.values() if b.get("감액예외"))
+    passed = {t: n for t, n in rows.items() if I.renewal_only(t)}
+    assert passed and all("갱신" in t and not OTHER_CASE.search(t) for t in passed)
+    stamp, counts = EXCEPTION_COUNTS
+    if str(data.meta.get("snapshot_at")).startswith(stamp):
+        held = {t: n for t, n in rows.items() if t not in passed}
+        assert {k: (len(v), sum(v.values())) for k, v in (("통과", passed), ("보류", held))} == counts
+        # 갱신이라는 낱말이 있는데 보류한 글에는 모두 다른 경우를 가리키는 낱말이 있다
+        assert all(OTHER_CASE.search(t) for t in held if "갱신" in t)
+
+
 @pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
 def test_real_snapshot_runs_and_holds_together():
     data = load(SNAPSHOT)

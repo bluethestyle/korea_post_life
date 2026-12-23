@@ -15,6 +15,10 @@
   모든 구간에서 높거나 같으면 낫고, 구간마다 엇갈리면 엇갈림이다. 구간이 하나씩이면 compare.compare_reduction과 같은 판정이다
   (기간이 짧고 지급률이 높으면 나음, 한쪽은 기간이 짧고 한쪽은 지급률이 높으면 엇갈림). 구간이 둘인 줄은 비교표가 첫 구간만 보지만,
   여기서는 구간마다 견줘 모은다. 어느 쪽이든 대표 급부의 감액예외에 글이 있으면(일부 경우에만 감액) 견주지 않고 판정 보류로 둔다.
+  다만 글이 갱신계약에는 감액을 적용하지 않는다는 뜻뿐이면(renewal_only) 감액예외가 없는 급부처럼 감액을 적힌 대로 비교한다
+  (2026-12-23 보완. 규칙 이름은 REVISION_1223). 화면의 비교는 새로 가입하는 최초계약의 조건을 비교하므로 갱신계약의 예외는 비교에
+  영향이 없다. 재해, 특정 질병, 태아 같은 다른 예외가 함께 있거나 정해 둔 형식에서 벗어난 글은 판정 보류로 둔다. 그 글이 있는데
+  감액 값이 비어 있는 급부도 판정 보류다(최초계약의 감액을 읽지 못한 것일 수 있다). 급부의 감액예외 글(exc)은 지우지 않는다.
 - 지급 형태: 지급횟수제한 문구에 붙인 꼬리표(pay_tags)로 견준다. 꼬리표의 종류와 숫자가 모두 같으면 같음이다.
   한쪽이 최초 1회뿐이고 다른 쪽이 되풀이 지급(연간 N회, 회당)이면서 최초 1회가 없으면 되풀이 쪽이 낫다.
   나머지 짝은 다름으로만 두고 우열에 넣지 않는다. 문구가 비었거나 꼬리표를 읽지 못한 쪽이 있으면 견주지 않고 판정 보류로 둔다.
@@ -64,7 +68,9 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Iterable
 
 from . import compare as C
@@ -218,6 +224,62 @@ def _frequency(tags: tuple[Tag, ...]) -> str | None:
     return None
 
 
+# ---------- 감액예외 ----------
+# 2026-12-23 보완의 규칙(모듈 설명의 감액). OFF 에 열쇠를 넣으면 그 규칙을 끈다(앞뒤를 비교하는 스크립트와 테스트용. rep.OFF 와 같은 방식)
+REVISION_1223 = {
+    "R1": "감액예외 글이 갱신계약에는 감액을 적용하지 않는다는 뜻뿐인 급부는 판정 보류로 두지 않고 감액을 적힌 대로 비교",
+}
+OFF: set[str] = set()
+
+
+@contextmanager
+def before_revision_1223():
+    """with 블록 안에서 2026-12-23 보완 규칙(R1)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1223)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
+
+# 아래 패턴은 띄어쓰기와 따옴표를 뺀 글에 쓴다. 문장 전체가 맞아야 하므로 정해 둔 낱말 밖의 말(재해, 병명, 급부 이름)이 하나라도 있으면
+# 맞지 않는다
+_QUOTES = re.compile(r"[\s\"'“”‘’「」『』]+")
+_TERM_NOTE = r"(?:계약일부터\d+년이내란)?(?:최초계약의)?계약일부터\d+년이되는시점의계약해당일전일까지를말합니다"   # 감액 기간의 뜻풀이
+_TABLE = r"(?:(?:상기|위의?)(?:보험금)?지급기준표의?(?:내용중)?)?"
+_CUT_TERM = r"(?:(?:최초계약의)?(?:(?:보험)?계약일부터|계약체결후|경과기간)?\d+(?:년|개월|일)(?:미만|이내)(?:에적용되는|의)?)?"
+_CUT_WORD = r"(?:보험금)?감액(?:지급|기간)?(?:과관련(?:된|한)사항)?[은을]?"
+_RENEWED = r"갱신(?:(?:된)?계약(?:의경우)?|시)(?:에는|에|은)?,?"
+_NOT = r"(?:않습니다|않음|않는다|아니합니다|아니함)"
+_NOT_APPLIED = rf"(?:적용하지{_NOT}|적용안함|미적용)"
+_RENEWAL_NOTE = re.compile(
+    rf"(?:다만,?|단,?)?{_TABLE}(?:{_CUT_TERM}(?:{_CUT_WORD})?{_RENEWED}{_NOT_APPLIED}"
+    rf"|{_RENEWED}{_CUT_TERM}(?:{_CUT_WORD}(?:{_NOT_APPLIED}|없음)|(?:보험금을?)?감액하지{_NOT}))")
+_IN_BRACKETS = re.compile(rf"\({_TERM_NOTE}\)")
+_SKIP = re.compile(rf"\d*|{_TERM_NOTE}|\[참고사항\]")       # 뜻에 영향이 없는 조각: 항목 번호, 감액 기간의 뜻풀이, 머리말
+
+
+@lru_cache(maxsize=None)
+def renewal_only(text: str | None) -> bool:
+    """감액예외 글이 갱신계약에는 감액을 적용하지 않는다는 뜻뿐인지. 글을 문장으로 나눠 문장마다 _RENEWAL_NOTE 형식이거나 뜻에 영향이
+    없는 조각(_SKIP)이고, _RENEWAL_NOTE 형식이 하나 이상 있을 때만 참이다. 처음 보는 형식의 글은 거짓이다(판정 보류로 둔다).
+
+    감액이라는 낱말 없이 갱신계약에는 적용하지 않는다고만 적은 글도 참이다. 감액예외 열의 글이라 적용하지 않는 것이 감액이다."""
+    s = _IN_BRACKETS.sub("", _QUOTES.sub("", str(text or "")))
+    parts = [p for p in re.split(r"[./]|(?=\[)", s) if not _SKIP.fullmatch(p)]
+    return bool(parts) and all(_RENEWAL_NOTE.fullmatch(p) for p in parts)
+
+
+def cut_exception(view: dict[str, Any]) -> bool:
+    """감액을 비교하지 못하게 하는 감액예외가 있는 급부인지. 글이 갱신계약의 예외뿐이고 감액 값이 있으면 거짓이다(감액을 적힌 대로 비교)."""
+    exc = view.get("exc")
+    if not exc:
+        return False
+    return "R1" in OFF or not view.get("red") or not renewal_only(exc)
+
+
 # ---------- 조건 우열 ----------
 def _num_text(x: float) -> str:
     x = float(x)
@@ -322,13 +384,14 @@ def combine(results: Iterable[str]) -> str:
 
 
 def condition_signature(view: dict[str, Any]) -> tuple:
-    """조건 우열에 쓰는 값을 모은 열쇠. 두 줄의 열쇠가 같으면 면책, 감액, 감액예외 유무, 지급 형태 꼬리표, 금액 없는 꼴이 모두 같다.
+    """조건 우열에 쓰는 값을 모은 열쇠. 두 줄의 열쇠가 같으면 면책, 감액, 감액예외 유무(cut_exception), 지급 형태 꼬리표, 금액 없는 꼴이
+    모두 같다.
 
     금액 없는 꼴(form)을 넣어, 한 칸에 금액 급부와 금액 없는 급부가 함께 있으면 금액 없는 급부가 "대표 밖에 조건이 다른 줄"로 세어진다.
     금액 급부에는 form이 없어 열쇠의 끝은 None이다.
     """
     return (float(view.get("wait") or 0), tuple(sorted((float(m), float(r)) for m, r in view.get("red") or [])),
-            bool(view.get("exc")), frozenset(t.key for t in pay_tags(view.get("limit"))), view.get("form"))
+            cut_exception(view), frozenset(t.key for t in pay_tags(view.get("limit"))), view.get("form"))
 
 
 def cut_unread(view: dict[str, Any]) -> bool:
@@ -347,7 +410,7 @@ def compare_conditions(base: dict[str, Any], other: dict[str, Any]) -> dict[str,
            "상대": CUT_IN_SOURCE if ou else reduction_text(other["red"]), "사유": None}
     if bu or ou:              # 금액 없는 급부의 빈 감액은 "감액 없음"이 아니다(읽지 않았을 수 있다). 값이 있으면 아래에서 비교한다
         red.update({"판정": HOLD, "사유": HOLD_SAME_FORM_CUT if bf == of else HOLD_FORM_CUT})
-    elif base.get("exc") or other.get("exc"):
+    elif cut_exception(base) or cut_exception(other):
         red.update({"판정": HOLD, "사유": HOLD_EXCEPTION})
     else:
         red["판정"] = compare_reduction(base["red"], other["red"])
@@ -418,7 +481,7 @@ class Holding:
         return out
 
     def other_lines(self, sid: str, rep: dict[str, Any] | None) -> int:
-        """대표 급부 밖에 조건(면책, 감액, 감액예외 유무, 지급 형태 꼬리표)이 대표와 다른 확정 급부 수. 판정에는 쓰지 않고 적기만 한다.
+        """대표 급부 밖에 조건(면책, 감액, 감액예외 유무(cut_exception), 지급 형태 꼬리표)이 대표와 다른 확정 급부 수. 판정에는 쓰지 않고 적기만 한다.
 
         compare.pick_rep은 금액을 모를 때 조건이 엄격한 줄을 대표로 고르므로, 상대 종형에 조건이 더 나은 다른 줄이 있을 수 있다.
         """

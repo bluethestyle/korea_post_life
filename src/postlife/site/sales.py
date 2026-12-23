@@ -2422,7 +2422,8 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
         code = SOURCE_CODE.get((x["유형"], x["방향"]))
         if code:
             out.drop(code, x["표준담보ID"], PENDING_REASON_HEAD + "; ".join(x["사유"]), x["비교종형ID"])
-    # 빼는 조건 3: 조건 판정 보류(감액예외 글, 지급 형태 문구 없음). 보류한 항목을 뺀 판정이 나음이나 못함이면 적어 둔다.
+    # 빼는 조건 3: 조건 판정 보류(갱신계약의 예외뿐인 글을 뺀 감액예외 글(insights.cut_exception), 지급 형태 문구 없음).
+    # 보류한 항목을 뺀 판정이 나음이나 못함이면 적어 둔다.
     for x in result["보류비교"]:
         code = {I.BETTER: "A2", I.WORSE: "Q3"}.get(x["보류밖판정"])
         if code:

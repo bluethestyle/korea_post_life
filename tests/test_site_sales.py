@@ -130,7 +130,7 @@ def fill(b: Book) -> dict:
     b.ben(E1, "STD_CM_D", wait=90)                                         # Q3: 삼성화재만, 대표 밖 다른 줄이 있어 뺌
     b.ben(S1, "STD_CM_D", pay=2000); b.ben(S1, "STD_CM_D", limit="연간 1회한")
     b.peers("STD_CM_PEND"); b.ben(E1, "STD_CM_PEND", state="대기")        # 매핑 대기 → 뺌
-    b.ben(E1, "STD_CA_H", red=(12, 0.5), exc="갱신계약은 감액하지 않음"); b.peers("STD_CA_H", wait=90)   # 판정 보류
+    b.ben(E1, "STD_CA_H", red=(12, 0.5), exc="재해는 감액하지 않음"); b.peers("STD_CA_H", wait=90)   # 판정 보류
     ids["swap_logged"] = b.ben(H1, "STD_CM_SWAP", pay=2000, logged=True)  # 대표가 작업 로그 대기
     ids["swap_ok"] = b.ben(H1, "STD_CM_SWAP")
     b.ben(S1, "STD_CM_SWAP")
