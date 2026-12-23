@@ -29,11 +29,14 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     # 하나로OK보험은 주계약 보험기간(종신, 90세와 100세만기)과 환급유형(표준형, 50%지급형)마다 상품 항목이 나뉜다
     # 상해와 재해 상품(2026-12-02 등록: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)도 INDEX에 없다
     # New건강클리닉보험 2509 네 종(2026-12-22 등록)과 온라인 상품 7개의 여덟 종형(2026-12-23 등록)도 INDEX에 없다
+    # 암케어보험 2603 다섯 종형, 암뇌심주요치료비보험 2511 두 종, 뇌심케어보험 2506 두 종(2026-12-23 등록)도 INDEX에 없다
     assert [p[:7] for p in problems] == ["P500109", "P500110", "P610196", "P610198", "P610197", "P610199",
                                          "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089",
                                          "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062",
                                          "P610200", "P610201", "P600157", "P600158",
-                                         "P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039"]
+                                         "P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039",
+                                         "P600167", "P600168", "P600169", "P600172", "P600170", "P500113", "P500114",
+                                         "P600115", "P600116"]
     rows = [v.row for v in variants]
     assert check_rows("sys_상품종형", rows) == {}
     assert len({r["종형ID"] for r in rows}) == 6
@@ -48,6 +51,9 @@ INJURY_CODES = ("P510059", "P500095", "P500101", "P500105", "P410061", "P610182"
 NEWCLINIC_CODES = ("P610200", "P610201", "P600157", "P600158")      # New건강클리닉보험 2509(2026-12-22 적재)
 # 온라인 상품 7개 2504(2026-12-23 적재)
 ONLINE_CODES = ("P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039")
+# 암케어보험 2603, 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506. 아직 적재하지 않아 스냅샷에 없다
+CANCERCARE_CODES = ("P600167", "P600168", "P600169", "P600170", "P600172")
+MAJORCARE_CODES, BRAINHEART_CODES = ("P500113", "P500114"), ("P600115", "P600116")
 
 
 def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
@@ -75,7 +81,7 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES + CANCERCARE_CODES + MAJORCARE_CODES + BRAINHEART_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
@@ -120,6 +126,38 @@ def test_online_products_get_separate_lineage_keys():
     assert {(v.row["심사유형"], v.row["비교역할구분"], v.row["환급유형"], v.row["납입면제적용"]) for v in mine} == {
         ("일반심사", "정밀비교", "표준형", True)}
     assert {v.row["공시상품코드"]: v.row["갱신주기년"] for v in mine if v.row["갱신유형"] == "갱신"} == {"P500107": 10}
+
+
+def test_cancercare_majorcare_brainheart_variants_get_separate_lineage_keys():
+    """암케어보험 2603의 다섯 종형, 암뇌심주요치료비보험 2511의 두 종, 뇌심케어보험 2506의 두 종은 상품마다 요약서 하나를 함께 쓰고,
+    종형계보키가 서로, 그리고 다른 종형과 겹치지 않는다.
+
+    암케어보험은 주니어형과 기본형을, 뇌심케어보험은 급부 구성이 다른 1종과 2종을 모상품ID로 나눴다. 나머지 구분(갱신형과 비갱신형,
+    일반심사와 간편심사)은 계보키의 갱신유형, 심사유형, 간편고지약칭으로 나뉜다. 종형ID는 적재한 뒤에 바꾸지 않으므로 값으로 확인한다.
+    상품명은 지어낸 것이다.
+    """
+    groups = (CANCERCARE_CODES, MAJORCARE_CODES, BRAINHEART_CODES)
+    summary = {c: f"h{g[0]}" for g in groups for c in g}
+    codes = sorted({v["공시상품코드"] for p in TARGETS["상품"] for v in p["종형"]})
+    index = [entry(c, f"무배당 가나보험 {c}", "상품요약서", summary.get(c, f"h{c}")) for c in codes]
+    variants, problems = VV.build(TARGETS, index)
+    assert problems == []
+    mine = [v for v in variants if v.row["공시상품코드"] in summary]
+    assert len(mine) == 9 and check_rows("sys_상품종형", [v.row for v in mine]) == {}
+    keys = {v.row["종형계보키"] for v in mine}
+    assert len(keys) == 9 and not keys & {v.row["종형계보키"] for v in variants if v not in mine}
+    assert sorted(len(g) for g in VV.by_summary(mine)) == [2, 2, 5]
+    assert {v.row["종형ID"] for v in mine} == {
+        "EPOST_P600167_3240e6", "EPOST_P600168_6d6f59", "EPOST_P600169_50e65b", "EPOST_P600170_b4fc75", "EPOST_P600172_367318",
+        "EPOST_P500113_4b1873", "EPOST_P500114_083b47", "EPOST_P600115_ce6cae", "EPOST_P600116_56881e"}
+    assert {v.row["공시상품코드"]: (v.row["모상품ID"], v.row["간편고지약칭"], v.row["갱신유형"], v.row["갱신주기년"], v.row["납입면제적용"])
+            for v in mine} == {
+        "P600167": ("EPOST_CANCERCARE_JUNIOR", "일반", "갱신", 20, True), "P600168": ("EPOST_CANCERCARE_JUNIOR", "일반", "비갱신", None, True),
+        "P600169": ("EPOST_CANCERCARE_BASIC", "일반", "갱신", 20, True), "P600170": ("EPOST_CANCERCARE_BASIC", "일반", "비갱신", None, True),
+        "P600172": ("EPOST_CANCERCARE_BASIC", "3.2.5", "갱신", 20, True),
+        "P500113": ("EPOST_MAJORCARE", "일반", "갱신", 20, False), "P500114": ("EPOST_MAJORCARE", "3.2.5", "갱신", 20, False),
+        "P600115": ("EPOST_BRAINHEART_PLUS", "일반", "비갱신", None, True), "P600116": ("EPOST_BRAINHEART_BASIC", "일반", "비갱신", None, True)}
+    assert {v.row["비교역할구분"] for v in mine} == {"정밀비교"}
 
 
 def test_hanarook_eight_variants_get_separate_lineage_keys():

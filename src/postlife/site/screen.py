@@ -61,7 +61,11 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
 # 2026-12-23. 온라인 상품 7개(모상품ID 8개)도 적재한 날 매핑 확정 전까지 이 목록에 넣었다가, 급부 66행의 매핑이 모두 확정돼 같은 날 뺐다.
 # 온라인종합건강보험은 건강보험 종합형으로, 온라인암보험과 온라인3대질병보험은 건강보험의 보장 범위 한정 상품(FOCUS_PRODUCTS)으로 기준
 # 종형에 올리고, 나머지 다섯 모상품ID 는 화면 비교 제외 목록(EXCLUDED_PRODUCTS)으로 옮겼다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+# 2026-12-23. 암케어보험 2603(모상품ID 는 주니어형과 기본형 둘), 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506(1종과 2종이 따로다)은
+# 표준담보 매핑을 확정하기 전이라 더한다. 화면에 올릴지는 매핑을 확정한 뒤에 정한다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                             "EPOST_CANCERCARE_JUNIOR", "EPOST_CANCERCARE_BASIC", "EPOST_MAJORCARE",
+                                             "EPOST_BRAINHEART_PLUS", "EPOST_BRAINHEART_BASIC")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
