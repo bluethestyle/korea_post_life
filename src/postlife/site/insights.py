@@ -448,7 +448,9 @@ def scope_neutral(row: dict[str, Any]) -> bool:
 def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> list[str] | None:
     """보장 범위 한정 종형의 비교 범위(보장대분류 목록, compare.GROUP_ORDER 차례). 종합형이면 None.
 
-    종형명에 "[…보장형]"(공시 종형명의 보장형 표기)이 있고, 종형이 가진 표준담보(Holding.possible: 확정과 추천이 있는 매핑 대기)의 보장대분류에 공통보장이 없으면 범위 한정 종형이다.
+    종형명에 "[…보장형]"(공시 종형명의 보장형 표기)이 있거나 상품이 보장 범위 한정 상품 표(screen.FOCUS_PRODUCTS. 종형명이 "단일"이라
+    표기가 없는 상품, 2026-12-23)에 있고, 종형이 가진 표준담보(Holding.possible: 확정과 추천이 있는 매핑 대기)의 보장대분류에
+    공통보장이 없으면 범위 한정 종형이다.
     뇌혈관보장이나 심장보장이 있으면 둘을 함께 보장하는 뇌심장보장도 범위에 넣는다. 가진 표준담보가 없으면 None 이다.
 
     공통보장 담보 가운데 급부유형이 생활자금인 담보(scope_neutral)는 범위 한정 여부와 비교 범위를 정할 때 세지 않는다. 이런 담보는
@@ -463,7 +465,7 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     fixed = SC.line_scope(data, vid)
     if fixed is not None:
         return [m for m in C.GROUP_ORDER if m in fixed] + sorted(m for m in fixed if m not in C.GROUP_ORDER)
-    if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")):
+    if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")) and SC.focus_name(data, vid) is None:
         return None
     h = holding if holding is not None else Holding(data, vid)
     majors = {data.std[s]["보장대분류"] for s in h.possible if s in data.std and not scope_neutral(data.std[s])}

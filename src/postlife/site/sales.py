@@ -719,11 +719,13 @@ def _kind_rest(product: str, kind: str, least: int = 4) -> str:
 
 
 def full_name(data: Data, vid: str) -> str:
-    """회사, 공시상품명, 종형명. 공시상품명에 회사명이나 종형명이 이미 들어 있으면 한 번만 적는다. 회사명은 줄이지 않는다."""
+    """회사, 공시상품명, 종형명. 공시상품명에 회사명이나 종형명이 이미 들어 있으면 한 번만 적는다. 회사명은 줄이지 않는다.
+    종형명이 "단일"이면 종형 이름이 상품 이름(names.single_name)이라 공시상품명만 적는다(2026-12-23. "…온라인종합건강보험(갱신형) 2504"는
+    괄호 때문에 겹침으로 보지 못해 상품 이름이 두 번 나왔다)."""
     v = data.variants[vid]
     org, product, kind = _org_name(data, vid), str(v.get("공시상품명") or ""), _kind_name(data, vid)
     head = product if org in product else f"{org} {product}"
-    rest = _kind_rest(product, kind)
+    rest = "" if str(v.get("종형명") or "").strip() == N.SINGLE_KIND else _kind_rest(product, kind)
     return head + (f" {rest}" if rest else "")
 
 
@@ -1000,6 +1002,7 @@ class _Ctx:
         self.bases = I.order_bases(data, bases, self.hold)
         self.results: dict[tuple, dict] = {}
         self.counted: dict[tuple, dict] = {}
+        self.majors: set[str] | None = None
         for r in (analysis or {}).get("기준", []):
             self.results[(r["종형ID"], tuple(p["종형ID"] for p in r["맞붙는종형"]))] = r
 
@@ -1036,6 +1039,17 @@ class _Ctx:
             self.hold[vid] = I.Holding(self.data, vid)
         return self.hold[vid]
 
+    def off_majors(self) -> set[str]:
+        """화면 비교에서 뺀 상품(screen.off_product)의 종형만 담보(확정과 추천이 있는 매핑 대기)를 가진 보장대분류. 한 번만 센다.
+        상해보험 기준 종형을 켜고 끄는 것과는 관계없다."""
+        if self.majors is None:
+            held: dict[bool, set[str]] = {True: set(), False: set()}
+            for v in self.data.variant_order:
+                held[SC.off_product(self.data, v)] |= {self.data.std[s]["보장대분류"] for s in self.holding(v).possible
+                                                       if s in self.data.std}
+            self.majors = held[True] - held[False]
+        return self.majors
+
 
 def product_short(data: Data, vid: str) -> str:
     """상품 약칭: 공시상품명에서 끝의 종형명, "무배당", 회사명 머리("우체국"), 괄호 안 글, 종 번호만 남은 낱말("1종")을 뺀 것.
@@ -1062,9 +1076,13 @@ def limited_label(data: Data, vid: str, scope: list[str]) -> str:
     """보장 범위 한정 종형의 상품 표시: 상품약칭이 같은 판매 중인 우리 범위 한정 종형들의 종형명 대괄호("[암보장형]")에서
     "보장형"을 뗀 이름을 그 종형 보장 범위의 첫 보장대분류 차례(compare.GROUP_ORDER)로 잇는다("암, 2대질병 전용 상품").
     대괄호 이름을 못 찾으면 scope 의 보장대분류에서 "보장"을 뗀 이름이다. 모상품ID 는 보장형마다 다르므로 묶는 데 쓰지 않는다.
+    종형명에 보장형 표기가 없어 상품으로 정한 종형(screen.FOCUS_PRODUCTS)은 그 표의 이름이다("암 전용 상품").
     보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 "상해보험 상품"이다."""
     if SC.line_scope(data, vid) is not None:
         return f"{SC.line_of(data, vid)} 상품"
+    focus = SC.focus_name(data, vid)
+    if focus is not None:
+        return f"{focus} 전용 상품"
     head = product_short(data, vid)
     found: dict[str, int] = {}
     for v in data.variant_order:
@@ -2667,12 +2685,13 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     보유는 insights.Holding.has(확정 매핑된 급부가 있는 표준담보)를 쓴다. 매핑 대기 급부만 있는 담보는 세지 않는다.
     종형은 기준 종형과 맞붙는 종형(peers. 없으면 compare.peers의 짝)이다. 종형마다 열 합계(합계)와 전체 수를 내고,
     열 밖의 급부유형은 칸에 넣지 않고 기타로 센다(화면 범위로 거른 사전이면 모든 담보가 열 안이라 기타는 0이다). 담보는 칸마다
-    표준담보ID 목록이다.
+    표준담보ID 목록이다. 화면 비교에서 뺀 상품만 가진 대분류(_Ctx.off_majors)는 행에 넣지 않는다(2026-12-23. 온라인어린이보험만 가진
+    어린이보장이 모두 0인 행으로 나오는 것을 막는다).
     """
     ctx = _ctx(data, analysis, relations, ctx)
     ctx.check_base(base)
     peers = ctx.default_peers(base) if peers is None else [p for p in peers if p != base]
-    majors = _majors(data)
+    majors = [m for m in _majors(data) if m not in ctx.off_majors()]
     scope = I.coverage_scope(data, base, ctx.holding(base))
     if scope is not None:
         majors = [m for m in majors if m in scope]

@@ -15,6 +15,8 @@
   건강보험 종형만 쓴다(간편심사 유형별 비교라서).
 - 상해보험 기준 종형을 화면에 올릴지(injury_on, config.SCREEN_INJURY_BASES. 2026-12-22 부터 기본 켬): 끄면 우체국 상해보험 상품을
   화면 비교에서 뺀다(excluded). 보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
+- 보장 범위 한정 상품(focus_name, FOCUS_PRODUCTS): 종형명에 보장형 표기가 없는 전용 상품(온라인암보험 등)을 모상품ID 로 정해, 그 상품이
+  보장하는 대분류의 담보만 비교한다(insights.coverage_scope).
 - 급부 알림(benefit_notes): 모상품ID 와 표준담보ID(필요하면 갱신유형)로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
 """
 from __future__ import annotations
@@ -30,7 +32,19 @@ from .model import HOME_ORG, Data, _blank
 # 정답 대조와 첫 실행의 오류 사례가 제출 설명 문서의 검증 근거라 적재 자료와 매핑과 검증 기록은 지우지 않는다.
 # 2026-12-14. 우체국만원의행복보험 2504 는 가입 대상을 차상위계층 이하로 한정한 공익형 상해보험이라 같은 대상의 타사 상품이 없어
 # 화면 비교에서 뺀다(대상 설정 epost.json 의 근거와 조사 문서의 권고). 적재 자료와 매핑은 지우지 않는다.
-EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
+# 2026-12-23. 온라인 상품 7개 가운데 넷(모상품ID 다섯. 정기보험은 1종과 2종이 따로다)은 매핑을 확정했지만 화면 비교에서 뺀다. 같은 종류의
+# 타사 상품을 적재하지 않아 타사 종합형 건강보험과 비교하게 되는데, 그 결과를 상품 경쟁력으로 읽으면 안 되기 때문이다(2026-12-23 10:47
+# 자료로 올려 본 측정값).
+# - 온라인정기보험 1종과 2종: 급부가 사망보험금 하나와 둘뿐이다. 비교 범위를 사망보장으로 좁혀도 공통 담보 비교 4건과 7건이 모두 판정 보류
+#   (지급횟수제한 문구가 없음)라 우위, 열위가 나오지 않는다. 비교 상대도 정기보험이 아니라 건강보험의 사망 특약이다.
+# - 온라인치매간병보험: 급부가 치매뿐이고, 맞붙는 타사 7개사 가운데 같은 치매 담보를 가진 곳이 둘이다. 치매간병 상품은 타사 것을 적재하지 않았다.
+# - 온라인어린이보험: 가입나이가 0~15세인데 맞붙는 타사 종형은 하나를 빼고 15세나 16세부터 가입한다. 화면의 기본 조건(50세)도 가입나이 밖이다.
+# - 온라인입원수술보험: 급부가 종별 수술비와 질병 입원일당뿐이다. 보장대분류가 공통보장이라 보장 범위 한정 규칙(FOCUS_PRODUCTS)으로 좁힐 수
+#   없고, 비교한 10건 가운데 9건이 지급 형태가 달라 우열을 매기지 않은 비교다.
+# 같은 종류의 타사 상품을 적재하면 이 목록에서 빼고 보종 표(PRODUCT_LINES)에 올린다.
+EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
+                                      "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_DEMENTIA",
+                                      "EPOST_ONLINE_CHILD", "EPOST_ONLINE_HOSPSURG")
 
 # 표준담보 매핑이 끝날 때까지 화면 비교에서 빼는 상품(모상품ID).
 # 2026-12-02. 우체국 상해와 재해 상품(에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)은 급부와 가입조건을
@@ -44,12 +58,10 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
 # 겹치는 담보가 상해 후유장해 하나뿐이다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
 # 2026-12-22. New건강클리닉보험 2509(일반형, 실속형)는 적재한 날 매핑 확정 전까지 이 목록에 넣었다가, 급부 118행의 매핑이 모두 확정돼
 # 같은 날 뺐다. 보종 표에 없는 건강보험 상품이라 네 종형이 건강보험 기준 종형으로 화면에 나온다.
-# 2026-12-23. 온라인 상품 7개(모상품ID 8개. 정기보험은 1종과 2종이 따로다)는 표준담보 매핑을 확정하기 전이라 더한다. 보종(정기보험,
-# 치매간병보험, 어린이보험이 들어 있다)과 화면에 올릴지는 매핑을 확정한 뒤에 정한다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
-                                             "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_HEALTH",
-                                             "EPOST_ONLINE_CANCER", "EPOST_ONLINE_3CI", "EPOST_ONLINE_HOSPSURG",
-                                             "EPOST_ONLINE_DEMENTIA", "EPOST_ONLINE_CHILD")
+# 2026-12-23. 온라인 상품 7개(모상품ID 8개)도 적재한 날 매핑 확정 전까지 이 목록에 넣었다가, 급부 66행의 매핑이 모두 확정돼 같은 날 뺐다.
+# 온라인종합건강보험은 건강보험 종합형으로, 온라인암보험과 온라인3대질병보험은 건강보험의 보장 범위 한정 상품(FOCUS_PRODUCTS)으로 기준
+# 종형에 올리고, 나머지 다섯 모상품ID 는 화면 비교 제외 목록(EXCLUDED_PRODUCTS)으로 옮겼다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
@@ -72,6 +84,13 @@ PRODUCT_LINES: dict[str, str] = {
 # 안내 문장에 적는다(sales.scope_note).
 LINE_SCOPES: dict[str, tuple[str, ...]] = {LINE_INJURY: ("공통보장", "상해보장", "장해보장", "사망보장")}
 
+# 보장 범위 한정 상품: 모상품ID → 전용 상품 표시에 적는 보장 이름("암 전용 상품"). 특정 보장만 하는 상품인데 종 구분이 없어 종형명이
+# "단일"이라, 종형명의 대괄호 보장형 표기로 찾는 규칙(insights.FOCUS_KIND)에 걸리지 않는 상품을 적는다(2026-12-23). 비교 범위는 여기에
+# 적지 않고 기존 규칙대로 종형이 가진 담보의 보장대분류로 정한다(insights.coverage_scope). 종형명과 ID 는 바꾸지 않는다.
+# 한정하지 않으면 보유 담보가 넷이나 일곱뿐인 상품을 타사 종합형 건강보험의 모든 담보와 비교해, 비교 표의 거의 모든 행이 미보유가 된다
+# (330행 → 온라인암보험 61행, 온라인3대질병보험 120행. 2026-12-23 10:47 자료). 공통보장 담보를 가진 상품은 이 표에 적어도 종합형이다.
+FOCUS_PRODUCTS: dict[str, str] = {"EPOST_ONLINE_CANCER": "암", "EPOST_ONLINE_3CI": "3대질병"}
+
 # 급부 알림: (모상품ID, 표준담보ID) → 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더할 문구. 한 모상품ID 의 종형 가운데
 # 일부에만 해당하면 (모상품ID, 표준담보ID, 갱신유형)으로 적는다(갱신유형은 sys_상품종형의 값).
 # 에버리치상해보험 2504 의 재해 사망보험금 넷(휴일과 평일, 교통재해와 일반재해)은 정한 금액에 플러스적립금을 더해 지급하는데
@@ -83,6 +102,10 @@ _PLUS_RESERVE = "에 플러스적립금을 더해 지급(공시이율에 따라 
 NOTE_PLUS_RESERVE = "사망보험금" + _PLUS_RESERVE
 NOTE_PLUS_RESERVE_DX = "진단보험금" + _PLUS_RESERVE
 NOTE_PLUS_RESERVE_LIVING = "건강관리자금" + _PLUS_RESERVE
+# 온라인암보험 2504 는 가입한도를 금액이 아니라 구좌로 정한다(요약서 2쪽: 최저 1구좌, 최고 3구좌). 적재할 때 1구좌를 1,000만 원으로
+# 환산했으므로(2026-12-23 결정. 대상 설정 epost.json 의 근거) 가입금액을 보이는 비교에 그 사실을 적는다.
+NOTE_CANCER_UNIT = "가입한도를 구좌로 정한 상품(1구좌를 가입금액 1,000만 원으로 환산, 최고 3구좌)"
+_ONLINE_CANCER = ("STD_CA_DX_GENERAL", "STD_CA_DX_HIGH", "STD_CA_DX_PSEUDO", "STD_CA_TX_CHEMORADIO")
 _NEWCLINIC_DX = ("STD_CA_DX_GENERAL", "STD_BR_DX_CEREBRO", "STD_HT_DX_IHD", "STD_HT_DX_ARRHYTHMIA", "STD_IJ_DX_TRAUMATIC")
 _NEWCLINIC_DX_GENERAL = _NEWCLINIC_DX + ("STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI")
 BENEFIT_NOTES: dict[tuple[str, ...], str] = {
@@ -92,6 +115,7 @@ BENEFIT_NOTES: dict[tuple[str, ...], str] = {
     **{("EPOST_NEWCLINIC_ECONOMY", s, "갱신"): NOTE_PLUS_RESERVE_DX for s in _NEWCLINIC_DX},
     ("EPOST_NEWCLINIC_GENERAL", "STD_CM_LIVING_MATURITY", "갱신"): NOTE_PLUS_RESERVE_LIVING,
     ("EPOST_NEWCLINIC_ECONOMY", "STD_CM_LIVING_MATURITY", "갱신"): NOTE_PLUS_RESERVE_LIVING,
+    **{("EPOST_ONLINE_CANCER", s): NOTE_CANCER_UNIT for s in _ONLINE_CANCER},
 }
 
 # 화면에는 대표 종형만 쓰는 상품(모상품ID). 이 상품들은 화면의 모든 비교(기준 종형 목록, 담보 비교, 고객군 지도, 인수기준 비교,
@@ -113,13 +137,19 @@ def product_of(data: Data, vid: str) -> str | None:
     return data.variants[vid].get("모상품ID")
 
 
+def off_product(data: Data, vid: str) -> bool:
+    """화면 비교에서 빼는 상품(EXCLUDED_PRODUCTS)이나 매핑을 기다리는 상품(PENDING_MAPPING_PRODUCTS)의 종형인지."""
+    product = product_of(data, vid)
+    return product in EXCLUDED_PRODUCTS or product in PENDING_MAPPING_PRODUCTS
+
+
 def excluded(data: Data, vid: str) -> bool:
     """화면 비교에서 빼는 종형인지. 화면 비교에서 빼는 상품(EXCLUDED_PRODUCTS)이나 매핑을 기다리는 상품(PENDING_MAPPING_PRODUCTS)의
     종형이거나, 상해보험 기준 종형을 끈 상태(injury_on 이 거짓)에서 우체국 상해보험 상품(is_injury_home)의 종형이거나, 화면에는 대표
     종형만 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 종형 가운데 비교역할구분이 정밀비교가 아닌 종형(관문전용 등)이면 참이다.
     타사 상해보험 상품은 켜고 끄는 것과 관계없이 빼지 않는다(비교 상대는 compare.peers 가 보종으로 거른다)."""
     product = product_of(data, vid)
-    if product in EXCLUDED_PRODUCTS or product in PENDING_MAPPING_PRODUCTS:
+    if off_product(data, vid):
         return True
     if not injury_on(data) and is_injury_home(data, vid):
         return True
@@ -134,6 +164,11 @@ def line_of(data: Data, vid: str) -> str:
 def line_scope(data: Data, vid: str) -> tuple[str, ...] | None:
     """종형의 보종에 정한 비교 범위(LINE_SCOPES 의 보장대분류). 정하지 않은 보종(건강보험)은 None."""
     return LINE_SCOPES.get(line_of(data, vid))
+
+
+def focus_name(data: Data, vid: str) -> str | None:
+    """보장 범위 한정 상품 표(FOCUS_PRODUCTS)에 정한 보장 이름. 표에 없는 상품은 None."""
+    return FOCUS_PRODUCTS.get(product_of(data, vid))
 
 
 def injury_on(data: Data) -> bool:

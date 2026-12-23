@@ -181,10 +181,13 @@ def test_moresimple_limited_variants_stay_limited_when_the_scope_is_widened(span
         assert S.limited_label(wide, vid, scope) == "암, 2대질병 전용 상품"
         note = S.scope_note_text(ctx, vid)
         assert note and note.startswith(f"더간편건강보험 2504는 암, 2대질병 전용 상품이라 이 종형이 보장하는 {', '.join(expected)} 담보만"), vid
-    # 기준 종형 차례에서 범위 한정 종형은 끝에 놓인다(보종에 비교 범위를 정한 상해보험 종형은 그 뒤)
+    # 기준 종형 차례에서 범위 한정 종형은 끝에 놓인다(보종에 비교 범위를 정한 상해보험 종형은 그 뒤). 상품으로 정한 범위 한정 종형
+    # (screen.FOCUS_PRODUCTS. 온라인암보험, 온라인3대질병보험)도 함께 놓이고, 종합형은 그 앞이다
     order = I.order_bases(wide, bases)
     health = [b for b in order if SC.line_scope(wide, b) is None]
-    assert set(health[-len(MORESIMPLE_LIMITED):]) == set(MORESIMPLE_LIMITED)
+    limited = set(MORESIMPLE_LIMITED) | {b for b in bases if SC.focus_name(wide, b)}
+    assert {SC.product_of(wide, b) for b in limited - set(MORESIMPLE_LIMITED)} == set(SC.FOCUS_PRODUCTS)
+    assert set(health[-len(limited):]) == limited and all(I.coverage_scope(wide, b) is None for b in health[:-len(limited)])
     assert order[len(health):] == [b for b in order if SC.line_scope(wide, b) is not None]
 
 
@@ -377,21 +380,24 @@ def test_products_loaded_before_their_mapping_stay_off_the_screen():
     넷 가운데 하나에 더해야 한다.
     2026-12-14: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 3종을 상해보험으로 올리고 만원의행복은 제외 목록으로 옮겼다.
     2026-12-22: New건강클리닉보험 2509(일반형, 실속형)는 매핑을 확정해 건강보험 기준 종형으로 올렸다.
-    2026-12-23: 온라인 상품 7개(모상품ID 8개)를 매핑 확정 전까지 뺀다."""
+    2026-12-23: 온라인 상품 7개(모상품ID 8개)는 매핑을 확정해, 종합건강보험과 암보험과 3대질병보험은 건강보험 기준 종형으로 올리고
+    같은 종류의 타사 상품이 없는 정기보험, 치매간병보험, 어린이보험과 급부가 둘뿐인 입원수술보험은 제외 목록으로 옮겼다."""
     import json
     from pathlib import Path
     targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
     marked = {p["모상품ID"] for p in targets["상품"] if p.get("추출방식")}
     shown = {p for p in SC.PRODUCT_LINES if p.startswith("EPOST_")} - set(SC.EXCLUDED_PRODUCTS)
-    health = {"EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY"}           # 보종 표에 없으면 건강보험이다
-    assert SC.PENDING_MAPPING_PRODUCTS == (
-        "EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
-        "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_HEALTH", "EPOST_ONLINE_CANCER", "EPOST_ONLINE_3CI",
-        "EPOST_ONLINE_HOSPSURG", "EPOST_ONLINE_DEMENTIA", "EPOST_ONLINE_CHILD")
+    health = {"EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY",           # 보종 표에 없으면 건강보험이다
+              "EPOST_ONLINE_HEALTH", "EPOST_ONLINE_CANCER", "EPOST_ONLINE_3CI"}
+    off = {"EPOST_HAPPY", "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_DEMENTIA", "EPOST_ONLINE_CHILD",
+           "EPOST_ONLINE_HOSPSURG"}
+    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
     assert shown == {"EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE", "EPOST_SHOULDER_INJURY"}
-    assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | health | {"EPOST_HAPPY"}
+    assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | health | off
+    assert set(SC.EXCLUDED_PRODUCTS) == off | {"EPOST_TOTAL"}
+    # 보장 범위 한정 상품 표에는 화면에 올린 건강보험 상품만 있다(보종에 비교 범위를 정한 상품은 LINE_SCOPES 가 정한다)
+    assert SC.FOCUS_PRODUCTS == {"EPOST_ONLINE_CANCER": "암", "EPOST_ONLINE_3CI": "3대질병"} and set(SC.FOCUS_PRODUCTS) <= health
     assert not health & (set(SC.PENDING_MAPPING_PRODUCTS) | set(SC.EXCLUDED_PRODUCTS) | set(SC.PRODUCT_LINES))
-    assert "EPOST_HAPPY" in SC.EXCLUDED_PRODUCTS and "EPOST_TOTAL" in SC.EXCLUDED_PRODUCTS
     assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.EXCLUDED_PRODUCTS)
     assert not set(SC.PENDING_MAPPING_PRODUCTS) & set(SC.PRODUCT_LINES)
     assert SC.DEFAULT_PRODUCT not in SC.PENDING_MAPPING_PRODUCTS and SC.DEFAULT_PRODUCT not in SC.PRODUCT_LINES
@@ -460,7 +466,7 @@ def test_committed_screen_data_has_injury_bases():
 
 def test_committed_screen_data_has_new_clinic_bases():
     """커밋된 화면 자료에 New건강클리닉보험 2509 네 종형이 건강보험 기준 종형으로 있다(2026-12-22). 보장 범위를 한정하지 않는
-    종합형이라 하나로OK보험 뒤, 더간편건강보험(보장 범위 한정)과 상해보험 기준 종형 앞에 오고, 요약이름으로 서로 구별된다."""
+    종합형이라 하나로OK보험 뒤, 보장 범위 한정 종형(더간편건강보험)과 상해보험 기준 종형 앞에 오고, 요약이름으로 서로 구별된다."""
     import json
     src = Path(__file__).resolve().parents[1] / "proto_src" / "console4"
     sales, cover = (json.loads((src / p).read_text(encoding="utf-8")) for p in ("sales.json", "cover.json"))
@@ -470,7 +476,10 @@ def test_committed_screen_data_has_new_clinic_bases():
     assert {b["요약이름"] for b in new} == {f"{k}[{f}]" for k in ("1종(20년갱신형)", "2종(비갱신형)") for f in ("일반형", "실속형")}
     assert len(new) == 4 and all(b["보종"] == SC.LINE_HEALTH and not b.get("보장범위") for b in new)
     assert at == list(range(at[0], at[0] + 4))
-    assert [b["상품약칭"].rsplit(" ", 1)[0] for b in (bases[at[0] - 1], bases[at[-1] + 1])] == ["하나로OK보험", "더간편건강보험"]
+    # 온라인종합건강보험(2026-12-23)도 종합형이라 네 종형과 더간편건강보험 사이에 온다. 그 전 자료에는 없다
+    after = [b["상품약칭"].rsplit(" ", 1)[0] for b in bases[at[-1] + 1:]]
+    assert bases[at[0] - 1]["상품약칭"].startswith("하나로OK보험")
+    assert [x for x in after if x != "온라인종합건강보험"][0] == "더간편건강보험" and "온라인종합건강보험" not in after[1:]
     # 플러스적립금 알림은 1종(20년갱신형)에만 붙는다
     for b in new:
         cells = [cover["가입금액기준보장칸"][v["칸"][0]] for v in cover["b"][b["종형ID"]]["가입금액기준보장"].values()
@@ -478,6 +487,81 @@ def test_committed_screen_data_has_new_clinic_bases():
         noted = {c["급부명"] for c in cells if any("플러스적립금" in n for n in c.get("알림", []))}
         assert bool(noted) == b["요약이름"].startswith("1종"), b["요약이름"]
         assert all(n.endswith("진단보험금") and n != "소액암진단보험금" for n in noted), noted
+
+
+ONLINE_FROM = "2026-12-23T10:47:05+09:00"      # 온라인 상품의 매핑을 모두 확정한 주간 마감 자료
+
+
+def test_committed_screen_data_has_online_bases():
+    """커밋된 화면 자료에 온라인종합건강보험(종합형), 온라인암보험과 온라인3대질병보험(보장 범위 한정)이 건강보험 기준 종형으로 있고,
+    화면 비교에서 뺀 온라인 상품은 없다(2026-12-23). 화면 자료를 그 주간 마감 자료로 다시 만들기 전에는 건너뛴다."""
+    import json
+    src = Path(__file__).resolve().parents[1] / "proto_src" / "console4"
+    sales = json.loads((src / "sales.json").read_text(encoding="utf-8"))
+    if sales["자료시각"] < ONLINE_FROM:
+        pytest.skip("커밋된 화면 자료가 온라인 상품을 올리기 전 주간 마감 자료다")
+    online = {b["상품약칭"]: b for b in sales["기준종형"] if b["상품약칭"].startswith("온라인")}
+    assert {k: (b["보장범위"], b["전용표시"]) for k, b in online.items()} == {
+        "온라인종합건강보험 2504": (None, None),
+        "온라인암보험 2504": (["암보장"], "암 전용 상품"),
+        "온라인3대질병보험 2504": (["암보장", "뇌혈관보장", "심장보장", "뇌심장보장"], "3대질병 전용 상품")}
+    assert all(b["보종"] == SC.LINE_HEALTH and len(sales["기준별"][b["종형ID"]]["맞붙는종형"]) == 7 for b in online.values())
+    # 화면 비교에서 뺀 온라인어린이보험만 가진 대분류(어린이보장)는 치료 단계표의 행으로 나오지 않는다
+    assert all("어린이보장" not in x["치료여정"]["행"] for x in sales["기준별"].values())
+
+
+def test_focus_product_without_a_bracket_is_limited(monkeypatch):
+    """종형명이 "단일"이라 보장형 표기가 없는 상품도 screen.FOCUS_PRODUCTS 에 있으면 보장 범위 한정 종형이다. 비교 범위는 가진 담보의
+    대분류로 정하고, 공통보장 담보를 가지면 표에 있어도 종합형이다. 표에 없는 종형의 결과는 바뀌지 않는다."""
+    name = "TEST_FOCUS"
+    single = (EC, "EPOST", "단일", *next(x for x in EXTRA if x[0] == EC)[3:])
+
+    def build(**kw):
+        d = make(extra=[single if x[0] == EC else x for x in EXTRA], **kw)
+        d.variants[EC].update({"모상품ID": name, "공시상품명": "무배당 우체국시험암보험(갱신형) 2504"})
+        return d
+    plain = build()
+    assert I.coverage_scope(plain, EC) is None and SC.focus_name(plain, EC) is None
+    before = S.export(plain)
+    monkeypatch.setattr(SC, "FOCUS_PRODUCTS", {name: "암"})
+    d = build()
+    assert I.coverage_scope(d, EC) == ["암보장"] and SC.focus_name(d, EC) == "암" and SC.focus_name(d, E1) is None
+    assert I.coverage_scope(build(wide_limited=True), EC) is None
+    assert S.limited_label(d, EC, ["암보장"]) == "암 전용 상품"
+    out = S.export(d)
+    entry = next(b for b in out["기준종형"] if b["종형ID"] == EC)
+    assert entry["전용표시"] == "암 전용 상품" and entry["보장범위"] == ["암보장"]
+    assert entry["범위안내"].startswith("시험암보험 2504는 암 전용 상품이라 이 종형이 보장하는 암보장 담보만 비교했습니다.")
+    assert out["기준별"][EC]["치료여정"]["행"] == ["암보장"]
+    cover = C4.build_cover(d, out, REL)
+    assert {d.std[r[0]]["보장대분류"] for r in cover["b"][EC]["rows"]} == {"암보장"}
+    # 다른 기준 종형의 포인트, 브리핑의 담보와 인사이트 줄, 치료 단계표는 그대로다
+    for vid in before["기준별"]:
+        if vid != EC:
+            for key in ("맞붙는종형", "포인트", "분류집계", "치료여정", "보류요약"):
+                assert out["기준별"][vid][key] == before["기준별"][vid][key], (vid, key)
+
+
+def test_full_name_of_a_single_variant_product_is_the_product_name():
+    """종형명이 "단일"이면 전체이름은 회사와 공시상품명뿐이다. 상품명 가운데에 괄호가 있어도 상품 이름이 두 번 나오지 않는다."""
+    d = make()
+    d.variants[ET].update({"공시상품명": "무배당 우체국시험건강보험(갱신형) 2504"})
+    assert S.full_name(d, ET) == f"{d.org_name('EPOST')} 무배당 우체국시험건강보험(갱신형) 2504"
+
+
+def test_journey_leaves_out_majors_only_excluded_products_have():
+    """화면 비교에서 뺀 상품만 가진 대분류는 치료 단계표의 행이 되지 않는다(모두 0인 행이 생기지 않게). 비교에 쓰는 종형이 하나라도
+    가지면 행이 된다."""
+    def build(owner):
+        b = Book(extra=EXTRA)
+        fill(b)
+        b.t["hum_표준담보사전"].append(std("STD_KD_T", "어린이보장", "선천이상 시험", "수술"))
+        for r in b.t["sys_상품종형"]:
+            r["모상품ID"] = PRODUCT.get(r["종형ID"], r.get("모상품ID"))
+        b.ben(owner, "STD_KD_T")
+        return Data(b.t)
+    assert "어린이보장" not in S.journey(build(ET), E1, None, None, REL)["행"]      # ET 는 화면 비교에서 뺀 상품(EPOST_TOTAL)
+    assert "어린이보장" in S.journey(build(H1), E1, None, None, REL)["행"]
 
 
 # ---------- 보종(건강보험, 상해보험) ----------
@@ -721,14 +805,18 @@ def test_benefit_notes_reach_the_amount_cells(lines, monkeypatch):
     from postlife.site import amount_basis as AB
     from postlife.site import same_benefit as SB
     whole = {k for k in SC.BENEFIT_NOTES if len(k) == 2}
-    assert whole == {("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"), ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC")}
+    # 온라인암보험은 구좌로 정한 가입한도를 금액으로 환산했다는 알림이 네 담보 모두에 있다(2026-12-23)
+    unit = {k for k in whole if k[0] == "EPOST_ONLINE_CANCER"}
+    assert {k[1] for k in unit} == {"STD_CA_DX_GENERAL", "STD_CA_DX_HIGH", "STD_CA_DX_PSEUDO", "STD_CA_TX_CHEMORADIO"}
+    assert {SC.BENEFIT_NOTES[k] for k in unit} == {SC.NOTE_CANCER_UNIT} and "구좌" in SC.NOTE_CANCER_UNIT
+    assert whole - unit == {("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"), ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC")}
     # New건강클리닉보험은 1종(20년갱신형)에만 있다. 실속형에는 뇌출혈과 급성심근경색증 진단보험금이 없다
     part = {p: {k[1] for k in SC.BENEFIT_NOTES if len(k) == 3 and k[0] == p and k[2] == "갱신"}
             for p in ("EPOST_NEWCLINIC_GENERAL", "EPOST_NEWCLINIC_ECONOMY")}
-    assert len(SC.BENEFIT_NOTES) == 2 + sum(map(len, part.values())) and len(part["EPOST_NEWCLINIC_ECONOMY"]) == 6
+    assert len(SC.BENEFIT_NOTES) == len(whole) + sum(map(len, part.values())) and len(part["EPOST_NEWCLINIC_ECONOMY"]) == 6
     assert part["EPOST_NEWCLINIC_GENERAL"] - part["EPOST_NEWCLINIC_ECONOMY"] == {"STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI"}
     assert part["EPOST_NEWCLINIC_ECONOMY"] < part["EPOST_NEWCLINIC_GENERAL"] and "STD_CA_DX_PSEUDO" not in part["EPOST_NEWCLINIC_GENERAL"]
-    assert all("플러스적립금" in t for t in SC.BENEFIT_NOTES.values())
+    assert all("플러스적립금" in t for k, t in SC.BENEFIT_NOTES.items() if k not in unit)
     monkeypatch.setattr(SC, "BENEFIT_NOTES", {("TEST_INJ_E", "STD_DT_T"): "알림 시험"})
     d = make_lines()
     h = I.Holding(d, EI)
