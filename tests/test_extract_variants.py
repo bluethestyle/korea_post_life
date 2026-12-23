@@ -28,11 +28,12 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     # 더간편건강보험은 보장형마다 상품 항목이 나뉘어 [암보장형] 두 종 다음에 [2대질병보장형] 두 종이 온다
     # 하나로OK보험은 주계약 보험기간(종신, 90세와 100세만기)과 환급유형(표준형, 50%지급형)마다 상품 항목이 나뉜다
     # 상해와 재해 상품(2026-12-02 등록: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)도 INDEX에 없다
-    # New건강클리닉보험 2509 네 종(2026-12-22 등록)도 INDEX에 없다
+    # New건강클리닉보험 2509 네 종(2026-12-22 등록)과 온라인 상품 7개의 여덟 종형(2026-12-23 등록)도 INDEX에 없다
     assert [p[:7] for p in problems] == ["P500109", "P500110", "P610196", "P610198", "P610197", "P610199",
                                          "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089",
                                          "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062",
-                                         "P610200", "P610201", "P600157", "P600158"]
+                                         "P610200", "P610201", "P600157", "P600158",
+                                         "P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039"]
     rows = [v.row for v in variants]
     assert check_rows("sys_상품종형", rows) == {}
     assert len({r["종형ID"] for r in rows}) == 6
@@ -44,7 +45,9 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
 
 
 INJURY_CODES = ("P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062")
-NEWCLINIC_CODES = ("P610200", "P610201", "P600157", "P600158")      # New건강클리닉보험 2509. 아직 적재하지 않아 스냅샷에 없다
+NEWCLINIC_CODES = ("P610200", "P610201", "P600157", "P600158")      # New건강클리닉보험 2509(2026-12-22 적재)
+# 온라인 상품 7개 2504. 아직 적재하지 않아 스냅샷에 없다
+ONLINE_CODES = ("P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039")
 
 
 def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
@@ -72,7 +75,7 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES + NEWCLINIC_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES + ONLINE_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
@@ -94,6 +97,29 @@ def test_newclinic_four_variants_get_separate_lineage_keys():
     assert {v.row["공시상품코드"]: (v.row["갱신유형"], v.row["갱신주기년"], v.row["납입면제적용"]) for v in mine} == {
         "P610200": ("갱신", 20, False), "P610201": ("갱신", 20, False),
         "P600157": ("비갱신", None, True), "P600158": ("비갱신", None, True)}
+
+
+def test_online_products_get_separate_lineage_keys():
+    """온라인 상품 7개의 여덟 종형은 종형계보키가 서로, 그리고 다른 종형과 겹치지 않는다.
+
+    정기보험의 1종(기본형)과 2종(재해보장형)은 심사유형, 간편고지약칭, 갱신유형, 환급유형이 같아 모상품ID를 종마다 나눴다. 나머지 여섯은
+    종형명이 모두 "단일"이라 종형ID의 뒤쪽이 같고 공시상품코드로 구분된다. 종형ID는 적재한 뒤에 바꾸지 않으므로 값으로 확인한다.
+    상품명은 지어낸 것이다.
+    """
+    codes = sorted({v["공시상품코드"] for p in TARGETS["상품"] for v in p["종형"]})
+    index = [entry(c, f"무배당 가나보험 {c}", "상품요약서", f"h{c}") for c in codes]
+    variants, problems = VV.build(TARGETS, index)
+    assert problems == []
+    mine = [v for v in variants if v.row["공시상품코드"] in ONLINE_CODES]
+    assert len(mine) == 8 and check_rows("sys_상품종형", [v.row for v in mine]) == {}
+    keys = {v.row["종형계보키"] for v in mine}
+    assert len(keys) == 8 and not keys & {v.row["종형계보키"] for v in variants if v not in mine}
+    assert [v.row["종형ID"] for v in mine] == [
+        "EPOST_P400070_643cd0", "EPOST_P400071_0c0a4a", "EPOST_P500107_00c863", "EPOST_P600126_00c863",
+        "EPOST_P600137_00c863", "EPOST_P600142_00c863", "EPOST_P600150_00c863", "EPOST_P710039_00c863"]
+    assert {(v.row["심사유형"], v.row["비교역할구분"], v.row["환급유형"], v.row["납입면제적용"]) for v in mine} == {
+        ("일반심사", "정밀비교", "표준형", True)}
+    assert {v.row["공시상품코드"]: v.row["갱신주기년"] for v in mine if v.row["갱신유형"] == "갱신"} == {"P500107": 10}
 
 
 def test_hanarook_eight_variants_get_separate_lineage_keys():

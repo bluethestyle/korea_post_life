@@ -44,7 +44,12 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY")
 # 겹치는 담보가 상해 후유장해 하나뿐이다. 적재 자료는 그대로 두고, 관계 그래프와 초기 버전 화면의 규모 수치에는 들어간다.
 # 2026-12-22. New건강클리닉보험 2509(일반형, 실속형)는 적재한 날 매핑 확정 전까지 이 목록에 넣었다가, 급부 118행의 매핑이 모두 확정돼
 # 같은 날 뺐다. 보종 표에 없는 건강보험 상품이라 네 종형이 건강보험 기준 종형으로 화면에 나온다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+# 2026-12-23. 온라인 상품 7개(모상품ID 8개. 정기보험은 1종과 2종이 따로다)는 표준담보 매핑을 확정하기 전이라 더한다. 보종(정기보험,
+# 치매간병보험, 어린이보험이 들어 있다)과 화면에 올릴지는 매핑을 확정한 뒤에 정한다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                             "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_HEALTH",
+                                             "EPOST_ONLINE_CANCER", "EPOST_ONLINE_3CI", "EPOST_ONLINE_HOSPSURG",
+                                             "EPOST_ONLINE_DEMENTIA", "EPOST_ONLINE_CHILD")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
