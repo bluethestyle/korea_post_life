@@ -283,6 +283,69 @@ def test_comma_joined_periods_are_read_as_a_list():
     assert "/" not in RC._flat("보장 1~9,\n90세만기") and "/" not in RC._flat("1~9, 90세만기")
 
 
+def _limit(lo, hi, high):
+    return {"쪽": 3, "문서": "사업방법서", "최저나이": lo, "최고나이": hi, "보험기간": "", "납입기간": "", "최저금액만원": 500,
+            "최고금액만원": high}
+
+
+def _limit_problems(text, *limits):
+    pages = {"사업방법서": {2: "주계약 가나건강 80세만기 10년납 만15세 ~ 65세", 3: text}}
+    table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"], "줄": [line("80세만기", "10년납", 15, 65, page=2)],
+             "한도없음": False, "한도": list(limits), "모름": []}
+    return RC.machine_checks(table, pages, [2, 3])[0]
+
+
+def test_limit_upper_age_from_a_restriction_sentence_is_found_on_the_page():
+    # 지어낸 쪽 글자. 한도가 "61세 이상" 단서로만 나뉘면 앞 구간의 상한 60은 "60세"라는 글자로 없다
+    text = "주계약 한도 500만원 ~ 2,000만원 단, 61세 이상 가입자는 500만원~1,000만원"
+    assert _limit_problems(text, _limit(0, 60, 2000), _limit(61, None, 1000)) == []
+
+
+def test_limit_ages_other_than_the_upper_age_need_their_own_text():
+    text = "주계약 한도 500만원 ~ 2,000만원 단, 61세 이상 가입자는 500만원~1,000만원"
+    # 하한 나이는 한 살 위의 "이상" 글자로 인정하지 않는다
+    assert _limit_problems(text, _limit(60, None, 1000)) == ["한도: 한도 1 나이 60세가 사업방법서 3쪽에 없음"]
+    # 상한이라도 한 살 위가 아니면 문제다
+    for age in (59, 62):
+        assert _limit_problems(text, _limit(0, age, 2000)) == [f"한도: 한도 1 나이 {age}세가 사업방법서 3쪽에 없음"]
+    # "61세"만 있고 "이상"이 없으면 상한의 근거가 아니다
+    assert _limit_problems(text.replace("이상", "미만"), _limit(0, 60, 2000)) == ["한도: 한도 1 나이 60세가 사업방법서 3쪽에 없음"]
+
+
+def test_comma_joined_years_without_a_unit_word_are_read_as_a_list():
+    # 지어낸 쪽 글자. 보험기간 열이 "5, 15, 25년"처럼 단위 "년"으로만 끝난다
+    pages = {"사업방법서": {2: "구분 가입나이 보험기간 납입기간\n주계약 18~55세 5, 15, 25년 전기납 월납\n한도 1,000만원"}}
+    table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"],
+             "줄": [line(f"{n}년", "전기납", 18, 55, page=2) for n in (5, 15, 25)], "한도없음": True, "한도": [], "모름": []}
+    assert RC.check_table(table) == []
+    assert RC.machine_checks(table, pages, [2, 2]) == ([], [])
+    other = copy.deepcopy(table)
+    other["줄"][0]["보험기간"] = "10년"
+    assert RC.machine_checks(other, pages, [2, 2])[0] == ["기간: 구분없음/10년/전기납 보험기간 '10년'이 2쪽에 없음"]
+    assert RC._flat("10, 20년\n주계약") == "10/20년주계약" and RC._flat("(10, 20년)") == "(10/20년)"
+
+
+def test_other_number_lists_are_not_read_as_years():
+    for text in ("최근 1, 3, 5년 이내", "최근 1, 3, 5년\n이내", "5, 10년간", "5, 10년 갱신형", "5, 10년마다", "3, 5년 경과",
+                 "1, 2년도", "1,000만원", "2, 3종", "1, 2회 10년", "1~5, 10년 전기납", "5,\n10년 전기납"):
+        assert "/" not in RC._flat(text), text
+
+
+def test_years_alone_do_not_match_years_followed_by_another_word():
+    for text in ("가나특약(10년갱신형)", "10년납", "10/15/20년납", "10년만기", "10년 이내", "10년간", "10년 이상", "10년마다",
+                 "10년/20년 갱신형", "110년 전기납", "10/20/30세만기 5년 전기납"):
+        assert not RC._period_in("10년", RC._flat(text)), text
+    # 닫는 괄호 뒤에 다른 말이 이어지는 나열은 보험기간이 아니다
+    for text in ("(최근 1, 3, 5년) 이내", "(최근 1, 3, 5년)\n이내", "(최근 3/5년) 이내", "[1, 3년] 경과"):
+        for years in ("1년", "3년"):
+            assert not RC._period_in(years, RC._flat(text)), (years, text)
+    for text in ("(10, 20, 30년) 전기납", "10, 20, 30년(갱신계약 포함) 전기납"):
+        assert RC._period_in("10년", RC._flat(text)) and RC._period_in("20년", RC._flat(text)), text
+    for text in ("10년 전기납", "10년 만15세~60세", "10년 0~70세", "10년 일시납", "10/20년 전기납", "10년/20년 전기납", "10년",
+                 "가나특약(10년갱신형) 최초계약 10년 간편가입", "최초계약 10년\n갱신계약 5년"):
+        assert RC._period_in("10년", RC._flat(text)), text
+
+
 def test_unknown_in_one_reading_needs_judgement_and_reasons_are_not_stored():
     other = reading("opus", 모름=[{"칸": "한도", "이유": "가입한도 절을 찾지 못함"}])
     result = RC.compare_task(task(), {"sonnet": reading(), "opus": other}, ["sonnet", "opus"], PAGES)

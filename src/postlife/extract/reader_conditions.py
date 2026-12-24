@@ -371,8 +371,14 @@ _DASH = re.compile("[‐-―−－]")
 # 떼면 숫자가 붙어("90100세만기") 앞의 기간을 찾지 못하므로, 기간 단위 바로 앞의 숫자 나열에 든 쉼표만 빗금으로 바꿔
 # 빗금 목록(_period_in)과 같게 읽는다. 금액의 쉼표("1,000만원")는 뒤에 기간 단위가 없어 걸리지 않는다. 나열은 한 줄 안에서만
 # 보고(줄이 바뀌면 다른 칸의 숫자일 수 있다. 현대해상 "1~9," 다음 줄의 "90세만기"), 가운뎃점이나 물결표, 줄표로 앞 숫자와
-# 이어진 숫자("간편고지유형355·5, 30년만기"의 5)는 나열의 첫 숫자로 보지 않는다
-_PERIOD_LIST = re.compile(r"(?<![\d,.·ᆞㆍ・~∼〜-])\d{1,3}(?:[ \t]*,[ \t]*\d{1,3})+(?=[ \t]*(?:세만기|년만기|년납|세납))")
+# 이어진 숫자("간편고지유형355·5, 30년만기"의 5)는 나열의 첫 숫자로 보지 않는다.
+# 단위가 "년"뿐인 나열("10, 20, 30년 전기납". 우체국 내가만든희망보험 사업방법서)도 읽는다. "년"은 기간이 아닌 글에도 쓰이므로,
+# 그 뒤가 행 끝이거나 한글이 아닌 글자, 납입 방법, 성별일 때만 나열로 보고, 다른 말이 이어지면(_YEARS_TAIL) 나열로 보지 않는다.
+# 닫는 괄호 뒤에 그런 말이 이어져도("(최근 1, 3, 5년) 이내") 나열로 보지 않는다
+_YEARS_TAIL = (r"(?:만기|납|갱신(?!계약)|형|이내|이상|이하|이후|이전|미만|초과|경과|동안|마다|단위|부터|까지|째|뒤"
+               r"|전(?:에|부터|까지)|간(?!편|병|암)|도(?!수)|차(?!량)|후(?!유))")
+_PERIOD_LIST = re.compile(r"(?<![\d,.·ᆞㆍ・~∼〜-])\d{1,3}(?:[ \t]*,[ \t]*\d{1,3})+(?=[ \t]*(?:세만기|년만기|년납|세납"
+                          rf"|년(?![\s)\]]*{_YEARS_TAIL})(?=[ \t]*(?:$|[^가-힣 \t]|전기납|일시납|월납|연납|남자|여자))))")
 
 
 def _flat(text: str) -> str:
@@ -452,11 +458,18 @@ def formula_value(line: Mapping[str, Any]) -> int | None:
 # "90세/95세/100세만기", "10/15/20/25/30년납"처럼 기간 여럿을 빗금으로 이어 한 칸에 적은 표(현대해상). 쪽 글자로 풀면
 # 칸 안의 줄이 다른 칸의 글자와 섞여 이어진 글자로 남지 않는다
 _PERIOD = re.compile(r"(\d+)(세만기|년만기|년납|세납)")
+_YEARS = re.compile(r"(\d+)년")
 
 
 def _period_in(period: str, flat: str) -> bool:
     """기간 글자가 쪽 글자(_flat)에 있는가. 그대로 없으면, 그 숫자가 빗금 바로 앞이나 뒤에 있고 단위 글자("세만기", "년납")가
-    그 쪽에 있으면 빗금으로 이어 적은 칸의 한 값으로 본다."""
+    그 쪽에 있으면 빗금으로 이어 적은 칸의 한 값으로 본다.
+
+    단위가 "년"뿐인 기간("10년")은 "년" 뒤에 다른 말이 이어지지 않는 표기만 인정한다("10년갱신형", "10년납", "10년 이내"의 10은
+    보험기간 10년의 근거가 아니다). 빗금 나열("10/20/30년", "10년/20년")은 나열 끝의 "년" 뒤도 같은 기준으로 본다."""
+    years = _YEARS.fullmatch(ids.normalize(period))
+    if years:
+        return re.search(rf"(?<!\d){years.group(1)}(?:년?/\d{{1,3}})*년(?!(?:/\d{{1,3}}년?)*[)\]]*{_YEARS_TAIL})", flat) is not None
     if _flat(period) in flat:
         return True
     m = _PERIOD.fullmatch(ids.normalize(period))
@@ -563,8 +576,9 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
         for amount in (low, high):
             if amount is not None and not _money_in(float(amount), text):
                 problems.append(f"한도: {label} 금액 {amount}만원이 {x['문서']} {x['쪽']}쪽에 없음")
-        for age in (x["최저나이"], x.get("최고나이")):
-            if age and not _age_in(age, text):
+        # 상한 나이는 가입나이의 최고나이처럼 한 살 위부터의 단서("61세 이상인 경우 …")로만 적힌 것도 인정한다. 하한 나이는 아니다
+        for age, is_cap in ((x["최저나이"], False), (x.get("최고나이"), True)):
+            if age and not _age_in(age, text) and not (is_cap and _age_cap_in(age, text)):
                 problems.append(f"한도: {label} 나이 {age}세가 {x['문서']} {x['쪽']}쪽에 없음")
         for name in ("보험기간", "납입기간"):
             if x.get(name) and _flat(x[name]) not in _flat(text):
