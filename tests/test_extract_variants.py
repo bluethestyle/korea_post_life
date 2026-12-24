@@ -30,13 +30,16 @@ def test_variant_rows_follow_schema_and_group_by_summary_file():
     # 상해와 재해 상품(2026-12-02 등록: 에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)도 INDEX에 없다
     # New건강클리닉보험 2509 네 종(2026-12-22 등록)과 온라인 상품 7개의 여덟 종형(2026-12-23 등록)도 INDEX에 없다
     # 암케어보험 2603 다섯 종형, 암뇌심주요치료비보험 2511 두 종, 뇌심케어보험 2506 두 종(2026-12-23 등록)도 INDEX에 없다
+    # 든든한건강종신보험 2506 두 종, 당뇨안심보험 2504, 내가만든희망보험 2504 일곱 판매형태(2026-12-24 등록)도 INDEX에 없다
     assert [p[:7] for p in problems] == ["P500109", "P500110", "P610196", "P610198", "P610197", "P610199",
                                          "P400084", "P400086", "P400083", "P400085", "P400088", "P400090", "P400087", "P400089",
                                          "P510059", "P500095", "P500101", "P500105", "P410061", "P610182", "P510060", "P510062",
                                          "P610200", "P610201", "P600157", "P600158",
                                          "P400070", "P400071", "P500107", "P600126", "P600137", "P600142", "P600150", "P710039",
                                          "P600167", "P600168", "P600169", "P600172", "P600170", "P500113", "P500114",
-                                         "P600115", "P600116"]
+                                         "P600115", "P600116",
+                                         "P400063", "P400064", "P400072",
+                                         "P610185", "P610186", "P510063", "P610187", "P610188", "P610189", "P610190"]
     rows = [v.row for v in variants]
     assert check_rows("sys_상품종형", rows) == {}
     assert len({r["종형ID"] for r in rows}) == 6
@@ -54,6 +57,9 @@ ONLINE_CODES = ("P400070", "P400071", "P500107", "P600126", "P600137", "P600142"
 # 암케어보험 2603, 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506(2026-12-23 적재)
 CANCERCARE_CODES = ("P600167", "P600168", "P600169", "P600170", "P600172")
 MAJORCARE_CODES, BRAINHEART_CODES = ("P500113", "P500114"), ("P600115", "P600116")
+# 든든한건강종신보험 2506, 당뇨안심보험 2504, 내가만든희망보험 2504. 아직 적재하지 않아 스냅샷에 없다
+HEALTHLIFE_CODES, DIABETES_CODES = ("P400063", "P400064"), ("P400072",)
+MYHOPE_CODES = ("P510063", "P610185", "P610186", "P610187", "P610188", "P610189", "P610190")
 
 
 def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
@@ -81,7 +87,7 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES + HEALTHLIFE_CODES + DIABETES_CODES + MYHOPE_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
@@ -158,6 +164,43 @@ def test_cancercare_majorcare_brainheart_variants_get_separate_lineage_keys():
         "P500113": ("EPOST_MAJORCARE", "일반", "갱신", 20, False), "P500114": ("EPOST_MAJORCARE", "3.2.5", "갱신", 20, False),
         "P600115": ("EPOST_BRAINHEART_PLUS", "일반", "비갱신", None, True), "P600116": ("EPOST_BRAINHEART_BASIC", "일반", "비갱신", None, True)}
     assert {v.row["비교역할구분"] for v in mine} == {"정밀비교"}
+
+
+def test_healthlife_diabetes_myhope_variants_get_separate_lineage_keys():
+    """든든한건강종신보험 2506의 두 종, 당뇨안심보험 2504, 내가만든희망보험 2504의 일곱 판매형태는 상품마다 요약서 하나를 함께 쓰고,
+    종형계보키가 서로, 그리고 다른 종형과 겹치지 않는다.
+
+    든든한건강종신보험은 환급유형으로 두 종이 나뉘어 모상품ID가 하나이고, 급부가 같은 표준형은 인수기준만 비교한다. 내가만든희망보험은
+    판매형태마다 급부 구성이 다르고 계보키의 다른 항목이 모두 같아 모상품ID를 나눴다. 판매형태마다 고른 보장종목의 급부만 읽도록 종형에
+    읽을종을 적는다. 종형ID는 적재한 뒤에 바꾸지 않으므로 값으로 확인한다. 상품명은 지어낸 것이다.
+    """
+    groups = (HEALTHLIFE_CODES, DIABETES_CODES, MYHOPE_CODES)
+    summary = {c: f"h{g[0]}" for g in groups for c in g}
+    codes = sorted({v["공시상품코드"] for p in TARGETS["상품"] for v in p["종형"]})
+    index = [entry(c, f"무배당 가나보험 {c}", "상품요약서", summary.get(c, f"h{c}")) for c in codes]
+    variants, problems = VV.build(TARGETS, index)
+    assert problems == []
+    mine = [v for v in variants if v.row["공시상품코드"] in summary]
+    assert len(mine) == 10 and check_rows("sys_상품종형", [v.row for v in mine]) == {}
+    keys = {v.row["종형계보키"] for v in mine}
+    assert len(keys) == 10 and not keys & {v.row["종형계보키"] for v in variants if v not in mine}
+    assert sorted(len(g) for g in VV.by_summary(mine)) == [1, 2, 7]
+    assert {v.row["종형ID"] for v in mine} == {
+        "EPOST_P400063_7e9e6b", "EPOST_P400064_ea2096", "EPOST_P400072_00c863", "EPOST_P510063_20ae9b", "EPOST_P610185_a0fb3b",
+        "EPOST_P610186_6a739e", "EPOST_P610187_6e4b58", "EPOST_P610188_66005c", "EPOST_P610189_fa645c", "EPOST_P610190_2a0f8c"}
+    half = "해약환급금 50%지급형(납입기간중 50%)"
+    assert {v.row["공시상품코드"]: (v.row["모상품ID"], v.row["비교역할구분"], v.row["환급유형"]) for v in mine} == {
+        "P400063": ("EPOST_HEALTHLIFE", "정밀비교", half), "P400064": ("EPOST_HEALTHLIFE", "인수기준비교", "표준형"),
+        "P400072": ("EPOST_DIABETES", "정밀비교", "표준형"),
+        "P510063": ("EPOST_MYHOPE_INJURY", "정밀비교", "표준형"), "P610185": ("EPOST_MYHOPE_DISEASE", "정밀비교", "표준형"),
+        "P610186": ("EPOST_MYHOPE_LIVING", "정밀비교", "표준형"), "P610187": ("EPOST_MYHOPE_DISEASE_LIVING", "정밀비교", "표준형"),
+        "P610188": ("EPOST_MYHOPE_DISEASE_INJURY", "정밀비교", "표준형"), "P610189": ("EPOST_MYHOPE_LIVING_INJURY", "정밀비교", "표준형"),
+        "P610190": ("EPOST_MYHOPE_ALL", "정밀비교", "표준형")}
+    assert {(v.row["심사유형"], v.row["간편고지약칭"], v.row["갱신유형"], v.row["갱신주기년"], v.row["납입면제적용"]) for v in mine} == {
+        ("일반심사", "일반", "비갱신", None, True)}
+    kinds = {v["공시상품코드"]: v["읽을종"] for p in TARGETS["상품"] for v in p["종형"] if v.get("읽을종")}
+    assert kinds == {"P610185": "1종", "P610186": "2종", "P510063": "3종", "P610187": "4종", "P610188": "5종", "P610189": "6종",
+                     "P610190": "7종"}
 
 
 def test_hanarook_eight_variants_get_separate_lineage_keys():

@@ -69,7 +69,13 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
 # 2026-12-23. 암케어보험 2603(모상품ID 는 주니어형과 기본형 둘), 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506(1종과 2종이 따로다)도
 # 매핑 확정 전까지 이 목록에 넣었다가, 급부 421행의 매핑이 모두 확정돼 뺐다. 암케어보험 기본형, 암뇌심주요치료비보험, 뇌심케어보험은 보장
 # 범위 한정 상품으로 기준 종형에 올리고, 암케어보험 주니어형은 화면 비교 제외 목록으로 옮겼다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+# 2026-12-24. 든든한건강종신보험 2506(두 종형이 모상품ID 하나), 당뇨안심보험 2504, 내가만든희망보험 2504(판매형태 일곱의 모상품ID 가 따로다)는
+# 표준담보 매핑을 확정하기 전이라 더한다. 화면에 올릴지는 매핑을 확정한 뒤에 정한다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                             "EPOST_HEALTHLIFE", "EPOST_DIABETES",
+                                             "EPOST_MYHOPE_INJURY", "EPOST_MYHOPE_DISEASE", "EPOST_MYHOPE_LIVING",
+                                             "EPOST_MYHOPE_DISEASE_LIVING", "EPOST_MYHOPE_DISEASE_INJURY",
+                                             "EPOST_MYHOPE_LIVING_INJURY", "EPOST_MYHOPE_ALL")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
