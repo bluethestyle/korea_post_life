@@ -82,7 +82,12 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
 # 매핑 확정 전까지 이 목록에 넣었다가, 급부 200행의 매핑이 모두 확정돼 같은 날 뺐다. 든든한건강종신보험 1종과 내가만든희망보험의
 # 질병·생활·상해는 건강보험 종합형으로, 당뇨안심보험은 보장 범위 한정 상품으로 기준 종형에 올리고, 든든한건강종신보험 2종은 대표 종형만
 # 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 규칙으로, 내가만든희망보험의 나머지 여섯은 화면 비교 제외 목록으로 뺐다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+# 2026-12-24. 간병비보험 2504, 치매요양간병보험 2509, 실속정기보험 2504(순수형과 환급형의 모상품ID 가 따로다), New든든한자녀지킴이보험 2609,
+# 대한민국엄마보험 2504, 치아보험(갱신형) 2504(모상품ID 7개, 종형 14개)는 표준담보 매핑을 확정하기 전이라 더한다. 화면에 올릴지는 매핑을
+# 확정한 뒤에 정한다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
+                                             "EPOST_CAREEXPENSE", "EPOST_DEMENTIACARE", "EPOST_TERM_PURE", "EPOST_TERM_REFUND",
+                                             "EPOST_NEWCHILD", "EPOST_MOM", "EPOST_DENTAL")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).

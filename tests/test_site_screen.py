@@ -398,7 +398,9 @@ def test_products_loaded_before_their_mapping_stay_off_the_screen():
     보장 범위 한정 상품으로 올리고, 가입나이가 0~19세인 암케어보험 주니어형은 제외 목록으로 옮겼다.
     2026-12-24: 든든한건강종신보험, 당뇨안심보험, 내가만든희망보험(모상품ID 9개)도 매핑을 확정해, 든든한건강종신보험과 보장종목을 모두
     고른 내가만든희망보험은 종합형으로, 당뇨안심보험은 보장 범위 한정 상품으로 올리고, 내가만든희망보험의 나머지 여섯 판매형태는
-    제외 목록으로 옮겼다."""
+    제외 목록으로 옮겼다.
+    같은 날 적재 자료를 준비한 간병비보험, 치매요양간병보험, 실속정기보험, New든든한자녀지킴이보험, 대한민국엄마보험, 치아보험
+    (모상품ID 7개)은 매핑 확정 전까지 뺀다."""
     import json
     from pathlib import Path
     targets = json.loads((Path(__file__).resolve().parents[1] / "data/targets/epost.json").read_text(encoding="utf-8"))
@@ -412,7 +414,9 @@ def test_products_loaded_before_their_mapping_stay_off_the_screen():
            "EPOST_ONLINE_HOSPSURG", "EPOST_CANCERCARE_JUNIOR",
            "EPOST_MYHOPE_DISEASE", "EPOST_MYHOPE_LIVING", "EPOST_MYHOPE_INJURY", "EPOST_MYHOPE_DISEASE_LIVING",
            "EPOST_MYHOPE_DISEASE_INJURY", "EPOST_MYHOPE_LIVING_INJURY"}
-    assert SC.PENDING_MAPPING_PRODUCTS == ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
+    assert SC.PENDING_MAPPING_PRODUCTS == (
+        "EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER", "EPOST_CAREEXPENSE", "EPOST_DEMENTIACARE", "EPOST_TERM_PURE",
+        "EPOST_TERM_REFUND", "EPOST_NEWCHILD", "EPOST_MOM", "EPOST_DENTAL")
     assert shown == {"EPOST_EVERRICH", "EPOST_SAFETYBELT", "EPOST_NARUMI_GENERAL", "EPOST_NARUMI_BIKE", "EPOST_SHOULDER_INJURY"}
     assert marked == set(SC.PENDING_MAPPING_PRODUCTS) | shown | health | off
     assert set(SC.EXCLUDED_PRODUCTS) == off | {"EPOST_TOTAL"}
