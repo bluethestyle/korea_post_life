@@ -145,3 +145,54 @@ def test_exception_after_dan_without_cut_sentence_is_still_missing():
     c = view("가나 검사를 받은 경우", "3만원 (재해가 원인이면 100% 지급. 단, 첫해는 50% 감액)")
     v = reading(감액=CUT, 감액예외=[{"대상": "재해", "자리": "지급금액"}])
     assert RR.exception_cell(v, c, None)[1] == ["감액예외 재해"]
+
+
+MONTHLY = {"앞말": "월간", "수": 1, "단위": "회"}
+
+
+def test_a_day_of_carer_use_written_as_a_basis_is_a_daily_unit():
+    for text, cut in (("가나로 머물며 간병인을 쓴 날(간병인 사용 1일 기준)", "간병인 사용 1일 기준"),
+                      ("가나로 머물며 간병인을 쓰지 않은 날(간병인 미사용 1일 기준)", "간병인 미사용 1일 기준"),
+                      ("가나 병동에 머문 날 (간호ㆍ간병통합서비스 미사용 1일 기준 )", "간호ㆍ간병통합서비스 미사용 1일 기준"),
+                      ("가나로 머문 날, 간병인  사용\n1일 기준", "간병인 사용 1일 기준")):
+        c = view(text, "1만원")
+        assert RR.unit_phrase("1일당", c) == cut, text
+        assert RR.machine_checks(c, reading(지급단위="1일당")) == ([], []), text
+    # 지급금액 셀에 적힌 표기도 지급단위다
+    assert RR.amount_unit(view("가나로 머문 날", "1만원 (간병인 사용 1일 기준)")) == "1일당"
+
+
+def test_other_uses_of_one_day_basis_are_not_a_daily_unit():
+    for text in ("가나로 입원한 때(입원 1일 기준)", "입원 1일 기준 금액은 아래 표와 같음", "가나 처치를 받은 때(1일 기준 2회)",
+                 "간병인 사용 1일 기준 2회까지", "간병인 사용 1일 기준 8시간 넘게 쓴 때", "가나기기 사용 1일 기준",
+                 "재간병인 사용 1일 기준", "간병인 사용 11일 기준", "간병인 사용 1일 기준표"):
+        c = view(text, "1만원")
+        assert RR.unit_phrase("1일당", c) is None and RR.unit_phrase("1회당", c) is None, text
+        assert RR.machine_checks(c, reading(지급단위="1일당"))[0] == ["구절없음: 지급단위 1일당"], text
+        assert RR.amount_unit(view("가나", text)) is None, text
+
+
+def test_a_daily_unit_phrase_still_comes_first():
+    # "1일당"이 어느 셀에든 있으면 전과 같은 구절을 자른다
+    basis = "가나로 머문 날(간병인 사용 1일 기준)"
+    assert RR.unit_phrase("1일당", view(basis + " 입원 1일당", "1만원")) == "입원 1일당"
+    assert RR.unit_phrase("1일당", RR.CoverView("R001-1", "가나급여금(1일당)", basis, "1만원", 10)) == "1일당"
+    # 다른 문서 쪽에서 찾을 때는 "1일 기준" 표기를 쓰지 않는다
+    assert RR.unit_on_page("1일당", ["가나급여특약"], "가나급여특약\n다라한 날(간병인 사용 1일 기준)") is None
+
+
+def test_monthly_limit_written_without_the_period_word():
+    for text, cut in (("가나시설을 쓴 때(단, 월 1회 한도)", "월 1회 한도"), ("가나시설을 쓴 때(월1회한)", "월1회한"),
+                      ("가나시설을 쓴 때, 월 최대 1회에 한함", "월 최대 1회에 한함"), ("가나월 기준으로 월 1회 한도", "월 1회 한도")):
+        c = view(text, "1만원")
+        assert RR.limit_phrase(MONTHLY, c) == cut, text
+        assert RR.machine_checks(c, reading(한도=[MONTHLY])) == ([], []), text
+
+
+def test_other_words_with_month_are_not_a_monthly_limit():
+    for text in ("6개월 1회 한도", "3월 1회 한도", "3 월 1회 한도", "익월 1회 한도", "매월 1회 지급", "월 1회 지급", "월 1회 한방 처치",
+                 "월 1회", "월 2회 한도", "월 11회 한도", "월 1일 한도", "연간 1회 한도", "월 지급액의 1회 한도"):
+        assert RR.limit_phrase(MONTHLY, view(text, "1만원")) is None, text
+    # "월간"으로 적은 구절이 있으면 전과 같은 구절을 자르고, "월 1회 한도"는 앞말이 다른 한도의 근거가 아니다
+    assert RR.limit_phrase(MONTHLY, view("월 1회 한도, 월간 1회", "1만원")) == "월간 1회"
+    assert RR.limit_phrase({**MONTHLY, "앞말": "연간"}, view("월 1회 한도", "1만원")) is None

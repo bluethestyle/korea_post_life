@@ -545,6 +545,10 @@ _LEAD_RE = {
     "보험기간": r"보험기간\s*(?:중\s*)?",
 }
 _LIMIT_TAIL = r"(?:\s*(?:에\s*)?(?:한하여|한함|한정|한도|한))"
+# "월간" 없이 "월"만 쓴 월간 한도("월 1회 한도". 우체국 치매요양간병보험). "월"은 한도가 아닌 글에도 쓰이므로 앞에 한글이나 숫자가
+# 붙지 않고("개월", "매월", "익월", "3월", "3 월"이 아니다) 횟수 바로 뒤에 한도를 뜻하는 꼬리말이 있는 자리만 본다("월 1회 지급"이 아니다)
+_MONTH_LEAD = r"(?<![가-힣\d])(?<!\d\s)월\s*(?:최대\s*)?"
+_MONTH_TAIL = r"(?:\s*(?:에\s*)?(?:한하여|한함|한정|한도|한(?![가-힣])))"
 # 앞말이 없는 한도의 꼬리말. "각각 1회의 진단에 한함"처럼 "의" 뒤 열 자 안에서 한도를 뜻하는 말이 와도 된다
 # 앞말 없는 한도의 꼬리말. "1회의 … 에 한함"처럼 사이에 말이 끼면 끝이 한도를 뜻하는 낱말(한하여, 한함, 한정)이어야 한다.
 # "1회의 입원을 한 경우", "1회의 보험금을 지급한 경우" 같은 문장에 걸리지 않게 한 글자 "한"은 사이에 말이 없을 때만 받는다.
@@ -567,6 +571,12 @@ _UNIT_RE = {
              r"(?!\s*(?:에\s*)?(?:한|최고|최대|까지))",
     # "1사고당", "사고 1회당"
     "1사고당": r"1\s*사고\s*당|사고\s*1\s*회\s*당",
+}
+# "1일당" 대신 "(간병인 사용 1일 기준)"처럼 지급 단위를 적은 표기(우체국 간병비보험). 간병인이나 간호·간병통합서비스의 사용, 미사용
+# 하루를 가리키고 "기준"에서 글이나 괄호가 끝나는 자리만 본다("입원 1일 기준 금액은 …", "사용 1일 기준 2회"가 아니다).
+# _UNIT_RE의 표기가 어디에도 없을 때만 쓴다(_unit_patterns)
+_UNIT_BASIS_RE = {
+    "1일당": r"(?<![가-힣])(?:간병인|간호\s*[·ㆍ・]?\s*간병\s*통합\s*서비스)\s*(?:미\s*)?사용\s*1\s*일\s*기준(?=\s*(?:[)\]]|\Z))",
 }
 # "× 장해지급률", "× 해당 장해지급률", "× 후유장해지급률"
 _TIMES_RE = re.compile(r"[×✕xX]\s*(?:해당\s*)?(?:(?:후유\s*)?장해\s*)?지급률")
@@ -612,7 +622,7 @@ _SAME_ACCIDENT = re.compile(rf"{_Q_START}동일(?:한)?\s*(?:재해|상해)?\s*\
 # "각각"이 가리키는 대상 이름의 열거("“가나암” 또는 “다라암” 각각", "… 에 대해 각각")
 _EACH_TARGETS = re.compile(rf"{_Q_LIST}\s*(?:에\s*대(?:해|하여)\s*)?\Z")
 _QUALIFIER_MAX = 40         # 한도 구절 앞에 함께 자르는 한정어의 길이 한도(빈칸 정리 뒤 글자 수). 넘으면 붙이지 않는다
-_UNIT_ANY = re.compile("|".join(f"(?:{p})" for p in _UNIT_RE.values()))
+_UNIT_ANY = re.compile("|".join(f"(?:{p})" for p in (*_UNIT_RE.values(), *_UNIT_BASIS_RE.values())))
 _CLOSE_QUOTES = "”\"」"
 
 
@@ -654,18 +664,26 @@ def limit_phrase(x: Mapping[str, Any], cover: CoverView, piece: PieceView | None
     앞말이 "없음"이면 뒤에 한도를 뜻하는 말(한도, 한, 에 한하여)이 붙은 자리만 본다. 그러지 않으면
     "90일이 지난 다음날" 같은 다른 숫자에 걸린다. 앞에 "각각"이 붙어 있으면 함께 자른다.
     구절 앞에 붙은 한정어("동일한 가나병당", "신체부위별", "치료구분별 각각" 따위, _qualifier_start)도 함께 자른다.
+    앞말이 "월간"이면 "월간"으로 적은 구절을 먼저 찾고, 없을 때만 "월 N회 한도"로 적은 구절을 찾는다.
     """
     lead = _LEAD_RE[x["앞말"]]
     tail = _BARE_TAIL if x["앞말"] == "없음" else _LIMIT_TAIL + "?"
     patterns = [re.compile(rf"(?:각각\s*)?{lead}(?<![\d.]){x['수']}\s*{x['단위']}{tail}")]
     if x["앞말"] == "없음":
         patterns.append(re.compile(_BARE_PAREN.format(n=x["수"], unit=x["단위"])))
+    if x["앞말"] == "월간":
+        patterns.append(re.compile(rf"(?:각각\s*)?{_MONTH_LEAD}(?<![\d.]){x['수']}\s*{x['단위']}{_MONTH_TAIL}"))
     for pattern in patterns:
         for text in _texts(cover, piece):
             m = pattern.search(text)
             if m:
                 return _tidy(text[_qualifier_start(text, m.start()):m.end()])
     return None
+
+
+def _unit_patterns(unit: str) -> list[re.Pattern[str]]:
+    """지급단위 구절을 찾는 정규식을 찾는 순서대로. 앞의 정규식으로 어디에서도 찾지 못했을 때만 다음 것을 쓴다."""
+    return [re.compile(p[unit]) for p in (_UNIT_RE, _UNIT_BASIS_RE) if unit in p]
 
 
 def unit_phrase(unit: str, cover: CoverView) -> str | None:
@@ -675,11 +693,11 @@ def unit_phrase(unit: str, cover: CoverView) -> str | None:
     """
     if not unit:
         return ""
-    pattern = re.compile(_UNIT_RE[unit])
-    for text in (cover.amount, cover.reason, cover.name):
-        m = pattern.search(text or "")
-        if m:
-            return _tidy(m.group(0))
+    for pattern in _unit_patterns(unit):
+        for text in (cover.amount, cover.reason, cover.name):
+            m = pattern.search(text or "")
+            if m:
+                return _tidy(m.group(0))
     return None
 
 
@@ -1178,9 +1196,10 @@ def amount_unit(cover: CoverView) -> str | None:
     """
     found = set()
     for unit in UNITS[1:]:
-        for m in re.finditer(_UNIT_RE[unit], cover.amount or ""):
-            if not _LIMIT_AFTER.match(cover.amount[m.end():]):
-                found.add(unit)
+        for pattern in _unit_patterns(unit):
+            for m in pattern.finditer(cover.amount or ""):
+                if not _LIMIT_AFTER.match(cover.amount[m.end():]):
+                    found.add(unit)
     return found.pop() if len(found) == 1 else None
 
 

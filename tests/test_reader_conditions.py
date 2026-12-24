@@ -422,3 +422,106 @@ def test_script_checks_compares_and_writes_values_and_rows(tmp_path, capsys):
     out.write_text("\n".join(json.dumps(v, ensure_ascii=False) for v in values), encoding="utf-8")
     assert script.main([str(task_path), "--values", str(out), "--readers", "sonnet", "opus", "--rows", str(rows)]) == 0
     assert len(rows.read_text(encoding="utf-8").splitlines()) == 4
+
+
+# 지어낸 쪽 글자. 납입기간 열의 값에 "납"이 없고, 열 제목이 "보험료 납입기간"이다
+PAY_PAGE = ("주계약\n유형 나이 보험기간 보험료 납입기간 금액\n"
+            "1형 0~9세 6,12,18년\n25세 만기 700만원\n2형 0~14세 70,95세 만기 6,12,18,24년 월납\n주) 1. 태아도 가입")
+
+
+def _pay_problems(text, *rows):
+    pages = {"사업방법서": {2: text}}
+    table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"], "줄": [line(t, p, 0, 9, page=2) for t, p in rows],
+             "한도없음": True, "한도": [], "모름": []}
+    return RC.machine_checks(table, pages, [2, 2])[0]
+
+
+def test_pay_periods_listed_without_the_pay_word_are_found_under_the_heading():
+    text = PAY_PAGE.replace("25세 만기", "25세만기")
+    assert _pay_problems(text, *(("25세만기", f"{n}년납") for n in (6, 12, 18, 24))) == []
+    # 나열에 없는 햇수, 나열이 아닌 단일 값은 문제로 남는다
+    assert _pay_problems(text, ("25세만기", "8년납")) == ["기간: 구분없음/25세만기/8년납 납입기간 '8년납'이 2쪽에 없음"]
+    assert _pay_problems(text, ("25세만기", "2년납")) == ["기간: 구분없음/25세만기/2년납 납입기간 '2년납'이 2쪽에 없음"]
+    # 보험기간은 이 표기로 인정하지 않는다
+    assert _pay_problems(text, ("6년만기", "전기납"))[0] == "기간: 구분없음/6년만기/전기납 보험기간 '6년만기'이 2쪽에 없음"
+
+
+def test_pay_period_list_needs_the_heading_and_a_place_inside_the_table():
+    terms = ["25세만기"]
+    assert RC._pay_list_in("6년납", terms, PAY_PAGE)
+    assert not RC._pay_list_in("6년납", terms, PAY_PAGE.replace("납입기간", "납입주기"))      # 열 제목이 없음
+    assert not RC._pay_list_in("6년납", terms, "1형 0~9세 6,12,18년\n보험기간 납입기간")       # 열 제목보다 앞
+    assert not RC._pay_list_in("6년납", terms, "보험기간 납입기간은 아래와 같음\n6,12,18년")    # 열 제목이 아니라 문장
+    assert not RC._pay_list_in("6년납", terms, "납입기간 보험기간\n6,12,18년")                 # 뒤 열이 보험기간
+    for end in ("주) 가입 전 6,12,18년", "※ 6,12,18년", "나. 특약\n6,12,18년", "3. 한도\n6,12,18년"):
+        assert not RC._pay_list_in("6년납", terms, "보험기간 납입기간\n1형 24년납\n" + end), end
+    for row in ("최근 6, 12년 이내", "(최근 6, 12년) 이내", "6, 12년 갱신형", "6, 12년마다", "6,\n12년", "1~6, 12년", "6, 12세"):
+        assert not RC._pay_list_in("6년납", terms, "보험기간 납입기간\n" + row), row
+
+
+def test_a_list_of_insurance_periods_is_not_a_pay_period():
+    # 보험기간 열의 나열 뒤에는 납입기간이나 나이가 이어진다
+    for row in ("6, 12, 18년 전기납 월납", "6, 12, 18년 일시납", "6, 12, 18년 만15~60세", "6, 12, 18년 7년납", "6, 12, 18년 3, 5년"):
+        assert not RC._pay_list_in("6년납", ["25세만기"], "보험기간 납입기간\n" + row), row
+    assert RC._pay_list_in("5년납", ["25세만기"], "보험기간 납입기간\n6, 12, 18년 3, 5년")
+    # 그 표에 햇수로 적은 보험기간이 있으면 나열이 어느 열의 것인지 가릴 수 없어 인정하지 않는다
+    for term in ("6년", "12년만기"):
+        assert not RC._pay_list_in("6년납", ["25세만기", term], PAY_PAGE), term
+
+
+def test_age_zero_may_be_written_as_a_fetus():
+    text = "주계약\n가입나이 보험기간 납입기간\n태아 12년만기 전기납"
+    pages = {"사업방법서": {2: text}}
+    table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"], "줄": [line("12년만기", "전기납", 0, 0, page=2)],
+             "한도없음": True, "한도": [], "모름": []}
+    assert RC.machine_checks(table, pages, [2, 2]) == ([], [])
+    # 나이가 0이 아니거나 그 쪽에 "태아"가 없으면 전과 같다
+    assert not RC._age_in(1, text) and not RC._age_in(10, text)
+    assert RC._age_in(0, "가입나이 0~9세") and not RC._age_in(0, "가입나이 10세") and not RC._age_in(0, "")
+    # 공백을 떼어야 "태아"가 되는 글자는 인정하지 않는다
+    assert not RC._age_in(0, "건강상태 아닌 경우") and not RC._age_in(0, "상태아님")
+
+
+# 지어낸 쪽 글자. 보험기간 셀이 "55세"와 "만기", "75세"와 "만기" 두 행으로 나뉘고 그 사이에 같은 표의 다른 셀 글자가 끼어 있다
+SPLIT_PAGE = ("주계약\n3년납 40세 38세\n55세 7년납 40세 38세\n월납\n만기 12년납 35세 33세\n"
+              "3년납 50세 48세\n75세\n월납 7년납 50세 48세\n만기\n12년납 45세 43세\n주) 1. 만20세부터")
+
+
+def test_an_end_age_split_over_two_rows_of_a_cell_is_found():
+    pages = {"사업방법서": {2: SPLIT_PAGE}}
+
+    def problems(*rows):
+        table = {"표": "가", "근거쪽": 2, "근거낱말": ["주계약"], "줄": [line(t, p, 20, hi, page=2) for t, p, hi in rows],
+                 "한도없음": True, "한도": [], "모름": []}
+        return RC.machine_checks(table, pages, [2, 2])
+
+    assert problems(("55세만기", "3년납", 40), ("55세만기", "12년납", 35), ("75세만기", "7년납", 50)) == ([], [])
+    # 표에 없는 만기, 나이로만 나온 숫자, 다른 단위는 문제로 남는다
+    for term in ("65세만기", "50세만기", "5세만기", "55년만기", "7년만기"):
+        assert f"기간: 구분없음/{term}/3년납 보험기간 '{term}'이 2쪽에 없음" in problems((term, "3년납", 40))[0], term
+    # 납입기간에는 이 표기를 쓰지 않는다
+    assert problems(("55세만기", "55세납", 40))[0] == ["기간: 구분없음/55세만기/55세납 납입기간 '55세납'이 2쪽에 없음"]
+
+
+def test_a_split_end_age_needs_rows_of_the_same_table():
+    assert RC._split_end_in("55세만기", "55세 7년납 40세\n만기 12년납 35세")
+    assert RC._split_end_in("55세만기", "55세\n월납 7년납\n만기")
+    for text in ("55세\n월납\n만기환급금 지급",                    # "만기"로 시작하는 다른 낱말
+                 "55세\n월납\n만기 시 지급",                       # 표의 행이 아니라 문장
+                 "55세\n월납\n만기 40세",                          # 만기 뒤가 납입기간이나 납입주기가 아님
+                 "55세 40세\n월납\n만기",                          # 가입나이만 이어지는 행
+                 "만55세 7년납\n월납\n만기", "~55세 7년납\n월납\n만기", "55세 이상\n월납\n만기", "55세까지\n월납\n만기",
+                 "55세 7년납을 고른 때\n월납\n만기",
+                 "55세\n가나 특약\n만기", "55세\n주) 월납\n만기", "55세\n\n만기",      # 사이가 표의 행이 아님
+                 "55세\n월납\n7년납\n만기",                        # 두 행보다 멂
+                 "만기 7년납\n월납\n55세", "월납\n55세"):           # 순서가 거꾸로이거나 "만기"가 없음
+        assert not RC._split_end_in("55세만기", text), text
+
+
+def test_a_split_end_word_belongs_to_one_head_only():
+    # "만기"의 위 세 행에 나이나 햇수로 시작하는 행이 둘이면 어느 것의 만기인지 가릴 수 없다
+    for text in ("75세\n55세 7년납\n월납\n만기", "10년\n55세 7년납\n월납\n만기", "10년\n55세 7년납\n만기", "만20세 40세\n55세 7년납\n만기"):
+        assert not RC._split_end_in("55세만기", text) and not RC._split_end_in("75세만기", text), text
+    # 가까운 행에 다른 만기의 첫 행이 있으면 앞의 나이는 만기가 아니다
+    text = "55세 7년납\n월납\n12년납\n75세 7년납\n월납\n만기"
+    assert RC._split_end_in("75세만기", text) and not RC._split_end_in("55세만기", text)

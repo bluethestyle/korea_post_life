@@ -387,8 +387,16 @@ def _flat(text: str) -> str:
     return re.sub(r"[\s,]", "", _PERIOD_LIST.sub(lambda m: m.group(0).replace(",", "/"), text))
 
 
+# 가입나이 셀에 숫자 없이 "태아"만 적은 표(우체국 대한민국엄마보험 사업방법서). 공백을 떼면 "건강상태 아닌"도 "태아"로 이어지므로
+# 공백을 떼지 않은 글에서 낱말 첫머리의 "태아"만 본다
+_FETUS = re.compile(r"(?<![가-힣])태아")
+
+
 def _age_in(age: int, text: str) -> bool:
-    """나이 숫자가 쪽 글자에 있는가. "N세"로 적은 것과, 범위로 이어 적어 "세"가 뒤 숫자에만 붙은 것("만15~70세"의 15)을 본다."""
+    """나이 숫자가 쪽 글자에 있는가. "N세"로 적은 것과, 범위로 이어 적어 "세"가 뒤 숫자에만 붙은 것("만15~70세"의 15)을 본다.
+    나이 0은 그 쪽에 "태아"라고 적은 것도 인정한다(약관의 태아가입 특칙이 계약나이를 0세로 정한다)."""
+    if age == 0 and _FETUS.search(unicodedata.normalize("NFKC", text or "")):
+        return True
     return re.search(rf"(?<!\d){age}(?:세|[~∼〜-]\d{{1,3}}세)", _flat(text)) is not None
 
 
@@ -479,6 +487,68 @@ def _period_in(period: str, flat: str) -> bool:
     return unit in flat and re.search(rf"(?<!\d){n}{unit[0]}?/|/{n}{unit[0]}?(?!\d)", flat) is not None
 
 
+# 보험기간 셀의 "60세만기"가 셀 안에서 "60세"와 "만기" 두 행으로 나뉜 표(우체국실속정기보험 사업방법서). 쪽 글자로 뽑으면 그 사이에 같은
+# 표의 납입기간, 납입주기, 나이가 끼어 이어진 글자로 남지 않는다. 그 표의 행처럼 납입기간, 납입주기, 나이만 있는 행에서만 본다
+_PAY_CELL = r"(?:\d{1,2}년납|전기납|월납)"
+_CELLS_AFTER = rf"(?:\s+{_PAY_CELL}(?:\s+(?:{_PAY_CELL}|\d{{1,3}}세))*)?\s*"      # 행 첫머리의 셀 뒤. 비었거나 납입기간, 납입주기로 시작
+_SPLIT_HEAD = re.compile(rf"\s*(\d{{1,3}})세{_CELLS_AFTER}")
+_SPLIT_TAIL = re.compile(rf"\s*만기{_CELLS_AFTER}")
+_SPLIT_BETWEEN = re.compile(rf"\s*{_PAY_CELL}(?:\s+(?:{_PAY_CELL}|\d{{1,3}}세))*\s*")
+_OTHER_HEAD = re.compile(r"\s*(?:만\s*)?\d{1,3}(?:세|년)(?![가-힣])")
+
+
+def _split_end_in(period: str, text: str) -> bool:
+    """보험기간 "N세만기"가 셀 안에서 "N세"와 "만기" 두 행으로 나뉘어 쪽 글자(공백을 떼지 않은 것)에 있는가.
+
+    "만기"로 시작하는 행의 바로 위나 두 행 위가 "N세"로 시작하고, 세 행 모두 그 뒤에 납입기간, 납입주기, 나이만 있어야 한다.
+    "만기"의 위 세 행 안에 나이나 햇수로 시작하는 행("80세", "10년")이 또 있으면 "만기"가 어느 것의 뒷부분인지 글자로 가릴 수
+    없으므로 인정하지 않는다."""
+    m = re.fullmatch(r"(\d+)세만기", ids.normalize(period))
+    if not m:
+        return False
+    rows = _DASH.sub("-", unicodedata.normalize("NFKC", text or "")).split("\n")
+    for i, row in enumerate(rows):
+        if not _SPLIT_TAIL.fullmatch(row):
+            continue
+        heads = [k for k in range(max(0, i - 3), i) if _OTHER_HEAD.match(rows[k])]
+        if len(heads) != 1 or heads[0] < i - 2:
+            continue
+        head = _SPLIT_HEAD.fullmatch(rows[heads[0]])
+        if head and head.group(1) == m.group(1) and all(_SPLIT_BETWEEN.fullmatch(r) for r in rows[heads[0] + 1:i]):
+            return True
+    return False
+
+
+# 납입기간 열의 값을 "납" 없이 "5,10,15,20년"으로 적은 표(우체국 New든든한자녀지킴이보험 사업방법서). 열 제목이 "납입기간"이라 값에
+# "납"을 붙이지 않는다. 보험기간 열의 나열("10, 20, 30년")과 글자가 같으므로 _pay_list_in이 자리를 좁혀 본다
+_PAY_HEAD = re.compile(r"보험기간.*납입기간(?=\s|,|$)")                     # 표의 열 제목 행. 보험기간 열이 납입기간 열보다 앞
+_PAY_LIST = re.compile(r"(?<![\d,.·ᆞㆍ・~∼〜-])\d{1,3}(?:[ \t]*,[ \t]*\d{1,3})+[ \t]*년"
+                       rf"(?![\s)\]]*{_YEARS_TAIL})(?=[ \t]*(?:$|월납|연납|\d[\d,]*[ \t]*만[ \t]*원))")
+_TABLE_END = re.compile(r"\s*(?:주\s*\)|※|[가-하]\.|\d+\.\s*[가-힣])")        # 표 아래의 주) 풀이나 다음 항목의 첫머리
+_YEAR_TERM = re.compile(r"\d+년(?:만기)?")
+
+
+def _pay_list_in(pay: str, terms: Iterable[str], text: str) -> bool:
+    """납입기간 "N년납"이 "납" 없이 적은 납입기간 열의 나열("5,10,15,20년")에 있는가.
+
+    열 제목 행(_PAY_HEAD) 뒤부터 그 표가 끝나는 곳(_TABLE_END) 앞까지의 행에서, 뒤에 납입주기나 금액 말고 다른 값(전기납, 나이,
+    다른 기간)이 이어지지 않는 나열만 본다. 보험기간 열이 납입기간 열보다 앞이므로 보험기간의 나열 뒤에는 그런 값이 이어진다.
+    terms는 그 표의 모든 행의 보험기간이다. 햇수로 적은 보험기간("20년", "20년만기")이 하나라도 있으면 나열이 어느 열의 것인지
+    글자로 가릴 수 없으므로 인정하지 않는다."""
+    m = re.fullmatch(r"(\d+)년납", ids.normalize(pay))
+    if not m or any(_YEAR_TERM.fullmatch(ids.normalize(t)) for t in terms):
+        return False
+    inside = False
+    for row in _DASH.sub("-", unicodedata.normalize("NFKC", text or "")).split("\n"):
+        if _PAY_HEAD.search(row):
+            inside = True
+        elif _TABLE_END.match(row):
+            inside = False
+        elif inside and any(m.group(1) in re.findall(r"\d+", x.group(0)) for x in _PAY_LIST.finditer(row)):
+            return True
+    return False
+
+
 # "4,900만"처럼 "만" 뒤에 "원"을 빼고 적은 금액(삼성생명 요약서의 가입한도). 숫자나 천, 백 바로 뒤의 "만"만 본다
 # ("미만", "만15세"의 "만"은 아니다)
 _BARE_MAN = re.compile(r"(?<=[\d천백])만(?![원\d])")
@@ -556,7 +626,14 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
         elif not _age_in(hi, text) and not _age_cap_in(hi, text):
             problems.append(f"나이: {label} 최고나이 {hi}세가 {n}쪽에 없음")
         for name in ("보험기간", "납입기간"):
-            if not _period_in(line[name], flat):
+            if _period_in(line[name], flat):
+                continue
+            # 이어진 글자로 찾지 못했을 때만 쓰는 표기. 보험기간은 셀 안에서 나뉜 "N세만기", 납입기간은 "납" 없는 나열
+            if name == "보험기간":
+                found = _split_end_in(line[name], text)
+            else:
+                found = _pay_list_in(line[name], [x["보험기간"] for x in lines], text)
+            if not found:
                 problems.append(f"기간: {label} {name} '{line[name]}'이 {n}쪽에 없음")
     if lines and method:
         last = max(line["쪽"] for line in lines)
