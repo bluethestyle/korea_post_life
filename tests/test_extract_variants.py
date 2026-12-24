@@ -57,7 +57,7 @@ ONLINE_CODES = ("P400070", "P400071", "P500107", "P600126", "P600137", "P600142"
 # 암케어보험 2603, 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506(2026-12-23 적재)
 CANCERCARE_CODES = ("P600167", "P600168", "P600169", "P600170", "P600172")
 MAJORCARE_CODES, BRAINHEART_CODES = ("P500113", "P500114"), ("P600115", "P600116")
-# 든든한건강종신보험 2506, 당뇨안심보험 2504, 내가만든희망보험 2504. 아직 적재하지 않아 스냅샷에 없다
+# 든든한건강종신보험 2506, 당뇨안심보험 2504, 내가만든희망보험 2504(2026-12-24 적재)
 HEALTHLIFE_CODES, DIABETES_CODES = ("P400063", "P400064"), ("P400072",)
 MYHOPE_CODES = ("P510063", "P610185", "P610186", "P610187", "P610188", "P610189", "P610190")
 
@@ -87,7 +87,7 @@ def test_injury_products_get_own_lineage_keys_and_leave_existing_ids_alone():
         # 적재 전에는 스냅샷에 없고, 적재 뒤에는 스냅샷의 행이 여기서 만든 행과 같은 계보, 같은 모상품이다
         assert had is None or (had["종형계보키"], had["모상품ID"]) == (r["종형계보키"], r["모상품ID"]), r["공시상품코드"]
     assert not set(keys) & {r["종형계보키"] for r in snapshot if r["종형ID"] not in {x["종형ID"] for x in new}}
-    old = [rows[c] for c in codes if c not in INJURY_CODES + HEALTHLIFE_CODES + DIABETES_CODES + MYHOPE_CODES]
+    old = [rows[c] for c in codes if c not in INJURY_CODES]
     assert all(r["종형ID"] in by_id for r in old)                   # 기존 종형의 종형ID는 그대로다
 
 
