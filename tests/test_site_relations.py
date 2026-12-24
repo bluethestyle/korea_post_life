@@ -11,6 +11,7 @@ SEED = ROOT / "data" / "seed"
 PROPOSAL = ROOT / "data" / "proposals" / "표준담보_관계_두판독.jsonl"
 MOVED = ROOT / "data" / "proposals" / "표준담보_관계_이동후.jsonl"
 ADDED_1215 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261215.jsonl"
+ADDED_1223 = ROOT / "data" / "proposals" / "표준담보_관계_정위적방사선_20261223.jsonl"
 
 
 def read(path):
@@ -27,15 +28,16 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     seed = read(R.RELATIONS_PATH)
     assert R.RELATIONS_PATH == SEED / "표준담보_관계.jsonl"
     # 두 판독 의견의 행 뒤에, 매핑 이동 뒤에만 성립하던 관계 2행(표준담보_관계_이동후.jsonl)을 붙였다(2026-12-03). 그 뒤에 2026-12-15
-    # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을 붙였다
+    # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을, 2026-12-23 에
+    # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을 붙였다
     assert seed == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
-                    + R.rows_from_names(read(ADDED_1215), dictionary))
-    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행을 더했다
-    assert len(seed) == 32 + 83 + 2 + 14
+                    + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary))
+    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14 + 1
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 131
+    assert len(relations) == 132
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -55,12 +57,23 @@ def test_relations_after_the_move_are_in_the_seed():
     assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
         [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
     seed = read(R.RELATIONS_PATH)
-    tail = len(read(ADDED_1215))
+    tail = len(read(ADDED_1215)) + len(read(ADDED_1223))
     assert seed[-2 - tail:len(seed) - tail] == [{k: r[k] for k in R.FIELDS} for r in later]
     # 두 판독 의견의 행과 겹치지 않는다(고리와 겹침은 Relations 가 막는다)
     pairs = {(r["넓은담보ID"], r["좁은담보ID"]) for r in later}
     assert not (pairs & {(r["넓은담보ID"], r["좁은담보ID"]) for r in seed[:-2 - tail]})
     assert R.load_relations().check(dictionary) == []
+
+
+def test_stereotactic_radiation_is_covered_by_general_radiation():
+    """항암 정위적방사선치료는 항암방사선치료 가운데 하나다(2026-12-23 공시 문서 확인). 항암방사선치료비나 그것을 부분으로 둔 통합 담보를
+    가진 종형은 정위적방사선 담보가 따로 없어도 그 치료를 보장하는 것으로 보고, 거꾸로는 덮지 않는다."""
+    r = R.load_relations()
+    for held in ("STD_CA_TX_RADIO", "STD_CA_TX_CHEMORADIO"):
+        assert r.cover("STD_CA_TX_STEREO", {held}) == R.Cover(R.BROADER, (held,))
+    assert r.cover("STD_CA_TX_STEREO", {"STD_CA_TX_PARTICLE", "STD_CA_TX_RADIO_TARGET"}).kind == R.NONE
+    back = r.cover("STD_CA_TX_RADIO", {"STD_CA_TX_STEREO"})
+    assert (back.kind, back.narrower) == (R.NONE, ("STD_CA_TX_STEREO",))
 
 
 def test_relations_within_the_data_dictionary():

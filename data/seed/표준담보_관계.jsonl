@@ -129,3 +129,4 @@
 {"관계": "통합", "넓은담보ID": "STD_CA_HOSP_OUT_INTEGRATED", "넓은담보": "암 입통원일당(통합)", "좁은담보ID": "STD_CA_HOSP", "좁은담보": "암 입원일당"}
 {"관계": "통합", "넓은담보ID": "STD_CA_HOSP_OUT_INTEGRATED", "넓은담보": "암 입통원일당(통합)", "좁은담보ID": "STD_CA_HOSP_NURSING", "좁은담보": "암 요양병원 입원일당"}
 {"관계": "통합", "넓은담보ID": "STD_CA_HOSP_OUT_INTEGRATED", "넓은담보": "암 입통원일당(통합)", "좁은담보ID": "STD_CA_OUT", "좁은담보": "암 통원일당"}
+{"관계": "포함", "넓은담보ID": "STD_CA_TX_RADIO", "넓은담보": "항암방사선치료비", "좁은담보ID": "STD_CA_TX_STEREO", "좁은담보": "항암 정위적방사선치료비"}
