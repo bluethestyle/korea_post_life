@@ -519,8 +519,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         H = {v: hold[v] for v in vids}
         sids = sorted({s for v in vids for s in H[v].possible if s in data.std}, key=lambda s: (order.get(s, 9999), s))
         scope = I.coverage_scope(data, bid0, H[bid0])
-        if scope is not None:
-            sids = [s for s in sids if I.in_scope(data, bid0, scope, s)]
+        sids = [s for s in sids if I.in_scope(data, bid0, scope, s)]      # 종합형은 가졌지만 비교하지 않는 담보(insights.uncompared)만 뺀다
         # 기준 종형의 매핑 후보 담보 없는 대기 급부가 해당될 수 있는 담보(insights.loose_groups)마다 그 급부 수. 그 담보의 기준 종형 칸은
         # 확정 급부가 없으면 "없음"이 아니라 매핑 검수 대기(w)로 적고 그 수를 u 에도 적는다(2026-12-15, 지시서 66. API.md "매핑 후보
         # 담보 없는 매핑 검수 대기 급부"). 맞붙는 종형의 것은 쓰지 않는다(insights 와 같은 규칙)

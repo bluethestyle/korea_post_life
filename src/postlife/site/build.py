@@ -45,12 +45,12 @@ def rider_view(data: Data, tid: str) -> dict[str, Any]:
 
 
 def benefit_views(data: Data) -> tuple[dict[str, dict[str, Any]], dict[str, str] | None]:
-    """화면에 싣는 급부(급부ID → benefit_view에서 id를 뺀 것)와, 금액 없는 급부가 있을 때만 값별 설명 글(formText).
+    """화면에 싣는 급부(급부ID → benefit_view에서 id와 계산에만 쓰는 renewalRider를 뺀 것)와, 금액 없는 급부가 있을 때만 값별 설명 글(formText).
 
     금액 하나로 담기지 않는 급부가 하나라도 있으면 다른 급부에도 "form": None을 넣어 키를 맞춘다(pack이 키가 같은 묶음을 표로
     줄인다). 그런 급부가 없으면 form 키도 formText도 싣지 않아 지금 자료와 바이트까지 같다.
     """
-    views = {bid: {k: v for k, v in data.benefit_view(bid).items() if k != "id"} for bid in data.benefits}
+    views = {bid: {k: v for k, v in data.benefit_view(bid).items() if k not in ("id", "renewalRider")} for bid in data.benefits}
     forms = {v["form"] for v in views.values() if v.get("form")}
     if not forms:
         return views, None

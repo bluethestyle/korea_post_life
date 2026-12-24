@@ -19,6 +19,8 @@
   (2026-12-23 보완. 규칙 이름은 REVISION_1223). 화면의 비교는 새로 가입하는 최초계약의 조건을 비교하므로 갱신계약의 예외는 비교에
   영향이 없다. 재해, 특정 질병, 태아 같은 다른 예외가 함께 있거나 정해 둔 형식에서 벗어난 글은 판정 보류로 둔다. 그 글이 있는데
   감액 값이 비어 있는 급부도 판정 보류다(최초계약의 감액을 읽지 못한 것일 수 있다). 급부의 감액예외 글(exc)은 지우지 않는다.
+  한 특약에 갱신형과 비갱신형이 함께 있는 상품은 글이 "1종(20년갱신형) 갱신계약의 경우"처럼 가입 형태로 시작한다(우체국 든든한건강종신보험
+  2506). 그 가입 형태가 급부가 속한 갱신형 특약의 이름에 있으면 떼고 본다(exception_text. 2026-12-24 보완, REVISION_1224 의 R2).
 - 지급 형태: 지급횟수제한 문구에 붙인 꼬리표(pay_tags)로 견준다. 꼬리표의 종류와 숫자가 모두 같으면 같음이다.
   한쪽이 최초 1회뿐이고 다른 쪽이 되풀이 지급(연간 N회, 회당)이면서 최초 1회가 없으면 되풀이 쪽이 낫다.
   나머지 짝은 다름으로만 두고 우열에 넣지 않는다. 문구가 비었거나 꼬리표를 읽지 못한 쪽이 있으면 견주지 않고 판정 보류로 둔다.
@@ -229,7 +231,23 @@ def _frequency(tags: tuple[Tag, ...]) -> str | None:
 REVISION_1223 = {
     "R1": "감액예외 글이 갱신계약에는 감액을 적용하지 않는다는 뜻뿐인 급부는 판정 보류로 두지 않고 감액을 적힌 대로 비교",
 }
+# 2026-12-24 보완의 규칙. OFF 에 열쇠를 넣으면 그 규칙을 끈다
+REVISION_1224 = {
+    "R2": "감액예외 글의 갱신계약 앞에 적힌 가입 형태(N종(N년갱신형))가 그 급부의 갱신형 특약 이름에 있으면 떼고 갱신계약의 예외인지 봄",
+}
 OFF: set[str] = set()
+
+
+@contextmanager
+def before_revision_1224():
+    """with 블록 안에서 2026-12-24 보완 규칙(R2)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1224)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
 
 
 @contextmanager
@@ -272,12 +290,26 @@ def renewal_only(text: str | None) -> bool:
     return bool(parts) and all(_RENEWAL_NOTE.fullmatch(p) for p in parts)
 
 
+# 문장 첫머리에서 갱신계약 바로 앞에 적은 갱신형 가입 형태("1종(20년갱신형) 갱신계약의 경우")
+_FORM_HEAD = re.compile(r"(^|[./]\s*)(\d+\s*종\s*\(\s*(?:\d+\s*년\s*)?갱신형\s*\))\s*(?=갱신)")
+
+
+def exception_text(exc: str | None, renewal_rider: str | None) -> str | None:
+    """감액예외 글에서, 문장 첫머리의 갱신계약 앞에 적힌 가입 형태가 그 급부의 갱신형 특약(renewal_rider: model.benefit_view 의
+    renewalRider) 이름에도 있으면 뗀 글. 그 특약의 가입 형태를 다시 적은 것뿐이라 뜻이 "갱신계약의 경우"와 같다. 갱신형 특약의 급부가
+    아니거나 이름에 없는 가입 형태이면 글을 그대로 둔다(판정 보류로 남는다)."""
+    if not exc or not renewal_rider or "R2" in OFF:
+        return exc
+    name = _QUOTES.sub("", renewal_rider)
+    return _FORM_HEAD.sub(lambda m: m.group(1) if _QUOTES.sub("", m.group(2)) in name else m.group(0), exc)
+
+
 def cut_exception(view: dict[str, Any]) -> bool:
     """감액을 비교하지 못하게 하는 감액예외가 있는 급부인지. 글이 갱신계약의 예외뿐이고 감액 값이 있으면 거짓이다(감액을 적힌 대로 비교)."""
     exc = view.get("exc")
     if not exc:
         return False
-    return "R1" in OFF or not view.get("red") or not renewal_only(exc)
+    return "R1" in OFF or not view.get("red") or not renewal_only(exception_text(exc, view.get("renewalRider")))
 
 
 # ---------- 조건 우열 ----------
@@ -524,9 +556,12 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다.
 
     보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 종형명이나 가진 담보와 관계없이 그 범위의 보장대분류다(2026-12-14).
-    비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope. 암케어보험 등)도 그 범위의 보장대분류다(2026-12-23).
+    비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope. 암케어보험 등)도 그 범위의 보장대분류다(2026-12-23). 비교할 담보를
+    정한 상품(screen.focus_stds. 당뇨안심보험)은 전체를 비교하는 대분류가 없어 빈 목록이다(2026-12-24. None 이 아니다).
     담보 하나가 범위 안인지는 in_scope 로 본다."""
-    fixed = SC.line_scope(data, vid) or SC.focus_scope(data, vid)
+    fixed = SC.line_scope(data, vid)
+    if fixed is None:
+        fixed = SC.focus_scope(data, vid)
     if fixed is not None:
         return [m for m in C.GROUP_ORDER if m in fixed] + sorted(m for m in fixed if m not in C.GROUP_ORDER)
     if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")) and SC.focus_name(data, vid) is None:
@@ -541,23 +576,24 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
 
 
 def _focus_outside(data: Data, vid: str) -> list[str]:
-    """비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope)의 종형이 그 대분류 밖에 가진 표준담보(Holding.possible, 담보 순서대로).
-    그 밖의 종형은 빈 목록이다. 자료마다 종형 하나를 한 번만 센다."""
-    fixed = SC.focus_scope(data, vid)
+    """비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope)의 종형이 그 대분류와 비교하기로 정한 담보(screen.focus_stds) 밖에 가진
+    표준담보(Holding.possible, 담보 순서대로). 그 밖의 종형은 빈 목록이다. 자료마다 종형 하나를 한 번만 센다."""
+    fixed, named = SC.focus_scope(data, vid), SC.focus_stds(data, vid)
     if fixed is None:
         return []
     cache = data.__dict__.setdefault("_focus_outside", {})
     if vid not in cache:
         order = std_order(data)
-        cache[vid] = sorted((s for s in Holding(data, vid).possible if s in data.std and data.std[s]["보장대분류"] not in fixed),
-                            key=lambda s: order[s])
+        cache[vid] = sorted((s for s in Holding(data, vid).possible if s in data.std and data.std[s]["보장대분류"] not in fixed
+                             and s not in named), key=lambda s: order[s])
     return cache[vid]
 
 
 def focus_extras(data: Data, vid: str) -> list[str]:
     """비교 범위를 따로 정한 보장 범위 한정 상품의 종형이 그 대분류 밖에 가진 표준담보 가운데 비교하는 담보. 대분류는 범위 밖이어도 이
     담보만은 비교한다(in_scope). 비교하지 않기로 한 담보(screen.FOCUS_UNCOMPARED)는 뺀다(focus_uncompared)."""
-    return [s for s in _focus_outside(data, vid) if s not in SC.FOCUS_UNCOMPARED]
+    skipped = uncompared(data, vid)
+    return [s for s in _focus_outside(data, vid) if s not in skipped]
 
 
 def focus_uncompared(data: Data, vid: str) -> list[str]:
@@ -566,14 +602,33 @@ def focus_uncompared(data: Data, vid: str) -> list[str]:
     return [s for s in _focus_outside(data, vid) if s in SC.FOCUS_UNCOMPARED]
 
 
+def uncompared(data: Data, vid: str) -> dict[str, str]:
+    """기준 종형이 가졌지만 비교하지 않는 표준담보 → 이유(담보 순서대로). 보장 범위 한정 상품의 focus_uncompared 와, 종합형에도 적용하는
+    screen.HELD_UNCOMPARED 의 담보다(2026-12-24). 담보 비교 표, 시사점, 치료 단계표에서 빼고 비교 범위 안내에 이름과 이유를 적는다
+    (sales.scope_note). 이 담보를 갖지 않은 기준 종형에는 적용하지 않는다. 자료마다 종형 하나를 한 번만 센다."""
+    cache = data.__dict__.setdefault("_uncompared", {})
+    if vid not in cache:
+        why = {s: SC.FOCUS_UNCOMPARED[s] for s in focus_uncompared(data, vid)}
+        listed = [s for s in SC.HELD_UNCOMPARED if s in data.std]
+        if listed:
+            held = Holding(data, vid).possible
+            why.update({s: SC.HELD_UNCOMPARED[s] for s in listed if s in held})
+        order = std_order(data) if len(why) > 1 else {}
+        cache[vid] = {s: why[s] for s in sorted(why, key=lambda s: order.get(s, 0))}
+    return cache[vid]
+
+
 def in_scope(data: Data, vid: str, scope: list[str] | None, sid: str) -> bool:
-    """표준담보 sid 가 기준 종형 vid 의 비교 범위(scope, coverage_scope 의 값) 안인지. 범위가 없으면(종합형) 늘 참이고, 있으면 담보의
-    보장대분류가 범위 안이어야 한다. 보종에 정한 범위(screen.LINE_SCOPES. 상해보험)도 대분류로만 정한다(공통보장은 전체가 든다).
-    비교 범위를 따로 정한 보장 범위 한정 상품은 대분류가 범위 밖이어도 그 종형이 가진 담보(focus_extras)는 범위 안이다."""
+    """표준담보 sid 가 기준 종형 vid 의 비교 범위(scope, coverage_scope 의 값) 안인지. 가졌지만 비교하지 않는 담보(uncompared)는 늘 거짓이다.
+    범위가 없으면(종합형) 그 밖은 모두 참이고, 있으면 담보의 보장대분류가 범위 안이어야 한다. 보종에 정한 범위(screen.LINE_SCOPES.
+    상해보험)도 대분류로만 정한다(공통보장은 전체가 든다). 비교 범위를 따로 정한 보장 범위 한정 상품은 대분류가 범위 밖이어도 비교하기로
+    정한 담보(screen.focus_stds)와 그 종형이 가진 담보(focus_extras)는 범위 안이다."""
+    if sid in uncompared(data, vid):
+        return False
     if scope is None:
         return True
     s = data.std.get(sid)
-    return s is not None and (s["보장대분류"] in scope or sid in focus_extras(data, vid))
+    return s is not None and (s["보장대분류"] in scope or sid in SC.focus_stds(data, vid) or sid in focus_extras(data, vid))
 
 
 LOOSE_UNKNOWN = "모름"        # loose_groups 의 분류: 같은 이름의 확정 급부가 없어 해당될 수 있는 담보를 정하지 못함
@@ -649,6 +704,7 @@ class _Base:
         self.spread = {p: Counter() for p in peers}
         self.scope = coverage_scope(data, base, self.B)
         self.fixed_scope = SC.line_scope(data, base) is not None or SC.focus_scope(data, base) is not None
+        self.skipped = uncompared(data, base)
         # 기준 종형의 추천 담보 없는 매핑 대기 급부가 해당될 수 있는 담보(loose_groups). 이 담보는 기준 종형에 없다고 단정하지 않는다
         self.loose = {x for g in loose_groups(data, self.B) for x in g["담보"]}
 
@@ -747,8 +803,8 @@ class _Base:
         for sid in sorted(B.has, key=self.sort_key):
             # 비교 범위를 정해 둔 기준 종형(상해보험, screen.FOCUS_SCOPES 의 상품)은 범위 밖 담보를 담보 비교 표(console4.build_cover)처럼
             # 비교하지 않는다. 가진 담보로 범위를 정하는 건강보험 범위 한정 종형은 가진 담보를 모두 본다(생활자금 담보는 범위와 관계없이
-            # 본다. coverage_scope)
-            if self.fixed_scope and not in_scope(self.data, self.base, self.scope, sid):
+            # 본다. coverage_scope). 가졌지만 비교하지 않는 담보(uncompared)는 종합형에서도 비교하지 않는다
+            if sid in self.skipped or (self.fixed_scope and not in_scope(self.data, self.base, self.scope, sid)):
                 continue
             covs = {h.vid: self.rel.cover(sid, h.has) for h in self.P}
             same = [h for h in self.P if covs[h.vid].kind == COVER_SAME]

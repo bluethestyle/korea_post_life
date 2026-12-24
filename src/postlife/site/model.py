@@ -304,8 +304,11 @@ class Data:
         ratio는 가입금액 대비 비율로 적힌 급부인지, rate는 그 지급률(%)이다. 금액 급부의 rate는 None이다.
         화면은 비율 급부를 "기준 가입 100만원에 50만원" 대신 "가입금액의 50%"로 적는다.
         form은 금액 하나로 담기지 않는 급부에만 싣는다(값 이름). 그런 급부는 base, pay, red, exc가 비어 있다.
+        renewalRider는 갱신형 특약의 급부이면 원시특약명, 아니면 None이다. 감액예외 글에 적힌 가입 형태를 대조하는 데만 쓴다
+        (insights.exception_text).
         """
         b = self.benefits[bid]
+        rider = self.riders.get(b["특약ID"]) or {}
         ratio = is_ratio(b)
         m = self.mapping.get(bid)
         state = m["검토상태"] if m else "매핑 없음"
@@ -319,6 +322,7 @@ class Data:
             "base": b.get("기준가입금액만원"), "pay": b.get("기준지급금액만원"),
             "limit": b.get("지급횟수제한"), "wait": b.get("면책기간일수") or 0, "red": reduce,
             "exc": b.get("감액예외") or None,
+            "renewalRider": rider.get("원시특약명") if rider.get("갱신여부") else None,
             "doc": b.get("근거문서종류"), "page": b.get("근거문서쪽수"),
             "state": state, "prob": m.get("매핑확률") if m else None,
             "std": std, "rec": (m.get("추천표준담보ID") if m and state == WAITING_STATE else None),

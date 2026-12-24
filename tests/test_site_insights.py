@@ -192,6 +192,28 @@ def test_condition_signature_ignores_a_renewal_only_exception():
         assert I.condition_signature(view(red=half, exc=RENEWAL)) == accident
 
 
+FORM = "1종(20년갱신형) 갱신계약의 경우 1년 미만의 보험금 감액은 적용하지 않습니다"          # 가입 형태로 시작하는 글(지어낸 글)
+
+
+def test_renewal_exception_headed_by_the_form_of_its_own_rider():
+    """R2: 갱신계약 앞에 적힌 가입 형태가 그 급부의 갱신형 특약 이름에 있으면 갱신계약의 예외로 본다. 이름에 없는 형태, 갱신형이 아닌
+    특약, 다른 예외가 섞인 글은 판정 보류 그대로다. 글만으로는(renewal_only) 통과하지 않는다."""
+    rider, half = "시험진단특약 2506 1종(20년갱신형)", [[12, 0.5]]
+
+    def held(exc, name=rider, red=half):
+        return I.cut_exception(view(red=red, exc=exc, renewalRider=name))
+    assert not I.renewal_only(FORM)
+    assert not held(FORM) and not held(FORM.replace("1종(20년갱신형) 갱신", "1종 (20년 갱신형)갱신")) and not held(f"1. {FORM} / 2. {RENEWAL}")
+    assert held(FORM, None) and held(FORM, "시험진단특약 2506 2종(비갱신형)") and held(FORM, "시험진단특약 1종(10년갱신형)")
+    assert held(FORM.replace("20년", "10년")) and held(FORM.replace("1종(20년갱신형)", "2종(비갱신형)"))
+    for other in (f"{FORM} / 재해는 감액하지 않음", f"재해가 원인이면 감액하지 않음. {FORM}", "1종(20년갱신형)은 감액하지 않음", "1종(20년갱신형) 재해로 인한 갱신계약은 감액하지 않음"):
+        assert held(other), other
+    assert held(FORM, red=[])                                   # 감액 값이 비어 있으면 판정 보류
+    with I.before_revision_1224():
+        assert held(FORM) and not held(RENEWAL)                 # R1 은 그대로다
+    assert I.OFF == set() and set(I.REVISION_1224) == {"R2"} and not set(I.REVISION_1224) & set(I.REVISION_1223)
+
+
 def test_revision_1223_rule_can_be_switched_off_for_comparison():
     """before_revision_1223 는 블록 안에서 R1 을 끄고(감액예외에 글이 있으면 모두 판정 보류), 블록을 나오면 원래 OFF 로 돌린다."""
     ours = view(red=[[12, 0.5]], exc=RENEWAL)
@@ -454,7 +476,7 @@ def test_summary_counts_and_order(result):
 
 # ---------- 실제 사본 ----------
 # 감액예외 글을 하나씩 읽고 분류한 사본의 시각과 그때의 수: (서로 다른 글, 급부 행). 다른 사본에서는 수를 비교하지 않는다
-EXCEPTION_COUNTS = ("2026-12-23T16:20", {"통과": (19, 399), "보류": (84, 545)})
+EXCEPTION_COUNTS = ("2026-12-24T12:58", {"통과": (23, 419), "보류": (86, 548)})
 OTHER_CASE = re.compile(r"재해|상해|질병|질환|암|태아|수술|입원|진단|치료|사망")
 
 
@@ -462,8 +484,20 @@ OTHER_CASE = re.compile(r"재해|상해|질병|질환|암|태아|수술|입원|�
 def test_snapshot_reduction_exceptions_are_classified():
     data = load(SNAPSHOT, "all", "all")
     rows = Counter(b["감액예외"] for b in data.benefits.values() if b.get("감액예외"))
-    passed = {t: n for t, n in rows.items() if I.renewal_only(t)}
+    # 통과는 급부가 속한 특약의 이름까지 본다(가입 형태로 시작하는 글. exception_text). 같은 글은 어느 급부에서나 결과가 같다
+    results: dict[str, set[bool]] = {}
+    for bid, b in data.benefits.items():
+        if b.get("감액예외"):
+            text = I.exception_text(b["감액예외"], data.benefit_view(bid)["renewalRider"])
+            results.setdefault(b["감액예외"], set()).add(I.renewal_only(text))
+    assert all(len(x) == 1 for x in results.values())
+    passed = {t: n for t, n in rows.items() if results[t] == {True}}
     assert passed and all("갱신" in t and not OTHER_CASE.search(t) for t in passed)
+    # 가입 형태로 시작하는 글은 든든한건강종신보험 2506 의 1종(20년갱신형) 특약 급부 7행뿐이다(2026-12-24)
+    headed = {t: n for t, n in passed.items() if not I.renewal_only(t)}
+    assert all(t.startswith("1종(20년갱신형) 갱신계약의 경우") for t in headed)
+    owners = {data.riders[b["특약ID"]]["종형ID"].split("_")[1] for b in data.benefits.values() if b.get("감액예외") in headed}
+    assert owners <= {"P400063"} and sum(headed.values()) in (0, 7)
     stamp, counts = EXCEPTION_COUNTS
     if str(data.meta.get("snapshot_at")).startswith(stamp):
         held = {t: n for t, n in rows.items() if t not in passed}

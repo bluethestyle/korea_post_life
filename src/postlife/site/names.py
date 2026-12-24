@@ -13,6 +13,8 @@
 종 구분이 없는 상품의 종형명은 "단일"이라 문장에 "우체국 단일"처럼 적으면 어느 상품인지 알 수 없다. 영업 인사이트 문장과 사유 글에
 적는 이름(phrase_kind)은 이런 종형만 상품 이름(single_name: 공시상품명에서 "무배당", 괄호 안 글, 회사명 머리를 뗀 것)으로 적는다
 (2026-12-14 상해보험 기준 종형을 올리며 더함. 우체국 에버리치상해보험, 안전벨트보험과 교보생명, 메리츠화재 상해 상품이 "단일"이다).
+종형명이 고른 보장종목 이름뿐인 상품(우체국 내가만든희망보험 2504의 "질병·생활·상해")도 종형명만 적으면 담보의 원인처럼 읽히므로 상품
+이름 뒤 괄호에 종형명을 적는다("내가만든희망보험 2504(질병·생활·상해)". 2026-12-24).
 """
 from __future__ import annotations
 
@@ -95,11 +97,25 @@ def single_name(data: Data, vid: str) -> str:
     return " ".join(out) or str(v.get("공시상품명") or vid)
 
 
+# 보장종목 이름만 가운뎃점으로 이은 종형명("질병", "질병·생활", "질병·생활·상해")
+COVER_KIND = re.compile(r"(?:질병|생활|상해)(?:·(?:질병|생활|상해))*")
+
+
+def names_product(data: Data, vid: str) -> bool:
+    """문장에 적는 종형 이름(phrase_kind)에 상품 이름이 들어 있는지(종형명이 "단일"이거나 보장종목 이름뿐인 종형)."""
+    kind = str((data.variants.get(vid) or {}).get("종형명") or "").strip()
+    return kind == SINGLE_KIND or COVER_KIND.fullmatch(kind) is not None
+
+
 def phrase_kind(data: Data, vid: str) -> str:
-    """문장과 사유 글에 적는 종형 이름. 종형명이 "단일"이면 상품 이름(single_name), 아니면 kind_name 이다."""
+    """문장과 사유 글에 적는 종형 이름. 종형명이 "단일"이면 상품 이름(single_name), 보장종목 이름뿐이면 "상품 이름(종형명)", 아니면
+    kind_name 이다."""
     v = data.variants.get(vid) or {}
-    if str(v.get("종형명") or "").strip() == SINGLE_KIND:
+    kind = str(v.get("종형명") or "").strip()
+    if kind == SINGLE_KIND:
         return single_name(data, vid)
+    if COVER_KIND.fullmatch(kind):
+        return f"{single_name(data, vid)}({kind})"
     return kind_name(data, vid)
 
 

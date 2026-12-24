@@ -1284,6 +1284,34 @@ def test_disease_exclusion_outside_the_cover_disease_is_not_a_scope_limit():
     assert REP.flags("뇌혈관질환통원(뇌졸중, 요양병원제외)", "가나특약", None, std("STD_BR_OUT", "뇌혈관질환 통원일당", "통원"))[0] == []
 
 
+# ---------- 2026-12-24 보완(F1. 다른 질병의 진단이 먼저 확정된 뒤에만 지급하는 행) ----------
+def test_row_after_another_diagnosis_is_a_scope_limit():
+    """F1: 당뇨병 진단이 확정된 뒤에만 받는 금액 큰 행은 범위 한정이라, 당뇨병 진단이 없을 때 받는 행이 대표다(우체국 당뇨안심보험의
+    당뇨플러스 진단특약 구조). 그 행뿐이면 그대로 대표다."""
+    s = std("STD_CA_DX_GENERAL", "일반암 진단비", "진단")
+    c = [cand(0, "암진단보험금(당뇨병(당화혈색소 6.5%이상)으로 진단 확정된 후)", "가", 4000, 1000, 4000.0, role="대등복합", wait=365),
+         cand(1, "암진단보험금(당뇨병(당화혈색소 6.5%이상)으로 진단 확정되지 않고)", "가", 2000, 1000, 2000.0, role="대등복합", wait=90)]
+    assert C.pick_rep(c, s) == 1 and C.pick_rep(c[:1], s) == 0
+    assert REP.flags(c[0]["name"], "가", None, s)[0] == ["범위", "정도"] and "범위" not in REP.flags(c[1]["name"], "가", None, s)[0]
+    with REP.before_revision_1224():
+        assert C.pick_rep(c, s) == 0
+    # 치료 담보의 치료 기간 표현과, 진단 담보 밖의 같은 표현은 한정이 아니다
+    tx = std("STD_CA_TX_MAJOR", "암 주요치료비", "치료")
+    assert REP.flags("암주요치료비(연간1회한,진단후10년)", "가", None, tx)[0] == []
+    assert REP.flags("암으로 진단 확정된 후 암주요치료비", "가", None, tx)[0] == []
+
+
+def test_revision_1224_rule_can_be_switched_off_for_comparison():
+    """before_revision_1224 는 블록 안에서 F1 을 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1224) == {"F1"}
+    assert not set(REP.REVISION_1224) & {*REP.REVISION5, *REP.REVISION_1214, *REP.REVISION_1215, *REP.REVISION_1222}
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1224():
+            assert REP.OFF == set(REP.REVISION_1224)
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
 def test_revision_1222_rule_can_be_switched_off_for_comparison():
     """before_revision_1222 는 블록 안에서 E1 을 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
     assert set(REP.REVISION_1222) == {"E1"}

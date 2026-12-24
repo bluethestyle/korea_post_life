@@ -473,7 +473,11 @@ TEMPLATES = {
     "라_범위한정": "{상품약칭:은} {전용표시}이라 이 종형이 보장하는 {범위} 담보만 비교했습니다.",
     # 비교 범위를 따로 정한 보장 범위 한정 상품(screen.FOCUS_SCOPES)이 그 대분류 밖의 담보도 가질 때(insights.focus_extras)
     "라_범위한정_보유": "{상품약칭:은} {전용표시}이라 {범위} 담보와 이 종형이 보유한 그 밖의 담보 {그밖수}개({그밖담보})만 비교했습니다.",
-    # 그 상품이 가졌지만 비교하지 않는 담보(insights.focus_uncompared). 제외보유는 "담보 이름 + 은/는 + 이유"다(screen.FOCUS_UNCOMPARED)
+    # 비교할 담보를 정한 보장 범위 한정 상품(screen.FOCUS_STDS)의 안내. 관련수는 정한 담보 가운데 기준 종형이나 비교 대상 종형이 가진 담보의 수다
+    "라_범위한정_담보": "{상품약칭:은} {전용표시}이라 {범위} 관련 담보 {관련수}개와 이 종형이 보유한 그 밖의 담보 {그밖수}개({그밖담보})만 "
+                "비교했습니다.",
+    # 기준 종형이 가졌지만 비교하지 않는 담보(insights.uncompared). 제외보유는 "담보 이름 + 은/는 + 이유"다(screen.FOCUS_UNCOMPARED,
+    # HELD_UNCOMPARED). 종합형에서도 나온다
     "라_범위한정_제외보유": "이 종형이 보유한 {제외보유} 비교하지 않았습니다.",
     # 보종에 비교 범위를 정한 기준 종형(screen.LINE_SCOPES. 상해보험)의 안내. 범위는 보종의 범위이고 종형이 가진 담보로 정하지 않는다
     "라_보종범위": "{상품약칭:은} {전용표시}이라 타사 {보종} 상품과만 비교했고, 비교한 담보는 {범위}입니다.",
@@ -490,8 +494,8 @@ TEMPLATES = {
                  "비교 대상 종형은 {상대보유나눔}입니다.",
     "라_보유_없음": "확정 급부 기준 우체국 {우리종형}의 보유 담보는 없습니다.",
     "라_보유_없음_상대": "확정 급부 기준 우체국 {우리종형}의 보유 담보는 없고, 비교 대상 종형은 {상대보유나눔}입니다.",
-    # 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)의 보유 문장 앞에 붙는 전제. 보유했지만 비교하지 않는 담보(insights.focus_uncompared)는
-    # 이 수에 들지 않으므로 비교한 담보 가운데의 수라고 밝힌다. 절1은 위의 라_보유* 문장이다
+    # 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)과, 보유했지만 비교하지 않는 담보(insights.uncompared)가 있는 종형의 보유 문장 앞에
+    # 붙는 전제. 비교하지 않는 담보는 이 수에 들지 않으므로 비교한 담보 가운데의 수라고 밝힌다. 절1은 위의 라_보유* 문장이다
     "라_보유_비교담보": "비교한 담보 가운데 {절1}",
     "라_상대보유": "{상대} {보유수}개",
     # 상대가 넷 이상이면 상대마다의 보유 수 대신 상대 회사 수와 보유 수의 범위, 중앙값을 적는다(상대보유요약)
@@ -698,7 +702,8 @@ def _org_name(data: Data, vid: str) -> str:
 
 
 def _kind_name(data: Data, vid: str) -> str:
-    """화면과 문장에 적는 종형 이름(names.phrase_kind: 공시 종형명에서 같은 이름의 반복을 뺀 것. 종형명이 "단일"이면 상품 이름)."""
+    """화면과 문장에 적는 종형 이름(names.phrase_kind: 공시 종형명에서 같은 이름의 반복을 뺀 것. 종형명이 "단일"이면 상품 이름,
+    보장종목 이름뿐이면 상품 이름 뒤 괄호에 종형명)."""
     return N.phrase_kind(data, vid)
 
 
@@ -2698,7 +2703,8 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     표준담보ID 목록이다. 화면 비교에서 뺀 상품만 가진 대분류(_Ctx.off_majors)는 행에 넣지 않는다(2026-12-23. 온라인어린이보험만 가진
     어린이보장이 모두 0인 행으로 나오는 것을 막는다).
     보장 범위 한정 종형은 비교 범위의 대분류만 행으로 둔다. 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)은 그 밖의 대분류에서도
-    비교하는 담보(insights.focus_extras)가 있으면 그 대분류를 행으로 두고, 그 행에서는 기준 종형과 타사 모두 그 담보만 센다. 담보 비교
+    비교하는 담보(insights.focus_extras, screen.focus_stds)가 있으면 그 대분류를 행으로 두고, 그 행에서는 기준 종형과 타사 모두 그 담보만
+    센다. 기준 종형이 가졌지만 비교하지 않는 담보(insights.uncompared)는 종합형에서도 세지 않는다. 담보 비교
     표(console4.build_cover)와 같은 담보를 세야 전체 요약의 보유 담보 문장, 담보 비교 탭, 비교 범위 안내의 수가 서로 맞는다(2026-12-24).
     """
     ctx = _ctx(data, analysis, relations, ctx)
@@ -2707,7 +2713,7 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     majors = [m for m in _majors(data) if m not in ctx.off_majors()]
     scope = I.coverage_scope(data, base, ctx.holding(base))
     if scope is not None:
-        extra = {data.std[s]["보장대분류"] for s in I.focus_extras(data, base)}
+        extra = {data.std[s]["보장대분류"] for s in (*I.focus_extras(data, base), *SC.focus_stds(data, base)) if s in data.std}
         majors = [m for m in majors if m in scope or m in extra]
     order = ctx.order
     cols = journey_types(data)
@@ -3146,7 +3152,8 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
     특약 함께 판매 단정보류수, 지급 형태 다름 지급형태다름수)를 잇고, 둘째 문장은 기준 종형과 맞붙는 상대 종형의 보유 수(치료 여정
     격자의 줄마다 전체. 확정 급부 기준이고, 기준 종형의 격자 열(화면 범위의 급부유형) 밖은 기타로 덧붙인다)다. mine은 기준 종형의 종형명이다.
     note는 비교 범위 안내(scope_note의 틀 목록과 값)이고, 있으면 그 문장들을 첫 문장 앞에 둔다. compared_only가 참이면(비교 범위를
-    따로 정한 상품. screen.focus_scope) 둘째 문장에 비교한 담보 가운데의 수라는 전제를 붙인다(라_보유_비교담보)."""
+    따로 정한 상품(screen.focus_scope)이나 가졌지만 비교하지 않는 담보(insights.uncompared)가 있는 종형) 둘째 문장에
+    비교한 담보 가운데의 수라는 전제를 붙인다(라_보유_비교담보)."""
     s = pts["범위"]
     row = grid["종형"][0]
     held = row["합계"]
@@ -3248,7 +3255,8 @@ def briefing(data: Data, base: str, p: Profile, analysis: dict | None, relations
         first, second = _line_landscape(data, seg), _line_market(data, rev, news)
     return [first, second, _line_gate(data, base, p, pts),
             _line_position(pts, grid, cautions, _kind_name(data, base), scope_note(ctx, base),
-                           compared_only=SC.focus_scope(data, base) is not None), _line_insight(pts)]
+                           compared_only=SC.focus_scope(data, base) is not None or bool(I.uncompared(data, base))),
+            _line_insight(pts)]
 
 
 def _line_landscape_line(data: Data, base: str, line: dict[str, Any]) -> dict[str, Any]:
@@ -3308,6 +3316,19 @@ def line_display(data: Data, bases: list[str]) -> dict[str, dict[str, str]]:
     return out
 
 
+EXTRA_NAMES = 5          # 비교 범위 안내에 이름을 모두 적는 그 밖의 담보 수. 넘으면 보장대분류별 수를 적는다(문장이 길어지지 않게)
+
+
+def _by_major(data: Data, sids: Iterable[str]) -> str:
+    """표준담보의 보장대분류별 수(compare.GROUP_ORDER 차례): "암보장 2개, 심장보장 1개"."""
+    count: dict[str, int] = {}
+    for sid in sids:
+        major = data.std[sid]["보장대분류"]
+        count[major] = count.get(major, 0) + 1
+    majors = sorted(count, key=lambda m: (C.GROUP_ORDER.index(m) if m in C.GROUP_ORDER else len(C.GROUP_ORDER), m))
+    return ", ".join(f"{m} {count[m]}개" for m in majors)
+
+
 def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
     """기준 종형의 비교 범위 안내(틀 목록, 값). 안내할 것이 없으면 None.
 
@@ -3320,38 +3341,41 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
       보지 않았다)나, 분류를 정하지 못하면 "라_추천없는대기_모름"이다(loose_note, insights.loose_groups).
     - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text).
     - 비교 범위를 따로 정한 보장 범위 한정 상품(screen.FOCUS_SCOPES)이 그 대분류 밖의 담보도 가지면 "라_범위한정" 대신
-      "라_범위한정_보유"다(그 담보의 수와 이름을 적는다. insights.focus_extras). 가졌지만 비교하지 않는 담보가 있으면
-      "라_범위한정_제외보유"(그 담보의 이름과 이유. insights.focus_uncompared)를 잇는다. 이 담보는 "라_범위밖"의 수에도 든다."""
+      "라_범위한정_보유"다(그 담보의 수와 이름을 적는다. insights.focus_extras. 담보가 EXTRA_NAMES 개를 넘으면 이름 대신 보장대분류별
+      수를 적는다). 비교할 담보를 정한 상품(screen.FOCUS_STDS)은 "라_범위한정_담보"다.
+    - 가졌지만 비교하지 않는 담보가 있으면 종합형에서도 "라_범위한정_제외보유"(그 담보의 이름과 이유. insights.uncompared)를 잇는다.
+      보장 범위 한정 종형에서는 이 담보가 "라_범위밖"의 수에도 든다."""
     data = ctx.data
     peers = ctx.default_peers(base)
     ids: list[str] = []
     values: dict[str, Any] = {}
     scope = I.coverage_scope(data, base, ctx.holding(base))
-    if scope is not None:
+    skipped = I.uncompared(data, base)
+    if skipped:
+        values["제외보유"] = ", ".join(f"{josa(data.std[s]['표준담보명'], '은')} {why}" for s, why in skipped.items())
+    if scope is None:
+        ids += ["라_범위한정_제외보유"] if skipped else []
+    else:
+        sids = {s for v in [base] + peers for s in ctx.holding(v).possible if s in data.std}
         values.update({"상품약칭": product_short(data, base), "전용표시": limited_label(data, base, scope)})
         if SC.line_scope(data, base) is not None:
             ids.append("라_보종범위")
             values.update({"보종": SC.line_of(data, base), "범위": line_scope_text(data, base, scope)})
         else:
             extras = I.focus_extras(data, base)
-            ids.append("라_범위한정_보유" if extras else "라_범위한정")
-            values["범위"] = ", ".join(scope)
+            named = SC.focus_stds(data, base)
+            ids.append("라_범위한정_담보" if named else "라_범위한정_보유" if extras else "라_범위한정")
+            values["범위"] = SC.focus_name(data, base) if named else ", ".join(scope)
+            if named:
+                values["관련수"] = len(sids & set(named))
             if extras:
-                values.update({"그밖수": len(extras), "그밖담보": ", ".join(data.std[s]["표준담보명"] for s in extras)})
-            skipped = I.focus_uncompared(data, base)
-            if skipped:
-                ids.append("라_범위한정_제외보유")
-                values["제외보유"] = ", ".join(f"{josa(data.std[s]['표준담보명'], '은')} {SC.FOCUS_UNCOMPARED[s]}" for s in skipped)
-        sids = {s for v in [base] + peers for s in ctx.holding(v).possible if s in data.std}
-        out: dict[str, int] = {}
-        for sid in sids:
-            major = data.std[sid]["보장대분류"]
-            if not I.in_scope(data, base, scope, sid):
-                out[major] = out.get(major, 0) + 1
+                values.update({"그밖수": len(extras), "그밖담보": ", ".join(data.std[s]["표준담보명"] for s in extras)
+                               if len(extras) <= EXTRA_NAMES else _by_major(data, extras)})
+            ids += ["라_범위한정_제외보유"] if skipped else []
+        out = [s for s in sids if not I.in_scope(data, base, scope, s)]
         if out:
             ids.append("라_범위밖")
-            majors = sorted(out, key=lambda m: (C.GROUP_ORDER.index(m) if m in C.GROUP_ORDER else len(C.GROUP_ORDER), m))
-            values.update({"범위밖수": sum(out.values()), "범위밖나눔": ", ".join(f"{m} {out[m]}개" for m in majors)})
+            values.update({"범위밖수": len(out), "범위밖나눔": _by_major(data, out)})
     loose = loose_note(data, base, ctx.holding(base))
     if loose is not None:
         ids += loose[0]
@@ -3381,9 +3405,10 @@ def line_scope_text(data: Data, base: str, scope: list[str]) -> str:
 
 
 def base_display(data: Data, vid: str) -> str:
-    """문장에 적는 기준 종형의 상품과 종형 이름: "나르미안전보험 2504 1종(일반형)". 종형명이 "단일"이면 상품 이름(names.phrase_kind)만 적는다."""
+    """문장에 적는 기준 종형의 상품과 종형 이름: "나르미안전보험 2504 1종(일반형)". 종형 이름에 상품 이름이 들어 있으면
+    (종형명이 "단일" 등. names.names_product) 그 이름(names.phrase_kind)만 적는다."""
     kind = N.phrase_kind(data, vid)
-    if str(data.variants[vid].get("종형명") or "").strip() == N.SINGLE_KIND:
+    if N.names_product(data, vid):
         return kind
     return f"{product_short(data, vid)} {kind}"
 
@@ -3656,11 +3681,12 @@ def _base_extra(data: Data, ctx: _Ctx, b: str) -> dict[str, Any]:
     """기준 종형 목록의 표시 열쇠: 상품약칭, 표시이름(상품약칭 + 종형명), 보장범위(범위 한정 종형의 보장대분류, 종합형은 null),
     전용표시(범위 한정 종형의 상품 표시, 종합형은 null), 범위안내(비교 범위 안내 문장 scope_note_text, 없으면 null),
     보종(screen.line_of: "건강보험" 또는 "상해보험". 화면 코드가 상해보험 기준 종형을 판별하는 열쇠), 요약이름(상단 조건 요약과 기준
-    종형 메뉴에 적을 종형 이름 names.phrase_kind. 종형명이 "단일"이면 상품 이름, 아니면 이름과 같다. 2026-12-15 지시서 66)."""
+    종형 메뉴에 적을 종형 이름 names.phrase_kind. 종형명이 "단일"이거나 보장종목 이름뿐이면 상품 이름을
+    적고, 아니면 이름과 같다. 2026-12-15 지시서 66)."""
     scope = I.coverage_scope(data, b, ctx.holding(b))
     short = product_short(data, b)
     return {"상품약칭": short, "표시이름": f"{short} {N.kind_name(data, b)}", "보장범위": scope,
-            "전용표시": limited_label(data, b, scope) if scope else None, "범위안내": scope_note_text(ctx, b),
+            "전용표시": limited_label(data, b, scope) if scope is not None else None, "범위안내": scope_note_text(ctx, b),
             "보종": SC.line_of(data, b), "요약이름": N.phrase_kind(data, b)}
 
 

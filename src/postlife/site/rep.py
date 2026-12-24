@@ -75,6 +75,8 @@
 - 범위(병명 제외, 2026-12-22 보완 E1): 원시급부명이 담보 이름의 병명에서 그보다 좁은 병명(DISEASE_TREE)을 '제외'한 행('허혈성심장질환
   (급성심근경색증제외)', '뇌혈관질환(뇌졸중제외)'). 뇌와 심장을 함께 다루는 담보에서는 보지 않는다. 뇌경색증, 뇌혈관 협착증 진단비의
   '뇌졸중(뇌출혈제외)'는 담보 이름의 병명에서 뺀 표현이 아니라서 한정이 아니다
+- 범위(다른 질병의 진단이 먼저 있어야 하는 행, 2026-12-24 보완 F1): 급부유형이 진단인 담보에서 원시급부명이 '진단 확정된 후'인 행
+  ('암진단보험금(당뇨병(당화혈색소 6.5%이상)으로 진단 확정된 후)'). '진단 확정되지 않고'는 한정이 아니다. 담보 이름에 같은 표현이 있으면 보지 않는다
 - 지급 횟수(최초 1회, 연간 1회, 1회당), 갱신형, 간편고지는 한정으로 보지 않는다
 
 5차 보완(2026-12-03. 표준담보 매핑을 새 사전으로 옮긴 뒤 화면 8개사의 (회사, 담보) 대표 검토에서 나온 안. 규칙 이름은 REVISION5)
@@ -122,6 +124,12 @@
   (메리츠화재 통합간편건강보험의 '통합2대질환진단비Ⅱ(통합간편가입) 허혈성심장질환(급성심근경색증제외)진단비'가 값이 같은
   허혈성심장질환진단비Ⅱ보다 이름 순서로 앞서던 것)
 - before_revision_1222 는 이 규칙을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
+
+2026-12-24 보완(우체국 당뇨안심보험 2504 를 화면에 올리며. 규칙 이름은 REVISION_1224)
+- F1 다른 질병의 진단이 먼저 있어야 하는 행: 위 "한정"의 범위다. 당뇨플러스 진단특약 넷은 같은 담보에 당뇨병 진단이 확정되지 않은 때의
+  2,000만 원 행과 당뇨병 진단이 확정된 뒤의 4,000만 원 행이 있어, 금액이 큰 뒤의 행이 대표가 되던 것이다. 뒤의 행은 당뇨병 진단이 먼저
+  있어야 받는 금액이라 타사 진단비와 비교할 값이 아니다. 치료 담보의 '진단 후 10년' 같은 표현은 그 병의 치료 기간이라 맞지 않게 했다
+- before_revision_1224 는 이 규칙을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
 
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
 - 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
@@ -255,6 +263,24 @@ def before_revision_1222():
         OFF.update(saved)
 
 
+# 2026-12-24 보완의 규칙. 모듈 설명의 "2026-12-24 보완" 절과 번호가 같다. OFF 에 열쇠를 넣으면 그 규칙을 끈다(비교 스크립트와 테스트용)
+REVISION_1224 = {
+    "F1": "범위 한정 표현 추가(진단 담보에서 다른 질병의 진단이 먼저 확정된 뒤에만 지급하는 행)",
+}
+
+
+@contextmanager
+def before_revision_1224():
+    """with 블록 안에서 2026-12-24 보완 규칙(F1)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1224)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
+
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
 NO_AMOUNT_OTHER_FORM = "차등지급"
@@ -301,6 +327,10 @@ AUTO_SCOPE = re.compile(r"운전중|고속도로|뺑소니|무면허|자동차�
 TRAFFIC_ONLY = re.compile(r"교통(상해|재해|사고)(?!외|이외|제외|처리)")
 TRAFFIC_COVER = re.compile(r"교통|자동차|스쿨존")
 COST = "비용"
+# 다른 질병의 진단이 먼저 확정돼야 하는 행(2026-12-24 보완 F1). 급부유형이 진단인 담보의 원시급부명에서 보고, 담보 이름에 같은 표현이 있으면
+# 보지 않는다. '진단 확정되지 않고', '진단후 10년'은 맞지 않는다
+PRIOR_DX = re.compile(r"진단확정(?:된|받은)후")
+DIAGNOSIS = "진단"
 # 제외 표현(5차 보완 A6): 경증, N대, 특정 질환이나 백내장, 대장용종, 죽상경화증, 치아파절, 치아탈구, 전립선암을 빼는 표현. 원시급부명과
 # 원시특약명에서 그 수를 세어 적은 행을 이름 순서 바로 앞에서 앞세운다(한화생명 '(10대특정질환제외)', 현대해상 '(7대및경증질병제외)').
 # 암 이름을 빼는 표현(전립선암 제외, EXCLUSION_CANCER)은 원시급부명에서만 센다. 교보생명 소액암 특약처럼 암 종류마다 급부를 나눈 특약의
@@ -515,9 +545,10 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
             and any(m.group(0) not in sname for m in AUTO_SCOPE.finditer(bn)))
     traffic = _on("D2") and ctype != COST and bool(TRAFFIC_ONLY.search(bn)) and not TRAFFIC_COVER.search(sname)
     excluded = _on("E1") and _disease_excluded(bn, sname)
+    prior = _on("F1") and ctype == DIAGNOSIS and bool(PRIOR_DX.search(bn)) and not PRIOR_DX.search(sname)
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
             or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing or nth or circ or auto or traffic
-            or excluded):
+            or excluded or prior):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0

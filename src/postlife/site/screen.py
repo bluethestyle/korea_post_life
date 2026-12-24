@@ -17,7 +17,9 @@
   화면 비교에서 뺀다(excluded). 보종을 맞추는 비교 상대 규칙은 켜고 끄는 것과 관계없이 늘 적용한다.
 - 보장 범위 한정 상품(focus_name, FOCUS_PRODUCTS): 종형명에 보장형 표기가 없는 전용 상품(온라인암보험 등)을 모상품ID 로 정해, 그 상품이
   보장하는 대분류의 담보만 비교한다(insights.coverage_scope). 주된 보장 밖의 특약도 가진 전용 상품(암케어보험 등)은 비교할 대분류를
-  따로 정한다(focus_scope, FOCUS_SCOPES).
+  따로 정하고(focus_scope, FOCUS_SCOPES), 주된 보장이 한 대분류의 일부인 전용 상품(당뇨안심보험)은 비교할 표준담보를 정한다(focus_stds,
+  FOCUS_STDS).
+- 가졌지만 비교하지 않는 담보: 보장 범위 한정 상품의 FOCUS_UNCOMPARED 와 모든 상품의 HELD_UNCOMPARED(insights.uncompared).
 - 급부 알림(benefit_notes): 모상품ID 와 표준담보ID(필요하면 갱신유형)로 정한 상수 문구를 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더한다.
 """
 from __future__ import annotations
@@ -47,9 +49,16 @@ from .model import HOME_ORG, Data, _blank
 # 7개사의 종형은 하나를 빼고 15세나 16세부터 가입하는 성인 상품이고, 화면의 기본 조건(50세)도 가입나이 밖이라 같은 보장금액을 계산한
 # 담보가 모두 "가입연령 밖"이다(온라인어린이보험과 같은 까닭). 1년 미만 감액이 없는 주니어형을 감액이 있는 성인 상품과 비교해 나오는
 # 우위도 상품 경쟁력으로 읽으면 안 된다. 타사 어린이보험이나 청소년 대상 암보험을 적재하면 다시 정한다. 기본형은 기준 종형에 올린다.
+# 2026-12-24. 내가만든희망보험 2504 는 보장종목 셋(3대질병보장, 생활보장, 상해보장) 가운데 고른 구성마다 판매형태가 하나씩이라 모상품ID 가
+# 일곱이다. 급부와 금액, 가입나이, 가입한도, 심사유형이 셋을 모두 고른 판매형태(EPOST_MYHOPE_ALL)의 급부를 종목별로 나눈 것과 같아, 나머지
+# 여섯을 함께 올리면 같은 비교 결과가 되풀이된다(생활보장의 우위 3건과 3대질병보장의 열위 6건이 그 종목을 고른 판매형태마다 거듭 나온다.
+# 2026-12-24 12:58 자료). 그래서 셋을 모두 고른 판매형태만 기준 종형에 올리고 여섯은 화면 비교에서 뺀다. 여섯 모두 정밀비교라 대표 종형만
+# 쓰는 상품의 규칙(REPRESENTATIVE_ONLY_PRODUCTS)으로는 뺄 수 없다.
 EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
                                       "EPOST_ONLINE_TERM_BASIC", "EPOST_ONLINE_TERM_ACCIDENT", "EPOST_ONLINE_DEMENTIA",
-                                      "EPOST_ONLINE_CHILD", "EPOST_ONLINE_HOSPSURG", "EPOST_CANCERCARE_JUNIOR")
+                                      "EPOST_ONLINE_CHILD", "EPOST_ONLINE_HOSPSURG", "EPOST_CANCERCARE_JUNIOR",
+                                      "EPOST_MYHOPE_DISEASE", "EPOST_MYHOPE_LIVING", "EPOST_MYHOPE_INJURY",
+                                      "EPOST_MYHOPE_DISEASE_LIVING", "EPOST_MYHOPE_DISEASE_INJURY", "EPOST_MYHOPE_LIVING_INJURY")
 
 # 표준담보 매핑이 끝날 때까지 화면 비교에서 빼는 상품(모상품ID).
 # 2026-12-02. 우체국 상해와 재해 상품(에버리치상해, 안전벨트, 나르미안전 두 종, 어깨동무 세 종, 만원의행복)은 급부와 가입조건을
@@ -69,13 +78,11 @@ EXCLUDED_PRODUCTS: tuple[str, ...] = ("EPOST_TOTAL", "EPOST_HAPPY",
 # 2026-12-23. 암케어보험 2603(모상품ID 는 주니어형과 기본형 둘), 암뇌심주요치료비보험(20년갱신형) 2511, 뇌심케어보험 2506(1종과 2종이 따로다)도
 # 매핑 확정 전까지 이 목록에 넣었다가, 급부 421행의 매핑이 모두 확정돼 뺐다. 암케어보험 기본형, 암뇌심주요치료비보험, 뇌심케어보험은 보장
 # 범위 한정 상품으로 기준 종형에 올리고, 암케어보험 주니어형은 화면 비교 제외 목록으로 옮겼다.
-# 2026-12-24. 든든한건강종신보험 2506(두 종형이 모상품ID 하나), 당뇨안심보험 2504, 내가만든희망보험 2504(판매형태 일곱의 모상품ID 가 따로다)는
-# 표준담보 매핑을 확정하기 전이라 더한다. 화면에 올릴지는 매핑을 확정한 뒤에 정한다.
-PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER",
-                                             "EPOST_HEALTHLIFE", "EPOST_DIABETES",
-                                             "EPOST_MYHOPE_INJURY", "EPOST_MYHOPE_DISEASE", "EPOST_MYHOPE_LIVING",
-                                             "EPOST_MYHOPE_DISEASE_LIVING", "EPOST_MYHOPE_DISEASE_INJURY",
-                                             "EPOST_MYHOPE_LIVING_INJURY", "EPOST_MYHOPE_ALL")
+# 2026-12-24. 든든한건강종신보험 2506(두 종형이 모상품ID 하나), 당뇨안심보험 2504, 내가만든희망보험 2504(판매형태 일곱의 모상품ID 가 따로다)도
+# 매핑 확정 전까지 이 목록에 넣었다가, 급부 200행의 매핑이 모두 확정돼 같은 날 뺐다. 든든한건강종신보험 1종과 내가만든희망보험의
+# 질병·생활·상해는 건강보험 종합형으로, 당뇨안심보험은 보장 범위 한정 상품으로 기준 종형에 올리고, 든든한건강종신보험 2종은 대표 종형만
+# 쓰는 상품(REPRESENTATIVE_ONLY_PRODUCTS)의 규칙으로, 내가만든희망보험의 나머지 여섯은 화면 비교 제외 목록으로 뺐다.
+PENDING_MAPPING_PRODUCTS: tuple[str, ...] = ("EPOST_SHOULDER_LIFE", "EPOST_SHOULDER_CANCER")
 
 # 보종. 스키마에 보종 열이 없어 모상품ID 로 찾는다(2026-12-14). 이 표에 없는 상품은 건강보험(LINE_HEALTH)이다.
 # 기준 종형과 비교하는 타사 종형은 보종이 같은 종형만이고(compare.peers), 고객군 지도와 인수기준 비교는 건강보험 종형만 쓴다(sales._selling).
@@ -107,7 +114,8 @@ LINE_SCOPES: dict[str, tuple[str, ...]] = {LINE_INJURY: ("공통보장", "상해
 # 이름은 공시 상품명과 종형명에 쓰는 말을 따른다. 뇌혈관과 심장만 보장하는 상품은 더간편건강보험의 종형명과 같은 "2대질병"이다.
 FOCUS_PRODUCTS: dict[str, str] = {"EPOST_ONLINE_CANCER": "암", "EPOST_ONLINE_3CI": "3대질병",
                                   "EPOST_CANCERCARE_BASIC": "암", "EPOST_MAJORCARE": "3대질병",
-                                  "EPOST_BRAINHEART_PLUS": "2대질병", "EPOST_BRAINHEART_BASIC": "2대질병"}
+                                  "EPOST_BRAINHEART_PLUS": "2대질병", "EPOST_BRAINHEART_BASIC": "2대질병",
+                                  "EPOST_DIABETES": "당뇨"}
 
 # 비교 범위를 정한 보장 범위 한정 상품: 모상품ID → 비교할 보장대분류(2026-12-23). FOCUS_PRODUCTS 의 상품 가운데 주된 보장 밖의 특약을 함께
 # 파는 상품을 적는다. 가진 담보의 대분류로 범위를 정하면, 암케어보험은 PET 검사 특약(공통보장) 하나 때문에 종합형이 되고, 뇌심케어보험은
@@ -119,6 +127,18 @@ FOCUS_SCOPES: dict[str, tuple[str, ...]] = {
     "EPOST_CANCERCARE_BASIC": CANCER_SCOPE,
     "EPOST_MAJORCARE": CANCER_SCOPE + TWO_DISEASE_SCOPE,
     "EPOST_BRAINHEART_PLUS": TWO_DISEASE_SCOPE, "EPOST_BRAINHEART_BASIC": TWO_DISEASE_SCOPE,
+    "EPOST_DIABETES": (),
+}
+# 비교할 표준담보를 정한 보장 범위 한정 상품: 모상품ID → 주된 보장의 표준담보(2026-12-24). 주된 보장이 한 대분류의 일부라 대분류로 범위를
+# 정할 수 없는 상품을 적는다. FOCUS_SCOPES 에는 전체를 비교할 대분류(없으면 빈 값)를 적고, 여기에 적은 담보는 이 상품이 갖지 않아도
+# 비교한다(insights.in_scope). 당뇨안심보험 2504 의 주된 보장은 사전의 특정질병보장 가운데 당뇨병 담보인데, 같은 대분류에 대상포진, 통풍처럼
+# 이 상품과 관계없는 담보가 많다. 2026-12-24 12:58 자료로 측정한 담보 비교 행은 종합형 332행, 특정질병보장 전체 78행, 당뇨병 담보만 19행이고,
+# 앞의 둘은 거의 모든 행이 우체국 미보유다. 임신성당뇨병 진단비는 이 상품이 보장하지 않는 급부(요약서 8쪽 주)이고 임신출산보장이라 넣지 않는다.
+# "당뇨병, 고혈압 질환 수술비"(STD_SD_SURG_METABOLIC)도 넣지 않는다. 이 상품은 당뇨병과 그 합병증의 수술을 안과와 안과 제외 급부 둘로 나누어
+# 보장하는데(요약서 19쪽 표와 주석 3) 관계 자료에 그 관계가 없어, 넣으면 우체국 미보유 담보(개정 검토 후보)로 나온다.
+FOCUS_STDS: dict[str, tuple[str, ...]] = {
+    "EPOST_DIABETES": ("STD_SD_DX_DIABETES", "STD_SD_DX_DIABETES_COMP", "STD_SD_HOSP_METABOLIC", "STD_SD_SURG_DM_EYE",
+                       "STD_SD_SURG_DM_MAJOR", "STD_SD_TX_DIABETES", "STD_SD_TX_DIABETES_MGMT"),
 }
 # FOCUS_SCOPES 의 상품이 정한 대분류 밖에 가졌지만 비교하지 않는 표준담보 → 비교하지 않는 이유(비교 범위 안내에 담보 이름과 함께 적는다.
 # sales.scope_note 의 "라_범위한정_제외보유"). 합산 후유장해(50% 이상)는 원인을 가리지 않는 정액 급부인데, 비교하는 타사 7개사는 후유장해를
@@ -128,9 +148,17 @@ FOCUS_SCOPES: dict[str, tuple[str, ...]] = {
 FOCUS_UNCOMPARED: dict[str, str] = {
     "STD_DS_ANY_50": "타사가 상해, 질병 등 원인별 담보로 나누어 보장하는 급부라",
 }
+# 기준 종형이 가졌지만 비교하지 않는 표준담보 → 이유(2026-12-24). FOCUS_UNCOMPARED 와 달리 종합형에도 적용한다. 3대질병 진단 선지급금은
+# 든든한건강종신보험 2506 의 주계약 급부다. 비교하는 타사 7개사에는 같은 담보가 없지만 암, 뇌졸중, 허혈성심장질환 진단비를 따로 보장하고,
+# 이 급부는 사망보험금을 먼저 지급하는 것이라 지급한 뒤에는 사망보험금이 가입금액의 10%가 된다(요약서 9쪽 주계약 표). 비교하면 우체국 단독
+# 보유 담보(강점)로 나오고, 면책기간 90일(적재값)도 암에만 적용되는 것인데 급부 전체의 면책기간으로 읽힌다. 특정허혈성심장질환과 타사
+# 허혈성심장질환 진단비의 범위가 같은지 확인하지 않아 관계 자료로 정하지 않고 비교에서 뺀다.
+HELD_UNCOMPARED: dict[str, str] = {
+    "STD_DT_ADVANCE": "사망보험금을 먼저 지급하는 급부이고 타사는 암, 뇌졸중, 허혈성심장질환 진단비로 나누어 보장하므로",
+}
 
 # 급부 알림: (모상품ID, 표준담보ID) → 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에 더할 문구. 한 모상품ID 의 종형 가운데
-# 일부에만 해당하면 (모상품ID, 표준담보ID, 갱신유형)으로 적는다(갱신유형은 sys_상품종형의 값).
+# 일부에만 해당하면 (모상품ID, 표준담보ID, 갱신유형)으로 적는다(갱신유형은 sys_상품종형의 값). 알림이 둘 이상이면 튜플로 적는다.
 # 에버리치상해보험 2504 의 재해 사망보험금 넷(휴일과 평일, 교통재해와 일반재해)은 정한 금액에 플러스적립금을 더해 지급하는데
 # 플러스적립금은 공시이율에 따라 달라지고 생기지 않을 수도 있어 급부표 금액에 넣지 않았다(요약서 3쪽 주계약 표와 4쪽 주석 7).
 # New건강클리닉보험 2509 의 1종(20년갱신형)은 진단보험금 일곱(실속형은 뇌출혈과 급성심근경색증이 없어 다섯)과 건강관리자금에 같은
@@ -145,10 +173,19 @@ NOTE_PLUS_RESERVE_LIVING = "건강관리자금" + _PLUS_RESERVE
 # 온라인암보험 2504 는 가입한도를 금액이 아니라 구좌로 정한다(요약서 2쪽: 최저 1구좌, 최고 3구좌). 적재할 때 1구좌를 1,000만 원으로
 # 환산했으므로(2026-12-23 결정. 대상 설정 epost.json 의 근거) 가입금액을 보이는 비교에 그 사실을 적는다.
 NOTE_CANCER_UNIT = "가입한도를 구좌로 정한 상품(1구좌를 가입금액 1,000만 원으로 환산, 최고 3구좌)"
+# 든든한건강종신보험 2506 의 주계약 사망보험금은 플러스적립금을 더해 지급하고, 3대질병 진단보험금의 지급사유가 생긴 뒤에는 가입금액의
+# 10%로 줄어든다(2026-12-24. 요약서 9쪽 주계약 표와 10쪽 주석 5, 6).
+NOTE_ADVANCE_CUT = "3대질병 진단보험금 지급사유가 생기면 사망보험금은 가입금액의 10%"
+# 당뇨안심보험 2504 의 당뇨플러스 진단특약 넷은 당뇨병 진단이 먼저 확정됐는지에 따라 금액이 다르다(2026-12-24. 요약서 12~13쪽 암진단특약의 표와
+# 주석 6, 8. 나머지 셋도 같은 구조). 대표 급부는 당뇨병 진단이 없는 때의 금액이다(rep.REVISION_1224 의 F1). 당뇨병 진단비는 당화혈색소 기준 셋의
+# 급부를 모두 더해 지급하는데 대표 급부는 기준이 낮은 6.5% 이상의 급부 하나다(요약서 5쪽 표와 6쪽 주석 8).
+NOTE_DM_TWICE = "당뇨보장개시일(가입 후 1년) 이후 당뇨병 진단이 확정된 뒤에 지급사유가 생기면 이 금액의 2배(감액 없음)"
+NOTE_DM_STEPS = "당화혈색소 6.5% 이상의 금액. 가입금액 1,000만 원 기준으로 7.5% 이상이면 100만 원, 9.0% 이상이면 300만 원을 더해 지급"
+_DM_TWICE = ("STD_CA_DX_GENERAL", "STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI", "STD_SD_DX_KIDNEY_END")
 _ONLINE_CANCER = ("STD_CA_DX_GENERAL", "STD_CA_DX_HIGH", "STD_CA_DX_PSEUDO", "STD_CA_TX_CHEMORADIO")
 _NEWCLINIC_DX = ("STD_CA_DX_GENERAL", "STD_BR_DX_CEREBRO", "STD_HT_DX_IHD", "STD_HT_DX_ARRHYTHMIA", "STD_IJ_DX_TRAUMATIC")
 _NEWCLINIC_DX_GENERAL = _NEWCLINIC_DX + ("STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI")
-BENEFIT_NOTES: dict[tuple[str, ...], str] = {
+BENEFIT_NOTES: dict[tuple[str, ...], str | tuple[str, ...]] = {
     ("EPOST_EVERRICH", "STD_DT_INJURY_TRAFFIC"): NOTE_PLUS_RESERVE,
     ("EPOST_EVERRICH", "STD_DT_INJURY_NONTRAFFIC"): NOTE_PLUS_RESERVE,
     **{("EPOST_NEWCLINIC_GENERAL", s, "갱신"): NOTE_PLUS_RESERVE_DX for s in _NEWCLINIC_DX_GENERAL},
@@ -157,6 +194,9 @@ BENEFIT_NOTES: dict[tuple[str, ...], str] = {
     ("EPOST_NEWCLINIC_ECONOMY", "STD_CM_LIVING_MATURITY", "갱신"): NOTE_PLUS_RESERVE_LIVING,
     **{("EPOST_ONLINE_CANCER", s): NOTE_CANCER_UNIT for s in _ONLINE_CANCER},
     ("EPOST_CANCERCARE_BASIC", "STD_CA_DX_GENERAL"): NOTE_PLUS_RESERVE_DX,
+    ("EPOST_HEALTHLIFE", "STD_DT_GENERAL"): (NOTE_PLUS_RESERVE, NOTE_ADVANCE_CUT),
+    **{("EPOST_DIABETES", s): NOTE_DM_TWICE for s in _DM_TWICE},
+    ("EPOST_DIABETES", "STD_SD_DX_DIABETES"): NOTE_DM_STEPS,
 }
 
 # 화면에는 대표 종형만 쓰는 상품(모상품ID). 이 상품들은 화면의 모든 비교(기준 종형 목록, 담보 비교, 고객군 지도, 인수기준 비교,
@@ -164,7 +204,9 @@ BENEFIT_NOTES: dict[tuple[str, ...], str] = {
 # 2026-11-26 결정. 우체국하나로OK보험 2609 의 여덟 종형(종신형 WHOLE 넷, 만기형 TERM 넷)은 요약서와 사업방법서 한 벌을 함께 쓰고
 # 급부와 인수기준이 대표 종형(1종과 2종의 정밀비교 종형)과 같으며 환급유형과 주계약 보험기간만 달라 화면에서 잃는 정보가 없다.
 # 또 관문전용 종형의 주계약 가입나이 추출에 오류가 확인돼, 다시 추출할 때까지 화면에 쓰지 않는다. 적재 자료는 지우지 않는다.
-REPRESENTATIVE_ONLY_PRODUCTS: tuple[str, ...] = ("EPOST_HANAROOK_WHOLE", "EPOST_HANAROOK_TERM")
+# 2026-12-24. 든든한건강종신보험 2506 의 2종(표준형)도 인수기준비교 종형이고, 1종(해약환급금 50%지급형)과 환급유형만 다르다. 문서 한 벌을 함께
+# 쓰고 가입나이, 납입기간, 가입한도(가입조건 5행), 심사유형이 1종과 같아 같은 이유로 1종만 쓴다.
+REPRESENTATIVE_ONLY_PRODUCTS: tuple[str, ...] = ("EPOST_HANAROOK_WHOLE", "EPOST_HANAROOK_TERM", "EPOST_HEALTHLIFE")
 REPRESENTATIVE_ROLE = "정밀비교"      # compare.COMPARE_ROLE 과 같은 시트 허용값
 
 # 화면 기본 상품(모상품ID). 화면이 처음 여는 기준 종형은 이 상품의 판매 중 기준 종형 가운데 간편고지약칭이
@@ -217,6 +259,11 @@ def focus_scope(data: Data, vid: str) -> tuple[str, ...] | None:
     return FOCUS_SCOPES.get(product_of(data, vid))
 
 
+def focus_stds(data: Data, vid: str) -> tuple[str, ...]:
+    """보장 범위 한정 상품에 정한 비교할 표준담보(FOCUS_STDS). 정하지 않은 상품은 빈 튜플."""
+    return FOCUS_STDS.get(product_of(data, vid), ())
+
+
 def injury_on(data: Data) -> bool:
     """우체국 상해보험 상품을 기준 종형으로 화면에 올리는지. model.load 가 정한 값(Data.injury_bases)이고, Data 를 직접 만들어 값이
     없으면 config.SCREEN_INJURY_BASES 다."""
@@ -264,7 +311,7 @@ def benefit_notes(data: Data, vid: str, sid: str) -> list[str]:
     """종형 vid 의 표준담보 sid 칸에 더할 급부 알림(BENEFIT_NOTES. 상품 전체에 정한 것과 그 갱신유형에만 정한 것). 없으면 빈 목록."""
     key = (product_of(data, vid), sid)
     found = (BENEFIT_NOTES.get(key), BENEFIT_NOTES.get((*key, data.variants[vid].get("갱신유형"))))
-    return [note for note in found if note]
+    return [note for x in found if x for note in ((x,) if isinstance(x, str) else x)]
 
 
 def default_grade() -> str:
