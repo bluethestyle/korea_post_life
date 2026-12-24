@@ -524,8 +524,9 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     사전에 그런 담보가 없으므로 이 규칙이 없던 때와 결과가 같다.
 
     보종에 비교 범위를 정한 종형(screen.line_scope. 상해보험)은 종형명이나 가진 담보와 관계없이 그 범위의 보장대분류다(2026-12-14).
+    비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope. 암케어보험 등)도 그 범위의 보장대분류다(2026-12-23).
     담보 하나가 범위 안인지는 in_scope 로 본다."""
-    fixed = SC.line_scope(data, vid)
+    fixed = SC.line_scope(data, vid) or SC.focus_scope(data, vid)
     if fixed is not None:
         return [m for m in C.GROUP_ORDER if m in fixed] + sorted(m for m in fixed if m not in C.GROUP_ORDER)
     if not FOCUS_KIND.search(str(data.variants[vid].get("종형명") or "")) and SC.focus_name(data, vid) is None:
@@ -539,13 +540,40 @@ def coverage_scope(data: Data, vid: str, holding: "Holding | None" = None) -> li
     return [m for m in C.GROUP_ORDER if m in majors] + sorted(m for m in majors if m not in C.GROUP_ORDER)
 
 
+def _focus_outside(data: Data, vid: str) -> list[str]:
+    """비교 범위를 따로 정한 보장 범위 한정 상품(screen.focus_scope)의 종형이 그 대분류 밖에 가진 표준담보(Holding.possible, 담보 순서대로).
+    그 밖의 종형은 빈 목록이다. 자료마다 종형 하나를 한 번만 센다."""
+    fixed = SC.focus_scope(data, vid)
+    if fixed is None:
+        return []
+    cache = data.__dict__.setdefault("_focus_outside", {})
+    if vid not in cache:
+        order = std_order(data)
+        cache[vid] = sorted((s for s in Holding(data, vid).possible if s in data.std and data.std[s]["보장대분류"] not in fixed),
+                            key=lambda s: order[s])
+    return cache[vid]
+
+
+def focus_extras(data: Data, vid: str) -> list[str]:
+    """비교 범위를 따로 정한 보장 범위 한정 상품의 종형이 그 대분류 밖에 가진 표준담보 가운데 비교하는 담보. 대분류는 범위 밖이어도 이
+    담보만은 비교한다(in_scope). 비교하지 않기로 한 담보(screen.FOCUS_UNCOMPARED)는 뺀다(focus_uncompared)."""
+    return [s for s in _focus_outside(data, vid) if s not in SC.FOCUS_UNCOMPARED]
+
+
+def focus_uncompared(data: Data, vid: str) -> list[str]:
+    """비교 범위를 따로 정한 보장 범위 한정 상품의 종형이 그 대분류 밖에 가졌지만 비교하지 않는 표준담보(screen.FOCUS_UNCOMPARED).
+    비교 표와 인사이트에 나오지 않으므로 비교 범위 안내에 이름과 이유를 적는다(sales.scope_note)."""
+    return [s for s in _focus_outside(data, vid) if s in SC.FOCUS_UNCOMPARED]
+
+
 def in_scope(data: Data, vid: str, scope: list[str] | None, sid: str) -> bool:
     """표준담보 sid 가 기준 종형 vid 의 비교 범위(scope, coverage_scope 의 값) 안인지. 범위가 없으면(종합형) 늘 참이고, 있으면 담보의
-    보장대분류가 범위 안이어야 한다. 보종에 정한 범위(screen.LINE_SCOPES. 상해보험)도 대분류로만 정한다(공통보장은 전체가 든다)."""
+    보장대분류가 범위 안이어야 한다. 보종에 정한 범위(screen.LINE_SCOPES. 상해보험)도 대분류로만 정한다(공통보장은 전체가 든다).
+    비교 범위를 따로 정한 보장 범위 한정 상품은 대분류가 범위 밖이어도 그 종형이 가진 담보(focus_extras)는 범위 안이다."""
     if scope is None:
         return True
     s = data.std.get(sid)
-    return s is not None and s["보장대분류"] in scope
+    return s is not None and (s["보장대분류"] in scope or sid in focus_extras(data, vid))
 
 
 LOOSE_UNKNOWN = "모름"        # loose_groups 의 분류: 같은 이름의 확정 급부가 없어 해당될 수 있는 담보를 정하지 못함
@@ -620,7 +648,7 @@ class _Base:
         self.held_pairs: list[dict] = []
         self.spread = {p: Counter() for p in peers}
         self.scope = coverage_scope(data, base, self.B)
-        self.line_scoped = SC.line_scope(data, base) is not None
+        self.fixed_scope = SC.line_scope(data, base) is not None or SC.focus_scope(data, base) is not None
         # 기준 종형의 추천 담보 없는 매핑 대기 급부가 해당될 수 있는 담보(loose_groups). 이 담보는 기준 종형에 없다고 단정하지 않는다
         self.loose = {x for g in loose_groups(data, self.B) for x in g["담보"]}
 
@@ -717,9 +745,10 @@ class _Base:
         if not self.P:
             return
         for sid in sorted(B.has, key=self.sort_key):
-            # 보종에 비교 범위를 정한 기준 종형(상해보험)은 범위 밖 담보를 담보 비교 표(console4.build_cover)처럼 비교하지 않는다.
-            # 건강보험 범위 한정 종형은 지금처럼 가진 담보를 모두 본다(생활자금 담보는 범위와 관계없이 본다. coverage_scope)
-            if self.line_scoped and not in_scope(self.data, self.base, self.scope, sid):
+            # 비교 범위를 정해 둔 기준 종형(상해보험, screen.FOCUS_SCOPES 의 상품)은 범위 밖 담보를 담보 비교 표(console4.build_cover)처럼
+            # 비교하지 않는다. 가진 담보로 범위를 정하는 건강보험 범위 한정 종형은 가진 담보를 모두 본다(생활자금 담보는 범위와 관계없이
+            # 본다. coverage_scope)
+            if self.fixed_scope and not in_scope(self.data, self.base, self.scope, sid):
                 continue
             covs = {h.vid: self.rel.cover(sid, h.has) for h in self.P}
             same = [h for h in self.P if covs[h.vid].kind == COVER_SAME]

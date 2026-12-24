@@ -471,6 +471,10 @@ TEMPLATES = {
     "라_범위_모두대기": "타사별 공통 담보 비교 {뺀비교쌍}건이 모두 검수 대기여서 비교한 건은 없습니다.",
     "라_범위_없음": "비교한 공통 담보는 없습니다.",
     "라_범위한정": "{상품약칭:은} {전용표시}이라 이 종형이 보장하는 {범위} 담보만 비교했습니다.",
+    # 비교 범위를 따로 정한 보장 범위 한정 상품(screen.FOCUS_SCOPES)이 그 대분류 밖의 담보도 가질 때(insights.focus_extras)
+    "라_범위한정_보유": "{상품약칭:은} {전용표시}이라 {범위} 담보와 이 종형이 보유한 그 밖의 담보 {그밖수}개({그밖담보})만 비교했습니다.",
+    # 그 상품이 가졌지만 비교하지 않는 담보(insights.focus_uncompared). 제외보유는 "담보 이름 + 은/는 + 이유"다(screen.FOCUS_UNCOMPARED)
+    "라_범위한정_제외보유": "이 종형이 보유한 {제외보유} 비교하지 않았습니다.",
     # 보종에 비교 범위를 정한 기준 종형(screen.LINE_SCOPES. 상해보험)의 안내. 범위는 보종의 범위이고 종형이 가진 담보로 정하지 않는다
     "라_보종범위": "{상품약칭:은} {전용표시}이라 타사 {보종} 상품과만 비교했고, 비교한 담보는 {범위}입니다.",
     "라_범위밖": "보장 범위 밖 담보 {범위밖수}개({범위밖나눔})는 비교하지 않았습니다.",
@@ -486,6 +490,9 @@ TEMPLATES = {
                  "비교 대상 종형은 {상대보유나눔}입니다.",
     "라_보유_없음": "확정 급부 기준 우체국 {우리종형}의 보유 담보는 없습니다.",
     "라_보유_없음_상대": "확정 급부 기준 우체국 {우리종형}의 보유 담보는 없고, 비교 대상 종형은 {상대보유나눔}입니다.",
+    # 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)의 보유 문장 앞에 붙는 전제. 보유했지만 비교하지 않는 담보(insights.focus_uncompared)는
+    # 이 수에 들지 않으므로 비교한 담보 가운데의 수라고 밝힌다. 절1은 위의 라_보유* 문장이다
+    "라_보유_비교담보": "비교한 담보 가운데 {절1}",
     "라_상대보유": "{상대} {보유수}개",
     # 상대가 넷 이상이면 상대마다의 보유 수 대신 상대 회사 수와 보유 수의 범위, 중앙값을 적는다(상대보유요약)
     "라_보유_상대많음": "확정 급부 기준 보유 담보는 우체국 {우리종형} {보유수}개({보유나눔}), "
@@ -1055,7 +1062,8 @@ def product_short(data: Data, vid: str) -> str:
     """상품 약칭: 공시상품명에서 끝의 종형명, "무배당", 회사명 머리("우체국"), 괄호 안 글, 종 번호만 남은 낱말("1종")을 뺀 것.
     "간편한건강보험 2606". 공시상품명이 종형명으로 끝나지 않는 상품(예: "…하나로OK보험(해약환급금50%지급형) 2609 1종(일반가입)(종신)")도
     괄호와 종 번호를 빼면 "하나로OK보험 2609"가 된다. 종 번호 뒤에 쉼표로 이어 적은 보장유형("…2509 1종(20년갱신형), 일반형")도
-    종형명에 있는 글이라 종 번호와 함께 뺀다("New건강클리닉보험 2509")."""
+    종형명에 있는 글이라 종 번호와 함께 뺀다("New건강클리닉보험 2509"). 판매연월 뒤에 밑줄로 이어 적은 가입 대상 구분("2603_기본형")도
+    종형명의 첫머리에 있는 글이면 뺀다("암케어보험 2603")."""
     v = data.variants[vid]
     product, kind = str(v.get("공시상품명") or ""), str(v.get("종형명") or "")
     if kind and product.endswith(kind):
@@ -1063,6 +1071,7 @@ def product_short(data: Data, vid: str) -> str:
     product = re.sub(r"\([^()]*\)", "", product)
     product = re.sub(r"\s\d+종\s*(?:,\s*[^\s,]+\s*)+$", "", product)
     words = [w for w in product.split() if w != "무배당" and not re.fullmatch(r"\d+종", w)]
+    words = [w.split("_", 1)[0] if "_" in w and kind.startswith(w.split("_", 1)[1]) else w for w in words]
     short = SHORT_ORG.get(_org(data, vid))
     words = [w[len(short):] if short and w.startswith(short) and len(w) > len(short) else w for w in words]
     return " ".join(words).strip() or str(v.get("공시상품명") or vid)
@@ -2688,6 +2697,9 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     열 밖의 급부유형은 칸에 넣지 않고 기타로 센다(화면 범위로 거른 사전이면 모든 담보가 열 안이라 기타는 0이다). 담보는 칸마다
     표준담보ID 목록이다. 화면 비교에서 뺀 상품만 가진 대분류(_Ctx.off_majors)는 행에 넣지 않는다(2026-12-23. 온라인어린이보험만 가진
     어린이보장이 모두 0인 행으로 나오는 것을 막는다).
+    보장 범위 한정 종형은 비교 범위의 대분류만 행으로 둔다. 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)은 그 밖의 대분류에서도
+    비교하는 담보(insights.focus_extras)가 있으면 그 대분류를 행으로 두고, 그 행에서는 기준 종형과 타사 모두 그 담보만 센다. 담보 비교
+    표(console4.build_cover)와 같은 담보를 세야 전체 요약의 보유 담보 문장, 담보 비교 탭, 비교 범위 안내의 수가 서로 맞는다(2026-12-24).
     """
     ctx = _ctx(data, analysis, relations, ctx)
     ctx.check_base(base)
@@ -2695,7 +2707,8 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     majors = [m for m in _majors(data) if m not in ctx.off_majors()]
     scope = I.coverage_scope(data, base, ctx.holding(base))
     if scope is not None:
-        majors = [m for m in majors if m in scope]
+        extra = {data.std[s]["보장대분류"] for s in I.focus_extras(data, base)}
+        majors = [m for m in majors if m in scope or m in extra]
     order = ctx.order
     cols = journey_types(data)
     rows = []
@@ -3128,11 +3141,12 @@ def _line_gate(data: Data, base: str, p: Profile, pts: dict[str, Any]) -> dict[s
 
 
 def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dict], mine: str,
-                   note: tuple[list[str], dict[str, Any]] | None = None) -> dict[str, Any]:
+                   note: tuple[list[str], dict[str, Any]] | None = None, compared_only: bool = False) -> dict[str, Any]:
     """(라) 담보 포지션. 첫 문장은 견준 쌍(공통 담보 쌍에서 검토 대기를 뺀 것)과 우열을 단정하지 않은 비교 두 종류(조건이 다른
     특약 함께 판매 단정보류수, 지급 형태 다름 지급형태다름수)를 잇고, 둘째 문장은 기준 종형과 맞붙는 상대 종형의 보유 수(치료 여정
     격자의 줄마다 전체. 확정 급부 기준이고, 기준 종형의 격자 열(화면 범위의 급부유형) 밖은 기타로 덧붙인다)다. mine은 기준 종형의 종형명이다.
-    note는 비교 범위 안내(scope_note의 틀 목록과 값)이고, 있으면 그 문장들을 첫 문장 앞에 둔다."""
+    note는 비교 범위 안내(scope_note의 틀 목록과 값)이고, 있으면 그 문장들을 첫 문장 앞에 둔다. compared_only가 참이면(비교 범위를
+    따로 정한 상품. screen.focus_scope) 둘째 문장에 비교한 담보 가운데의 수라는 전제를 붙인다(라_보유_비교담보)."""
     s = pts["범위"]
     row = grid["종형"][0]
     held = row["합계"]
@@ -3162,8 +3176,12 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
     second = ("라_보유" if row["전체"] else "라_보유_없음") + (("_상대많음" if many else "_상대") if others else "")
     third = "라_보류" if held_back or pay else "라_보류_없음"
     used = [first, second, third]
+    held_text = render(second, values)
+    if compared_only:     # 전제가 붙으면 그 틀을 보유 틀 앞에 둔다(마_검토후와 같은 규칙)
+        used.insert(1, "라_보유_비교담보")
+        held_text = render("라_보유_비교담보", {"절1": held_text})
     # 첫 문장은 견준 쌍과 우열을 단정하지 않은 비교를 잇고, 둘째 문장은 보유 수다(틀 목록은 지금처럼 범위, 보유, 보류 차례)
-    text = render("라", {"절1": _connect([render(first, values), render(third, values)]), "절2": render(second, values)})
+    text = render("라", {"절1": _connect([render(first, values), render(third, values)]), "절2": held_text})
     if note:              # 비교 범위 안내(scope_note)는 첫 문장 앞에 둔다
         ids, extra = note
         values.update(extra)
@@ -3229,7 +3247,8 @@ def briefing(data: Data, base: str, p: Profile, analysis: dict | None, relations
     else:
         first, second = _line_landscape(data, seg), _line_market(data, rev, news)
     return [first, second, _line_gate(data, base, p, pts),
-            _line_position(pts, grid, cautions, _kind_name(data, base), scope_note(ctx, base)), _line_insight(pts)]
+            _line_position(pts, grid, cautions, _kind_name(data, base), scope_note(ctx, base),
+                           compared_only=SC.focus_scope(data, base) is not None), _line_insight(pts)]
 
 
 def _line_landscape_line(data: Data, base: str, line: dict[str, Any]) -> dict[str, Any]:
@@ -3299,7 +3318,10 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
       "라_가까운유형"이다(compare.peers 가 같은 심사유형 가운데 고른 종형).
     - 기준 종형에 추천 담보 없는 매핑 대기 급부가 있으면 "라_추천없는대기"(그 급부가 해당될 수 있는 담보의 분류. 그 담보는 미보유로
       보지 않았다)나, 분류를 정하지 못하면 "라_추천없는대기_모름"이다(loose_note, insights.loose_groups).
-    - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text)."""
+    - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text).
+    - 비교 범위를 따로 정한 보장 범위 한정 상품(screen.FOCUS_SCOPES)이 그 대분류 밖의 담보도 가지면 "라_범위한정" 대신
+      "라_범위한정_보유"다(그 담보의 수와 이름을 적는다. insights.focus_extras). 가졌지만 비교하지 않는 담보가 있으면
+      "라_범위한정_제외보유"(그 담보의 이름과 이유. insights.focus_uncompared)를 잇는다. 이 담보는 "라_범위밖"의 수에도 든다."""
     data = ctx.data
     peers = ctx.default_peers(base)
     ids: list[str] = []
@@ -3311,8 +3333,15 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
             ids.append("라_보종범위")
             values.update({"보종": SC.line_of(data, base), "범위": line_scope_text(data, base, scope)})
         else:
-            ids.append("라_범위한정")
+            extras = I.focus_extras(data, base)
+            ids.append("라_범위한정_보유" if extras else "라_범위한정")
             values["범위"] = ", ".join(scope)
+            if extras:
+                values.update({"그밖수": len(extras), "그밖담보": ", ".join(data.std[s]["표준담보명"] for s in extras)})
+            skipped = I.focus_uncompared(data, base)
+            if skipped:
+                ids.append("라_범위한정_제외보유")
+                values["제외보유"] = ", ".join(f"{josa(data.std[s]['표준담보명'], '은')} {SC.FOCUS_UNCOMPARED[s]}" for s in skipped)
         sids = {s for v in [base] + peers for s in ctx.holding(v).possible if s in data.std}
         out: dict[str, int] = {}
         for sid in sids:
