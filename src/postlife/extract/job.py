@@ -127,6 +127,7 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
     pending = (R.pending_benefits(old_benefits, existing_riders, sheet["sys_상품종형"], sheet["sys_작업로그"])
                if benefits_too else set())
     tally = _Tally()
+    shots: dict[str, dict[str, Any]] = {}       # 사업방법서 해시 → 가입조건 부분이 뽑은 절별 결과. 관문 부분이 같은 문서를 다시 뽑지 않게 한다
     for v in found:
         if not (v.summary and v.summary.get("해시")):
             report.notes.append(f"{v.row['공시상품코드']} {v.row['종형명']}: 공시 수집 결과에 상품요약서가 없어 건너뜀")
@@ -207,6 +208,8 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
                 got = conditions_run.run(gemini, pages_from_text(method_text),
                                          pages_from_text(summary_text) if summary_text else None, goals, now, thresholds, budget)
                 report.logs += got.logs
+                if first.method.get("해시"):
+                    shots[first.method["해시"]] = got.shots
                 report.notes += [f"{name}: {n}" for n in got.notes]
                 report.review += [f"- {name} · {line[2:]}" for line in got.review]
                 if got.conditions:
@@ -229,7 +232,7 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
             report.rows["sys_특약"] += riders
 
     if gate:
-        _run_gate(gemini, report, gate, read_text, on_sheet, now, thresholds, budget)
+        _run_gate(gemini, report, gate, read_text, on_sheet, now, thresholds, budget, shots)
     mains = [v for v in mains if v.id not in report.conditions_done]
     if mains:
         _run_main(gemini, report, mains, read_text, existing_riders, now, thresholds, budget)
@@ -292,12 +295,15 @@ def run(gemini: Any, store: SheetStore, targets: dict[str, Any], index: list[dic
 
 
 def _run_gate(gemini: Any, report: Report, gate: list[variants.Variant], read_text: Callable[[str], str | None],
-              on_sheet: dict[str, dict[str, Any]], now: datetime, thresholds: dict[str, float], budget: dict[str, int]) -> None:
+              on_sheet: dict[str, dict[str, Any]], now: datetime, thresholds: dict[str, float], budget: dict[str, int],
+              shots: dict[str, dict[str, Any]] | None = None) -> None:
     """관문전용 종형을 처리한다. 급부를 뽑지 않는다.
 
     종형 행과 주계약 행(variants.main_row)은 모델 없이 만든다. 주계약 행의 가입 한도는 시트에 있던 값을 잇고, 가입한도를 뽑으면 그 값으로
     바꾼다. 같은 사업방법서를 쓰는 종형끼리 묶어 가입나이와 가입한도 절만 뽑는다(conditions_run.run의 kinds). 대상 종형은 주계약만
     두므로 특약 줄은 행으로 만들지 않고, 특약 이름마다 남는 주의는 한 줄로 줄인다.
+    shots: 이번 실행의 가입조건 부분이 같은 사업방법서에서 뽑은 결과. 절의 글자가 같으면 모델을 다시 부르지 않고 그 결과를 쓴다. 같은 절을
+    두 번 물으면 답이 서로 달라 같은 표를 쓰는 종형끼리 행이 갈린다(우체국하나로OK보험 2609의 2026-11-26 실행).
     """
     groups: dict[str | None, list[variants.Variant]] = {}
     for v in gate:
@@ -322,7 +328,8 @@ def _run_gate(gemini: Any, report: Report, gate: list[variants.Variant], read_te
         summary_text = read_text(first.summary["저장이름"]) if first.summary else None
         goals = [C.target_of(v.id, v.row["종형명"], mains) for v in group]
         got = conditions_run.run(gemini, pages_from_text(method_text), pages_from_text(summary_text) if summary_text else None,
-                                 goals, now, thresholds, budget, kinds=GATE_KINDS)
+                                 goals, now, thresholds, budget, kinds=GATE_KINDS,
+                                 prior=(shots or {}).get((first.method or {}).get("해시")))
         report.logs += got.logs
         skipped = [n for n in got.notes if n.endswith(_NOT_LISTED)]
         report.notes += [f"{name}: {n}" for n in got.notes if not n.endswith(_NOT_LISTED)]

@@ -470,6 +470,14 @@ LIMIT_TILDE_NOTE = """이 본문은 나이 구간을 "~70세", "71세~"처럼 �
 가입유형 이름이 여럿 나열되어 있고 한도는 가입유형 구분 없이 한 번만 적혀 있으면, 가입유형마다 나누지 않고 variant_scope를 빈 문자열로 둡니다.
 표의 줄과 같은 내용을 되풀이한 주석(예: "※ 71세 이상의 가입한도는 300만원")은 따로 옮기지 않습니다."""
 
+# 가입한도 표에서 종 이름만 적힌 줄. 종 칸이 나이 구간 줄 여럿에 걸쳐 합쳐진 표가 글자로 풀리면 이렇게 된다
+_SCOPE_CELL = re.compile(r"(?m)^\s*\d+종\s*\([^()\n]*\)\s*$")
+
+LIMIT_SCOPE_NOTE = """이 본문의 한도 표는 종 이름 칸이 여러 줄에 걸쳐 합쳐진 모양입니다. 합쳐진 칸의 글자는 걸친 줄들의 가운데에 한 번만 나오므로,
+종 이름만 적힌 줄은 바로 윗줄과 바로 아랫줄에 함께 적용됩니다.
+예: "1종(가형) - 100만원~300만원" / "60세 이하 100만원~300만원" / "2종(나형)" / "61세 이상 100만원~200만원"이면
+"60세 이하"와 "61세 이상"은 둘 다 2종(나형)의 줄입니다. 나이 칸이 "-"인 종(1종(가형))은 나이 구분이 없으므로 age가 빈 문자열인 항목 하나뿐입니다."""
+
 PERIOD_LINK_NOTE = """"(주계약 보험기간 이내)", "(주계약 납입기간 이내)"처럼 특약의 보험기간·납입기간을 주계약에 맞춘다는 문장은
 가입금액에 대한 제약이 아니므로 옮기지 않습니다."""
 
@@ -483,7 +491,8 @@ AGE_MAIN_NOTE = """이 본문은 가입나이 표에서 기본계약 줄만 남�
 - 보험기간, 납입기간, 가입나이 칸이 여러 줄에 걸쳐 합쳐져 있으면 그 칸의 글자는 걸친 줄들의 가운데쯤에 한 번만 나옵니다. 걸친 줄마다 같은 값을 적습니다
 - 항목 하나에는 보험기간 하나와 납입기간 하나만 적습니다. 보험기간 칸에 글자가 둘 이상이면(예: "100세만기"와 "90세만기") 그 글자마다 항목을 따로 만듭니다"""
 
-_NOTES = {"가입나이": ((_BY_MAX_AGE, AGE_BY_MAX_NOTE), (_MAIN_TABLE, AGE_MAIN_NOTE)), "가입한도": ((_TILDE_BAND, LIMIT_TILDE_NOTE),),
+_NOTES = {"가입나이": ((_BY_MAX_AGE, AGE_BY_MAX_NOTE), (_MAIN_TABLE, AGE_MAIN_NOTE)),
+          "가입한도": ((_TILDE_BAND, LIMIT_TILDE_NOTE), (_SCOPE_CELL, LIMIT_SCOPE_NOTE)),
           "결합제약": ((_PERIOD_LINK, PERIOD_LINK_NOTE),)}
 
 
@@ -544,8 +553,9 @@ def expand(text: str) -> list[str]:
     단위의 앞부분만 적힌 조각은 나머지를 물려받는다: "종신, 90세,100세만기" → ["종신", "90세만기", "100세만기"]
     (우체국하나로OK보험 2609 사업방법서 3쪽의 주계약 보험기간 칸이 이렇게 적는다).
     괄호 안의 쉼표에서는 나누지 않는다. 기간으로 보이지 않는 조각이 섞여 있거나 물려받을 단위가 없으면 나누지 않고 그대로 하나.
+    칸 안에서 줄이 바뀐 글자("종신,⏎90세,100세만기")는 이어서 읽는다. 줄바꿈이 남으면 나누지 못하고 보험기간 글자에도 섞여 들어간다.
     """
-    flat = str(text or "").replace(" ", "")
+    flat = re.sub(r"\s+", "", str(text or ""))
     pieces = [p for p in re.split(r",(?![^()]*\))", flat) if p]
     if len(pieces) < 2 or not all(_PERIOD_ITEM.fullmatch(p) for p in pieces):
         return [flat] if flat else []
@@ -1019,6 +1029,8 @@ def judge(gemini: Any, ex: Extracted, model: str) -> dict[str, dict[str, float]]
 _COVER_MARK = re.compile(r"\s*\[[^\[\]]*\]\s*$")
 # 특약 이름 끝의 종 표시. 예: "… 2504 1종(간편가입)", "… 2504[1종(간편가입), 2종(일반가입)]"
 _KIND_MARK = re.compile(r"\s*(\[[^\[\]]*\d+종[^\[\]]*\]|\d+종\s*\([^()]*\))\s*$")
+# 기준 특약을 "가나특약(갱신형) 또는 가나특약N(비갱신형)", "가특약, 나특약 또는 다특약"처럼 묶어 적은 이름을 나누는 글자(Target.either)
+_EITHER = re.compile(r"\s*,?\s*(?:또는|혹은)\s*")
 
 
 @dataclass
@@ -1039,11 +1051,23 @@ class Target:
     # 가입한도 표에는 두 가지를 묶은 이름 하나로 적는다(우체국하나로OK보험 2609 사업방법서 5쪽: "무배당 재해치료보장특약 2609"가
     # "…(20년갱신형) 2609"와 "…N(비갱신형) 2609"의 합산 한도). rider로 찾지 못한 이름만 이것으로 찾는다(members)
     families: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)     # 특약ID → 원시특약명(주계약 제외). 절에 이름이 있는지 볼 때 쓴다(age_gaps)
 
     def members(self, name: str) -> tuple[str, ...]:
         """이름이 뽑아 둔 특약 둘 이상을 묶은 이름이면 그 특약ID들. 아니면 빈 튜플. rider로 찾은 이름에는 쓰지 않는다."""
         found = self.families.get(ids.rider_lineage_key(name), ())
         return found if len(found) > 1 else ()
+
+    def either(self, name: str) -> tuple[str, ...]:
+        """이름이 특약 둘 이상을 "또는"으로 묶은 이름이면 그 특약ID들. 아니면 빈 튜플. rider로 찾지 못한 이름에만 쓴다.
+
+        하나라도 뽑아 둔 특약에서 찾지 못하면 빈 튜플이다. 찾은 것만 쓰면 "둘 중 하나"가 "그 특약에 반드시 가입"으로 바뀐다.
+        """
+        head, *tail = _EITHER.split(name)
+        if not tail:
+            return ()
+        found = [self.rider(part)[1] for part in (*head.split(","), *tail)]
+        return tuple(dict.fromkeys(found)) if all(found) and len(set(found)) > 1 else ()
 
     def rider(self, name: str, near: bool = False) -> tuple[bool, str | None]:
         """(찾았는가, 특약ID). 주계약은 (True, None). 뽑아 둔 특약 목록에 있는 이름은 "보험"이 들어 있어도 특약이다.
@@ -1081,7 +1105,8 @@ def target_of(variant_id: str, variant_name: str, rider_rows: list[dict[str, Any
             families[key] = tuple(dict.fromkeys(families.get(key, ()) + (r["특약ID"],)))
     return Target(variant_id, variant_name, {r["특약계보키"]: r["특약ID"] for r in mine if r["담보구분"] != "주계약"},
                   main["특약ID"] if main else None, frozenset({main["특약계보키"]}) if main else frozenset(),
-                  main.get("원시특약명") if main else None, families=families)
+                  main.get("원시특약명") if main else None, families=families,
+                  names={r["특약ID"]: str(r["원시특약명"]) for r in mine if r["담보구분"] != "주계약" and r.get("원시특약명")})
 
 
 _PAY_CYCLE = re.compile(r"\s*(?:월납|연납|일시납|\d+개월납)\s*$")
@@ -1133,6 +1158,118 @@ def _applies(scope: str, target: Target, everyone: list[Target]) -> bool | None:
     return target in hits
 
 
+# ---------- 종 구분 채우기와 빠진 대상 찾기 ----------
+
+_KIND_NAME = re.compile(r"\d+종\s*(?:\([^()]*\))?")
+
+
+def fill_scopes(ex: Extracted, targets: Sequence[Target]) -> None:
+    """종 구분을 빈칸으로 옮긴 주계약 가입나이 항목에, 원문 항목 제목에 적힌 종 이름을 채운다.
+
+    "가. 주계약 1종(일반가입)", "나. 주계약 2종(간편가입)"처럼 종마다 항목과 표가 따로 있는 문서에서 모델이 종 이름을 빠뜨리면, 그 줄이
+    모든 종형의 행이 된다(우체국하나로OK보험 2609의 2종 종형에 1종의 만15세 행이 들어간 원인). 주계약 제목을 가진 항목 가운데 그 나이와
+    납입기간이 함께 적힌 것이 하나뿐이고, 그 제목에 이 종형들을 가리키는 종 이름이 있을 때만 채운다. 둘 이상에 적혀 있으면 어느 종의 줄인지
+    정할 수 없으므로 그대로 둔다. 제목에 특약 이름이 함께 있으면 종 이름이 특약의 것일 수 있어 보지 않는다.
+    """
+    if ex.kind != "가입나이":
+        return
+    heads: list[tuple[str, str]] = []            # (제목의 종 이름들, 그 항목의 글자)
+    for part in groups(ex.section.text):
+        head = part.strip().split("\n")[0].strip()
+        if not _GROUP.match(head):
+            continue
+        body = _GROUP.sub("", head, count=1)
+        first = _KIND_NAME.search(body)
+        if is_main((body[:first.start()] if first else body).strip()) and "특약" not in body and "특별약관" not in body:
+            heads.append((", ".join(m.group(0) for m in _KIND_NAME.finditer(body)), part))
+    keys = {i.key for i in ex.items}
+    for item in ex.items:
+        if item.scope or not all(is_main(n) for n in item.subjects):
+            continue
+        found = [scope for scope, part in heads if _in(item.age_text, part) and _in(item.payment_text, part)]
+        if len(found) != 1 or not found[0] or not targets or _applies(found[0], targets[0], list(targets)) is None:
+            continue
+        old = item.key
+        item.scope = found[0]
+        if item.key in keys:                     # 같은 줄을 종 이름과 함께 옮긴 항목이 이미 있다
+            item.scope = ""
+            continue
+        keys.add(item.key)
+        ex.problems = [p[:-len(old)] + item.key if p.endswith(f": {old}") else p for p in ex.problems]
+
+
+def age_gaps(targets: Sequence[Target], ages: Sequence[AgeItem], source: str) -> list[str]:
+    """절에 이름이 적혀 있는데 가입나이 항목이 하나도 없는 특약들. "특약 이름 (종형명)" 목록.
+
+    모델이 표 하나를 통째로 빠뜨리면 남은 항목은 모두 원문과 맞아 항목별 대조와 판정으로는 드러나지 않는다.
+    """
+    out: list[str] = []
+    everyone = list(targets)
+    for target in everyone:
+        have: set[str | None] = set()
+        for item in ages:
+            if item.contract == "갱신계약" or item.ages is None or not _applies(item.scope, target, everyone):
+                continue
+            have |= {rid for ok, rid in (target.rider(n, near=True) for n in item.subjects) if ok}
+        out += [f"{name} ({target.variant_name})" for rid, name in target.names.items() if rid not in have and _in(name, source)]
+    return out
+
+
+def limit_gaps(targets: Sequence[Target], ages: Sequence[AgeItem], limits: Sequence[LimitItem]) -> list[str]:
+    """가입할 수 있는 나이인데 한도 항목이 없는 구간들. "이름 (종형명) 20~65세" 목록.
+
+    그 대상의 한도 항목이 이 종형이나 다른 종형에 하나라도 있을 때만 본다(한도를 적지 않은 특약은 빠진 것이 아니다). 모델이 "65세 이하"
+    줄을 다른 종의 것으로 옮기면 그 종에는 "66세 이상"만 남아 구간이 빈다. 항목마다의 대조로는 종을 잘못 옮긴 것이 드러나지 않는다.
+    """
+    everyone, limits = list(targets), list(limits)
+    out: list[str] = []
+    named: set[str] = set()                      # 어느 종형에서든 한도 항목이 있는 대상의 이름
+    spans: list[tuple[str, Target, list[tuple[int, int]]]] = []
+    for target in everyone:
+        for rid, name in [(None, "주계약"), *target.names.items()]:
+            mine = limits_for(target, rid, limits, everyone)
+            if mine:
+                named.add(name)
+            holes = [(lo, hi) for item in ages
+                     if item.contract != "갱신계약" and item.ages is not None and _applies(item.scope, target, everyone)
+                     and any(target.rider(n, near=True) == (True, rid) for n in item.subjects)
+                     for lo, hi, limit in _split(*item.ages, mine) if limit is None]
+            if holes:
+                spans.append((name, target, holes))
+    for name, target, holes in spans:
+        if name in named:
+            out.append(f"{name} ({target.variant_name}) {min(lo for lo, _ in holes)}~{max(hi for _, hi in holes)}세")
+    return out
+
+
+def limits_for(target: Target, rider_id: str | None, limits: Sequence[LimitItem], everyone: list[Target]) -> list[LimitItem]:
+    """이 종형의 그 특약(None이면 주계약)에 적용되는 한도 항목들."""
+    found = []
+    for l in limits:
+        if not _applies(l.scope, target, everyone):
+            continue
+        for name in l.subjects:
+            ok, rid = target.rider(name)
+            if (ok and rid == rider_id) or (not ok and rider_id in target.members(name)):
+                found.append(l)
+                break
+    return found
+
+
+def main_terms(variant_name: str) -> tuple[str, ...]:
+    """종형명 끝의 대괄호 표시에 적힌 주계약 보험기간. "[표준형, 종신]" → ("종신",), "[표준형, 90,100세]" → ("90세", "100세"). 없으면 빈 튜플.
+
+    공시가 주계약 보험기간마다 상품코드를 따로 두는 상품(우체국하나로OK보험 2609)의 종형명에만 있다. 사업방법서의 가입나이 표는 보험기간 칸
+    하나에 "종신, 90세,100세만기"를 함께 적으므로, 이 표시로 그 종형의 보험기간만 남긴다(build_rows).
+    """
+    mark = _COVER_MARK.search(variant_name)
+    if not mark:
+        return ()
+    flat = mark.group(0).replace(" ", "")
+    years = [n for run in re.findall(r"(?<![\d년])(\d+(?:,\d+)*)세", flat) for n in run.split(",")]
+    return (("종신",) if "종신" in flat else ()) + tuple(f"{n}세" for n in years)
+
+
 def _limit_at(age: int, limits: list[LimitItem]) -> LimitItem | None:
     banded = [l for l in limits if l.band and l.band[0] <= age <= l.band[1]]
     if banded:
@@ -1163,23 +1300,24 @@ class Built:
 
 def build_rows(targets: list[Target], ages: list[AgeItem], limits: list[LimitItem],
                constraints: list[ConstraintItem]) -> Built:
+    """추출 항목을 종형마다 시트 행으로 만든다.
+
+    선행가입의 기준이 특약 여럿을 "또는"으로 묶은 이름이면(Target.either) 기준 특약마다 한 행을 만들고 같은 제약묶음키를 적는다.
+    제약묶음키가 같은 선행가입은 그 가운데 하나만 가입하면 충족한다(docs/planning.md sys_결합제약).
+    제약ID에는 묶음키가 들지 않아 같은 기준, 대상의 행을 두 묶음에 적을 수 없다. 앞서 만든 행과 묶음이 다르면 그 항목은 만들지 않고 알린다.
+    """
     out = Built()
     unknown: set[str] = set()
 
-    def limits_for(target: Target, rider_id: str | None) -> list[LimitItem]:
-        found = []
-        for l in limits:
-            if not _applies(l.scope, target, targets):
-                continue
-            for name in l.subjects:
-                ok, rid = target.rider(name)
-                if (ok and rid == rider_id) or (not ok and rider_id in target.members(name)):
-                    found.append(l)
-                    break
-        return found
-
     for target in targets:
         seen: set[str] = set()
+        # 종형명에 주계약 보험기간이 적힌 종형은 주계약 행을 그 보험기간만 만든다. 특약의 보험기간은 주계약과 따로 고르므로 거르지 않는다
+        own = main_terms(target.variant_name)
+        if own and not any(term.startswith(own) for item in ages if _applies(item.scope, target, targets)
+                           and any(target.rider(n, near=True) == (True, None) for n in item.subjects) for term in expand(item.term_text)):
+            if any(_applies(item.scope, target, targets) for item in ages):
+                out.notes.append(f"{target.variant_name}: 종형명의 보험기간({', '.join(own)})과 같은 주계약 줄이 없어 보험기간을 거르지 않음")
+            own = ()
         for item in ages:
             if item.contract == "갱신계약" or item.ages is None:
                 continue
@@ -1194,8 +1332,10 @@ def build_rows(targets: list[Target], ages: list[AgeItem], limits: list[LimitIte
                 if not ok:
                     unknown.add(name)
                     continue
-                mine = limits_for(target, rider_id)
+                mine = limits_for(target, rider_id, limits, targets)
                 for term in expand(item.term_text):
+                    if own and rider_id is None and not term.startswith(own):
+                        continue
                     for payment in expand(item.payment_text):
                         for lo, hi, limit in _split(*item.ages, mine):
                             row_id = ids.condition_id(target.variant_id, term, payment, rider_id or "", item.sex, f"{lo}-{hi}")
@@ -1226,10 +1366,12 @@ def build_rows(targets: list[Target], ages: list[AgeItem], limits: list[LimitIte
                         continue
                     low, high = out.amounts.get(rid, (l.low, l.high))
                     out.amounts[rid] = (min(low, l.low), max(high, l.high))
+        key_of: dict[str, str | None] = {}         # 이 종형에서 만든 제약ID → 제약묶음키
         for c in constraints:
             ok, base_id = target.rider(c.base)
             base_id = base_id or target.main_id
-            if not ok or base_id is None:
+            bases = (base_id,) if ok else target.either(c.base) if c.kind == "선행가입" else ()
+            if not bases or bases[0] is None:
                 unknown.add(c.base)
                 continue
             value, unit = c.value
@@ -1243,15 +1385,22 @@ def build_rows(targets: list[Target], ages: list[AgeItem], limits: list[LimitIte
                         out.notes.append(f"'{c.base}'에 대한 {c.kind} 제약의 대상 '{name}'이(가) 주계약이라 건너뜀")
                     continue
                 for rider_id in group or (rider_id,):
-                    row_id = ids.constraint_id(target.variant_id, base_id, rider_id, c.kind)
-                    if row_id in out.origin:
+                    key = f"{c.kind}_{ids.short_hash(rider_id, *sorted(bases), length=8)}" if len(bases) > 1 else None
+                    rows = {ids.constraint_id(target.variant_id, b, rider_id, c.kind): b for b in bases}
+                    if any(key_of.get(row_id, key) != key for row_id in rows) or (key and rider_id in bases):
+                        out.notes.append(f"'{c.base}'에 대한 {c.kind} 제약의 대상 '{name}'은(는) 앞서 만든 행과 기준 특약의 묶음이 "
+                                         "다르거나 대상이 기준에 들어 있어 건너뜀. 원문 확인 필요")
                         continue
-                    out.constraints.append({
-                        "제약ID": row_id, "종형ID": target.variant_id, "기준특약ID": base_id, "대상특약ID": rider_id,
-                        "제약유형": c.kind, "제약수치": value, "제약단위": unit, "근거문구": c.quote[:200] or None,
-                        "제약묶음키": None,
-                    })
-                    out.origin[row_id] = [c.key]
+                    for row_id, base in rows.items():
+                        if row_id in out.origin:
+                            continue
+                        key_of[row_id] = key
+                        out.constraints.append({
+                            "제약ID": row_id, "종형ID": target.variant_id, "기준특약ID": base, "대상특약ID": rider_id,
+                            "제약유형": c.kind, "제약수치": value, "제약단위": unit, "근거문구": c.quote[:200] or None,
+                            "제약묶음키": key,
+                        })
+                        out.origin[row_id] = [c.key]
     out.notes = list(dict.fromkeys(out.notes))
     for name in sorted(unknown):
         out.notes.append(f"'{name}'은(는) 뽑아 둔 특약 목록에 없어 건너뜀")

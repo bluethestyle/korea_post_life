@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from .. import config, ids
 from ..gemini import GeminiError, GeminiTruncated, truncation_retry_limit
@@ -22,11 +22,17 @@ def _about(problem: str, key: str) -> bool:
     return problem.endswith(f": {key}")
 
 
+# 빠진 것을 다음 추출에 알리는 문장. 지시문에는 앞의 여덟 문장만 들어가므로 한 문장으로 묶어 맨 앞에 둔다
+GAP_TEXT = {"가입나이": "원문에 가입나이 표가 있는데 항목이 없는 대상이 있음. 주계약뿐 아니라 이 특약들의 줄도 빠짐없이 옮김: {names}",
+            "가입한도": "가입할 수 있는 나이인데 한도 항목이 없는 구간이 있음. 나이 구간 줄이 어느 종의 것인지 다시 확인함: {names}"}
+
+
 @dataclass
 class _Shot:
     ex: C.Extracted
     probs: dict[str, dict[str, float]]
     literal: dict[str, list[str]]
+    gaps: list[str] = field(default_factory=list)    # 원문에는 있는데 항목이 없는 대상(C.age_gaps)이나 나이 구간(C.limit_gaps)
 
     def flawed(self, key: str) -> bool:
         return bool(self.literal.get(key)) or any(_about(p, key) for p in self.ex.problems)
@@ -40,6 +46,7 @@ class _Shot:
         bands = {k: self.band(k, thresholds)[0] for k in keys}
         hard = sum(1 for k in keys if self.flawed(k) or bands[k] == "재추출")
         hard += sum(1 for p in self.ex.problems if not any(_about(p, k) for k in keys))
+        hard += len(self.gaps)      # 빠뜨린 대상도 틀린 항목으로 센다. 세지 않으면 표를 통째로 빠뜨린 답이 항목이 적어 더 나은 답이 된다
         soft = sum(1 for k in keys if bands[k] == "검토" and not self.flawed(k))
         return (hard, soft, -V.worst(self.probs))
 
@@ -55,7 +62,8 @@ class _Shot:
         return self.empty or self.score(thresholds)[0] > 0
 
     def feedback(self, thresholds: dict[str, float]) -> list[str]:
-        out = list(self.ex.problems)
+        out = [GAP_TEXT[self.ex.kind].format(names=", ".join(self.gaps[:40]))] if self.gaps else []
+        out += self.ex.problems
         for item in self.ex.items:
             if self.literal.get(item.key):
                 out.append(f"'{item.key}' 항목의 {', '.join(self.literal[item.key])}이(가) 원문에 그 글자로 없음. 원문 글자 그대로만 옮김")
@@ -66,10 +74,13 @@ class _Shot:
 
 
 def run_section(gemini: Any, kind: str, section: C.Section, thresholds: dict[str, float], log: WorkLog,
-                target: str, budget: dict[str, int], near_names: frozenset[str] = frozenset()) -> _Shot | None:
+                target: str, budget: dict[str, int], near_names: frozenset[str] = frozenset(),
+                fill: Callable[[C.Extracted], None] | None = None,
+                gaps: Callable[[C.Extracted], list[str]] | None = None) -> _Shot | None:
     """한 절을 뽑는다. 값이 의심스러우면 다른 모델로, 그래도 안 되면 상위 모델로 다시 뽑아 더 나은 쪽을 쓴다.
 
     near_names: 기본계약 표 하나만 넣은 절의 주계약 이름(C.literal_problems). 이 이름과 겹치는 이름은 원문 대조에서 이름 칸을 보지 않는다.
+    fill: 판정 앞에 항목의 빈칸을 원문에서 채우는 함수(C.fill_scopes). gaps: 빠진 대상이나 나이 구간을 찾는 함수(C.age_gaps, C.limit_gaps).
     """
     best: _Shot | None = None
     for model in (config.MODEL_EXTRACT, config.MODEL_EXTRACT_ALT, config.MODEL_SUMMARY):
@@ -94,7 +105,10 @@ def run_section(gemini: Any, kind: str, section: C.Section, thresholds: dict[str
                 log.add(stage, target, "보류", f"{kind} 절 응답이 출력 상한에서 잘림. 출력 상한 {raised:,}로 올려 같은 모델로 "
                         f"다시 요청: {str(e)[:200]}", model=model)
                 ex = C.extract(gemini, kind, section, model, feedback, max_output_tokens=raised)
-            got = _Shot(ex, C.judge(gemini, ex, config.MODEL_DECIDE) if ex.items else {}, C.literal_problems(ex, near_names))
+            if fill:
+                fill(ex)
+            got = _Shot(ex, C.judge(gemini, ex, config.MODEL_DECIDE) if ex.items else {}, C.literal_problems(ex, near_names),
+                        gaps(ex) if gaps and ex.items else [])
         except (GeminiError, ValueError, KeyError) as e:
             again = f"(출력 상한 {raised:,}로 올려 다시 요청한 뒤)" if raised else ""
             log.add(stage, target, "보류", f"{kind} 절 호출 실패{again}: {str(e)[:200]}", model=model)
@@ -103,6 +117,7 @@ def run_section(gemini: Any, kind: str, section: C.Section, thresholds: dict[str
             best = got
             log.add("추출", target, "통과", f"{kind} 절({section.first_page}~{section.last_page}쪽): 항목 {len(ex.items)}건" +
                     (f", 형식 문제 {len(ex.problems)}건" if ex.problems else "") +
+                    (f", 빠진 대상이나 구간 {len(got.gaps)}건" if got.gaps else "") +
                     (f", 출력 상한 {raised:,}로 다시 요청한 답" if raised else ""), model=model)
             continue
         was, now = best.score(thresholds), got.score(thresholds)
@@ -132,9 +147,19 @@ class Result:
 KINDS = ("가입나이", "가입한도", "결합제약")
 
 
+def _gap_finder(kind: str, targets: list[C.Target], ages: list[C.AgeItem]) -> Callable[[C.Extracted], list[str]] | None:
+    """절에서 빠진 것을 찾는 함수. 가입한도는 앞서 뽑은 가입나이(ages)의 구간마다 한도가 있는지 본다."""
+    if kind == "가입나이":
+        return lambda ex: C.age_gaps(targets, ex.items, ex.section.text)
+    if kind == "가입한도" and ages:
+        return lambda ex: C.limit_gaps(targets, ages, ex.items)
+    return None
+
+
 def run(gemini: Any, method_pages: dict[int, str], summary_pages: dict[int, str] | None, targets: list[C.Target],
         now: datetime, thresholds: dict[str, float], budget: dict[str, int] | None = None,
-        kinds: tuple[str, ...] = KINDS, scope: str | None = None, main_only: bool = False) -> Result:
+        kinds: tuple[str, ...] = KINDS, scope: str | None = None, main_only: bool = False,
+        prior: dict[str, _Shot] | None = None) -> Result:
     """사업방법서 한 건(과 그 요약서의 자격요건 절)을 처리한다. targets는 이 문서를 함께 쓰는 종형들.
 
     kinds: 뽑을 절의 종류. 관문전용 종형은 주계약만 두므로 가입나이와 가입한도만 뽑는다(결합제약 절은 모델을 부르지 않는다).
@@ -143,6 +168,7 @@ def run(gemini: Any, method_pages: dict[int, str], summary_pages: dict[int, str]
     뽑을 때 쓴다. 기본계약 표를 찾지 못하면 가입나이 절을 뽑지 않는다(특약 줄까지 든 큰 절을 모델에 넣지 않는다).
     모델에 넣는 글이 기본계약 표 하나뿐이므로, 그 표에서 뽑은 가입나이 항목은 이름이 조금 달라도 주계약 이름(시트의 주계약 행 이름과
     기본계약 표의 계약 이름)과 conditions.near_main으로 겹치면 주계약으로 본다. 겹치지 않는 이름은 지금처럼 행으로 만들지 않는다.
+    prior: 같은 사업방법서를 앞서 처리한 결과의 shots. 절의 글자가 같고 이 종형들에 빠진 것이 없으면 모델을 다시 부르지 않고 그 결과를 쓴다.
     """
     budget = budget if budget is not None else {"상위모델": 0}
     result = Result()
@@ -199,14 +225,25 @@ def run(gemini: Any, method_pages: dict[int, str], summary_pages: dict[int, str]
     status: dict[str, tuple[str, str, float, int]] = {}           # 항목 키 → (구간, 칸, 확률, 쪽)
     for kind, label, section in jobs:
         log = logs[TAB_OF[kind]]
-        shot = run_section(gemini, kind, section, thresholds, log, f"{anchor}:{label}", budget,
-                           near if kind == "가입나이" else frozenset())
+        gaps = _gap_finder(kind, targets, items["가입나이"])
+        old_shot = (prior or {}).get(label)
+        if old_shot and not old_shot.empty and old_shot.ex.section.text == section.text and not (gaps and gaps(old_shot.ex)):
+            shot: _Shot | None = replace(old_shot, gaps=[])
+            log.add("추출", f"{anchor}:{label}", "통과", f"{kind} 절({section.first_page}~{section.last_page}쪽): 같은 사업방법서의 같은 절을 앞서 "
+                    f"뽑은 결과(항목 {len(old_shot.ex.items)}건)를 다시 씀. 모델을 부르지 않음", model=old_shot.ex.model)
+        else:
+            shot = run_section(gemini, kind, section, thresholds, log, f"{anchor}:{label}", budget,
+                               near if kind == "가입나이" else frozenset(), lambda ex: C.fill_scopes(ex, targets), gaps)
         if shot is None:
             result.notes.append(f"{label} 절을 뽑지 못함")
             continue
         result.shots[label] = shot
         if shot.empty:
             result.notes.append(f"{label} 절에서 항목을 하나도 뽑지 못함")
+        if shot.gaps:           # 다시 뽑아도 남은 것. 행이 없거나 구간 한도가 빈 채로 시트에 가므로 조용히 넘기지 않는다
+            text = f"{label} 절에서 뽑지 못한 {'대상' if kind == '가입나이' else '나이 구간'} {len(shot.gaps)}건: {', '.join(shot.gaps)}"
+            result.notes.append(text)
+            log.add("코드대조", f"{anchor}:{label}", "보류", text[:400])
         for item in shot.ex.items:
             band, name, low = shot.band(item.key, thresholds)
             if band == "확정" and shot.flawed(item.key):
