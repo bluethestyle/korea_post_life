@@ -172,7 +172,7 @@ gh api -X POST repos/bluethestyle/korea_post_life/actions/workflows/extract.yml/
 gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=epost' -f 'inputs[parts]=급부'
 gh api -X POST .../workflows/map.yml/dispatches -f ref=main -F 'inputs[prune]=true'
 # 초기 적재 회사(meritz, samsunglife, kblife, kyobo, hyundai)는 행 패키지(data/backfill_rows/)를 커밋한 뒤 rows_in 으로 적재한다. 먼저 dry_run=true 로 본다
-# 행 패키지 적재(epost 의 이중 추출 상품 포함)는 그 패키지에 든 종형의 종형, 특약, 급부 행을 다시 쓰므로, 적재한 뒤 셀 수정 두 파일(data/decisions/cell_fixes_20261214_pay.jsonl, cell_fixes_20261214_role.jsonl)을 아래 apply-cell-fixes.yml 로 다시 실행한다(이미 새 값인 셀은 건너뛴다). epost 는 cell_fixes_20261223_online_pay.jsonl, cell_fixes_20261223_batch2_pay.jsonl, cell_fixes_20261224_batch3_pay.jsonl, cell_fixes_20261224_batch4_pay.jsonl 까지 여섯 파일이다
+# 행 패키지 적재(epost 의 이중 추출 상품 포함)는 그 패키지에 든 종형의 종형, 특약, 급부 행을 다시 쓰므로, 적재한 뒤 셀 수정 두 파일(data/decisions/cell_fixes_20261214_pay.jsonl, cell_fixes_20261214_role.jsonl)을 아래 apply-cell-fixes.yml 로 다시 실행한다(이미 새 값인 셀은 건너뛴다). epost 는 cell_fixes_20261223_online_pay.jsonl, cell_fixes_20261223_batch2_pay.jsonl, cell_fixes_20261224_batch3_pay.jsonl, cell_fixes_20261224_batch4_pay.jsonl, cell_fixes_20261226_online_care_pay.jsonl 까지 일곱 파일이다
 gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=kyobo' -F 'inputs[rows_in]=true' -F 'inputs[dry_run]=true'
 # 두 모델의 매핑 의견 반영(dry_run 기본 true). hold_low_confidence 는 의견이 같아도 확신이 낮으면 대기로 둔다
 gh api -X POST .../workflows/apply-opinion.yml/dispatches -f ref=main -f 'inputs[opinion]=data/crosscheck/<회사>_mapping_opinion_2reader.jsonl' -f 'inputs[products]=<기관코드>' -f 'inputs[readers]=opus sonnet' -F 'inputs[dry_run]=true' -F 'inputs[hold_low_confidence]=true'
