@@ -12,6 +12,9 @@
    따라간다(뇌·심장질환 진단비 ⊃ 뇌혈관질환 진단비 ⊃ 뇌졸중 진단비 ⊃ 뇌출혈 진단비). 넓은 쪽을 따라갈 때는 두 관계를 함께 쓴다.
 3. 부분 담보: 그 담보가 통합 담보이고 상대가 부분 담보를 모두 가진다. 부분 담보 하나하나는 같은 담보, 넓은 담보, 부분 담보 순으로
    따진다. 일부만 가지면 partial로 따로 표시하고 빠진 부분 담보를 missing에 적는다.
+   넓은 담보를 함께 가졌어도 부분 담보를 모두 가지면 2보다 먼저 적용한다. 부분 담보를 모두 가진 것이 위쪽의 넓은 담보보다 그 담보에
+   더 가까운 보유이기 때문이다(일반사망, 교통재해 사망, 교통재해 외 재해 사망을 모두 가진 종형의 상해사망보험금은 재해사망 담보 둘로
+   덮인다). 이때 부분 담보를 모두 가졌는지는 그 담보의 위쪽 담보를 빼고 확인하고, 일부만 가지면 2를 적용한다.
 4. 없음. 덮지는 못해도 상대가 가진 좁은 담보(포함의 좁은 쪽, 통합의 부분 쪽, 건너뛴 단계 포함)는 narrower에 적는다.
 """
 from __future__ import annotations
@@ -156,26 +159,30 @@ class Relations:
         return got
 
     def cover(self, sid: str, held: Iterable[str]) -> Cover:
-        """표준담보 sid가 보유 집합 held로 덮이는 모양(모듈 설명의 네 갈래)."""
+        """표준담보 sid가 보유 집합 held로 덮이는 모양(모듈 설명의 1~4).
+
+        순서는 같은 담보, 부분 담보를 모두 가짐, 넓은 담보, 부분 담보를 일부만 가짐, 없음이다. 부분 담보는 sid의 위쪽 담보를 뺀 보유
+        집합으로 확인한다. 위쪽 담보는 부분 담보도 모두 포함하므로, 빼지 않으면 위쪽 담보 하나만 가져도 부분 담보를 모두 가진 것이 된다.
+        """
         held = set(held)
         if sid in held:
             return Cover(SAME, (sid,))
-        wide = self.ancestors(sid) & held
-        if wide:
+        above = self.ancestors(sid)
+        wide, rest = above & held, held - above
+        parts = self.parts.get(sid, [])
+        via: set[str] = set()
+        missing = []
+        for p in parts:
+            c = self._covering(p, rest, frozenset({sid}))
+            if c:
+                via |= c
+            else:
+                missing.append(p)
+        if wide and (missing or not parts):
             return Cover(BROADER, tuple(sorted(wide)))
         narrow = tuple(sorted(self.descendants(sid) & held))
-        parts = self.parts.get(sid)
-        if parts:
-            via: set[str] = set()
-            missing = []
-            for p in parts:
-                c = self._covering(p, held, frozenset({sid}))
-                if c:
-                    via |= c
-                else:
-                    missing.append(p)
-            if len(missing) < len(parts):
-                return Cover(PARTS, tuple(sorted(via)), partial=bool(missing), missing=tuple(missing), narrower=narrow)
+        if len(missing) < len(parts):
+            return Cover(PARTS, tuple(sorted(via)), partial=bool(missing), missing=tuple(missing), narrower=narrow)
         return Cover(NONE, narrower=narrow)
 
 

@@ -12,6 +12,7 @@ PROPOSAL = ROOT / "data" / "proposals" / "표준담보_관계_두판독.jsonl"
 MOVED = ROOT / "data" / "proposals" / "표준담보_관계_이동후.jsonl"
 ADDED_1215 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261215.jsonl"
 ADDED_1223 = ROOT / "data" / "proposals" / "표준담보_관계_정위적방사선_20261223.jsonl"
+ADDED_1224 = ROOT / "data" / "proposals" / "표준담보_관계_일반사망_20261224.jsonl"
 
 
 def read(path):
@@ -29,15 +30,18 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     assert R.RELATIONS_PATH == SEED / "표준담보_관계.jsonl"
     # 두 판독 의견의 행 뒤에, 매핑 이동 뒤에만 성립하던 관계 2행(표준담보_관계_이동후.jsonl)을 붙였다(2026-12-03). 그 뒤에 2026-12-15
     # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을, 2026-12-23 에
-    # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을 붙였다
+    # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을, 2026-12-24 에
+    # 사용자 결정으로 2행(일반사망보험금 ⊃ 상해사망보험금, 질병사망보험금. 표준담보_관계_일반사망_20261224.jsonl)을 붙였다
     assert seed == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
-                    + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary))
-    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행을 더했다
-    assert len(seed) == 32 + 83 + 2 + 14 + 1
+                    + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary)
+                    + R.rows_from_names(read(ADDED_1224), dictionary))
+    # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행,
+    # 2026-12-24 의 2행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 132
+    assert len(relations) == 134
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -57,7 +61,7 @@ def test_relations_after_the_move_are_in_the_seed():
     assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
         [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
     seed = read(R.RELATIONS_PATH)
-    tail = len(read(ADDED_1215)) + len(read(ADDED_1223))
+    tail = len(read(ADDED_1215)) + len(read(ADDED_1223)) + len(read(ADDED_1224))
     assert seed[-2 - tail:len(seed) - tail] == [{k: r[k] for k in R.FIELDS} for r in later]
     # 두 판독 의견의 행과 겹치지 않는다(고리와 겹침은 Relations 가 막는다)
     pairs = {(r["넓은담보ID"], r["좁은담보ID"]) for r in later}
@@ -74,6 +78,19 @@ def test_stereotactic_radiation_is_covered_by_general_radiation():
     assert r.cover("STD_CA_TX_STEREO", {"STD_CA_TX_PARTICLE", "STD_CA_TX_RADIO_TARGET"}).kind == R.NONE
     back = r.cover("STD_CA_TX_RADIO", {"STD_CA_TX_STEREO"})
     assert (back.kind, back.narrower) == (R.NONE, ("STD_CA_TX_STEREO",))
+
+
+def test_general_death_covers_every_cause_of_death():
+    """원인을 가리지 않는 일반사망보험금은 상해사망과 질병사망, 그 아래 담보(교통재해, 교통재해 외 재해, 3대질병, 암 사망)를 모두 덮는다
+    (2026-12-24 사용자 결정). 원인별 사망 담보는 일반사망을 덮지 않는다(상해사망과 질병사망을 모두 가져도 포함 관계라 덮지 않고 좁은 담보로
+    적는다)."""
+    r = R.load_relations()
+    below = {"STD_DT_INJURY", "STD_DT_INJURY_TRAFFIC", "STD_DT_INJURY_NONTRAFFIC", "STD_DT_DISEASE", "STD_DT_DISEASE3", "STD_DT_CANCER"}
+    assert r.descendants("STD_DT_GENERAL") == below and r.ancestors("STD_DT_GENERAL") == set()
+    for sid in below:
+        assert r.cover(sid, {"STD_DT_GENERAL"}) == R.Cover(R.BROADER, ("STD_DT_GENERAL",)), sid
+    back = r.cover("STD_DT_GENERAL", {"STD_DT_INJURY", "STD_DT_DISEASE"})
+    assert (back.kind, back.narrower) == (R.NONE, ("STD_DT_DISEASE", "STD_DT_INJURY"))
 
 
 def test_relations_within_the_data_dictionary():
@@ -178,6 +195,62 @@ def test_none_keeps_narrower_held(rels):
     c = rels.cover("U", {"S"})
     assert (c.kind, c.narrower) == (R.NONE, ("S",))
     assert rels.cover("X", set()).kind == R.NONE
+
+
+# ---------- 부분 담보를 모두 가진 통합 담보와 위쪽의 넓은 담보 ----------
+@pytest.fixture()
+def above():
+    return R.Relations([
+        rel("포함", "TOP", "U"), rel("통합", "ALL", "U"),        # U의 위쪽 담보는 TOP(포함)과 ALL(통합)
+        rel("통합", "U", "P1"), rel("통합", "U", "P2"),
+        rel("통합", "P2", "Q1"), rel("통합", "P2", "Q2"),        # P2도 통합 담보다
+        rel("포함", "W", "P1"),                                  # W는 P1만 포함하고 U의 위쪽 담보가 아니다
+        rel("포함", "U", "S"),
+    ])
+
+
+@pytest.mark.parametrize("top", ["TOP", "ALL"])
+@pytest.mark.parametrize("parts", [("P1", "P2"), ("P1", "Q1", "Q2"), ("P2", "W"), ("Q1", "Q2", "W")])
+def test_all_parts_come_before_the_broader_coverage(above, top, parts):
+    """통합 담보의 부분 담보를 모두 가지면 위쪽 담보를 함께 가져도 부분 담보로 덮는다(via에 위쪽 담보를 적지 않는다). 부분 담보는 그 아래
+    부분 담보를 모두 가지거나, 통합 담보의 위쪽이 아닌 넓은 담보로 덮여도 된다. 위쪽 담보가 없을 때의 결과와 같다."""
+    c = above.cover("U", {top, *parts})
+    assert (c.kind, c.via, c.partial, c.missing) == (R.PARTS, tuple(sorted(parts)), False, ())
+    assert c == above.cover("U", set(parts))
+
+
+@pytest.mark.parametrize("some", [("P1",), ("P2",), ("W",), ("P1", "Q1"), ("S",)])
+def test_some_parts_with_the_broader_coverage_stay_broader(above, some):
+    assert above.cover("U", {"TOP", *some}) == R.Cover(R.BROADER, ("TOP",))
+
+
+def test_broader_coverage_alone_does_not_count_as_all_parts(above):
+    """위쪽 담보는 부분 담보도 모두 포함하지만, 그것만으로 부분 담보를 모두 가진 것으로 세지 않는다."""
+    assert above.cover("P1", {"TOP"}).kind == above.cover("P2", {"TOP"}).kind == R.BROADER
+    assert above.cover("U", {"TOP"}) == R.Cover(R.BROADER, ("TOP",))
+    assert above.cover("U", {"TOP", "ALL"}) == R.Cover(R.BROADER, ("ALL", "TOP"))
+    # 같은 담보를 가지면 부분 담보와 위쪽 담보가 있어도 같은 담보다
+    assert above.cover("U", {"U", "TOP", "P1", "P2"}) == R.Cover(R.SAME, ("U",))
+
+
+def test_without_the_broader_coverage_nothing_changes(above):
+    assert above.cover("U", {"U"}) == R.Cover(R.SAME, ("U",))
+    assert above.cover("U", {"P1", "P2"}) == R.Cover(R.PARTS, ("P1", "P2"), narrower=("P1", "P2"))
+    assert above.cover("U", {"P1"}) == R.Cover(R.PARTS, ("P1",), partial=True, missing=("P2",), narrower=("P1",))
+    assert above.cover("U", {"S"}) == R.Cover(R.NONE, narrower=("S",))
+    assert above.cover("U", set()) == R.Cover(R.NONE)
+
+
+def test_seed_injury_death_with_general_death_and_all_parts():
+    """일반사망과 상해사망의 부분 담보(교통재해 사망, 교통재해 외 재해 사망)를 모두 가진 종형은 상해사망보험금을 부분 담보로 덮는다."""
+    parts = {r["좁은담보ID"] for r in read(R.RELATIONS_PATH) if r["관계"] == "통합" and r["넓은담보ID"] == "STD_DT_INJURY"}
+    assert len(parts) >= 2
+    r = R.load_relations()
+    c = r.cover("STD_DT_INJURY", {"STD_DT_GENERAL"} | parts)
+    assert (c.kind, set(c.via), c.partial, c.missing) == (R.PARTS, parts, False, ())
+    assert r.cover("STD_DT_INJURY", {"STD_DT_GENERAL"}) == R.Cover(R.BROADER, ("STD_DT_GENERAL",))
+    for p in parts:
+        assert r.cover("STD_DT_INJURY", {"STD_DT_GENERAL"} | (parts - {p})) == R.Cover(R.BROADER, ("STD_DT_GENERAL",))
 
 
 def test_missing_file_means_no_relations(tmp_path):

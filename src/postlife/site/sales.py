@@ -74,6 +74,7 @@
 - "문장"은 분석 문장(사실을 적는 평서문)이고, "카드질문"과 "카드답"은 응대 카드 미리 보기에서만 쓰는 창구 말투다. 관문(G2, G3)과
   앞세울 강점은 분석 문장을 카드에도 그대로 쓴다(카드질문 없음). 원문 대조가 필요한 포인트는 "원문대조글"을 단다.
   꼬리 문장(Q2_좁은, Q3_경과)은 분석 문장과 카드 답에 함께 붙는다. 입원 담보의 A1에는 주의(A1_주의)를 "주의"에 싣고 문장 끝에도 붙인다.
+  비교할 담보를 정한 상품의 A1에는 타사가 가진 더 좁은 담보를 적은 꼬리 문장(A1_좁은)이 붙는다.
 
 회사가 많을 때(비교 대상이 생명보험 10곳, 손해보험 9곳으로 늘어난다. 셋까지는 지금 문장 그대로다)
 - 회사나 종형 이름을 잇는 곳(and_join, or_join에 UNIT_ORG, UNIT_KIND를 준 곳)은 넷 이상이면 "A, B, C 등 N곳"(종형은 "등 N개")으로
@@ -320,6 +321,8 @@ TEMPLATES = {
     "A1_많음": "{담보:은} 우체국 {우리종형}에 있는 별도 담보입니다. 비교한 {상대회사목록}의 상품에는 이 담보를 보장하는 별도 "
              "급부가 없습니다.",
     "A1_주의": "타사의 일반 입원 담보에서 동일한 입원 사유로 보험금이 지급될 수 있습니다.",
+    # 비교할 담보를 정한 상품(screen.FOCUS_STDS)의 단독 보유 담보인데 타사가 그보다 좁은 담보를 가질 때 붙인다(2026-12-24)
+    "A1_좁은": "{상대회사}에는 이보다 좁은 {좁은담보:이} 있습니다.",
     # 조건 우위(A2)와 조건 열위(Q3). 조건문은 절_* 틀로 만든 쪽마다의 절을 _connect로 이은 것이다(우리 쪽이 먼저).
     # 비교한 급부의 면책기간이 모두 같고 0보다 크면 _면책같음 틀로 그 사실을 앞에 적는다
     "A2": "{담보:은} 우체국 {우리종형:이} {조건문}.",
@@ -476,6 +479,8 @@ TEMPLATES = {
     # 비교할 담보를 정한 보장 범위 한정 상품(screen.FOCUS_STDS)의 안내. 관련수는 정한 담보 가운데 기준 종형이나 비교 대상 종형이 가진 담보의 수다
     "라_범위한정_담보": "{상품약칭:은} {전용표시}이라 {범위} 관련 담보 {관련수}개와 이 종형이 보유한 그 밖의 담보 {그밖수}개({그밖담보})만 "
                 "비교했습니다.",
+    # 그 상품이 정한 담보 밖에 비교하는 담보를 갖지 않을 때(화면 범위를 좁혀 간병비보험의 사망보장이 빠진 자료 등)
+    "라_범위한정_담보만": "{상품약칭:은} {전용표시}이라 {범위} 관련 담보 {관련수}개만 비교했습니다.",
     # 기준 종형이 가졌지만 비교하지 않는 담보(insights.uncompared). 제외보유는 "담보 이름 + 은/는 + 이유"다(screen.FOCUS_UNCOMPARED,
     # HELD_UNCOMPARED). 종합형에서도 나온다
     "라_범위한정_제외보유": "이 종형이 보유한 {제외보유} 비교하지 않았습니다.",
@@ -769,7 +774,7 @@ def gate_targets(data: Data, renewal: str | None = None) -> list[str]:
 
 
 def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[str]:
-    """판매 중인 종형 가운데 비교역할구분이 roles 인 것. 화면 비교에서 빼는 종형(screen.excluded: 빼는 상품의 종형과, 대표 종형만
+    """판매 중인 종형 가운데 비교역할구분이 roles 인 것. 화면 비교에서 빼는 종형(screen.excluded: 빼는 상품의 종형과 빼는 종형, 대표 종형만
     쓰는 상품의 관문전용 종형)은 뺀다. 고객군 지도와 인수기준 비교(관문)는 간편심사 유형별 비교라 건강보험 종형만 쓴다
     (screen.line_of. 2026-12-14 에 화면에 올린 상해보험 종형은 넣지 않는다)."""
     return [v for v in data.variant_order
@@ -1052,7 +1057,7 @@ class _Ctx:
         return self.hold[vid]
 
     def off_majors(self) -> set[str]:
-        """화면 비교에서 뺀 상품(screen.off_product)의 종형만 담보(확정과 추천이 있는 매핑 대기)를 가진 보장대분류. 한 번만 센다.
+        """화면 비교에서 뺀 상품과 종형(screen.off_product)만 담보(확정과 추천이 있는 매핑 대기)를 가진 보장대분류. 한 번만 센다.
         상해보험 기준 종형을 켜고 끄는 것과는 관계없다."""
         if self.majors is None:
             held: dict[bool, set[str]] = {True: set(), False: set()}
@@ -2337,6 +2342,19 @@ SOURCE_CODE = {(I.GAP, None): "Q2", (I.UNIQUE, None): "A1", (I.SCOPE, I.MISSING_
                (I.CONDITION, I.BETTER): "A2", (I.CONDITION, I.WORSE): "Q3"}
 
 
+def _narrow_tail(data: Data, base: str, sid: str, ins: dict[str, Any]) -> list[tuple[str, dict]]:
+    """단독 보유 담보(A1)의 꼬리 문장: 타사가 그 담보보다 좁은 담보를 가지면 회사와 담보 이름을 적는다(A1_좁은). 적지 않으면 타사가 관련
+    보장을 전혀 하지 않는 것으로 읽힌다(간병비보험 2504 의 장기요양(1~5등급) 진단비와 삼성생명의 장기요양(1~4등급) 진단비. 2026-12-24).
+    비교할 담보를 정한 상품이 정한 담보(screen.focus_stds)에만 붙인다. 다른 기준 종형의 문장은 그대로 둔다."""
+    if sid not in SC.focus_stds(data, base):
+        return []
+    have = [i for i in ins["항목"] if i.get("좁은담보")]
+    if not have:
+        return []
+    narrow = list(dict.fromkeys(name for i in have for name in i["좁은담보"]))
+    return [("A1_좁은", {"상대회사": and_join((_org_name(data, i["종형ID"]) for i in have), UNIT_ORG), "좁은담보": and_join(narrow)})]
+
+
 def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None) -> tuple[list[dict], list[dict]]:
     """시사점을 앞세울 것(A1, A2)과 물어올 것(Q1, Q2, Q3)으로 옮긴다. 시사점 판정은 다시 계산하지 않는다."""
     data = ctx.data
@@ -2383,9 +2401,10 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
             note = render("A1_주의", {}) if data.std[sid].get("급부유형") == "입원" else None
             # 없는 회사가 넷 이상이면 "A, B, C 등 N곳"으로 줄인다(셋까지는 지금처럼 목록을 쉼표로 잇는다)
             short = _shortened([str(n) for n in v.get("없는회사") or []], UNIT_ORG)
+            tail = ([("A1_주의", {})] if note else []) + _narrow_tail(data, base, sid, ins)
             out.add(code, sid, "A1_많음" if short else "A1",
                     {"담보": v["담보"], "우리종형": mine, "상대회사목록": short or v.get("없는회사")},
-                    involved, evidence, tail=[("A1_주의", {})] if note else None, 주의=note, **common)
+                    involved, evidence, tail=tail or None, 주의=note, **common)
         elif code in ("Q1", "Q2"):
             q = ("Q_질문", {"상대회사": or_join(v.get("가진회사") or [], UNIT_ORG), "담보": v["담보"]})
             holders = and_join(v.get("가진회사") or [], UNIT_ORG)
@@ -3342,7 +3361,8 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
     - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text).
     - 비교 범위를 따로 정한 보장 범위 한정 상품(screen.FOCUS_SCOPES)이 그 대분류 밖의 담보도 가지면 "라_범위한정" 대신
       "라_범위한정_보유"다(그 담보의 수와 이름을 적는다. insights.focus_extras. 담보가 EXTRA_NAMES 개를 넘으면 이름 대신 보장대분류별
-      수를 적는다). 비교할 담보를 정한 상품(screen.FOCUS_STDS)은 "라_범위한정_담보"다.
+      수를 적는다). 비교할 담보를 정한 상품(screen.FOCUS_STDS)은 "라_범위한정_담보"이고, 정한 담보 밖에 비교하는 담보가 없으면
+      "라_범위한정_담보만"이다.
     - 가졌지만 비교하지 않는 담보가 있으면 종합형에서도 "라_범위한정_제외보유"(그 담보의 이름과 이유. insights.uncompared)를 잇는다.
       보장 범위 한정 종형에서는 이 담보가 "라_범위밖"의 수에도 든다."""
     data = ctx.data
@@ -3364,7 +3384,8 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
         else:
             extras = I.focus_extras(data, base)
             named = SC.focus_stds(data, base)
-            ids.append("라_범위한정_담보" if named else "라_범위한정_보유" if extras else "라_범위한정")
+            ids.append(("라_범위한정_담보" if extras else "라_범위한정_담보만") if named
+                       else "라_범위한정_보유" if extras else "라_범위한정")
             values["범위"] = SC.focus_name(data, base) if named else ", ".join(scope)
             if named:
                 values["관련수"] = len(sids & set(named))

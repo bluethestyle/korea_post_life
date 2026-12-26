@@ -20,7 +20,8 @@
 - data/proposals/표준담보_관계_두판독.jsonl (관계마다 이중 추출의 확신 값만 붙인다). 2026-12-03 시드에 옮긴 2행(종별 수술비 ⊃ 질병
   수술비, 상해 수술비)의 확신 값은 data/proposals/표준담보_관계_이동후.jsonl 에서, 2026-12-15 사전 보완(사용자 승인)으로 더한 14행의
   확신 값(판독 안 함)은 data/proposals/표준담보_관계_사전보완_20261215.jsonl 에서, 2026-12-23 공시 문서를 확인하고 더한 1행(항암방사선치료비 ⊃
-  항암 정위적방사선치료비)의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_정위적방사선_20261223.jsonl 에서 붙인다
+  항암 정위적방사선치료비)의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_정위적방사선_20261223.jsonl 에서, 2026-12-24 에 더한 2행(일반사망보험금 ⊃
+  상해사망보험금, 질병사망보험금. 사용자 결정)의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_일반사망_20261224.jsonl 에서 붙인다
 싣는 종형: 화면에 올린 회사의 종형 전부(2026-11-23까지는 세 회사의 간편 종형 하나와 일반 종형 하나씩, 여섯만 실었다).
 차례는 화면의 종형 차례(site/model.py 의 Data.variant_order)다. 급부가 없는 관문전용 종형은 종형 노드와 판매 엣지만 싣는다.
 요약(summary): 종형마다 가진 표준담보와 보장분야별 수, 표준담보마다 가진 종형, 표준담보로 이어지지 못한 급부 수, 기준 종형과
@@ -72,7 +73,8 @@ REL = ROOT / 'data/proposals/표준담보_관계_두판독.jsonl'
 REL_MOVED = ROOT / 'data/proposals/표준담보_관계_이동후.jsonl'
 REL_1215 = ROOT / 'data/proposals/표준담보_관계_사전보완_20261215.jsonl'
 REL_1223 = ROOT / 'data/proposals/표준담보_관계_정위적방사선_20261223.jsonl'
-REL_SOURCES = (REL, REL_MOVED, REL_1215, REL_1223)
+REL_1224 = ROOT / 'data/proposals/표준담보_관계_일반사망_20261224.jsonl'
+REL_SOURCES = (REL, REL_MOVED, REL_1215, REL_1223, REL_1224)
 OUT_DEFAULT = HERE / 'graph.json'
 
 # 노드 종류와 엣지 종류의 안쪽 이름. 이 파일 안에서는 이 이름을 키로 쓰고, graph.json 의 kinds, ekinds 에는 자료 이름
