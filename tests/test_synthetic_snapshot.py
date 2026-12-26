@@ -152,6 +152,40 @@ def test_out_folder_is_wiped_only_when_this_tool_wrote_it(made, tmp_path):
     assert "memo.txt" in mod.out_refusal(mixed)
 
 
+@pytest.mark.parametrize("sector", ["생명보험", "손해보험"])
+def test_reviewer_memo_with_real_names_is_not_copied(sector):
+    # 담당자메모에 실제 회사 이름이 적힌 매핑 행이 복제되면 도구가 쓰지 않고 멈췄다(2026-12-24 16:53 자료). 어느 급부가 복제되는지는
+    # 난수로 정해지고 다른 회사의 종형이 늘어도 달라지므로, 실제 사본 대신 모든 매핑 행에 메모가 있는 작은 자료로 본다
+    mod = tool(SCRIPT)
+    comp = next(c for c in mod.companies(1, 1) if c["sector"] == sector)
+    org = comp["src"]
+    name = config.INSTITUTIONS[org]
+    vid, tid = f"{org}_1_a", f"{org}_1_a_T1"
+    memo = f"{name} {next(iter(mod.BRANDS))} 요약서를 보고 정함"
+    blank = lambda tab, **kw: {**dict.fromkeys(TABS[tab].header), **kw}  # noqa: E731
+    bids = [f"{tid}_B{i:02d}" for i in range(20)]
+    tables = {
+        # 도구는 간편 종형의 입원수술 기간이 둘 이상이라고 본다. 3년 종형은 난수와 관계없이 남는다
+        "sys_상품종형": [blank("sys_상품종형", 종형ID=v, 기관코드=org, 공시상품명=f"{name} 시험보험", 심사유형="간편심사",
+                           고지입원수술년수=y) for v, y in ((vid, 3), (f"{org}_1_b", 2))],
+        "sys_특약": [blank("sys_특약", 특약ID=tid, 종형ID=vid, 특약계보키="주계약", 담보구분="주계약")],
+        "sys_급부": [blank("sys_급부", 급부ID=b, 특약ID=tid, 면책기간일수=0) for b in bids],
+        "hum_담보매핑": [blank("hum_담보매핑", 급부ID=b, 공시상품명=f"{name} 시험보험", 원시특약명="주계약", 원시급부명="수술비",
+                           확정표준담보ID="STD1", 검토상태="수정", 담당자메모=memo) for b in bids],
+        "sys_가입조건": [blank("sys_가입조건", 조건행ID=f"{vid}_C1", 종형ID=vid, 최저가입나이=20, 최고가입나이=60)],
+        "sys_결합제약": [],
+    }
+    before = json.dumps(tables, ensure_ascii=False)
+    rows = mod.build_company(mod.Source(tables), comp)
+    copied = rows["hum_담보매핑"]
+    assert copied and len(copied) == len(rows["sys_급부"])                 # 메모가 있던 행이 복제됐다
+    assert all(m["담당자메모"] is None for m in copied)
+    assert {(m["확정표준담보ID"], m["검토상태"]) for m in copied} == {("STD1", "수정")}   # 메모만 비우고 매핑은 그대로다
+    assert mod.real_names_left([r for rs in rows.values() for r in rs]) == []
+    assert json.dumps(tables, ensure_ascii=False) == before               # 실제 회사 행은 바꾸지 않는다
+    assert mod.real_names_left([{"담당자메모": memo}])                      # 검사는 담당자메모도 계속 본다
+
+
 def test_rewriting_a_synthetic_folder_works(made, tmp_path):
     again = tmp_path / "again"
     make(again)
