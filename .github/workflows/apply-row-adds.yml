@@ -1,0 +1,54 @@
+name: 시스템 탭 행 추가 반영
+
+# 결정 파일에 적은 급부 행을 시스템 탭(sys_급부)의 끝에 추가한다. 이미 있는 행은 고치지 않는다. 모델을 부르지 않는다.
+# 추가한 행이 앞선 추출의 기록 때문에 검수 대기로 보일 때만 작업 로그에 판정 통과를 함께 쓴다.
+# 결정 파일에 걸리는 행이 하나라도 있으면 아무 행도 쓰지 않는다. dry_run이 정확히 false일 때만 시트에 쓴다.
+on:
+  workflow_dispatch:
+    inputs:
+      decisions:
+        description: "결정 파일 경로 (예: data/decisions/row_adds_20261226.jsonl)"
+        type: string
+        required: true
+      dry_run:
+        description: "시트에 쓰지 않고 추가할 행의 값만 본다. false일 때만 쓴다"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extract
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+      INPUT_DECISIONS: ${{ inputs.decisions }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 행 추가 반영
+        run: |
+          # 정확히 false일 때만 쓴다. 빈 값을 포함한 그 밖의 값은 모두 모의 실행이다
+          args=()
+          if [ "$INPUT_DRY_RUN" != "false" ]; then args+=(--dry-run); fi
+          # 값이 '-'로 시작해도 값으로 읽히게 '='로 붙여 넘긴다
+          python scripts/apply_row_adds.py --decisions="$INPUT_DECISIONS" \
+            --result result/row_adds.json "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: row-adds-result
+          path: result
+          retention-days: 3

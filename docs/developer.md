@@ -79,6 +79,7 @@
 | `scripts/load_reader_product.py`, `scripts/load_reader_conditions.py` | 두 모델의 검증 결과 파일로 급부와 주계약 가입조건을 시트에 쓰기 (`extract.yml`에서 실행) |
 | `scripts/apply_mapping_opinion.py` | 두 모델의 표준담보 의견 파일을 `hum_담보매핑`에 반영 (`apply-opinion.yml`에서 실행) |
 | `scripts/apply_cell_fixes.py` | 시트에 이미 있는 행의 일부 셀을 결정 파일(`data/decisions/cell_fixes_*.jsonl`)대로 수정 (`apply-cell-fixes.yml`에서 실행). 시스템 탭의 정해진 열과, 2026-12-22부터 표준담보 사전(`hum_표준담보사전`)의 `비교기준단위만원` 한 열을 받습니다. 사전의 이 값은 사용자가 정한 것만 넣고, 1, 10, 100, 1000 가운데 하나이며 급부유형별 상한(`validate.DICTIONARY_UNIT_MAX`)을 넘지 않아야 합니다 |
+| `scripts/apply_row_adds.py` | 추출이 빠뜨린 급부 행을 결정 파일(`data/decisions/row_adds_*.jsonl`)대로 시트의 `sys_급부` 끝에 추가 (`apply-row-adds.yml`에서 실행). 급부ID가 추출과 같은 규칙의 값인지, 특약이 시트에 있는지, 형식 검사를 통과하는지 보고, 이미 있는 행은 고치지 않습니다. 오류가 하나라도 있으면 아무 행도 쓰지 않고, 쓴 뒤 다시 읽어 확인합니다. 추출이 반려해 검수 대기 기록이 남은 급부ID로 행을 더할 때만 작업 로그에 통과 기록을 함께 씁니다. 형식과 규칙은 `data/decisions/README.md`의 행 추가 절 |
 | `scripts/export_app_data.py` | `data/snapshot/`으로 분석 화면 자료(`proto_src/console4/`) 만들기 |
 | `scripts/export_presentation_facts.py` | 발표 덱과 영상이 읽는 사실 자료 `presentation_animation/facts.json` 만들기 |
 | `scripts/build_site.py` | `data/snapshot/`으로 초기 버전 `site/v1/index.html` 만들기 |

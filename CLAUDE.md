@@ -180,6 +180,8 @@ gh api -X POST .../workflows/apply-opinion.yml/dispatches -f ref=main -f 'inputs
 gh workflow run apply-decisions.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
 # 시스템 탭(sys_급부, sys_특약, sys_상품종형)과 표준담보 사전(비교기준단위만원만. 사용자가 정한 값)에 이미 있는 행의 일부 셀 수정(허용된 열만. 결정 파일 cell_fixes_<날짜>.jsonl 의 기존값과 시트 값이 같을 때만 쓴다). 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
 gh workflow run apply-cell-fixes.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
+# 추출이 빠뜨린 급부 행만 sys_급부에 추가(이미 있는 행은 고치지 않는다. 결정 파일 row_adds_<날짜>.jsonl). 그 종형의 급부를 다시 추출하거나 행 패키지로 다시 적재하면 없어질 수 있어 다시 실행한다. 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
+gh workflow run apply-row-adds.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
 gh workflow run weekly-close.yml --ref main    # 적재 뒤 주간 마감 자료(data/snapshot)를 수동으로 갱신(봇이 main 에 커밋하므로 끝나면 git pull)
 gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifact> -D <폴더>
 ```
