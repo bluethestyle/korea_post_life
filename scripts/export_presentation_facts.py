@@ -68,6 +68,9 @@ WEEKDAYS = ("월", "화", "수", "목", "금", "토", "일")
 # 개정 전후 예시로 쓰는 특약계보키(우체국 표적항암약물허가치료특약. docs/submission.md 9절의 시연 순서와 같은 특약).
 # 시트의 ID 는 바꾸지 않으므로(CLAUDE.md) 계보키를 그대로 적는다.
 EXAMPLE_LINEAGE = "afe7dff94ada"
+# 예시로 쓰는 모상품(간편건강보험 2504 와 그 개정인 간편한건강보험 2606). 같은 특약계보의 주급부가 다른 모상품에도 있어
+# (하나로OK보험 2609, 2026-12-26 에 급부 행 추가) 모상품으로 좁혀야 개정 전후의 두 개정판만 남는다.
+EXAMPLE_PRODUCT = "EPOST_SIMPLE"
 
 # 검증 구간과 법정 한도(hum_기준값의 기준키 → 열쇠, 이름)
 THRESHOLDS = (
@@ -690,7 +693,7 @@ def snapshot_facts(root: Path, tables: dict[str, list[dict[str, Any]]], as_of: s
     # 개정 전후 예시(표적항암약물허가치료특약의 주급부)
     out["example_targeted_anticancer"] = fact(
         revision_example(tables, snap), "개정 전후 예시: 우체국 표적항암약물허가치료특약 주급부의 지급액, 면책, 감액, 근거 쪽", as_of,
-        snap_source("sys_급부.jsonl", f"특약계보키 {EXAMPLE_LINEAGE} 인 우체국 특약의 주급부를 개정판ID별로 묶음(값이 개정판 안에서 같은지 확인)"),
+        snap_source("sys_급부.jsonl", f"모상품ID {EXAMPLE_PRODUCT}, 특약계보키 {EXAMPLE_LINEAGE} 인 우체국 특약의 주급부를 개정판ID별로 묶음(값이 개정판 안에서 같은지 확인)"),
         "기준 가입금액 1,000만 원에 대한 지급액입니다. 감액은 계약일부터 그 개월 수 안에 지급 사유가 생기면 그 비율로 지급합니다.")
     return out
 
@@ -701,7 +704,8 @@ def revision_example(tables: dict[str, list[dict[str, Any]]], snap: Snapshot) ->
     for b in tables["sys_급부"]:
         r = snap.rider[b["특약ID"]]
         v = variants[r["종형ID"]]
-        if v["기관코드"] == "EPOST" and r["특약계보키"] == EXAMPLE_LINEAGE and b["급부역할"] == "주급부":
+        if (v["기관코드"] == "EPOST" and v["모상품ID"] == EXAMPLE_PRODUCT and r["특약계보키"] == EXAMPLE_LINEAGE
+                and b["급부역할"] == "주급부"):
             groups.setdefault(v["개정판ID"], []).append((v, r, b))
     if len(groups) != 2:
         raise FactsError(f"개정 전후 예시의 개정판이 둘이 아니다: {sorted(groups)}")

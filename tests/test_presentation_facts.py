@@ -10,6 +10,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -89,6 +90,42 @@ def test_same_inputs_give_same_bytes():
     if json.loads(SALES.read_text(encoding="utf-8")).get("자료시각") != _snapshot_at():
         pytest.skip(f"화면 자료가 사본과 다른 시각이다. {REGEN}")
     assert epf.render(epf.build(ROOT)) == epf.render(epf.build(ROOT))
+
+
+def _example_inputs(variants: list[tuple[str, str, str, str, str | None, int]]):
+    """개정 전후 예시(revision_example)에 넣는 가상 자료. variants 는 (종형ID, 모상품ID, 개정판ID, 적용시작일, 판매종료일, 지급액)."""
+    tables = {"sys_상품종형": [], "sys_급부": []}
+    riders = {}
+    for variant_id, product, revision, start, end, pay in variants:
+        tables["sys_상품종형"].append({"종형ID": variant_id, "기관코드": "EPOST", "모상품ID": product, "개정판ID": revision,
+                                   "공시상품명": f"가상 상품 {variant_id}", "적용시작일": start, "판매종료일": end})
+        rider_id = f"R_{variant_id}"
+        riders[rider_id] = {"특약ID": rider_id, "종형ID": variant_id, "특약계보키": epf.EXAMPLE_LINEAGE,
+                            "원시특약명": f"가상 특약 {revision}"}
+        tables["sys_급부"].append({"특약ID": rider_id, "급부역할": "주급부", "원시급부명": "가상 급부", "기준가입금액만원": 1000,
+                                 "기준지급금액만원": pay, "면책기간일수": 90, "감액개월1": 12, "감액지급률1": 0.5,
+                                 "감액개월2": None, "감액지급률2": None, "근거문서종류": "요약서", "근거문서쪽수": 1})
+    return tables, SimpleNamespace(rider=riders)
+
+
+def test_revision_example_takes_only_the_example_product():
+    """같은 특약계보의 주급부가 다른 모상품에 있어도 예시는 정해 둔 모상품의 두 개정판만 묶는다(2026-12-27. 하나로OK보험에
+    표적항암 암 행을 추가한 뒤 개정판이 셋으로 집계되어 사실 자료 생성이 멈췄다)."""
+    own = [("V1", epf.EXAMPLE_PRODUCT, f"{epf.EXAMPLE_PRODUCT}_2504", "2025-04-03", "2026-06-16", 1000),
+           ("V2", epf.EXAMPLE_PRODUCT, f"{epf.EXAMPLE_PRODUCT}_2606", "2026-06-17", None, 2000)]
+    other = [("V3", "EPOST_OTHER", "EPOST_OTHER_2609", "2026-09-01", None, 2000)]
+    got = epf.revision_example(*_example_inputs(own + other))
+    assert [r["revision_id"] for r in got["revisions"]] == [f"{epf.EXAMPLE_PRODUCT}_2504", f"{epf.EXAMPLE_PRODUCT}_2606"]
+    assert [r["pay_manwon"] for r in got["revisions"]] == [1000, 2000]
+    assert got == epf.revision_example(*_example_inputs(own)), "다른 모상품의 행이 예시 값을 바꾼다"
+
+
+def test_revision_example_stops_unless_two_revisions_of_the_example_product():
+    """정해 둔 모상품의 개정판이 둘이 아니면 멈춘다(다른 모상품의 개정판으로 둘을 채우지 않는다)."""
+    one = [("V1", epf.EXAMPLE_PRODUCT, f"{epf.EXAMPLE_PRODUCT}_2504", "2025-04-03", None, 1000),
+           ("V3", "EPOST_OTHER", "EPOST_OTHER_2609", "2026-09-01", None, 2000)]
+    with pytest.raises(epf.FactsError, match="개정판이 둘이 아니다"):
+        epf.revision_example(*_example_inputs(one))
 
 
 def test_document_sources_exist_and_quotes_are_in_their_section():
