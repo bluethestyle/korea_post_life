@@ -64,7 +64,7 @@
 
 ### KB손해보험(`KBINSURE`)
 
-2026-12-27에 더했다(`--org kbinsure`). 받아 둔 요약서 둘(Yes!365 건강보험(세만기), 3.N.5 슬기로운 간편건강보험Plus(세만기))로 맞췄고 적재 전이다. `line_order`, `name_rows`, `open_inner`, `segment_in_kind`, `head_amounts`, `wait_notes`는 `Layout`의 선택 항목이고 다른 회사는 꺼져 있다. 더하기 전후로 삼성화재 3, 메리츠화재 3, KB라이프생명 1, 현대해상 2 요약서의 추출 단위가 바이트까지 같은 것을 확인했다.
+2026-12-27에 더했다(`--org kbinsure`). 받아 둔 요약서 둘(Yes!365 건강보험(세만기), 3.N.5 슬기로운 간편건강보험Plus(세만기))로 맞췄고, 같은 날 이 형식으로 뽑은 추출 단위로 두 상품을 시트에 적재했다. `line_order`, `name_rows`, `open_inner`, `segment_in_kind`, `head_amounts`, `wait_notes`는 `Layout`의 선택 항목이고 다른 회사는 꺼져 있다. 더하기 전후로 삼성화재 3, 메리츠화재 3, KB라이프생명 1, 현대해상 2 요약서의 추출 단위가 바이트까지 같은 것을 확인했다.
 
 | 항목 | KB손해보험 |
 | --- | --- |
