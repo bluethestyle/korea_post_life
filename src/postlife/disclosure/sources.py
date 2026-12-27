@@ -23,8 +23,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from postlife.disclosure import (dongyang, heungkuklife, hyundai, kblife, kyobo, meritz, metlife, miraeasset, nhlife,
-                                 samsunglife, shinhanlife)
+from postlife.disclosure import (dongyang, heungkuklife, hyundai, kbinsure, kblife, kyobo, meritz, metlife, miraeasset,
+                                 nhlife, samsunglife, shinhanlife)
 
 KINDS = ("사업방법서", "상품요약서")
 GAP = 1.0            # find 안에서 같은 공시실에 요청을 두 번 보낼 때 그 사이에 쉬는 초
@@ -292,6 +292,46 @@ def _hyundai_download(session: Any, item: Listed) -> bytes:
     return hyundai.fetch(session, info)
 
 
+# ---------------------------------------------------------------------------
+# KB손해보험: 공시상품코드 = 상품목록(약관) 화면의 상품코드 칸(bojongNo. 다섯 자리 숫자. 예: 25442). 서류 파일 이름의
+# 앞머리와 같다. 상품명에 적힌 개정 연월((26.09))이 바뀌면 상품코드도 새로 붙고, 같은 서류를 판매채널마다 다른 상품명과
+# 상품코드로 공시한다. 간편심사 상품은 한 판매기간에 비고가 "간편심사형"과 "일반심사형"인 두 행이 있고 서류가 따로인데,
+# 수집은 상품코드마다 서류를 한 벌만 저장하므로 간편심사형 행의 서류를 쓴다(고른 행은 파일 이름의 "(간편)"으로 보인다)
+# ---------------------------------------------------------------------------
+
+KBINSURE_NOTE = "간편심사형"     # 한 판매기간에 행이 여럿일 때 쓰는 비고 값
+
+
+def _kbinsure_find(session: Any, code: str, on: str, name: str | None = None) -> Found:
+    """판매 중 목록을 상품코드로 검색해(요청 한 번) 상품을 찾고, 그 상품의 판매기간과 서류를 받는다(요청 한 번).
+
+    공시상품명은 검색에 쓰지 않고, 있으면 찾은 행의 상품명과 같은지만 본다. 목록은 첫 쪽(200행)만 받는다: 상품코드
+    검색이 적용되면 한 행이고, 적용되지 않으면 쉬지 않고 여러 쪽을 넘기게 되므로 그때는 알리고 멈춘다.
+    """
+    code = code.strip()
+    listed = kbinsure.list_products(session, selling=True, code=code, max_pages=1)
+    rows = [p for p in listed if p.code == code]
+    if listed and not rows:
+        raise ValueError(f"KB손해보험: 상품코드 {code}로 검색한 응답 {len(listed)}행에 그 코드가 없음(검색 조건이 적용됐는지 확인)")
+    if name and rows and all(p.name != name.strip() for p in rows):
+        raise ValueError(f"KB손해보험: 상품코드 {code}의 상품명이 {sorted({p.name for p in rows})}이고 대상 설정의 {name}과 다름")
+    product = _one([p for p in rows if not name or p.name == name.strip()], f"상품코드 {code}", "KB손해보험")
+    if product is None:
+        return None
+    _rest()
+    periods = kbinsure.pick_periods(kbinsure.list_periods(session, product), on)
+    if not periods:
+        return None
+    note = None
+    if len(periods) > 1:
+        notes = [p.note for p in periods]
+        if notes.count(KBINSURE_NOTE) != 1:
+            raise ValueError(f"KB손해보험: 상품코드 {code}의 {periods[0].start} 판매기간에 서류 행이 {len(periods)}개이고 비고가 "
+                             f"{notes}라 하나로 고를 수 없음")
+        note = KBINSURE_NOTE
+    return _listed(code, product.name, kbinsure.documents_of(product, periods, note=note), lambda d: d.file_name)
+
+
 SOURCES: dict[str, Source] = {
     "meritz": Source("meritz", "MERITZ", "메리츠화재", _meritz_find, lambda s, item: meritz.download(s, item.handle),
                      lookup="상품코드(nwPdCd)"),
@@ -315,4 +355,6 @@ SOURCES: dict[str, Source] = {
                            lambda s, item: heungkuklife.download(s, item.handle), lookup="상품코드 칸의 코드(공시상품명 필요)"),
     "hyundai": Source("hyundai", "HYUNDAI", "현대해상", _hyundai_find, _hyundai_download,
                       lookup="대표코드 repInsCd(공시상품명 필요. 목록의 상품명에서 개정 표시를 뗀 이름)"),
+    "kbinsure": Source("kbinsure", "KB", "KB손해보험", _kbinsure_find, lambda s, item: kbinsure.download(s, item.handle),
+                       lookup="상품코드 칸(bojongNo)"),
 }
