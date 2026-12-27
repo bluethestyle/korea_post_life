@@ -37,6 +37,7 @@ reader_rows.cover_fingerprint로 만든다. 적재(scripts/load_reader_product.p
 문서의 값)을 적는다. 판정사유의 글은 고치지 않으므로 쪽 번호가 적혀 있으면 화면에 낸다. 새로 추출한 배치를 함께 주면 그 결과와
 옮긴 행을 번호순으로 합쳐 쓴다(같은 번호는 새 추출이 먼저다).
 이전 값 파일의 모델 이름은 --readers로 준다(비우면 sonnet, opus). 그 이름의 항목이 아예 없는 행이 있으면 옮기지 않고 멈춘다(missing_values). 한 모델의 값만 빈 행은 그대로 옮긴다.
+요약서가 아닌 문서의 안내(대상 설정의 면책안내)가 근거인 면책 날수는 이월할 때 대조하지 않고, 적재의 기계 검사가 새 문서의 안내와 대조한다.
 세부보장 표 밖의 쪽에 새로 생긴 면책과 감액은 알아채지 못한다. 이월의 한계는 docs/developer.md에 있다.
 
   python scripts/compare_readers.py --carry <이전 값 파일> --carry-pieces <이전 추출 단위.json> --carry-pages <이전 쪽 글자.json> \\
@@ -57,6 +58,7 @@ from typing import Any, Mapping, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.extract import reader_rows as RR  # noqa: E402
+from postlife.extract import tables, wait_guide  # noqa: E402
 
 MISSING = "판독 없음"
 WAITING = "검토 대기"           # 판정이 끝나지 않은 행의 판정 값(비어 있는 것과 같이 다룬다)
@@ -64,6 +66,29 @@ WAITING = "검토 대기"           # 판정이 끝나지 않은 행의 판정 �
 
 def _load(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def page_texts_of(data: Any, pages: Mapping[int, str]) -> dict[int, str]:
+    """기계 검사에 줄 쪽 글자. 추출 단위 파일의 출처에 적힌 형식(꼴)이 표 밖의 면책 각주를 따로 읽는 회사(tables.Layout.wait_notes.
+    KB손해보험)면 그 날수를 줄로 붙인다. 적재(load_reader_product.py)와 같은 글자다. 다른 회사는 받은 그대로다."""
+    layout = tables.LAYOUTS.get((data.get("출처") or {}).get("꼴"))
+    names = [n for p in data["조각"] for n in (p.get("특약명들") or (p["특별약관"],))]
+    return tables.with_wait_notes(pages, names, layout)
+
+
+def guide_waits_of(data: Any, targets: Mapping[str, Any], docs: Path) -> tuple[dict[str, int], list[str]]:
+    """대상 설정의 면책안내(요약서가 아닌 문서의 특약별 안내)에서 읽은 (특약명 → 면책 날수, 주의). 적재와 같은 함수(wait_guide.read)로 읽는다.
+    추출 단위의 출처 문서를 docs의 공시 수집 결과(index.json)에서 찾아 상품을 정한다. 찾지 못하면 ValueError."""
+    index = _load(docs / "index.json")
+    source = data.get("출처") or {}
+    summary = next((e for e in index if e.get("문서") == "상품요약서" and e.get("저장이름") == source.get("문서")), None)
+    if summary is None:
+        raise ValueError(f"추출 단위의 출처 문서({source.get('문서')})가 공시 수집 결과의 상품요약서에 없음")
+    codes = [e["상품코드"] for e in index if e.get("해시") == summary.get("해시") and e.get("문서") == "상품요약서"]
+    product = next((p for p in targets["상품"] if any(v["공시상품코드"] in codes for v in p["종형"])), None)
+    if product is None:
+        raise ValueError(f"대상 설정에 공시상품코드 {', '.join(codes)}의 상품이 없음")
+    return wait_guide.read(product, index, codes, docs, RR.load_pieces(data), tables.LAYOUTS.get(source.get("꼴")))
 
 
 def bundle_pieces(bundle: Mapping[str, Any]) -> list[RR.PieceView]:
@@ -95,11 +120,13 @@ def print_problems(bundle: Mapping[str, Any], prints: Mapping[str, tuple[str, st
 
 def compare_bundle(bundle: Mapping[str, Any], answers: Mapping[str, Any], names: Sequence[str],
                    pages: Mapping[int, str] | None = None,
-                   prints: Mapping[str, tuple[str, str]] | None = None) -> dict[str, Any]:
+                   prints: Mapping[str, tuple[str, str]] | None = None,
+                   waits: Mapping[str, int] | None = None) -> dict[str, Any]:
     """묶음 하나와 판독 둘({판독 이름: 판독 파일 내용})을 견준다. pages는 {쪽: 쪽 글자}(면책근거쪽 확인용).
-    prints는 조각 파일의 {번호: (세부보장명, 조각지문)}(piece_prints). 주면 줄마다 조각지문을 적는다."""
+    prints는 조각 파일의 {번호: (세부보장명, 조각지문)}(piece_prints). 주면 줄마다 조각지문을 적는다.
+    waits는 요약서가 아닌 문서의 특약별 안내에서 읽은 {특약명: 면책 날수}(guide_waits_of)."""
     a_name, b_name = names
-    pieces = bundle_pieces(bundle)
+    pieces = wait_guide.attach(bundle_pieces(bundle), waits or {})
     found = RR.covers_by_number(pieces)
     order = [c.number for p in pieces for c in p.covers]
     parsed, errors = {}, {}
@@ -369,8 +396,10 @@ def summary(results: Sequence[Mapping[str, Any]]) -> str:
 def _with_carried(args: argparse.Namespace, lines: list[dict[str, Any]], pages: Mapping[int, str]) -> list[dict[str, Any]]:
     """새로 추출한 줄에 이월한 줄을 합친다(번호순. 같은 번호는 새 추출이 먼저). 이월 결과를 화면과 --carry-report에 낸다."""
     before = [json.loads(x) for x in args.carry.read_text(encoding="utf-8").splitlines() if x.strip()]
-    result = carry(before, RR.load_pieces(_load(args.carry_pieces)), RR.load_pieces(_load(args.pieces)),
-                   {int(k): v for k, v in _load(args.carry_pages).items()}, pages, args.readers or ["sonnet", "opus"])
+    old = _load(args.carry_pieces)
+    old_pages = page_texts_of(old, {int(k): v for k, v in _load(args.carry_pages).items()})
+    result = carry(before, RR.load_pieces(old), RR.load_pieces(_load(args.pieces)), old_pages, pages,
+                   args.readers or ["sonnet", "opus"])
     fresh = {x["번호"] for x in lines}
     moved = [x for x in result["줄"] if x["번호"] not in fresh]
     need = [n for n in result["추출할 번호"] if n not in fresh]
@@ -401,6 +430,9 @@ def main(argv: list[str] | None = None) -> int:
                    "--carry에서는 이전 값 파일의 모델 이름이기도 하다(비우면 sonnet, opus)")
     p.add_argument("--page-text", type=Path, help="쪽별 글자 JSON({쪽: 글자}, tables.page_texts). 조각에 없는 면책 날수를 판독의 면책근거쪽에서 찾는다")
     p.add_argument("--pieces", type=Path, help="묶음을 만든 조각 파일(dump_tables.py, dump_blocks.py의 결과). 줄마다 조각지문을 적는다")
+    p.add_argument("--targets", type=Path, help="대상 설정(data/targets/<회사>.json). 상품에 면책안내가 있으면 요약서가 아닌 문서의 특약별 안내를 "
+                   "면책 날수의 근거로 읽는다(적재와 같은 근거). --docs, --pieces와 함께 준다")
+    p.add_argument("--docs", type=Path, help="공시 수집 결과 폴더(index.json과 PDF). --targets와 함께 준다")
     p.add_argument("--out", type=Path, help="값 파일(JSONL). data/crosscheck/에 둘 꼴")
     p.add_argument("--report", type=Path, help="견줌 결과 전체(JSON). 원문을 싣지 않지만 리포 밖에 둔다")
     p.add_argument("--check", type=Path, help="판독 파일 하나의 꼴만 본다(판독자가 내기 전에 스스로 돌린다). 견주지 않는다")
@@ -416,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--carry에는 --carry-pieces, --carry-pages, --pieces, --page-text가 필요합니다")
     if args.carry and args.check:
         p.error("--carry와 --check는 함께 쓰지 않습니다")
+    if bool(args.targets) != bool(args.docs) or (args.targets and not args.pieces):
+        p.error("--targets와 --docs는 함께, --pieces와 같이 주세요")
     if not args.bundles and not args.carry:
         p.error("묶음 파일을 주세요")
 
@@ -427,7 +461,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if problems else 0
 
     pages = {int(k): v for k, v in _load(args.page_text).items()} if args.page_text else None
+    if pages is not None and args.pieces:
+        pages = page_texts_of(_load(args.pieces), pages)
     prints = piece_prints(_load(args.pieces)) if args.pieces else None
+    waits: dict[str, int] = {}
+    if args.targets:
+        try:
+            waits, notes = guide_waits_of(_load(args.pieces), _load(args.targets), args.docs)
+        except ValueError as e:
+            p.error(str(e))
+        print("\n".join(notes))
     results = []
     for path in args.bundles:
         bundle = _load(path)
@@ -447,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         names = args.readers or [str(x.get("판독자") or tag) for x, tag in zip(answers, ("A", "B"))]
         if names[0] == names[1]:
             names = [f"{names[0]}1", f"{names[1]}2"]
-        results.append(compare_bundle(bundle, dict(zip(names, answers)), names, pages, prints))
+        results.append(compare_bundle(bundle, dict(zip(names, answers)), names, pages, prints, waits))
 
     if results:
         print(summary(results))

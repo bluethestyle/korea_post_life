@@ -55,7 +55,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from .. import ids
 from . import benefits as B
 from . import table_rules as T
-from .tables import WAIT_CUT_WORD
+from .tables import WAIT_CUT_WORD, NotedPage
 
 FORMAT = "판독값/1"
 BUNDLE_FORMAT = "판독묶음/1"
@@ -166,6 +166,7 @@ class PieceView:
     notes: tuple[str, ...] = ()     # 그 특약에 걸린 주석의 글
     only: str = ""                  # 조각(특약)의 적용범위. 생명보험사 요약서의 특약명 끝 종 표시("1,2,3종")
     main: bool | None = None        # 조각 파일의 "주계약" 표시. 묶음 파일과 표시가 없는 회사(삼성화재)는 None. 지문에 넣지 않는다
+    guide_days: int = 0             # 요약서가 아닌 문서의 특약별 안내에 적힌 면책 날수(wait_guide.attach). 없으면 0. 지문에 넣지 않는다
 
     @property
     def number(self) -> str:
@@ -1110,6 +1111,22 @@ def _item_days(keys: Sequence[str], text: str) -> set[int]:
     return out
 
 
+def _noted_days(page: NotedPage, key: str, found: set[int]) -> set[int]:
+    """각주와 안내를 따로 읽은 쪽에서 이름 key(빈칸 뗀 글)의 날수. found는 쪽 글자에서 기존 규칙으로 찾은 날수다.
+
+    - 각주나 안내에 전체가 같은 이름이 있으면 그 날수다. 같은 이름의 날수가 둘 이상이면 받지 않는다.
+    - 각주 이름의 끝만 적은 이름은 받지 않는다. 기존 규칙은 닫는 괄호 뒤를 이름의 경계로 보아 "산정특례대상 보장개시일"을
+      "…(가암) 산정특례대상 보장개시일"과 "…(나암) 산정특례대상 보장개시일" 둘 다와 짝짓는다.
+    - 그 밖의 이름은 기존 규칙대로 읽되 날수가 하나일 때만 받는다.
+    """
+    notes = [(_squash(_word(n)), d) for n, d in (*page.starts, *page.riders)]
+    same = {d for n, d in notes if n == key}
+    if not same and any(n.endswith(key) and _boundary(n, len(n) - len(key)) for n, _ in notes):
+        return set()
+    days = same or found
+    return days if len(days) == 1 else set()
+
+
 def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
     """쪽 글자에서 이름과 짝지어 적힌 날수. 이름이 없으면 빈 집합.
 
@@ -1131,6 +1148,7 @@ def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
       센다), 날수가 적힌 줄이 다른 특약을 따로 가리킴("다라특약: 90일 면책기간"), 이름이 본문에만 있음(메리츠화재 요약서의
       특약별 안내 항목).
     names에는 보장개시일 이름과 세부보장명, 특약명을 준다.
+    각주와 안내의 날수를 따로 읽은 쪽(tables.NotedPage. KB손해보험)은 이름마다 _noted_days로 다시 거른다.
     """
     text = page_text or ""
     flat, pos = _flat_map(text)
@@ -1141,18 +1159,20 @@ def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
         if len(key) < 3:
             continue
         keys.append(key)
+        found: set[int] = set()
         for m in re.finditer(re.escape(key), flat):
             spaced = m.start() > 0 and text[pos[m.start()] - 1].isspace()
             if _boundary(flat, m.start(), spaced):
                 listed = _listed_days(flat, m.end())
                 if listed is not None:
-                    out.add(listed)
+                    found.add(listed)
                     continue
             if not (m.start() == 0 or spaced or _boundary(flat, m.start())):
                 continue
             beside = re.match(r"(\d+)(일|개월|년)(?!\d)", flat[m.end():])
             if beside and not flat[m.end() + beside.end():].startswith(("이", "경과", "미만", "이내", "전", "후")):
-                out.add(T._days(int(beside.group(1)), beside.group(2)))
+                found.add(T._days(int(beside.group(1)), beside.group(2)))
+        out |= _noted_days(page_text, key, found) if isinstance(page_text, NotedPage) else found
     return out | _item_days(keys, text)
 
 
@@ -1288,7 +1308,8 @@ def _check_cut(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, 
 
 def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
                 pages: Mapping[int, str] | None, problems: list[str], marks: list[str]) -> None:
-    """면책 일수의 근거: 그 세부보장의 글자와 그 특약의 주석, 없으면 판독자가 적은 면책근거쪽의 쪽 글자.
+    """면책 일수의 근거: 그 세부보장의 글자와 그 특약의 주석, 없으면 판독자가 적은 면책근거쪽의 쪽 글자. 면책근거쪽이 비어 있으면
+    요약서가 아닌 문서의 특약별 안내에 그 특약의 날수로 적힌 수(PieceView.guide_days)도 근거로 받는다.
 
     지급사유 끝에 붙은 ※ 풀이는 그 줄의 근거로 보지 않는다. 그 줄에 면책이 걸리는지는 지급사유 본문이 보장개시일을
     가리키는지로 본다(split_remarks).
@@ -1297,7 +1318,8 @@ def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None,
     page = (pages or {}).get(v.get("면책근거쪽")) if v.get("면책근거쪽") is not None else None
     if "면책일수" not in unknown:
         written = wait_days_in(cover, piece)
-        if days and days not in written:
+        guided = piece.guide_days if piece is not None and v.get("면책근거쪽") is None else 0
+        if days and days not in written and days != guided:
             if page is None:
                 where = "조각과 주석에 없고 면책근거쪽이 없음" if v.get("면책근거쪽") is None else \
                     "조각과 주석에 없고 면책근거쪽의 글자가 없음"
@@ -1611,17 +1633,21 @@ def same_name_unlabeled(pieces: Iterable[PieceView], readings: Mapping[str, Mapp
 # 형과 종형 잇기
 # ---------------------------------------------------------------------------
 
-def variants_for(segment: str, variant_names: Sequence[str], common: str = "공통") -> list[str]:
+def variants_for(segment: str, variant_names: Sequence[str], common: str = "공통", in_kind: bool = False) -> list[str]:
     """조각의 형에 드는 종형 이름들.
 
     형 구간이 없는 문서(segment "")와 "공통" 조각은 그 요약서를 쓰는 모든 종형에 든다. 형이 적힌 조각은 종형명이
     그 형으로 시작하는 종형에만 든다(대상 설정의 종형명은 사업방법서 세목 표의 형 표기를 앞에 둔다. 예:
     "통합간편심사형 2형(…) 1종(…) 315간편심사형"은 "통합간편심사형" 조각을 쓴다).
+    in_kind(tables.Layout.segment_in_kind. KB손해보험)이면 종 번호 뒤 괄호에 형을 적은 종형명("3종(간편심사형) 1형(…) …")도
+    그 괄호 안의 글이 형과 같을 때 잇는다. 끄면 종 번호로 시작하는 종형은 형이 적힌 추출 단위와 이어지지 않는다.
     """
     if not segment or segment == common:
         return list(variant_names)
     key = _squash(segment)
-    return [n for n in variant_names if _squash(n).startswith(key)]
+    in_kinds = re.compile(rf"\d+종\({re.escape(key)}\)") if in_kind else None
+    return [n for n in variant_names
+            if _squash(n).startswith(key) or (in_kinds is not None and in_kinds.match(_squash(n)))]
 
 
 # ---------------------------------------------------------------------------
@@ -1758,11 +1784,12 @@ def for_stages(pieces: Sequence[PieceView], stages: Sequence[str]) -> tuple[list
 # 판독 값에서 시트 행 만들기
 # ---------------------------------------------------------------------------
 
-_RENEWAL = re.compile(r"\[갱신형\]|(?<!비)갱신형")
+_RENEWAL = re.compile(r"\[갱신형\]|(?<!비)갱신형|【갱신계약】")
 
 
 def is_renewal(name: str) -> bool:
-    """특약 이름에 갱신형 표시가 있는가. 삼성화재는 "[갱신형]", 메리츠화재는 "갱신형 …"으로 적는다."""
+    """특약 이름에 갱신형 표시가 있는가. 삼성화재는 "[갱신형]", 메리츠화재는 "갱신형 …", KB손해보험은 이름 끝(독립특별약관은
+    "특별약관" 앞)의 "【갱신계약】"으로 적는다. 괄호 없이 쓴 "갱신계약"은 갱신형 표시로 보지 않는다."""
     return bool(_RENEWAL.search(_squash(name)))
 
 
@@ -1807,6 +1834,9 @@ HOLD = "보류"
 # "해약환급금 미지급형"처럼 특약 이름에 든 "미지급"은 문장의 말이 아니다. 지급 방식을 이름에 붙인 "(수술회당지급)",
 # "(80%이상,월지급형)"도 문장이 아니다
 _SENTENCE_NAME = re.compile(r"(?<!미)(?<!회당)지급(?!형)|경우|되고|되었|확정시|로써|한하여")
+# 지급 횟수를 괄호로 붙인 이름 "(매회지급)", "(상급종합병원, 매회지급)"(KB손해보험)도 문장이 아니다. 그 괄호만 떼고 본다. 괄호 밖의
+# "매회지급"은 지급금액 칸의 글일 수 있어 그대로 걸린다
+_EACH_TIME_TAG = re.compile(r"\((?:[^()]*,)?\s*매회지급\s*\)")
 _QUOTED = re.compile(r"「([^」]{2,40})」")
 _DIAGNOSED = re.compile(r"(?:으로|로)\s*진단\s*확정")
 _SUBJECT_HEAD = re.compile(r"(?:에|중|후|「|」|※|·)\s*")
@@ -1829,10 +1859,11 @@ def _reason_subjects(reason: str) -> list[tuple[str, int]]:
 
 
 def _subjects_in(part: str, reason: str) -> tuple[int, int]:
-    """part(빈칸 뗀 이름)에 겹치지 않게 든 지급사유 대상 낱말의 수와, 그 낱말이 나온 지급사유 줄의 수. 긴 낱말부터 잡는다."""
+    """part(빈칸 뗀 이름)에 겹치지 않게 든 지급사유 대상 낱말의 수와, 그 낱말이 나온 지급사유 줄의 수. 긴 낱말부터 잡는다.
+    길이가 같으면 글자 순, 줄 번호 순이다(실행할 때마다 순서가 바뀌면 결과가 달라진다)."""
     taken = [False] * len(part)
     found, lines = 0, set()
-    for word, line in sorted(set(_reason_subjects(reason)), key=lambda x: -len(x[0])):
+    for word, line in sorted(set(_reason_subjects(reason)), key=lambda x: (-len(x[0]), x)):
         at = part.find(word)
         while at >= 0 and any(taken[at:at + len(word)]):
             at = part.find(word, at + 1)
@@ -1880,7 +1911,7 @@ def name_problem(cover: CoverView) -> str:
     급부ID는 이 이름으로 만들어 뒤에 고칠 수 없다(hum_담보매핑이 급부ID로 이어진다). 표 읽기가 이름을 잘못 낸 줄은 행을
     만들지 않고 보류로 남긴다. 조각 글자만 보고 정하므로 같은 문서를 다시 읽으면 같은 줄이 걸린다.
     - 이름 칸에 지급사유 문장: 이름에 "지급", "경우", "확정시" 같은 문장의 말이 있다(표 읽기에서 칸이 뒤바뀐 줄).
-      "미지급형", "(수술회당지급)", "월지급형"처럼 이름에 붙은 지급 방식은 문장의 말로 보지 않는다.
+      "미지급형", "(수술회당지급)", "월지급형", "(매회지급)"처럼 이름에 붙은 지급 방식은 문장의 말로 보지 않는다.
     - 이름 여럿이 이어 붙음: 칸 안의 여러 줄(세부보장 여럿)을 표 읽기가 한 줄로 합친 이름. "/"로 가른 이름 토막마다 본다.
       ① 지급사유의 대상 낱말(「」 안의 말, "…(으)로 진단확정"의 앞말) 둘 이상이 겹치지 않게 이름에 들어 있고, 그 낱말들이
       지급사유의 서로 다른 줄에서 나왔다(세부보장마다 지급사유 문단이 따로 있다).
@@ -1888,7 +1919,7 @@ def name_problem(cover: CoverView) -> str:
     - 괄호 짝이 맞지 않음: 원문에서 괄호 하나가 빠진 이름(broken_brackets). 표 읽기는 빠진 자리가 분명한 것만 고친다
       (tables.mend_brackets). 이름을 정해야 ID를 만들 수 있다.
     """
-    if _SENTENCE_NAME.search(cover.name or ""):
+    if _SENTENCE_NAME.search(_EACH_TIME_TAG.sub("", cover.name or "")):
         return f"{HOLD}: 이름 칸에 지급사유 문장이 들어 있음(표 읽기에서 칸이 뒤바뀜)"
     if broken_brackets(cover.name):
         return f"{HOLD}: 이름의 괄호 짝이 맞지 않음(원문에서 괄호가 빠짐)"

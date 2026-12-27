@@ -1,4 +1,6 @@
 """초기 적재 두 판독의 값 검사, 견줌, 기계 검사, 행 만들기. 자료는 모두 지어낸 것이다."""
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -512,6 +514,33 @@ def test_segment_maps_to_variants_by_name_head():
     assert RR.variants_for("다형", names) == []
 
 
+def test_segment_in_the_bracket_after_the_kind_number_needs_the_layout_switch():
+    # KB손해보험: 요약서의 형 구간은 "간편심사형", 종형명은 "3종(간편심사형) 1형(…) …"
+    names = ["3종(간편심사형) 1형(가나형) 3.2.5형", "4종(일반심사형) 1형(가나형)", "3종(표준형(간편심사형)) 1형"]
+    assert RR.variants_for("간편심사형", names, in_kind=True) == names[:1]
+    assert RR.variants_for("일반심사형", names[:1], in_kind=True) == []
+    assert RR.variants_for("심사형", names, in_kind=True) == []
+    assert RR.variants_for("간편심사형", names) == []             # 스위치가 꺼진 회사는 지금까지와 같다
+
+
+def test_renewal_mark_in_thick_brackets_is_a_renewal_rider():
+    assert RR.is_renewal("가나진단비(최초1회한)【갱신계약】") and RR.is_renewal("가나진단비(최초1회한) 【갱신 계약】")
+    assert RR.is_renewal("무배당 가나입원일당【갱신계약】 특별약관")
+    assert not RR.is_renewal("가나진단비(최초1회한)") and not RR.is_renewal("가나진단비(갱신계약 제외)")
+    assert not RR.is_renewal("비갱신형 가나진단비")
+
+
+def test_each_time_tag_in_a_name_is_not_a_sentence():
+    def problem(name):
+        return RR.name_problem(RR.CoverView("R001-1", name, "가나로 수술을 받은 경우", "가입금액", 1))
+
+    for name in ("가나수술비(매회지급)", "가나수술비(상급종합병원, 매회지급)(간편가입)", "가나입원수술비(다라 제외)(매회지급) 보장【갱신계약】"):
+        assert problem(name) == "", name
+    # 괄호 밖의 말이나 괄호 표시 말고도 문장의 말이 있는 이름은 그대로 보류한다
+    for name in ("가나수술 1회당 가입금액 매회지급", "가나수술비(매회지급) 가입금액 지급", "가나로 수술을 받은 경우(매회지급)"):
+        assert problem(name).startswith(RR.HOLD), name
+
+
 def test_notes_attach_by_head_page_or_marker():
     head = {"쪽": 50, "형": "가형", "특약머리": "가나 특약", "글": "주) 가"}
     page = {"쪽": 12, "형": "가형", "특약머리": "", "글": "주1) 나"}
@@ -955,6 +984,19 @@ def test_glued_and_sentence_names_are_held():
     assert held == {"R001-1", "R002-1", "R003-1", "R004-1"}
     assert problems["R004-1"].startswith(f"{RR.HOLD}: 이름 칸에 지급사유 문장")
     assert all(problems[n].startswith(f"{RR.HOLD}: 세부보장 이름 여럿이") for n in ("R001-1", "R002-1", "R003-1"))
+
+
+def test_name_check_does_not_depend_on_the_hash_seed():
+    """길이가 같은 대상 낱말들이 이름 안에서 겹치면 어느 낱말을 먼저 잡느냐에 따라 결과가 갈린다. 글자 순으로 잡는다."""
+    code = ("from postlife.extract import reader_rows as RR\n"
+            "words = ['라마바', '나다라', '가나다']\n"
+            "for order in (words, words[::-1]):\n"
+            "    reason = '\\n'.join(f'「{w}」으로 진단되면 줌' for w in order)\n"
+            "    print(bool(RR.name_problem(RR.CoverView('R001-1', '가나다라마바', reason, '가입금액', 1))), RR._subjects_in('가나다라마바', reason))\n")
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    seen = {subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": src, "PYTHONHASHSEED": str(seed)},
+                           capture_output=True, text=True, check=True, encoding="utf-8").stdout for seed in range(8)}
+    assert seen == {"True (2, 2)\nTrue (2, 2)\n"}
 
 
 def test_held_names_make_no_row_whatever_the_reading():

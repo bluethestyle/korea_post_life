@@ -22,7 +22,8 @@ benefits_2reader.jsonl, 꼴은 data/crosscheck/README.md)에 둔다. 이 스크�
    판정값에 지급단위근거(요약서 밖 문서의 쪽. KB라이프생명 입원 특약의 "1일당"은 약관의 그 특약 조항에만 있다)가 있으면
    공시 수집 결과에서 그 문서를 찾아 가리킨 쪽만 다시 뽑고, 그 쪽의 글자에서 지급단위 구절을 찾는다(basis_pages).
    특약별 면책기간 표가 따로 있는 요약서(현대해상)는 그 표를 칸 단위로 읽은 줄을 표 쪽 글자에 붙여 면책 날수를 대조한다
-   (with_wait_table).
+   (with_wait_table). 면책 날수의 근거가 사업방법서의 특약별 안내에만 있는 특약은 대상 설정의 면책안내로 그 쪽을 읽어 대조한다
+   (src/postlife/extract/wait_guide.py. 문서로 행을 만들 때만 필요하고, 행 패키지를 읽을 때는 기계 검사를 다시 하지 않는다).
    갱신형 특약의 갱신주기년은 대상 설정의 갱신형특약주기년이고, 갱신형특약제외에 적은 특약은 만들지 않는다.
    대상 설정의 종형 항목에 제외특약을 적으면 그 특약의 추출 단위는 그 종형에 넣지 않는다(drop_riders. 한 요약서에 여러 종이
    함께 있고 종 전용 특약을 이름으로만 구분하는 현대해상 마음플러스상해). 상품 항목에 특약명바로잡기를 적으면 요약서 표의 특약
@@ -95,6 +96,7 @@ from postlife.extract import blocks, job, tables, variants  # noqa: E402
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import rerun as R  # noqa: E402
 from postlife.extract import row_package as P  # noqa: E402
+from postlife.extract import wait_guide  # noqa: E402
 from postlife.sheets_io import MemoryBackend, SheetStore  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES, check_rows  # noqa: E402
@@ -152,7 +154,8 @@ def variant_pieces(pieces: Sequence[RR.PieceView], name: str, layout: Layout,
                    kind: str | None) -> tuple[list[RR.PieceView], list[str], list[int]]:
     """종형 하나에 드는 조각. 형으로 고르고(reader_rows.variants_for), 대상 설정의 읽을종이 있으면 그 종이 아닌 조각과 줄을
     뺀다(reader_rows.for_kind). (조각, 읽을 종이 아니어서 뺀 세부보장 번호, 통째로 뺀 조각 순번)."""
-    mine = [p for p in pieces if name in RR.variants_for(p.segment, [name], common_of(layout))]
+    in_kind = getattr(layout, "segment_in_kind", False)          # 생명보험사 꼴(blocks.LifeLayout)은 형 구간이 없다
+    mine = [p for p in pieces if name in RR.variants_for(p.segment, [name], common_of(layout), in_kind)]
     if not kind:
         return mine, [], []
     return RR.for_kind(mine, kind)
@@ -270,12 +273,7 @@ def with_wait_table(pdf: Path, pages: dict[int, str], pieces: Sequence[RR.PieceV
     return {p: (text + "\n" + extra[p] if p in extra else text) for p, text in pages.items()}
 
 
-def page_subset(pdf: Path, numbers: set[int]) -> dict[int, str]:
-    """PDF에서 고른 쪽의 글자만(tables.page_texts와 같은 뽑기). 약관처럼 쪽이 많은 문서를 다 풀지 않으려고 쓴다."""
-    import pdfplumber
-
-    with pdfplumber.open(pdf) as f:
-        return {n: f.pages[n - 1].extract_text() or "" for n in sorted(numbers) if 0 < n <= len(f.pages)}
+page_subset = tables.page_subset     # 지급단위근거가 가리키는 문서의 쪽 글자
 
 
 def basis_pages(index: Sequence[Mapping[str, Any]], codes: Sequence[str], readings: Mapping[str, Mapping[str, Any]],
@@ -493,6 +491,13 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             options = product[(first.row["공시상품코드"], first.row["종형명"])].get(READ_KEY)
             group.pieces, pages = read_pieces(pdf, tables.with_options(layout, options) if options else layout)
             pages = with_wait_table(pdf, pages, group.pieces, layout)
+        # 표 밖의 면책 각주를 따로 읽는 회사(Layout.wait_notes)는 그 날수를 줄로 붙인다. 교차 검증(compare_readers.py)과 같은 글자다
+        pages = tables.with_wait_notes(pages, [n for p in group.pieces for n in (p.names or (p.title,))], layout)
+        # 면책 날수의 근거가 요약서가 아닌 문서의 특약별 안내에만 있는 특약(대상 설정의 면책안내). 교차 검증과 같은 함수로 읽는다
+        waits, notes = wait_guide.read(product[(first.row["공시상품코드"], first.row["종형명"])], index,
+                                       list(dict.fromkeys(codes + same_file)), docs, group.pieces, layout)
+        group.pieces = wait_guide.attach(group.pieces, waits)
+        report.notes += notes
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
         cut: list[str] = []
