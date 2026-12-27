@@ -119,7 +119,8 @@ def test_read_options():
     assert on.cover_rows and on.name == "meritz" and not MERITZ.cover_rows
     with pytest.raises(ValueError, match="표읽기"):
         tables.with_options(MERITZ, ["세부보장"])
-    assert not any(layout.cover_rows for layout in tables.LAYOUTS.values())
+    # 이미 적재한 회사의 형식에는 켜지 않는다. KB손해보험은 적재 전이라 형식에 켰다
+    assert [layout.name for layout in tables.LAYOUTS.values() if layout.cover_rows] == ["kbinsure"]
 
 
 def test_main_label_with_a_space_still_marks_the_main_contract():

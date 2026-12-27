@@ -4,10 +4,12 @@
 칸 값의 뜻은 pdfplumber와 같다. None은 병합으로 따로 칸이 없는 자리, ""는 글자가 없는 칸이다.
 """
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from postlife.extract import reader_rows as RR
 from postlife.extract import tables
 from postlife.extract.segment import Block, pages_from_text
 from postlife.extract.tables import (
@@ -588,3 +590,301 @@ def test_text_printed_over_another_line_is_kept_apart():
     lines = tables._text_lines(chars)
     assert [l.text for l in lines] == ["가나다라", "마바 사아자차"]
     assert all(l.shared for l in lines) and lines[0].last < lines[1].first
+
+
+# ---------------------------------------------------------------------------
+# KB손해보험 형식(KBINSURE): 되돌아가 찍은 글자의 차례, 특약마다 이름 행이 있는 표
+# ---------------------------------------------------------------------------
+
+KB = tables.KBINSURE
+
+
+def split_print(text, x0, top=100.0):
+    """한 줄의 한글과 빈칸을 먼저 찍고 숫자와 괄호, 문장부호를 되돌아가 나중에 찍은 글자 목록. 글자의 자리는 text의 차례대로다."""
+    first, later = [], []
+    for ch in text:
+        wide = "가" <= ch <= "힣"
+        (first if wide or ch == " " else later).append(char(ch, x0, top=top, width=9.0 if wide else 5.0))
+        x0 += 8.0 if wide else 4.0          # 옆 글자와 상자가 1pt 맞물린다
+    return first + later
+
+
+class FakePage:
+    """세로 칸 셋, 행 여럿인 급부 표 하나가 있는 쪽. 표는 선에서 찾지 않고 칸 상자로 준다(find_tables)."""
+
+    WIDTHS = (0, 200, 400, 500)
+
+    def __init__(self, rows):
+        self.bbox, self.lines = (0, 0, 500, 600), []
+        self.chars, cells = [], []
+        for i, row in enumerate(rows):
+            top = 100.0 + 40 * i
+            boxes = [(self.WIDTHS[j], top, self.WIDTHS[j + 1], top + 40) for j in range(3)]
+            cells.append(SimpleNamespace(cells=boxes, bbox=(0, top, 500, top + 40)))
+            for box, text in zip(boxes, row):
+                self.chars += split_print(text, box[0] + 5, top=top + 10)
+        bottom = 100.0 + 40 * len(rows)
+        self.table = SimpleNamespace(bbox=(0, 100.0, 500, bottom), rows=cells, cells=[c for r in cells for c in r.cells])
+        self.rects = ([rect(0, 100.0 + 40 * i, 500, 100.5 + 40 * i) for i in range(len(rows) + 1)]
+                      + [rect(x, 100.0, x + 0.5, bottom) for x in self.WIDTHS])
+
+    def find_tables(self, settings):
+        return [self.table]
+
+    def crop(self, box):
+        return SimpleNamespace(extract_text=lambda: "")
+
+
+def page_names(layout):
+    page = FakePage([["보장명", "지급사유", "지급금액"],
+                     ["가나입원일당(1일이상)", "가나로 1일 이상 입원한 경우", "가입금액(1일당)"],
+                     ["다라치료비(급여, 연간1회한)", "다라로 치료를 받은 경우", "가입금액"]])
+    return [r.title for r in riders_from_tables(tables._page_tables(page, 1, tables._Marks(), layout), layout)]
+
+
+def test_digits_and_brackets_printed_after_the_line_go_back_to_their_places():
+    assert page_names(KB) == ["가나입원일당(1일이상)", "다라치료비(급여, 연간1회한)"]
+
+
+def test_without_the_switch_digits_and_brackets_are_pushed_behind():
+    # 스위치를 끄면 되돌아가 찍은 글자가 다른 줄로 갈려 이름 뒤로 밀린다. 고치기 전의 결함을 재현한다
+    names = page_names(replace(KB, line_order=False))
+    assert names != page_names(KB) and [sorted(squash(n)) for n in names] == [sorted(squash(n)) for n in page_names(KB)]
+    assert names[0].replace(" ", "") == "가나입원일당일이상(1)"
+
+
+def test_line_order_keeps_text_and_places_and_neighbouring_cells():
+    left, right = split_print("가나(1)", 10), split_print("다라(2)", 200)
+    out = tables._line_order(left + right)
+    assert "".join(c["text"] for c in out) == "가나(1)다라(2)"
+    assert sorted(out, key=lambda c: c["x0"]) == sorted(left + right, key=lambda c: c["x0"])
+
+
+def test_line_order_keeps_a_hidden_line_apart():
+    # 칸 높이에 가려진 줄이 같은 자리에 겹쳐 찍힌 것은 섞지 않는다. 옆 글자와 상자가 맞물린 좁은 괄호는 겹친 것이 아니다
+    hidden, shown = [char(ch, 10.0 + 8 * i) for i, ch in enumerate("가나다라")], [char(ch, 11.0 + 8 * i) for i, ch in enumerate("마바사아")]
+    lines = tables._text_lines(tables._numbered(tables._line_order(hidden + shown)))
+    assert [l.text for l in lines] == ["가나다라", "마바사아"]
+    tight = [char("가", 10.0), char("나", 17.0), char("(", 24.0, width=3.4), char("다", 26.6), char(")", 33.6, width=3.4)]
+    order = [tight[i] for i in (0, 1, 3, 2, 4)]
+    assert "".join(c["text"] for c in tables._line_order(order)) == "가나(다)"
+
+
+def test_raised_footnote_mark_is_read_inside_its_line():
+    line = [char(ch, 10.0 + 8 * i) for i, ch in enumerate("개시일")]
+    mark = [{**char(ch, 35.0 + 3 * i, top=98.5, width=3.0), "bottom": 105.0} for i, ch in enumerate("주1)")]
+    rest = [char(ch, 45.0 + 8 * i) for i, ch in enumerate("이후")]
+    chars = line + mark + rest
+    assert [l.text for l in tables._text_lines(tables._numbered(tables._line_order(chars)))] == ["개시일주1)이후"]
+    assert mark[0]["top"] == 98.5                       # 원래 글자는 바꾸지 않는다
+
+
+def test_kbinsure_is_registered_and_other_layouts_keep_the_switches_off():
+    assert tables.LAYOUTS["kbinsure"] is KB and KB.line_order and KB.name_rows and KB.open_inner and KB.segment_in_kind
+    assert KB.head_amounts and KB.wait_notes
+    for name in ("samsungfire", "meritz", "kblife", "hyundai"):
+        layout = tables.LAYOUTS[name]
+        assert not (layout.line_order or layout.name_rows or layout.open_inner or layout.segment_in_kind)
+        assert not (layout.head_amounts or layout.wait_notes)
+
+
+def test_kbinsure_section_label_and_segment_lines():
+    pages = {48: "가나 해설", 49: "나. 가나 절\n1) 보험금 지급사유 및 지급금액", 60: "보장명", 122: "2) 보험금 지급제한 사항", 123: "다. 가나"}
+    assert [(r.first_page, r.last_page) for r in benefit_ranges(pages, KB)] == [(49, 122)]
+    assert benefit_ranges(pages) == [] and benefit_ranges(pages, tables.MERITZ) == []
+    marks = tables._Marks()
+    tables._read_marks(["□ 기본계약"], marks, KB)
+    assert (marks.label, marks.segment) == ("기본계약", "")
+    tables._read_marks(["◇ 가나 관련 특별약관(자세한 사항은 약관 참고)"], marks, KB)
+    assert marks.label == "가나 관련 특별약관"
+    tables._read_marks(["[1종][3종] 간편심사형", "□ 기본계약"], marks, KB)
+    assert (marks.label, marks.segment) == ("기본계약", "간편심사형")
+    tables._read_marks(["[2종][4종] 일반심사형"], marks, KB)
+    assert (marks.label, marks.segment) == ("", "일반심사형")
+
+
+KB_HEAD = ["보장명", "지 급 사 유", "지급 금액"]
+
+
+def kb_riders(*pages, layout=KB):
+    return riders_from_tables([PageTable(n, [KB_HEAD] + rows, "가나 관련 특별약관", False) for n, rows in pages], layout)
+
+
+def test_renewal_row_with_only_a_name_is_its_own_rider():
+    base, renewal = kb_riders((1, [["가나진단비주2)", "가나로 진단된 경우", "가입금액"], ["가나진단비\n【갱신계약】", None, None]]))
+    assert (base.title, renewal.title) == ("가나진단비", "가나진단비【갱신계약】")      # 이름의 각주 표시는 뗀다
+    assert base.covers[0].reason == renewal.covers[0].reason == "가나로 진단된 경우"
+    assert base.covers[0].amount == renewal.covers[0].amount == "가입금액"
+    assert base.main is False
+
+
+def test_row_repeated_with_its_name_on_the_next_page_is_joined():
+    pages = [(1, [["다라치료비", "다라로 치료한 경우", "가입금액"], ["가나통합치료비", "1. 가나 검사를 받은 경우", ""],
+                  ["가나통합치료비\n【갱신계약】", None, None]]),
+             (2, [["가나통합치료비", "2. 가나 수술을 받은 경우", ""], ["가나통합치료비\n【갱신계약】", None, None],
+                  ["마바진단비", "마바로 진단된 경우", "가입금액"]])]
+    riders = kb_riders(*pages)
+    assert [r.title for r in riders] == ["다라치료비", "가나통합치료비", "가나통합치료비【갱신계약】", "마바진단비"]
+    for r in riders[1:3]:
+        assert r.covers == (Cover(r.title, "1. 가나 검사를 받은 경우\n2. 가나 수술을 받은 경우", "", 1),)
+        assert (r.first_page, r.last_page) == (1, 2)
+
+
+def test_rows_below_a_group_rider_become_its_covers():
+    group, unit = "아래 2개의 세부보장별 지급사유에 따름", "세부보장별 지급금"
+    pages = [(1, [["가나입·통원수술비", group, unit], ["가나입·통원수술비\n【갱신계약】", None, None],
+                  ["1. 가나입원수술비 보장", "가나로 입원하여 수술한 경우", "가입금액"], ["1. 가나입원수술비 보장\n【갱신계약】", None, None]]),
+             (2, [["2.3대가나통원수술비 보장", "가나로 통원하여 수술한 경우", "가입금액의 50%"],
+                  ["2.3대가나통원수술비 보장\n【갱신계약】", None, None], ["다라진단비", "다라로 진단된 경우", "가입금액"]])]
+    base, renewal, other = kb_riders(*pages)
+    assert base.title == "가나입·통원수술비" and renewal.title == "가나입·통원수술비【갱신계약】" and other.title == "다라진단비"
+    assert base.covers == (Cover("가나입원수술비 보장", "가나로 입원하여 수술한 경우", "가입금액", 1),
+                           Cover("3대가나통원수술비 보장", "가나로 통원하여 수술한 경우", "가입금액의 50%", 2))
+    assert [c.name for c in renewal.covers] == ["가나입원수술비 보장【갱신계약】", "3대가나통원수술비 보장【갱신계약】"]
+    # 적힌 수만큼 행이 없으면 옮기지 않고 그대로 둔다
+    assert [r.title for r in kb_riders((1, pages[0][1][:3]))][:2] == ["가나입·통원수술비", "가나입·통원수술비【갱신계약】"]
+
+
+def test_amount_text_of_a_group_rider_is_kept_as_its_note():
+    """세부보장이 여럿인 특약의 이름 행에 적힌 지급 횟수는 그 특약의 주석이 되고, 추출 단위는 그대로다."""
+    group, each = "아래 2개의 세부보장별 지급사유에 따름", "세부보장별 지급금\n(각각1회한)"
+    rows = [["통합가나진단비주2)", group, each], ["통합가나진단비\n【갱신계약】", None, None],
+            ["1. 가나진단비(다라)", "다라로 진단된 경우", "가입금액"], ["1. 가나진단비(다라)\n【갱신계약】", None, None],
+            ["2. 가나진단비(마바)", "마바로 진단된 경우", "가입금액"], ["2. 가나진단비(마바)\n【갱신계약】", None, None],
+            ["사아진단비", "사아로 진단된 경우", "가입금액(최초1회한)"]]
+    # 이름 칸이 특약과 세부보장으로 갈린 표도 같다. 지급금액 칸이 빈 이름 행은 주석이 없다
+    split = [["보장명", None, "지급사유", "지급금액"], ["자차진단비", None, "아래 1개의 세부보장별 지급사유에 따름", "세부보장별 지급금(각각2회한)"],
+             [None, "1. 자차진단비 보장", "자차로 진단된 경우", "가입금액"],
+             ["카타진단비", None, "아래 1개의 세부보장별 지급사유에 따름", ""], [None, "1. 카타진단비 보장", "카타로 진단된 경우", "가입금액"]]
+    read = [PageTable(1, [KB_HEAD] + rows, "가나", segment="간편심사형"), PageTable(2, split, "가나", segment="간편심사형")]
+    riders = riders_from_tables(read, KB)
+    notes = tables.table_notes(read, KB)
+    assert [(n["쪽"], n["형"], n["특약머리"], n["글"]) for n in notes] == [
+        (1, "간편심사형", "통합가나진단비", "세부보장별 지급금(각각1회한)"),
+        (1, "간편심사형", "통합가나진단비【갱신계약】", "세부보장별 지급금(각각1회한)"),
+        (2, "간편심사형", "자차진단비", "세부보장별 지급금(각각2회한)")]
+    data = tables.riders_to_json(riders, {"문서": "가상"}, notes)
+    assert data["조각"] == tables.riders_to_json(riders, {"문서": "가상"})["조각"]
+    pieces = {p.title: p for p in RR.load_pieces(data)}
+    assert {t: len(p.notes) for t, p in pieces.items()} == {
+        "통합가나진단비": 1, "통합가나진단비【갱신계약】": 1, "사아진단비": 0, "자차진단비": 1, "카타진단비": 0}
+    # 아래 세부보장 줄의 한도 구절을 주석에서 찾는다. 주석이 없는 특약에서는 찾지 못한다
+    once = {"앞말": "없음", "수": 1, "단위": "회"}
+    for title in ("통합가나진단비", "통합가나진단비【갱신계약】"):
+        for c in pieces[title].covers:
+            assert RR.limit_phrase(once, c, pieces[title]) == "각각1회한"
+    assert RR.limit_phrase(once, pieces["카타진단비"].covers[0], pieces["카타진단비"]) is None
+    # 스위치를 끄면 주석이 없고 추출 단위는 같다
+    off = replace(KB, head_amounts=False)
+    assert tables.table_notes(read, off) == [] and riders_from_tables(read, off) == riders
+
+
+def test_group_name_with_numbered_riders_beside_it_is_not_a_rider():
+    head = ["보장명", None, "지급사유", "지급금액"]
+    rows = [head, ["9대가나수술비", "9대가나수술비Ⅰ\n9대가나수술비Ⅰ\n【갱신계약】", "가나 수술을 받은 경우", "가입금액"],
+            [None, "9대가나수술비Ⅱ", "다라 수술을 받은 경우", "가입금액의 10%"],
+            ["마바 및 사아진단비", "마바진단비", "마바로 진단된 경우", "가입금액"], [None, "사아진단비", "사아로 진단된 경우", "가입금액"]]
+    riders = riders_from_tables([PageTable(1, rows, "가나")], KB)
+    assert [r.title for r in riders] == ["9대가나수술비Ⅰ", "9대가나수술비Ⅰ【갱신계약】", "9대가나수술비Ⅱ", "마바 및 사아진단비"]
+    assert riders[1].covers[0].reason == "가나 수술을 받은 경우" and riders[2].covers[0].amount == "가입금액의 10%"
+    assert [c.name for c in riders[3].covers] == ["마바진단비", "사아진단비"]
+
+
+def test_name_in_front_of_the_reason_is_the_cover_name():
+    r, = kb_riders((1, [["무배당 가나지원 특별약관", "• 가나지원 입원일당\n(1일이상): 가나로 입원한 경우", "가입금액"],
+                        [None, "• 가나사용 입원일당: 가나를 사용한 경우", "가입금액의 50%"]]))
+    assert [c.name for c in r.covers] == ["가나지원 입원일당(1일이상)", "가나사용 입원일당"]
+
+
+def test_reason_column_split_at_different_places_is_read_row_by_row():
+    head = ["보장명", "지급사유", None, None, "지급금액"]
+    rows = [head, ["가나진단비", "가나로 진단된 경우 (길게 적은 지급사유 글)", None, None, "가입금액"],
+            ["다라 및 마바치료비", "다라치료비", "다라로 치료한 경우", None, "가입금액"], [None, "마바치료비", "마바로 치료한 경우", None, "가입금액"],
+            ["사아치료비", "사아치료비(자차)", None, "사아로 치료한 경우", "가입금액"]]
+    riders = riders_from_tables([PageTable(1, rows, "가나")], KB)
+    assert [(r.title, [(c.name, c.reason) for c in r.covers]) for r in riders] == [
+        ("가나진단비", [("가나진단비", "가나로 진단된 경우 (길게 적은 지급사유 글)")]),
+        ("다라 및 마바치료비", [("다라치료비", "다라로 치료한 경우"), ("마바치료비", "마바로 치료한 경우")]),
+        ("사아치료비", [("사아치료비(자차)", "사아로 치료한 경우")])]
+
+
+def test_side_edges_of_a_row_cut_by_a_merged_middle_cell():
+    # 가운데 칸이 두 행에 걸쳐 병합되면 행 사이 가로선이 그 칸 왼쪽에서 끊긴다. 끝 자리의 세로선도 덮은 것으로 봐야 왼쪽이 닫힌다
+    h = [tables._edge(10, y, 50, y) for y in (100, 120)]
+    v = [tables._edge(50, 80, 50, 140)]
+    assert tables._side_edges(h, v) == []
+    assert (10, 100, 120) in [(e["x0"], e["top"], e["bottom"]) for e in tables._side_edges(h, v, ends=True)]
+
+
+class LinedPage(FakePage):
+    """선의 자리만 주는 쪽. 표는 읽는 쪽이 넘긴 선에서 찾는다(find_tables). pdfplumber의 명시한 선으로 표 찾기를 줄인 것이다."""
+
+    def __init__(self, lines, texts):
+        """lines: (x0, top, x1, bottom), texts: (x, top, 글)."""
+        self.bbox, self.lines = (0, 0, 520, 600), []
+        self.rects = [rect(*line) for line in lines]
+        self.chars = [c for x, top, text in texts for c in split_print(text, x, top=top)]
+
+    def find_tables(self, settings):
+        h, v = settings["explicit_horizontal_lines"], settings["explicit_vertical_lines"]
+
+        def meets(x, y):
+            return (any(e["x0"] - 2 <= x <= e["x1"] + 2 for e in h if e["top"] == y)
+                    and any(e["top"] - 2 <= y <= e["bottom"] + 2 for e in v if e["x0"] == x))
+
+        def drawn(edges, at, low, high, place, start, end):
+            return any(e[place] == at and e[start] - 2 <= low and high <= e[end] + 2 for e in edges)
+
+        points = {(x, y) for x in {e["x0"] for e in v} for y in {e["top"] for e in h} if meets(x, y)}
+        cells = []
+        for x, y in sorted(points):                 # 왼쪽 위 꼭짓점마다 네 변이 모두 그어진 가장 작은 칸
+            for y1 in sorted(b for a, b in points if a == x and b > y):
+                found = [(x, y, x1, y1) for x1 in sorted(a for a, b in points if b == y and a > x) if (x1, y1) in points
+                         and drawn(h, y, x, x1, "top", "x0", "x1") and drawn(h, y1, x, x1, "top", "x0", "x1")
+                         and drawn(v, x, y, y1, "x0", "top", "bottom") and drawn(v, x1, y, y1, "x0", "top", "bottom")]
+                if found:
+                    cells.append(found[0])
+                    break
+        groups = []
+        for cell in cells:                          # 꼭짓점을 함께 쓰는 칸끼리 표 하나
+            corners = {(a, b) for a in cell[::2] for b in cell[1::2]}
+            near = [g for g in groups if g[0] & corners]
+            groups = [g for g in groups if g not in near] + [
+                (corners.union(*(g[0] for g in near)), [c for g in near for c in g[1]] + [cell])]
+        out = []
+        for _, mine in groups:
+            xs, rows = sorted({c[0] for c in mine}), []
+            for top in sorted({c[1] for c in mine}):
+                here = {c[0]: c for c in mine if c[1] == top}
+                rows.append(SimpleNamespace(cells=[here.get(x) for x in xs]))
+            out.append(SimpleNamespace(cells=mine, rows=rows, bbox=(min(c[0] for c in mine), min(c[1] for c in mine),
+                                                                    max(c[2] for c in mine), max(c[3] for c in mine))))
+        return out
+
+
+def open_inner_covers(layout):
+    """급부 표의 둘째 특약은 지급사유 칸이 지급금액 자리까지 병합되고, 그 안의 금액표(세로 칸 셋)에 양옆 테두리가 없다."""
+    lines = [(0, y, 500, y) for y in (100, 130, 160, 280)] + [(x, 100, x, 280) for x in (0, 150, 500)] + [(350, 100, 350, 160)]
+    lines += [(160, y, 490, y) for y in (190, 215, 240, 265)] + [(x, 190, x, 265) for x in (290, 400)]
+    texts = [(10, 110, "보장명"), (160, 110, "지급사유"), (360, 110, "지급금액"),
+             (10, 140, "다라진단비"), (160, 140, "다라로 진단된 경우"), (360, 140, "가입금액"),
+             (10, 170, "가나통합치료비"), (160, 170, "가나로 치료를 받은 경우"),
+             (170, 198, "치료항목"), (300, 198, "1년미만"), (410, 198, "1년이상"),
+             (170, 223, "가나수술"), (300, 223, "50만원"), (410, 223, "100만원"),
+             (170, 248, "가나약물"), (300, 248, "10만원"), (410, 248, "20만원")]
+    page = LinedPage(lines, texts)
+    riders = riders_from_tables(tables._page_tables(page, 1, tables._Marks(), layout), layout)
+    return [(r.title, c.reason, c.amount) for r in riders for c in r.covers]
+
+
+def test_open_inner_table_keeps_its_first_and_last_columns():
+    assert open_inner_covers(KB) == [
+        ("다라진단비", "다라로 진단된 경우", "가입금액"),
+        ("가나통합치료비", "가나로 치료를 받은 경우\n· 치료항목: 1년미만 1년이상\n· 가나수술: 50만원 100만원\n· 가나약물: 10만원 20만원", "")]
+
+
+def test_without_open_inner_the_sides_of_the_inner_table_are_lost():
+    # 스위치를 끄면 바깥 표의 지급사유, 지급금액 칸 경계를 빌려, 양옆이 열린 금액표의 항목 이름과 마지막 금액 열이 표에서 빠진다
+    plain, wide = open_inner_covers(replace(KB, open_inner=False))
+    assert plain == open_inner_covers(KB)[0]
+    assert "가나수술: 50만원 100만원" not in wide[1] and "· 50만원\n· 10만원" in wide[1]
