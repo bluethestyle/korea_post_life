@@ -24,6 +24,8 @@ benefits_2reader.jsonl, 꼴은 data/crosscheck/README.md)에 둔다. 이 스크�
    특약별 면책기간 표가 따로 있는 요약서(현대해상)는 그 표를 칸 단위로 읽은 줄을 표 쪽 글자에 붙여 면책 날수를 대조한다
    (with_wait_table). 면책 날수의 근거가 사업방법서의 특약별 안내에만 있는 특약은 대상 설정의 면책안내로 그 쪽을 읽어 대조한다
    (src/postlife/extract/wait_guide.py. 문서로 행을 만들 때만 필요하고, 행 패키지를 읽을 때는 기계 검사를 다시 하지 않는다).
+   면책 날수를 급부 표 아래 풀이와 특약별 면책기간 표에 적는 요약서(NH농협손해보험)는 두 곳의 날수를 칸 단위로 읽어 대조한다
+   (tables.with_wait_marks). 두 표가 특약 이름을 다르게 적은 것은 대상 설정의 면책표특약명짝으로 잇는다.
    갱신형 특약의 갱신주기년은 대상 설정의 갱신형특약주기년이고, 갱신형특약제외에 적은 특약은 만들지 않는다.
    대상 설정의 종형 항목에 제외특약을 적으면 그 특약의 추출 단위는 그 종형에 넣지 않는다(drop_riders. 한 요약서에 여러 종이
    함께 있고 종 전용 특약을 이름으로만 구분하는 현대해상 마음플러스상해). 상품 항목에 특약명바로잡기를 적으면 요약서 표의 특약
@@ -96,7 +98,7 @@ from postlife.extract import blocks, job, tables, variants  # noqa: E402
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import rerun as R  # noqa: E402
 from postlife.extract import row_package as P  # noqa: E402
-from postlife.extract import wait_guide  # noqa: E402
+from postlife.extract import nhlife, wait_guide  # noqa: E402
 from postlife.sheets_io import MemoryBackend, SheetStore  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES, check_rows  # noqa: E402
@@ -154,11 +156,26 @@ def variant_pieces(pieces: Sequence[RR.PieceView], name: str, layout: Layout,
                    kind: str | None) -> tuple[list[RR.PieceView], list[str], list[int]]:
     """종형 하나에 드는 조각. 형으로 고르고(reader_rows.variants_for), 대상 설정의 읽을종이 있으면 그 종이 아닌 조각과 줄을
     뺀다(reader_rows.for_kind). (조각, 읽을 종이 아니어서 뺀 세부보장 번호, 통째로 뺀 조각 순번)."""
+    if kind and getattr(layout, "kind", None) is not None:
+        # 한 특약의 종마다 추출 단위가 따로인 형식(NH농협생명): 종형명이 종으로 시작하지 않아도 읽을종으로 추출 단위를 고른다
+        mine = [p for p in pieces if RR.segment_kind(p.segment) is not None
+                or name in RR.variants_for(p.segment, [name], common_of(layout))]
+        return RR.for_kind(mine, kind, by_segment=True)
     in_kind = getattr(layout, "segment_in_kind", False)          # 생명보험사 꼴(blocks.LifeLayout)은 형 구간이 없다
-    mine = [p for p in pieces if name in RR.variants_for(p.segment, [name], common_of(layout), in_kind)]
+    at_end = getattr(layout, "segment_at_end", False)
+    mine = [p for p in pieces if name in RR.variants_for(p.segment, [name], common_of(layout), in_kind, at_end)]
     if not kind:
         return mine, [], []
     return RR.for_kind(mine, kind)
+
+
+def variant_names(pieces: Sequence[RR.PieceView], v: variants.Variant, layout: Layout) -> list[RR.PieceView]:
+    """요약서가 이름 끝의 "(비갱신형/갱신형)"으로 두 특약을 한 번에 적는 회사(tables.Layout.renewal_pairs. DB손해보험)는 세만기 종형에
+    비갱신형 이름만, 갱신형 종형에 갱신형 이름만 남긴다(reader_rows.pick_renewal). 다른 회사는 그대로다. 가입조건 적재
+    (load_reader_conditions.py)도 이 함수로 주계약 행을 만든다."""
+    if not getattr(layout, "renewal_pairs", False):
+        return list(pieces)
+    return RR.pick_renewal(pieces, v.row["갱신유형"] == "갱신")
 
 
 @dataclass
@@ -313,7 +330,7 @@ def renewal_years(pieces: Sequence[RR.PieceView], years: int | None, excluded: S
     out = {}
     for p in pieces:
         for name in p.names or (p.title,):
-            if not RR.is_renewal(name) or RR._squash(name) in banned:
+            if not RR.renews(name, p) or RR._squash(name) in banned:
                 continue
             named = NAMED_YEARS.search(name)
             mine = int(named.group(1)) if named else years
@@ -491,12 +508,14 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             options = product[(first.row["공시상품코드"], first.row["종형명"])].get(READ_KEY)
             group.pieces, pages = read_pieces(pdf, tables.with_options(layout, options) if options else layout)
             pages = with_wait_table(pdf, pages, group.pieces, layout)
+            pages = tables.with_wait_marks(pdf, pages, group.pieces, layout,
+                                           tables.wait_pairs(product[(first.row["공시상품코드"], first.row["종형명"])]))
         # 표 밖의 면책 각주를 따로 읽는 회사(Layout.wait_notes)는 그 날수를 줄로 붙인다. 교차 검증(compare_readers.py)과 같은 글자다
         pages = tables.with_wait_notes(pages, [n for p in group.pieces for n in (p.names or (p.title,))], layout)
         # 면책 날수의 근거가 요약서가 아닌 문서의 특약별 안내에만 있는 특약(대상 설정의 면책안내). 교차 검증과 같은 함수로 읽는다
         waits, notes = wait_guide.read(product[(first.row["공시상품코드"], first.row["종형명"])], index,
                                        list(dict.fromkeys(codes + same_file)), docs, group.pieces, layout)
-        group.pieces = wait_guide.attach(group.pieces, waits)
+        group.pieces = nhlife.with_starts(RR.for_layout(wait_guide.attach(group.pieces, waits), layout, pages), layout)
         report.notes += notes
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
@@ -511,7 +530,7 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             if key in stage_of:
                 # 계약 단계 표가 따로 있는 요약서: 읽을 단계가 아닌 줄은 행을 만들지 않는다(배치 나누기의 --stage와 같은 줄)
                 group.stages[v.row["종형명"]] = stage_of[key]
-                chosen[v.id], gone, _ = RR.for_stages(chosen[v.id], stage_of[key])
+                chosen[v.id], gone, _ = RR.for_stages(chosen[v.id], stage_of[key], getattr(layout, "kind", None) is not None)
                 staged += gone
             if key in exclude_of:
                 # 한 요약서에 다른 종 전용 특약이 함께 있는 상품: 그 특약은 이 종형의 행을 만들지 않는다
@@ -519,8 +538,14 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
                 outside += gone
                 report.notes.append(f"{key[0]} {key[1]}: {EXCLUDE_KEY}으로 뺀 추출 단위 {len(exclude_of[key])}건, "
                                     f"세부보장 {len(gone)}건")
+            chosen[v.id] = nhlife.with_renewal(chosen[v.id], layout, v.row["갱신유형"] == "갱신")
             in_variant |= {c.number for p in chosen[v.id] for c in p.covers}
             cut += dropped
+            if getattr(layout, "kind", None) is not None and key not in kind_of:
+                lost = sum(RR.segment_kind(p.segment) is not None for p in group.pieces) - sum(
+                    RR.segment_kind(p.segment) is not None for p in chosen[v.id])
+                if lost:
+                    report.notes.append(f"{key[0]} {key[1]}: 대상 설정에 읽을종이 없어 종이 있는 추출 단위 {lost}건을 이 종형에 넣지 않음")
         group.used = [c.number for p in group.pieces for c in p.covers if c.number in in_variant]
         group.out_of_kind = [n for n in dict.fromkeys(cut) if n not in in_variant]
         group.out_of_stage = [n for n in dict.fromkeys(staged) if n not in in_variant]
@@ -533,6 +558,7 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
         for v in group_variants:
             mine = chosen[v.id]
             settings = product[(v.row["공시상품코드"], v.row["종형명"])]
+            mine = variant_names(mine, v, layout)
             if settings.get(RENAME_KEY):
                 # 요약서 표의 이름에 원문부터 오류가 있는 특약: 사업방법서 이름으로 행을 만든다(조각 지문은 위에서 원래 추출 단위로 맞췄다)
                 mine = rename_riders(mine, settings[RENAME_KEY])

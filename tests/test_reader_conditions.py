@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import compare_condition_readers as script  # noqa: E402
@@ -525,3 +527,126 @@ def test_a_split_end_word_belongs_to_one_head_only():
     # 가까운 행에 다른 만기의 첫 행이 있으면 앞의 나이는 만기가 아니다
     text = "55세 7년납\n월납\n12년납\n75세 7년납\n월납\n만기"
     assert RC._split_end_in("75세만기", text) and not RC._split_end_in("55세만기", text)
+
+
+@pytest.mark.parametrize("head, marked", [
+    ("가. 보통약관", False), ("\x00나.\x00보통약관\x00", False), ("가나보장(기본계약)", False),
+    ("보통약관과 특별약관에 따름", True), ("가. 보통약관의 보험기간", True), ("나. 특별약관", True)])
+def test_a_table_under_the_common_terms_heading_is_the_main_contract(head, marked):
+    """기본계약이라고 적지 않고 "가. 보통약관" 소제목 아래에 가입나이 표를 두는 사업방법서(DB손해보험). 문장 속의 보통약관은 세지 않는다."""
+    problems, marks = RC.machine_checks(*terms_table(head), [2, 2], org=RC.TERMS_HEAD_ORG)
+    assert problems == [] and bool(marks) is marked
+
+
+def test_only_db_reads_the_common_terms_heading_as_the_main_contract():
+    """소제목 "가. 보통약관"은 DB손해보험 일감에서만 주계약 표시다. 다른 회사 일감과 기관코드가 없을 때는 예전처럼 표시가 나온다."""
+    mark = ["기본계약: 2~2쪽에 '기본계약'이나 '주계약' 글자가 없음"]
+    assert RC.TERMS_HEAD_ORG == "DB"
+    assert RC.machine_checks(*terms_table("가. 보통약관"), [2, 2], org="DB") == ([], [])
+    for org in (*OTHERS, RC.RANGE_ORG):
+        assert RC.machine_checks(*terms_table("가. 보통약관"), [2, 2], org=org) == ([], mark), org
+        assert RC.machine_checks(*terms_table("가. 가나보장(기본계약)"), [2, 2], org=org) == ([], []), org
+    assert RC.machine_checks(*terms_table("가. 보통약관"), [2, 2]) == ([], mark)
+
+
+def test_the_task_tells_the_checks_that_it_is_db():
+    """교차 검증(compare_task)이 일감의 기관코드를 넘기므로 같은 추출 결과가 DB손해보험 일감에서만 자동 확정된다."""
+    t, pages = terms_table("가. 보통약관")
+
+    def verdicts(org):
+        name = "1종(세만기형)"
+        vid = ids.variant_id(org, "X1", name)
+        job = {**task(), "기관코드": org, "쪽범위": [2, 2], "종형": [{"종형ID": vid, "공시상품코드": "X1", "종형명": name}]}
+        files = {who: {**reading(who), "표": [t], "종형": [{"종형ID": vid, "표": t["표"], "모름": []}]} for who in ("sonnet", "opus")}
+        result = RC.compare_task(job, files, ["sonnet", "opus"], pages)
+        assert result["형식 문제"] == {"sonnet": [], "opus": []}
+        return [x["자동판정"] for x in result["줄"]]
+    assert verdicts("DB") == [RC.CONFIRMED]
+    assert verdicts(ORG) == verdicts("NHFIRE") == [RC.NEEDS_JUDGE]
+
+
+def terms_table(head):
+    """소제목 head 아래에 가입나이 표가 있는 쪽 하나와 그 표의 판독. (표, 쪽 글자)"""
+    pages = {"사업방법서": {2: f"1종(세만기형)\n{head}\n보장내용 보험기간 가입나이 납입기간\n80세만기 만15세~(79-납입기간)세 10/20년납"}}
+    table = {"표": "세만기", "근거쪽": 2, "근거낱말": ["1종(세만기형)"], "한도없음": True, "한도": [], "모름": [],
+             "줄": [{"쪽": 2, "성별": "구분없음", "보험기간": "80세만기", "납입기간": "20년납", "최저나이": 15, "최고나이": 59, "최고나이식": "79-납입기간"}]}
+    return table, pages
+
+
+# 지어낸 쪽 글자. 보험기간 셀이 "55세"와 "만기" 두 행으로 나뉘고, 행마다 납입기간 뒤에 형별, 남녀별 가입나이 범위가 이어진다(NH농협생명 사업방법서의
+# 표 형식)
+RANGED = ("보험 납입 1형(가형) 2형(나형)\n기간 기간 남자 여자 남자 여자\n7년납 만15세~41세 20세~41세\n55세 12년납 만15세~37세만15세~38세 20세~36세\n"
+          "만기 17년납 만15세~33세 20세~33세\n22년납 만15세~28세 20세~28세\n7년납 만15세~61세 20세~61세\n75세 12년납 만15세~57세 20세~57세\n"
+          "만기 17년납 만15세~53세 20세~53세\n22년납 만15세~48세 20세~48세")
+
+
+NH = RC.RANGE_ORG
+OTHERS = (None, "", ORG, "EPOST", "KYOBO", "SAMSUNGLIFE", "MERITZ", "HYUNDAI", "KBINSURE", "KBLIFE", "NHFIRE")
+
+
+def test_an_end_age_split_beside_age_ranges_is_found():
+    assert RC._split_range_end_in("55세만기", RANGED) and RC._split_range_end_in("75세 만기", RANGED)
+    assert not RC._split_end_in("55세만기", RANGED)                       # 나이 하나만 이어지는 표의 규칙은 이 형식을 읽지 않는다
+    assert not RC._split_range_end_in("85세만기", RANGED) and not RC._split_range_end_in("55년만기", RANGED)
+    for text in (RANGED.replace("만기 17년납", "17년납"),                      # "만기"가 없음
+                 "55세 12년납 만15세~37세\n7년납 만15세~41세\n만기 17년납 만15세~33세",      # 바로 다음 행이 아님
+                 "55세 12년납 만15세~37세\n만기 환급금은 없습니다",                    # 표의 행이 아님
+                 "55세 이상 만15세~37세\n만기 17년납 만15세~33세"):
+        assert not RC._split_range_end_in("55세만기", text), text
+    t = ranged_table()
+    pages = {"사업방법서": {3: "주계약 " + RANGED}}
+    assert RC.machine_checks(t, pages, org=NH) == ([], [])
+    assert RC.machine_checks(t, {"사업방법서": {3: pages["사업방법서"][3].replace("\n만기", "\n기타")}}, org=NH)[0]
+
+
+def test_other_companies_still_report_an_end_age_split_beside_age_ranges():
+    """두 행으로 나뉜 만기와 범위 표기는 NH농협생명 일감에서만 인정한다. 같은 쪽 글자라도 다른 회사 일감에서는 예전처럼 문제다."""
+    pages = {"사업방법서": {3: "주계약 " + RANGED}}
+    missing = [f"기간: 구분없음/{term}/{pay} 보험기간 '{term}'이 3쪽에 없음" for term, pay in (("55세만기", "12년납"), ("75세만기", "17년납"))]
+    for org in OTHERS:
+        assert RC.machine_checks(ranged_table(), pages, org=org) == (missing, []), org
+
+
+def test_the_task_tells_the_checks_which_company_it_is():
+    """교차 검증(compare_task)이 일감의 기관코드를 기계 검사에 넘긴다. 다른 회사 일감에 같은 추출 결과를 주면 판정 대상으로 남는다."""
+    def verdicts(org):
+        name = "1형(가형) 표준형"
+        vid = ids.variant_id(org, "X1", name)
+        job = {**task(), "기관코드": org, "쪽범위": [3, 3], "종형": [{"종형ID": vid, "공시상품코드": "X1", "종형명": name}]}
+        files = {who: {**reading(who), "표": [ranged_table()], "종형": [{"종형ID": vid, "표": "가", "모름": []}]} for who in ("sonnet", "opus")}
+        result = RC.compare_task(job, files, ["sonnet", "opus"], {"사업방법서": {3: "주계약 " + RANGED}})
+        assert result["형식 문제"] == {"sonnet": [], "opus": []}
+        return [x["자동판정"] for x in result["줄"]]
+    assert verdicts(NH) == [RC.CONFIRMED]
+    assert verdicts(ORG) == verdicts("KYOBO") == [RC.NEEDS_JUDGE]
+
+
+def ranged_table(**changes) -> dict:
+    lines = [line("55세만기", "12년납", 15, 37, page=3), line("75세만기", "17년납", 15, 53, page=3)]
+    return reading(근거쪽=3, 근거낱말=["1형(가형)"], 줄=lines, **changes)["표"][0]
+
+
+LIMIT_ROWS = [
+    (200, 3000, "주계약 가나보험(무배당)_0000 200~3,000 100", True),
+    (200, 300, "주계약 가나보험(무배당)_0000 200~3,000 100", False),          # 둘 다 같아야 한다
+    (100, 3000, "주계약 가나보험(무배당)_0000 200~3,000 100", False),
+    (None, 3000, "주계약 가나보험(무배당)_0000 200~3,000 100", False),
+    (200, 3000, "특약 가나특약(무배당)_0000 200~3,000 100", False),           # 주계약 행이 아님
+]
+
+
+def test_a_main_limit_range_takes_its_unit_from_the_column_head():
+    for low, high, row, found in LIMIT_ROWS:
+        text = f"라. 한도\n단위\n나눔 가입금액(만원)\n(만원)\n{row}"
+        assert RC._main_range_in(low, high, text) is found, row
+        assert not RC._main_range_in(low, high, text.replace("가입금액(만원)", "가입금액"))      # 단위가 적히지 않은 표
+        limit = {"쪽": 9, "문서": "상품요약서", "최저나이": 0, "최고나이": None, "보험기간": "", "납입기간": "",
+                 "최저금액만원": low, "최고금액만원": high}
+        t = ranged_table(한도없음=False, 한도=[limit])
+        pages = {"사업방법서": {3: "주계약 " + RANGED}, "상품요약서": {9: text}}
+        problems, _ = RC.machine_checks(t, pages, org=NH)
+        assert (problems == []) is found, row
+        # 다른 회사 일감에서는 단위 없는 숫자를 금액으로 인정하지 않는다
+        for org in OTHERS:
+            missing = [p for p in RC.machine_checks(t, pages, org=org)[0] if p.startswith("한도")]
+            assert missing == [f"한도: 한도 1 금액 {x}만원이 상품요약서 9쪽에 없음" for x in (low, high) if x is not None], (org, row)

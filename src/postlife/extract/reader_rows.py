@@ -47,6 +47,7 @@
 """
 from __future__ import annotations
 
+import os.path
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -55,7 +56,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from .. import ids
 from . import benefits as B
 from . import table_rules as T
-from .tables import WAIT_CUT_WORD, NotedPage
+from .tables import WAIT_CUT_WORD, NotedPage, split_renewal
 
 FORMAT = "판독값/1"
 BUNDLE_FORMAT = "판독묶음/1"
@@ -167,6 +168,12 @@ class PieceView:
     only: str = ""                  # 조각(특약)의 적용범위. 생명보험사 요약서의 특약명 끝 종 표시("1,2,3종")
     main: bool | None = None        # 조각 파일의 "주계약" 표시. 묶음 파일과 표시가 없는 회사(삼성화재)는 None. 지문에 넣지 않는다
     guide_days: int = 0             # 요약서가 아닌 문서의 특약별 안내에 적힌 면책 날수(wait_guide.attach). 없으면 0. 지문에 넣지 않는다
+    # 이름 칸과 내용 칸 둘뿐인 표의 추출 단위(tables.Layout.content_heads. DB손해보험. for_layout이 켠다). 지급사유 글에 금액, 감액, 한도가 함께
+    # 있어 면책 날수를 좁게 읽고(wait_days_in), 이름의 지급 조건 괄호를 문장으로 보지 않는다(name_problem). 지문에 넣지 않는다
+    content: bool = False
+    # 아래 둘은 NH농협생명 형식에서만 채운다(nhlife.py). None이면 이 값이 생기기 전과 같게 다룬다. 지문에 넣지 않는다
+    renewal: bool | None = None     # 이름만으로 갱신형인지 알 수 없는 특약의 갱신 여부(nhlife.with_renewal). None이면 이름으로 정한다
+    starts: tuple[tuple[str, int], ...] | None = None      # 풀이 문단이 정한 보장개시일 이름과 날수(nhlife.with_starts)
 
     @property
     def number(self) -> str:
@@ -581,6 +588,12 @@ _UNIT_BASIS_RE = {
 }
 # "× 장해지급률", "× 해당 장해지급률", "× 후유장해지급률"
 _TIMES_RE = re.compile(r"[×✕xX]\s*(?:해당\s*)?(?:(?:후유\s*)?장해\s*)?지급률")
+# 내용 칸 하나인 표(PieceView.content. DB손해보험)의 표기. 곱하기 표시 대신 "가입금액에 후유장해지급률을 곱한 금액"이나 지급률의 범위
+# "가입금액의 3% ~ 100% 지급"으로 적고, 통원 한 번마다 주는 금액을 "통원당 1일 1회한"으로, 수술마다 주는 금액을 "매 수술시", "매수술시마다",
+# "(매회지급)"으로 적는다. 사고 한 번에 한 번 준다는 말과 하루마다 준다는 말이 이름에만 있는 줄("(동일사고당 1회지급)", "…입원일당(…)")이 있다
+_CONTENT_TIMES_RE = re.compile(r"가입금액에\s*((?:후유\s*)?장해\s*지급률)을?\s*곱한\s*금액|(가입금액의\s*\d+\s*%\s*[~∼-]\s*100\s*%)(?=\s*지급)")
+_CONTENT_UNIT_RE = {"1회당": re.compile(r"통원\s*당\s*1\s*일\s*1\s*회|매\s*수술\s*시(?:\s*마다)?|매회\s*지급"),
+                    "1사고당": re.compile(r"동일\s*사고\s*당\s*1\s*회\s*지급"), "1일당": re.compile(r"입원\s*일당(?=\s*\()")}
 
 
 def _texts(cover: CoverView, piece: PieceView | None, with_name: bool = True) -> list[str]:
@@ -674,11 +687,17 @@ def limit_phrase(x: Mapping[str, Any], cover: CoverView, piece: PieceView | None
         patterns.append(re.compile(_BARE_PAREN.format(n=x["수"], unit=x["단위"])))
     if x["앞말"] == "월간":
         patterns.append(re.compile(rf"(?:각각\s*)?{_MONTH_LEAD}(?<![\d.]){x['수']}\s*{x['단위']}{_MONTH_TAIL}"))
+    if x["앞말"] == "1회입원당" and piece is not None and piece.starts is not None:
+        # 입원 1회마다 간병인을 쓴 날수의 한도(NH농협생명 건강플러스 상품요약서 PDF 90쪽). 먼저 찾지 않으면 풀이 문단의 문장을 "한도" 없이 중간까지만 자른다
+        patterns.insert(0, re.compile(rf"1\s*회\s*입원당\s*간병인\s*사용\s*일수\s*(?<![\d.]){x['수']}\s*{x['단위']}{_LIMIT_TAIL}"))
     for pattern in patterns:
         for text in _texts(cover, piece):
             m = pattern.search(text)
             if m:
-                return _tidy(text[_qualifier_start(text, m.start()):m.end()])
+                end = m.end()
+                if piece is not None and piece.starts is not None and text[m.start():end].endswith("한") and text.startswith("하며", end):
+                    end += len("하며")          # "최초 1회에 한하며, …"(NH농협생명)
+                return _tidy(text[_qualifier_start(text, m.start()):end])
     return None
 
 
@@ -687,14 +706,16 @@ def _unit_patterns(unit: str) -> list[re.Pattern[str]]:
     return [re.compile(p[unit]) for p in (_UNIT_RE, _UNIT_BASIS_RE) if unit in p]
 
 
-def unit_phrase(unit: str, cover: CoverView) -> str | None:
+def unit_phrase(unit: str, cover: CoverView, piece: PieceView | None = None) -> str | None:
     """지급단위(1일당 따위)의 원문 구절. 지급금액, 지급사유, 세부보장명의 차례로 찾는다.
 
     세부보장명에만 단위가 적힌 줄이 있다("… 중증외상치료(권역외상센터) (사고 1회당)").
+    piece가 내용 칸 하나인 표의 추출 단위면 그 회사의 표기(_CONTENT_UNIT_RE)도 본다.
     """
     if not unit:
         return ""
-    for pattern in _unit_patterns(unit):
+    more = [_CONTENT_UNIT_RE[unit]] if piece is not None and piece.content and unit in _CONTENT_UNIT_RE else []
+    for pattern in _unit_patterns(unit) + more:
         for text in (cover.amount, cover.reason, cover.name):
             m = pattern.search(text or "")
             if m:
@@ -736,6 +757,9 @@ def unit_on_page(unit: str, names: Sequence[str], page_text: str) -> str | None:
     return None
 
 
+_EITHER_STAY = re.compile(r"(?<![가-힣])입원\s*또는\s*통원\s*1\s*회\s*당")
+
+
 def unit_basis(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
                docs: Mapping[str, Mapping[int, str]] | None = None) -> str | None:
     """지급단위의 원문 구절. 그 줄의 칸(unit_phrase)에 없으면 지급단위근거(문서와 쪽)의 글자에서 찾는다(unit_on_page).
@@ -743,7 +767,12 @@ def unit_basis(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
     docs: {문서: {쪽: 글자}}. 문서는 DOC_KINDS. 그 쪽의 글자가 없으면 None.
     """
     unit = v.get("지급단위", "")
-    found = unit_phrase(unit, cover)
+    found = unit_phrase(unit, cover, piece)
+    if found and piece is not None and piece.starts is not None:
+        # "입원 또는 통원 1회당"(NH농협생명)에서 뒷말만 자르지 않는다
+        both = [m for m in (_EITHER_STAY.search(t or "") for t in (cover.amount, cover.reason)) if m]
+        if both and _tidy(both[0].group(0)).endswith(found):
+            return _tidy(both[0].group(0))
     basis = v.get("지급단위근거")
     if found is not None or not basis:
         return found
@@ -762,16 +791,23 @@ def _with_summary(pages: Mapping[int, str] | None,
     return {"상품요약서": pages, **(docs or {})}
 
 
-def times_phrase(cover: CoverView) -> str | None:
-    """가입금액에 곱하는 지급률의 원문 구절. 곱하기 표시는 ×로 맞춘다(기존 행과 같게)."""
+def times_phrase(cover: CoverView, piece: PieceView | None = None) -> str | None:
+    """가입금액에 곱하는 지급률의 원문 구절. 곱하기 표시는 ×로 맞춘다(기존 행과 같게). 내용 칸 하나인 표는 _CONTENT_TIMES_RE의 표기도 본다."""
     for text in (cover.amount, cover.reason):
         m = _TIMES_RE.search(text or "")
         if m:
             return "× " + _tidy(m.group(0)[1:])
+    if piece is not None and piece.content:
+        m = _CONTENT_TIMES_RE.search(cover.reason or "")
+        if m:
+            return "× " + _tidy(m.group(1)) if m.group(1) else _tidy(m.group(2))
     return None
 
 
 _CLAUSE_CUT = re.compile(r"\n|※|(?:,\s*)?단\s*,")
+# 풀이 문단이 감액과 갱신계약의 예외를 한 항목에 "다만,"으로 이어 적는 형식(PieceView.starts가 있는 추출 단위)은
+# "다만,"에서도 가른다. 가르지 않으면 이름이 비슷한 다른 급부의 항목이 통째로 옮겨 온다
+_CLAUSE_CUT_BUT = re.compile(_CLAUSE_CUT.pattern + r"|다만\s*,")
 _LINE_CUT = re.compile(r"\n|※")
 _DAN_CUT = re.compile(r"(?:,\s*)?단\s*,")
 
@@ -791,11 +827,11 @@ def _parts(text: str) -> list[str]:
     return [text] + [text[a + 1:b - 1] for a, b in T._groups(text)]
 
 
-def _clauses(text: str) -> list[str]:
+def _clauses(text: str, cut: re.Pattern = _CLAUSE_CUT) -> list[str]:
     """글을 문장 조각으로 나눈다. 줄, "※", "단,"에서 가르고, 괄호 안의 글도 따로 한 조각으로 본다."""
     out = []
     for part in _parts(text):
-        for piece in _CLAUSE_CUT.split(part):
+        for piece in cut.split(part):
             piece = _clean_clause(piece)
             if piece:
                 out.append(piece)
@@ -827,17 +863,25 @@ def clause_with(word: str, places: Sequence[str], cover: CoverView, piece: Piece
     """word(빈칸 무시)와 needs가 함께 든 가장 짧은 문장 조각. places는 찾을 자리(지급사유, 지급금액, 주석).
 
     그런 문장이 없으면, word가 든 "단," 단서 문장과 그 바로 앞 문장을 이은 글에 needs가 있을 때 그 글을 쓴다(_dan_pairs).
+    내용 칸 하나인 표(PieceView.content)는 대상과 비율이 한 줄의 앞뒤에 나뉘어 있으므로("● 5종 : … 지급(단, … 10% 지급)") 그래도 없으면 줄 전체를 본다.
+    그 표에서 고른 조각이 "대상 - 100% 지급(단, 기간별 비율)"의 "(단," 앞에서 잘려 여는 괄호가 닫히지 않았을 때도 그 조각이 든 줄 전체를 쓴다.
     """
     texts = {"지급사유": [cover.reason], "지급금액": [cover.amount], "주석": list(piece.notes) if piece else []}
     key = _word(word)
     if not key:
         return None
-    found = [c for place in places for text in texts[place] for c in _clauses(text)
+    cut = _CLAUSE_CUT_BUT if piece is not None and piece.starts is not None else _CLAUSE_CUT
+    found = [c for place in places for text in texts[place] for c in _clauses(text, cut)
              if key in _word(c) and needs.search(_squash(c))]
     if not found:
         found = [joined for place in places for text in texts[place] for joined, tail in _dan_pairs(text)
                  if key in _word(tail) and needs.search(_squash(joined))]
-    return _tidy(min(found, key=len)) if found else None
+    best = min(found, key=len) if found else None
+    if piece is not None and piece.content and (best is None or best.count("(") > best.count(")")):
+        lines = [_clean_clause(line.lstrip(" ●▶")) for place in places for text in texts[place] for line in text.split("\n")
+                 if key in _word(line) and needs.search(_squash(line)) and (best is None or best in line)]
+        best = min(lines, key=len) if lines else best
+    return _tidy(best) if best else None
 
 
 # 감액하지 않는다는 문장의 표시(빈칸을 뗀 글에서). "감액", "삭감", "면책"이나, 감액 기간에도 "1년 초과시에 지급하는 보험금과
@@ -967,8 +1011,44 @@ def points_to_named_start(cover: CoverView) -> bool:
     return bool(_NAMED_START.search(split_remarks(cover.reason)[0]))
 
 
-def _days_found(flat: str) -> set[int]:
-    return {T._days(int(n), unit) for p in _WAIT_DAYS for n, unit in p.findall(flat)}
+# 내용 칸 하나에 지급사유와 금액을 함께 적는 표(PieceView.content)의 면책 날수. "보장개시일 이후 …" 뒤에 같은 글로 "1일이상 입원", "1년미만은 50%",
+# "90일미만시 5%"가 이어지고 "수술을 받고 365일이 경과한 후"도 나오므로, 계약일(가입일)부터 세어 "N일이 지난 (날의) 다음날"이라고 적은 날수만 본다
+_CONTENT_DAYS = re.compile(r"(?:계약일|가입일)(?:로)?부터(?:그날을포함하여)?(\d+)(일|개월|년)이지난(?:날|다음날)")
+
+
+_CONTENT_LOOSE = re.compile(r"[\s(),·․․.]")
+
+
+def own_reason(cover: CoverView, piece: PieceView | None) -> str:
+    """내용 칸 하나인 표(PieceView.content)에서 세부보장 여럿이 글과 금액표를 함께 쓰면, 다른 세부보장만의 금액표 줄("· 이름: 값")을 뺀 지급사유.
+
+    세부보장 이름에서 서로 같은 앞뒤를 떼고 남은 낱말("파킨슨병", "뇌전증")로 줄의 임자를 가린다. 남은 낱말이 세 글자가 안 되거나 제 이름의 줄이
+    표에 없으면(원문의 이름이 목록과 표에서 다르면) 지급사유를 그대로 돌려준다. 다른 회사는 언제나 그대로다.
+    """
+    if piece is None or not piece.content:
+        return cover.reason
+    names = [_CONTENT_LOOSE.sub("", c.name) for c in piece.covers if c.reason == cover.reason]
+    mine = _CONTENT_LOOSE.sub("", cover.name)
+    if len(set(names)) < 2 or mine not in names:
+        return cover.reason
+    head = len(os.path.commonprefix(names))
+    tail = min(len(os.path.commonprefix([n[::-1] for n in names])), min(map(len, names)) - head)
+    keys = {n: n[head:len(n) - tail] for n in names}
+    if min(map(len, keys.values())) < 3:
+        return cover.reason
+    kept, found = [], False
+    for line in cover.reason.split("\n"):
+        left = _CONTENT_LOOSE.sub("", line.split(": ", 1)[0]) if line.startswith("· ") else ""
+        own = keys[mine] in left
+        found = found or own
+        if own or not any(k in left for k in keys.values()):
+            kept.append(line)
+    return "\n".join(kept) if found else cover.reason
+
+
+def _days_found(flat: str, piece: PieceView | None = None) -> set[int]:
+    patterns = (_CONTENT_DAYS,) if piece is not None and piece.content else _WAIT_DAYS
+    return {T._days(int(n), unit) for p in patterns for n, unit in p.findall(flat)}
 
 
 def wait_days_in(cover: CoverView, piece: PieceView | None) -> set[int]:
@@ -980,7 +1060,7 @@ def wait_days_in(cover: CoverView, piece: PieceView | None) -> set[int]:
     parts = [body, cover.amount] + (list(piece.notes) if piece is not None else [])
     if remarks and points_to_start(cover):
         parts.append(remarks)
-    return _days_found(_squash("\n".join(p for p in parts if p)))
+    return _days_found(_squash("\n".join(p for p in parts if p)), piece)
 
 
 _LIST_ITEM = 60             # 보장개시일 이름 나열에서 이름 하나의 길이 한도
@@ -1127,6 +1207,21 @@ def _noted_days(page: NotedPage, key: str, found: set[int]) -> set[int]:
     return days if len(days) == 1 else set()
 
 
+def _exact_days(page: NotedPage, names: Sequence[str]) -> set[int]:
+    """코드가 칸 단위로 읽은 날수만 받는 쪽(tables.ExactPage)에서 이름 전체가 같은 날수. 한 이름의 날수가 둘 이상이면 그 이름은 받지 않는다."""
+    out: set[int] = set()
+    for key in {_squash(_word(n)) for n in names}:
+        same = {d for n, d in (*page.starts, *page.riders) if _squash(_word(n)) == key}
+        out |= same if len(same) == 1 else set()
+    return out
+
+
+def _table_days(piece: PieceView | None, pages: Mapping[int, str] | None) -> set[int]:
+    """특약별 면책기간 표를 칸 단위로 읽은 쪽(tables.ExactPage)들에 그 특약의 이름으로 적힌 날수. 이 형의 쪽이 없는 회사는 빈 집합이다."""
+    names = {_squash(_word(n)) for n in (piece.title, *piece.names)} if piece is not None else set()
+    return {d for page in (pages or {}).values() if getattr(page, "exact", False) for n, d in page.riders if _squash(_word(n)) in names}
+
+
 def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
     """쪽 글자에서 이름과 짝지어 적힌 날수. 이름이 없으면 빈 집합.
 
@@ -1149,7 +1244,10 @@ def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
       특약별 안내 항목).
     names에는 보장개시일 이름과 세부보장명, 특약명을 준다.
     각주와 안내의 날수를 따로 읽은 쪽(tables.NotedPage. KB손해보험)은 이름마다 _noted_days로 다시 거른다.
+    표 아래 풀이와 특약별 면책기간 표를 칸 단위로 읽은 쪽(tables.ExactPage. NH농협손해보험)은 그 날수만 받는다(_exact_days).
     """
+    if getattr(page_text, "exact", False):
+        return _exact_days(page_text, [names] if isinstance(names, str) else names)
     text = page_text or ""
     flat, pos = _flat_map(text)
     out: set[int] = set()
@@ -1176,10 +1274,12 @@ def wait_days_on_page(names: str | Sequence[str], page_text: str) -> set[int]:
     return out | _item_days(keys, text)
 
 
-def leftovers(v: Mapping[str, Any], cover: CoverView) -> list[str]:
+def leftovers(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None = None) -> list[str]:
     """지급금액 칸에 적힌 비율과 금액 가운데 판독이 쓰지 않은 것. "80%이상"처럼 조건으로 쓴 수는 뺀다.
 
-    지급사유 칸은 보지 않는다. 진단 기준 수치(당화혈색소 7.0%)처럼 지급액이 아닌 수가 적힌다.
+    지급사유 칸은 보지 않는다. 진단 기준 수치(당화혈색소 7.0%)처럼 지급액이 아닌 수가 적힌다. 내용 칸 하나인 표(PieceView.content)는
+    지급금액 칸이 없으므로 지급사유 글에서 첫 금액 줄("●")부터의 비율만 본다(암 100%와 유사암 20%를 100% 하나로 적은 줄을 가린다). 금액표를 함께
+    쓰는 세부보장은 제 이름의 줄만 본다(own_reason).
     """
     used_pct = set()
     if _num(v.get("지급률")):
@@ -1193,6 +1293,9 @@ def leftovers(v: Mapping[str, Any], cover: CoverView) -> list[str]:
         if c["값기준"] == "보험금":
             used_pct.add(100 - float(c["값"]))       # "50% 감액"처럼 덜 주는 몫으로 적은 경우
     out = []
+    if piece is not None and piece.content:
+        paid = "" if v.get("지급률곱") else "●".join(own_reason(cover, piece).split("●")[1:])
+        out += [f"{_fmt(float(m.group(1)))}%" for m in _PERCENT.finditer(paid) if float(m.group(1)) not in used_pct]
     for text in (cover.amount,):
         for m in _PERCENT.finditer(text or ""):
             value = float(m.group(1))
@@ -1249,6 +1352,25 @@ def _cut_in_table(c: Mapping[str, Any], cover: CoverView, piece: PieceView | Non
     return (c.get("기간"), c.get("단위")) in wait_cuts_on_pages(names, pages)
 
 
+_MONEY_PAIR = re.compile(r"(?<![\d,.])([\d,]+)만원\s*([\d,]+)만원\s*$")
+
+
+def _ratio_in_money_rows(c: Mapping[str, Any], cover: CoverView, piece: PieceView | None) -> bool:
+    """내용 칸 하나인 표의 만원 금액표에서 감액 항목(보험금에 대한 비율)을 확인한다. "…1년미만 …1년이상" 머리 줄 아래에서 두 금액으로 끝나는
+    줄("· 가나수술: 수술당 750만원 1,500만원")이 둘 이상이고, 모든 줄에서 앞 금액이 뒤 금액의 그 비율일 때만 참이다."""
+    if piece is None or not piece.content or c.get("값기준") != "보험금":
+        return False
+    head = re.compile(rf"(?<!\d){c['기간']}{c['단위']}미만.*(?<!\d){c['기간']}{c['단위']}이상$")
+    on, pairs = False, []
+    for line in own_reason(cover, piece).split("\n"):
+        found = _MONEY_PAIR.search(line)
+        if found and on:
+            pairs.append([float(x.replace(",", "")) for x in found.groups()])
+        elif not found:
+            on = bool(head.search(_squash(line)))
+    return len(pairs) > 1 and all(b and abs(a / b * 100 - float(c["값"])) < 0.01 for a, b in pairs)
+
+
 def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
                    problems: list[str], marks: list[str], pages: Mapping[int, str] | None = None) -> None:
     """지급률, 금액, 감액의 숫자가 그 세부보장의 글자에 있는가(숫자 경계까지)와 범위.
@@ -1287,7 +1409,8 @@ def _check_cut(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, 
                 problems.append(f"숫자없음: 감액 기간 {c['기간']}{c['단위']}")
             ok = _money_in(float(c["값"]), texts) if c["값기준"] == "만원" else _percent_in(float(c["값"]), texts)
             if not ok and c["값기준"] == "보험금":      # "75% 감액 지급"은 보험금의 25%를 받는다
-                ok = any(re.search(rf"(?<![\d.]){re.escape(_fmt(100 - float(c['값'])))}\s*%\s*감액", t) for t in texts)
+                ok = any(re.search(rf"(?<![\d.]){re.escape(_fmt(100 - float(c['값'])))}\s*%\s*감액", t) for t in texts) \
+                    or _ratio_in_money_rows(c, cover, piece)
             if not ok:
                 problems.append(f"숫자없음: 감액 값 {_fmt(c['값'])}{'만원' if c['값기준'] == '만원' else '%'}")
         steps = cut_steps(v)
@@ -1312,8 +1435,12 @@ def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None,
     요약서가 아닌 문서의 특약별 안내에 그 특약의 날수로 적힌 수(PieceView.guide_days)도 근거로 받는다.
 
     지급사유 끝에 붙은 ※ 풀이는 그 줄의 근거로 보지 않는다. 그 줄에 면책이 걸리는지는 지급사유 본문이 보장개시일을
-    가리키는지로 본다(split_remarks).
+    가리키는지로 본다(split_remarks). 본문의 보장개시일에 이름이 없어도, 칸 단위로 읽은 특약별 면책기간 표(tables.ExactPage.
+    NH농협손해보험)에 그 특약의 날수가 있으면 면책일수 0에 표시를 붙인다(_table_days).
     """
+    if piece is not None and piece.starts is not None:
+        _check_defined_wait(cover, v, piece, piece.starts, unknown, problems, marks)
+        return
     days = v.get("면책일수", 0)
     page = (pages or {}).get(v.get("면책근거쪽")) if v.get("면책근거쪽") is not None else None
     if "면책일수" not in unknown:
@@ -1326,21 +1453,70 @@ def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None,
                 problems.append(f"숫자없음: 면책일수 {days} ({where})")
             else:
                 names = [v.get("보장개시일", ""), cover.name] + ([piece.title, *piece.names] if piece else [])
+                if getattr(page, "exact", False) and _word(names[0]) not in _word("\n".join(_texts(cover, piece))):
+                    names[0] = ""       # 그 세부보장이 가리키지 않는 보장개시일의 날수는 근거가 아니다
                 if days not in wait_days_on_page([n for n in names if n], page):
                     problems.append(f"숫자없음: 면책일수 {days} ({v['면책근거쪽']}쪽에 그 이름의 날수로 없음)")
         if days > 1095:
             problems.append(f"범위: 면책일수 {days}")
         if not days and "감액및면책기간미적용" not in _squash(cover.name):
-            body_days = _days_found(_squash(split_remarks(cover.reason)[0]))
+            body_days = _days_found(_squash(split_remarks(cover.reason)[0]), piece)
             if points_to_named_start(cover) or body_days:
                 shown = f" ({', '.join(map(str, sorted(written)))}일)" if written else ""
                 marks.append(f"지급사유 본문이 보장개시일을 가리키는데 면책일수가 0{shown}")
             elif _NAMED_START.search(cover.amount or ""):
                 marks.append("지급금액 칸이 이름이 붙은 보장개시일을 가리키는데 면책일수가 0")
+            elif piece is not None and piece.content and piece.guide_days and points_to_start(cover):
+                marks.append(f"지급사유가 보장개시일을 가리키고 요약서의 보장개시일 문단에 이 특약의 날수({piece.guide_days}일)가 있는데 면책일수가 0")
+            elif points_to_start(cover) and (listed := _table_days(piece, pages)):
+                # 이름 없는 "보장개시일 이후"는 계약일로 보지만, 특약별 면책기간 표에 날수가 있는 특약은 그 날수가 면책이다
+                marks.append("지급사유 본문이 보장개시일을 가리키고 특약별 면책기간 표에 날수가 있는데 면책일수가 0 "
+                             f"({', '.join(map(str, sorted(listed)))}일)")
     if v.get("보장개시일") and "보장개시일" not in unknown:
         here = _word("\n".join(_texts(cover, piece))) + _word(page or "")
         if _word(v["보장개시일"]) not in here:
             problems.append("낱말없음: 보장개시일")
+
+
+def _start_named(name: str, text: str) -> bool:
+    """text에 보장개시일 이름 name(빈칸과 따옴표를 뗀 글)이 있는가. 더 긴 이름의 꼬리("가나암보장개시일" 속의 "암보장개시일")는 세지 않는다."""
+    body = r"[\s「」『』\"'“”‘’]*".join(re.escape(ch) for ch in name)
+    return bool(name) and re.search(rf"(?<![가-힣A-Za-z0-9]){body}", text or "") is not None
+
+
+def _check_defined_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView, starts: Sequence[tuple[str, int]],
+                        unknown: set[str], problems: list[str], marks: list[str]) -> None:
+    """그 특약의 풀이 문단이 보장개시일 이름마다 날수를 정하는 형식(PieceView.starts)의 면책 검사.
+
+    기본 검사(_check_wait)는 그 특약의 칸과 주석에 "N일이 지난"으로 적힌 수를 모두 근거로 받는다. 이 형식은 지급금액 칸의 감액 조건도
+    "1년이 지난 계약해당일 전일 이전"으로 적어, 감액 기간 365일이나 다른 대상의 날수를 면책으로 읽어도 통과한다. 그래서 판독 값의 보장개시일
+    이름이 풀이 문단이 정한 이름과 같고(공백과 따옴표 무시), 날수가 그 이름의 날수이고, 그 이름이 지급사유나 지급금액 칸에 있을 때만 받는다.
+    풀이 문단이 날수를 정한 이름을 지급사유가 가리키는데 면책일수가 0이면 표시한다. 면책근거쪽은 보지 않는다(날수는 늘 그 특약의 풀이
+    문단에 있다)."""
+    if "면책일수" in unknown:
+        return
+    days, name = v.get("면책일수", 0), _word(v.get("보장개시일", ""))
+    here = f"{cover.reason}\n{cover.amount}"
+    known = {_word(n): d for n, d in starts}
+    if days:
+        if days > 1095:
+            problems.append(f"범위: 면책일수 {days}")
+        if "보장개시일" in unknown:
+            return
+        if name not in known:
+            problems.append(f"숫자없음: 면책일수 {days} (그 특약의 풀이 문단이 그 보장개시일의 날수를 정하지 않음)")
+        elif known[name] != days:
+            problems.append(f"숫자없음: 면책일수 {days} (풀이 문단의 그 보장개시일은 {known[name]}일)")
+        if not _start_named(name, here):
+            problems.append("낱말없음: 보장개시일")
+        return
+    if name and "보장개시일" not in unknown and not _start_named(name, here):
+        problems.append("낱말없음: 보장개시일")
+    shown = sorted({d for n, d in known.items() if _start_named(n, here)})
+    if shown:
+        marks.append(f"지급사유 본문이 보장개시일을 가리키는데 면책일수가 0 ({', '.join(map(str, shown))}일)")
+    elif points_to_named_start(cover):
+        marks.append("지급사유 본문이 보장개시일을 가리키는데 면책일수가 0")
 
 
 def _check_limits(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str],
@@ -1371,19 +1547,36 @@ def same_subcolumns(amount: str) -> bool:
     return len({_squash(m.group(2)) for m in found}) == 1
 
 
-def _check_missed(cover: CoverView, v: Mapping[str, Any], unknown: set[str], marks: list[str]) -> None:
+# 감액 기간을 "N년이 지난 계약해당일 전일 이전"으로 적은 말(빈칸을 뗀 글에서). PieceView.starts가 있는 추출 단위(NH농협생명)만 본다
+_CUT_HINT_DAY = re.compile(r"\d+(?:년|개월)이지난계약해당일전일[’'”\"]?이전")
+# 감액이 재해가 아닌 원인에만 걸린다는 말(빈칸을 뗀 지급금액 칸에서). 마찬가지로 NH농협생명 추출 단위만 본다
+_CUT_OTHER_CAUSE = re.compile(r"이전에재해이외의원인으로")
+
+
+def _cut_hinted(flat: str, piece: PieceView | None) -> bool:
+    """감액을 가리키는 말이 있는가. 내용 칸 하나인 표는 "5년미만 : 가입금액의 100%"처럼 다 주는 구간(체증형)의 말을 세지 않는다."""
+    if piece is None or not piece.content:
+        return bool(_CUT_HINT.search(flat))
+    return any(not re.search(r"(?<![\d.])[1-9]\d\d%$", m.group(0)) for m in _CUT_HINT.finditer(flat))
+
+
+def _check_missed(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str], marks: list[str]) -> None:
     """함께 빠뜨린 값: 그 줄의 글자(지급사유 본문과 지급금액 칸)에 감액이나 한도를 가리키는 말이 있는데 그 칸이 빈 줄.
 
     두 판독이 같은 방식으로 빠뜨리면 견줌으로는 잡히지 않는다. 지급사유 끝에 붙은 ※ 풀이(split_remarks)는 그 특약의
     모든 줄에 붙으므로 보지 않는다. 감액은 행없음 판독도 본다(2026-12-14 부터 금액 없는 급부도 감액을 적는다), 한도는 행없음 줄도 보되 칸 안 표의
     항목마다 한도가 걸리는 행없음(_ITEM_TABLES)은 보지 않는다. 지급단위가 1회당이고 지급사유가 "수술 1회당, 수술 이외의 치료는
     연간 1회한" 꼴이면 수술 이외 토막의 한도는 보지 않는다. 보장개시일을 가리키는데 면책일수가 0인 줄은 _check_wait가 낸다.
-    표시에는 원문 구절을 싣지 않는다(값 파일에 들어간다).
+    표시에는 원문 구절을 싣지 않는다(값 파일에 들어간다). 내용 칸 하나인 표에서 금액표를 함께 쓰는 세부보장은 제 이름의 줄만 본다(own_reason).
     """
-    flat = _squash(split_remarks(cover.reason)[0]) + "\n" + ("" if same_subcolumns(cover.amount) else _squash(cover.amount))
+    flat = _squash(split_remarks(own_reason(cover, piece))[0]) + "\n" + ("" if same_subcolumns(cover.amount) else _squash(cover.amount))
     form = v.get("꼴")
-    if form in (RATIO, AMOUNT, NO_ROW) and "감액" not in unknown and not v.get("감액") and _CUT_HINT.search(flat):
+    cut_said = _cut_hinted(flat, piece) or (piece is not None and piece.starts is not None and bool(_CUT_HINT_DAY.search(flat)))
+    if form in (RATIO, AMOUNT, NO_ROW) and "감액" not in unknown and not v.get("감액") and cut_said:
         marks.append(f"{MISSED}: 감액을 가리키는 말이 있는데 감액이 비어 있음")
+    if piece is not None and piece.starts is not None and v.get("감액") and not v.get("감액대상") \
+            and not {"감액", "감액대상"} & unknown and _CUT_OTHER_CAUSE.search(_squash(cover.amount)):
+        marks.append(f"{MISSED}: 재해가 아닌 원인에만 감액한다는 말이 있는데 감액대상이 비어 있음")
     limit_flat = flat
     if v.get("지급단위") == "1회당" and _SURGERY_EACH.search(flat):
         limit_flat = _NOT_SURGERY.sub("", flat)
@@ -1394,6 +1587,8 @@ def _check_missed(cover: CoverView, v: Mapping[str, Any], unknown: set[str], mar
 
 # 갱신형 특약의 주석에 있는 "최초계약의 1년 이내 감액은 갱신계약에는 적용하지 않는다"는 뜻의 문장(빈칸을 뗀 글에서)
 _RENEWAL_NO_CUT = re.compile(r"감액[^\n]{0,30}?갱신계약[^\n]{0,10}?적용하지")
+# 같은 뜻을 "적용"이라는 말 없이, 갱신계약이면 감액이 없다고 바로 적은 말. PieceView.starts가 있는 추출 단위(NH농협생명)만 본다
+_RENEWAL_NO_CUT_SAID = re.compile(r"갱신계약의경우(?:에는|에)?감액하지않")
 
 
 def _check_renewal_cut(v: Mapping[str, Any], piece: PieceView | None, unknown: set[str], marks: list[str]) -> None:
@@ -1403,7 +1598,8 @@ def _check_renewal_cut(v: Mapping[str, Any], piece: PieceView | None, unknown: s
     """
     if piece is None or not v.get("감액") or {"감액", "감액예외"} & unknown:
         return
-    if not any(_RENEWAL_NO_CUT.search(_squash(note)) for note in piece.notes):
+    said = (_RENEWAL_NO_CUT,) + ((_RENEWAL_NO_CUT_SAID,) if piece.starts is not None else ())
+    if not any(p.search(_squash(note)) for note in piece.notes for p in said):
         return
     if not any("갱신" in (e.get("대상") or "") for e in v.get("감액예외") or []):
         marks.append(f"{MISSED}: 주석에 갱신계약에는 감액을 적용하지 않는다는 문장이 있는데 감액예외에 갱신계약이 없음")
@@ -1421,8 +1617,10 @@ def name_marks(piece: PieceView | None, cover: CoverView) -> dict[str, Any]:
     세부보장명과 그 조각의 특약명을 함께 본다. 본형, 갱신형 이름을 "/"로 이은 이름에서 같은 표식이 두 번 나와도 한 번만 센다.
     """
     text = "\n".join(dict.fromkeys(_squash(n) for n in (cover.name, *((piece.title,) if piece else ())) if n))
+    # 내용 칸 하나인 표에서 세부보장 이름에 횟수가 있으면 그것이 그 줄의 횟수다("…(연간1회한)" 특약의 "…(최초1회한)" 세부보장)
+    own = piece is not None and piece.content and _NAME_LIMIT.search(_squash(cover.name))
     return {
-        "한도": sorted({(m.group(1), int(m.group(2)), "회") for m in _NAME_LIMIT.finditer(text)}),
+        "한도": sorted({(m.group(1), int(m.group(2)), "회") for m in _NAME_LIMIT.finditer(_squash(cover.name) if own else text)}),
         "일수한도": sorted({int(m.group(1)) for m in _NAME_DAYS.finditer(text)}),
         "감액없음": bool(_NAME_NO_CUT.search(text)),
         "면책없음": bool(_NAME_NO_WAIT.search(text)),
@@ -1540,14 +1738,14 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         _check_wait(cover, v, piece, unknown, pages, problems, marks)
         _check_limits(cover, v, piece, unknown, problems)
         problems += _cut_problems(cover, v, piece, unknown, pages)
-        _check_missed(cover, v, unknown, marks)
+        _check_missed(cover, v, piece, unknown, marks)
         _check_renewal_cut(v, piece, unknown, marks)
         _check_name_marks(cover, v, piece, unknown, marks)
         return problems, marks
     _check_numbers(cover, v, piece, unknown, problems, marks, pages)
     _check_wait(cover, v, piece, unknown, pages, problems, marks)
     _check_limits(cover, v, piece, unknown, problems)
-    _check_missed(cover, v, unknown, marks)
+    _check_missed(cover, v, piece, unknown, marks)
     _check_renewal_cut(v, piece, unknown, marks)
     _check_name_marks(cover, v, piece, unknown, marks)
     # 대상 낱말이 그 줄의 글자에 있는가(급부ID 다듬기 기준으로)
@@ -1566,7 +1764,7 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         expected = amount_unit(cover)
         if expected and v.get("지급단위", "") != expected:
             marks.append(f"지급단위: 지급금액 칸의 단위는 {expected}")
-    if v.get("지급률곱") and "지급률곱" not in unknown and times_phrase(cover) is None:
+    if v.get("지급률곱") and "지급률곱" not in unknown and times_phrase(cover, piece) is None:
         problems.append("구절없음: 지급률곱")
     if not v.get("지급률곱") and _TIMES_RE.search(cover.amount or ""):
         marks.append("지급금액 칸에 지급률을 곱하는 표시가 있는데 지급률곱이 거짓")
@@ -1574,7 +1772,7 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         _, missing = exception_cell(v, cover, piece)
         problems += [f"구절없음: {m}" for m in missing]
     # 판독이 쓰지 않은 숫자(지급금액 칸만)
-    left = leftovers(v, cover)
+    left = leftovers(v, cover, piece)
     if left:
         marks.append(f"남은 숫자: {', '.join(left)}")
     return problems, marks
@@ -1633,7 +1831,8 @@ def same_name_unlabeled(pieces: Iterable[PieceView], readings: Mapping[str, Mapp
 # 형과 종형 잇기
 # ---------------------------------------------------------------------------
 
-def variants_for(segment: str, variant_names: Sequence[str], common: str = "공통", in_kind: bool = False) -> list[str]:
+def variants_for(segment: str, variant_names: Sequence[str], common: str = "공통", in_kind: bool = False,
+                 at_end: bool = False) -> list[str]:
     """조각의 형에 드는 종형 이름들.
 
     형 구간이 없는 문서(segment "")와 "공통" 조각은 그 요약서를 쓰는 모든 종형에 든다. 형이 적힌 조각은 종형명이
@@ -1641,13 +1840,17 @@ def variants_for(segment: str, variant_names: Sequence[str], common: str = "공�
     "통합간편심사형 2형(…) 1종(…) 315간편심사형"은 "통합간편심사형" 조각을 쓴다).
     in_kind(tables.Layout.segment_in_kind. KB손해보험)이면 종 번호 뒤 괄호에 형을 적은 종형명("3종(간편심사형) 1형(…) …")도
     그 괄호 안의 글이 형과 같을 때 잇는다. 끄면 종 번호로 시작하는 종형은 형이 적힌 추출 단위와 이어지지 않는다.
+    at_end(tables.Layout.segment_at_end. NH농협손해보험)이면 맨 끝 괄호에 형을 적은 종형명("5종(가나형(325간편심사형))")도 그 괄호 안의
+    글이 형과 같을 때 잇는다.
     """
     if not segment or segment == common:
         return list(variant_names)
     key = _squash(segment)
     in_kinds = re.compile(rf"\d+종\({re.escape(key)}\)") if in_kind else None
+    last = re.compile(rf"\d+종\(.*\({re.escape(key)}\)\)") if at_end else None
     return [n for n in variant_names
-            if _squash(n).startswith(key) or (in_kinds is not None and in_kinds.match(_squash(n)))]
+            if _squash(n).startswith(key) or (in_kinds is not None and in_kinds.match(_squash(n)))
+            or (last is not None and last.fullmatch(_squash(n)))]
 
 
 # ---------------------------------------------------------------------------
@@ -1668,20 +1871,29 @@ def kind_number(kind: str) -> int:
     return int(m.group(1))
 
 
-def scope_kinds(text: str) -> frozenset[int]:
-    """적용범위나 종 표시의 글자("1,2,3종", "1종,2종", "1/3종(가형)", "1~3종")가 가리키는 종 번호. 없으면 빈 집합."""
+_NOT_KIND = re.compile(r"\d+\s*(?=간편|회)")
+
+
+def scope_kinds(text: str, by_segment: bool = False) -> frozenset[int]:
+    """적용범위나 종 표시의 글자("1,2,3종", "1종,2종", "1/3종(가형)", "1~3종")가 가리키는 종 번호. 없으면 빈 집합.
+
+    by_segment(for_kind와 같은 스위치. NH농협생명)이면 간편심사 유형과 지급 횟수의 숫자를 종 번호로 읽지 않는다("355간편가입형Ⅱ",
+    "12회 확정지급형"). 끄면 숫자를 모두 종 번호로 읽는다."""
     body = re.sub(r"\([^()]*\)", "", text or "")
+    if by_segment:
+        body = _NOT_KIND.sub("", body)
     out: set[int] = set()
     for low, high in _KIND_NUMBERS.findall(body):
         out.update(range(int(low), int(high or low) + 1))
     return frozenset(out)
 
 
-def cover_kinds(cover: CoverView) -> frozenset[int]:
+def cover_kinds(cover: CoverView, by_segment: bool = False) -> frozenset[int]:
     """세부보장 한 줄이 걸리는 종. 적용범위가 있으면 그것, 없으면 지급사유 칸의 종 표시들("[1/3종(…)] …[2/4종(…)] …")을
-    모두 합친 것. 둘 다 없으면 빈 집합(모든 종에 걸린다). 지급금액 칸의 표시는 보지 않는다(값만 종마다 다르다)."""
+    모두 합친 것. 둘 다 없으면 빈 집합(모든 종에 걸린다). 지급금액 칸의 표시는 보지 않는다(값만 종마다 다르다).
+    by_segment는 scope_kinds에 넘긴다."""
     if cover.only:
-        return scope_kinds(cover.only)
+        return scope_kinds(cover.only, by_segment)
     found: set[int] = set()
     for m in _KIND_MARK.finditer(cover.reason or ""):
         found |= scope_kinds(m.group(1))
@@ -1709,26 +1921,38 @@ def kind_text(text: str, kind: int) -> str:
     return "\n".join(out)
 
 
-def for_kind(pieces: Sequence[PieceView], kind: str) -> tuple[list[PieceView], list[str], list[int]]:
+_KIND_SEGMENT = re.compile(r"^(\d+)종\([^()]+\)$")
+
+
+def segment_kind(segment: str) -> int | None:
+    """추출 단위의 형이 종 이름("2종(비갱신형)")이면 그 종 번호, 아니면 None."""
+    m = _KIND_SEGMENT.match(_squash(segment))
+    return int(m.group(1)) if m else None
+
+
+def for_kind(pieces: Sequence[PieceView], kind: str, by_segment: bool = False) -> tuple[list[PieceView], list[str], list[int]]:
     """읽을 종의 조각들. (남은 조각, 뺀 세부보장 번호, 통째로 뺀 조각 순번).
 
     조각의 적용범위가 그 종을 포함하지 않으면 조각을 통째로 빼고, 세부보장의 적용범위(cover_kinds)가 그 종을 포함하지 않는
     줄은 뺀다. 남은 줄의 지급사유와 지급금액은 kind_text로 다른 종의 토막을 뗀다(번호와 이름, 쪽, 적용범위는 그대로). 남는
     줄이 없는 조각도 뺀다. 조각 지문(cover_fingerprint)은 이것이 아니라 원래 조각으로 만든다.
+    by_segment이면 한 특약의 종마다 추출 단위가 따로이고 종이 추출 단위의 형인 형식(blocks.LifeLayout.kind. NH농협생명)이다. 형이 다른 종인
+    추출 단위를 통째로 빼고, 형이 없는 추출 단위(종 구분 없이 표가 하나인 특약)는 둔다. 적용범위의 숫자는 scope_kinds의 by_segment로 읽는다.
     """
     n = kind_number(kind)
     kept: list[PieceView] = []
     dropped_covers: list[str] = []
     dropped_pieces: list[int] = []
     for p in pieces:
-        scope = scope_kinds(p.only)
-        if scope and n not in scope:
+        scope = scope_kinds(p.only, by_segment)
+        own = segment_kind(p.segment) if by_segment else None
+        if (scope and n not in scope) or own not in (None, n):
             dropped_pieces.append(p.index)
             dropped_covers += [c.number for c in p.covers]
             continue
         covers = []
         for c in p.covers:
-            kinds = cover_kinds(c)
+            kinds = cover_kinds(c, by_segment)
             if kinds and n not in kinds:
                 dropped_covers.append(c.number)
                 continue
@@ -1747,17 +1971,19 @@ def for_kind(pieces: Sequence[PieceView], kind: str) -> tuple[list[PieceView], l
 # 추출 단위를 만드는 코드(blocks.py)가 그 단계 이름을 세부보장의 적용범위에 둔다. 같은 세부보장이 단계마다 되풀이되므로
 # 정밀 비교는 가입 시점의 단계(최초계약, 보장형 계약) 하나만 읽는다.
 
-def stage_of(cover: CoverView) -> str:
-    """세부보장의 적용범위가 계약 단계 이름이면 그 이름. 종 표시("1,2종")이거나 적용범위가 없으면 ""."""
+def stage_of(cover: CoverView, by_segment: bool = False) -> str:
+    """세부보장의 적용범위가 계약 단계 이름이면 그 이름. 종 표시("1,2종")이거나 적용범위가 없으면 "". by_segment는 scope_kinds에 넘긴다."""
     scope = (cover.only or "").strip()
-    return scope if scope and not scope_kinds(scope) else ""
+    return scope if scope and not scope_kinds(scope, by_segment) else ""
 
 
-def for_stages(pieces: Sequence[PieceView], stages: Sequence[str]) -> tuple[list[PieceView], list[str], list[int]]:
+def for_stages(pieces: Sequence[PieceView], stages: Sequence[str],
+               by_segment: bool = False) -> tuple[list[PieceView], list[str], list[int]]:
     """읽을 계약 단계의 추출 단위들. (남은 추출 단위, 뺀 세부보장 번호, 통째로 뺀 추출 단위 순번).
 
     적용범위가 계약 단계 이름(stage_of)인데 stages(빈칸 무시)에 없는 세부보장을 뺀다. 적용범위가 없거나 종 표시인 줄은 두고,
     글자도 바꾸지 않는다(번호, 이름, 쪽, 적용범위, 주석 그대로). 남는 줄이 없는 추출 단위는 뺀다. stages가 비면 아무것도 빼지 않는다.
+    by_segment(NH농협생명)는 적용범위의 숫자를 읽는 법이다(scope_kinds).
     """
     wanted = {_squash(s) for s in stages if s and s.strip()}
     if not wanted:
@@ -1768,7 +1994,7 @@ def for_stages(pieces: Sequence[PieceView], stages: Sequence[str]) -> tuple[list
     for p in pieces:
         covers = []
         for c in p.covers:
-            stage = stage_of(c)
+            stage = stage_of(c, by_segment)
             if stage and _squash(stage) not in wanted:
                 dropped_covers.append(c.number)
                 continue
@@ -1778,6 +2004,49 @@ def for_stages(pieces: Sequence[PieceView], stages: Sequence[str]) -> tuple[list
             continue
         kept.append(replace(p, covers=tuple(covers)) if len(covers) < len(p.covers) else p)
     return kept, dropped_covers, dropped_pieces
+
+
+# ---------------------------------------------------------------------------
+# 내용 칸 하나인 표(DB손해보험)의 추출 단위
+# ---------------------------------------------------------------------------
+
+def for_layout(pieces: Sequence[PieceView], layout: Any, pages: Mapping[int, str] | None = None) -> list[PieceView]:
+    """이름 칸과 내용 칸 둘뿐인 표(tables.Layout.content_heads)의 추출 단위에 기계 검사와 이름 검사의 기준을 켠다. 다른 형식은 그대로다.
+
+    pages(tables.with_wait_notes를 거친 쪽 글자)에 특약별 날수가 있으면(NotedPage.riders) 그 특약의 추출 단위에 날수를 붙인다(guide_days).
+    급부 표에 날수가 없는 특약의 값을 그 문단과 대조하고, 두 판독이 함께 면책을 빠뜨린 줄을 표시하려는 것이다. 적재와 교차 검증이 같은
+    함수를 쓴다.
+    """
+    if not getattr(layout, "content_heads", ()):
+        return list(pieces)
+    listed: dict[str, set[int]] = {}
+    for text in (pages or {}).values():
+        for name, days in getattr(text, "riders", ()):
+            listed.setdefault(name, set()).add(days)
+    out = []
+    for p in pieces:
+        found = [listed.get(_squash(n), set()) for n in (p.names or (p.title,))]
+        days = set().union(*found)
+        out.append(replace(p, content=True, guide_days=next(iter(days)) if len(days) == 1 and all(found) else p.guide_days))
+    return out
+
+
+def pick_renewal(pieces: Sequence[PieceView], renewal: bool) -> list[PieceView]:
+    """이름 끝의 "(비갱신형/갱신형)"을 두 이름으로 푼 추출 단위(tables.Layout.renewal_pairs)에서 종형이 가입하는 이름 하나만 남긴다.
+
+    세만기 종형(renewal 거짓)은 표시를 뗀 이름, 갱신형 종형은 "(갱신형)" 이름이다. 세부보장이 하나라 세부보장 이름이 특약 이름과 같으면
+    함께 바꾼다. 두 이름으로 풀지 않은 추출 단위("(갱신형)"만 적은 특약 따위)는 그대로다. 행을 만들기 직전에만 쓴다(조각 지문은 원래 추출
+    단위로 맞춘다)."""
+    out = []
+    for p in pieces:
+        pair = split_renewal(p.title)
+        if not pair or tuple(map(_squash, pair)) != tuple(map(_squash, p.names)):
+            out.append(p)
+            continue
+        name = p.names[1 if renewal else 0]
+        covers = tuple(replace(c, name=name) if _squash(c.name) == _squash(p.names[0]) else c for c in p.covers)
+        out.append(replace(p, names=(name,), covers=covers))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1791,6 +2060,11 @@ def is_renewal(name: str) -> bool:
     """특약 이름에 갱신형 표시가 있는가. 삼성화재는 "[갱신형]", 메리츠화재는 "갱신형 …", KB손해보험은 이름 끝(독립특별약관은
     "특별약관" 앞)의 "【갱신계약】"으로 적는다. 괄호 없이 쓴 "갱신계약"은 갱신형 표시로 보지 않는다."""
     return bool(_RENEWAL.search(_squash(name)))
+
+
+def renews(name: str, piece: PieceView) -> bool:
+    """그 추출 단위의 특약이 갱신형인가. 추출 단위에 갱신 여부가 적혀 있으면(PieceView.renewal) 그것, 아니면 이름의 표시로 정한다."""
+    return is_renewal(name) if piece.renewal is None else piece.renewal
 
 
 @dataclass
@@ -1815,7 +2089,7 @@ def reading_of(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None, 
     steps = tuple(T.Step(m, r) for m, r in (cut_steps(v) or ()))
     parts = [unit_basis(v, cover, piece, docs) or ""]
     if v.get("지급률곱"):
-        parts.append(times_phrase(cover) or "")
+        parts.append(times_phrase(cover, piece) or "")
     parts += [limit_phrase(x, cover, piece) or "" for x in v.get("한도") or []]
     exception, _ = exception_cell(v, cover, piece)
     return T.Reading(
@@ -1837,6 +2111,10 @@ _SENTENCE_NAME = re.compile(r"(?<!미)(?<!회당)지급(?!형)|경우|되고|되
 # 지급 횟수를 괄호로 붙인 이름 "(매회지급)", "(상급종합병원, 매회지급)"(KB손해보험)도 문장이 아니다. 그 괄호만 떼고 본다. 괄호 밖의
 # "매회지급"은 지급금액 칸의 글일 수 있어 그대로 걸린다
 _EACH_TIME_TAG = re.compile(r"\((?:[^()]*,)?\s*매회지급\s*\)")
+# 내용 칸 하나인 표(PieceView.content. DB손해보험)의 이름에 붙은 지급 조건 괄호: "(동일사고당 1회지급)", "(연간1회한,동일질병당1회지급)", "(1회지급)",
+# "(1년감액지급)", "(소액암1년감액지급)", "(10년지급대상)"과 이름 앞의 "(남성의 경우)", "(여성의 경우)". 이 괄호만 떼고 본다
+_CONTENT_TAG = re.compile(r"\((?:[^()]*,)?\s*(?:동일(?:사고|질병)당\s*)?1회\s*지급\s*\)|\([^()]{0,10}\d+년\s*감액\s*지급\)|\(\d+년\s*지급\s*대상\)"
+                          r"|^\((?:남성|여성)의\s*경우\)")
 _QUOTED = re.compile(r"「([^」]{2,40})」")
 _DIAGNOSED = re.compile(r"(?:으로|로)\s*진단\s*확정")
 _SUBJECT_HEAD = re.compile(r"(?:에|중|후|「|」|※|·)\s*")
@@ -1905,7 +2183,14 @@ def broken_brackets(name: str) -> bool:
     return depth != 0
 
 
-def name_problem(cover: CoverView) -> str:
+def _outside_groups(name: str) -> str:
+    """이름에서 괄호 묶음(안에 든 묶음까지)을 모두 뗀 글."""
+    while _TAG.search(name):
+        name = _TAG.sub("", name)
+    return name
+
+
+def name_problem(cover: CoverView, piece: PieceView | None = None) -> str:
     """조각의 세부보장명으로 급부 행을 만들면 안 되는 사유. 괜찮으면 빈 글.
 
     급부ID는 이 이름으로 만들어 뒤에 고칠 수 없다(hum_담보매핑이 급부ID로 이어진다). 표 읽기가 이름을 잘못 낸 줄은 행을
@@ -1918,13 +2203,17 @@ def name_problem(cover: CoverView) -> str:
       ② 같은 괄호 꼬리표가 두 번 이상 나오고 그중 하나 바로 뒤에 빈칸 없이 다른 이름이 이어진다("가암(체증형)나암(체증형)").
     - 괄호 짝이 맞지 않음: 원문에서 괄호 하나가 빠진 이름(broken_brackets). 표 읽기는 빠진 자리가 분명한 것만 고친다
       (tables.mend_brackets). 이름을 정해야 ID를 만들 수 있다.
+    piece가 내용 칸 하나인 표의 추출 단위(PieceView.content)면 이름의 지급 조건 괄호(_CONTENT_TAG)는 문장의 말로 보지 않고, ①은 괄호 밖의
+    글로만 본다. 이 표의 이름은 이름 칸이나 세부보장 목록의 글자라, 괄호 안에 질병 이름을 늘어놓은 이름("체증형가나진단비(가암,나병)")이 있다.
     """
-    if _SENTENCE_NAME.search(_EACH_TIME_TAG.sub("", cover.name or "")):
+    content = piece is not None and piece.content
+    plain = _EACH_TIME_TAG.sub("", cover.name or "")
+    if _SENTENCE_NAME.search(_CONTENT_TAG.sub("", plain) if content else plain):
         return f"{HOLD}: 이름 칸에 지급사유 문장이 들어 있음(표 읽기에서 칸이 뒤바뀜)"
     if broken_brackets(cover.name):
         return f"{HOLD}: 이름의 괄호 짝이 맞지 않음(원문에서 괄호가 빠짐)"
     for part in (cover.name or "").split("/"):
-        found, lines = _subjects_in(_word(part), cover.reason)
+        found, lines = _subjects_in(_word(_outside_groups(part) if content else part), cover.reason)
         if (found >= 2 and lines >= 2) or _glued_tag(part):
             return f"{HOLD}: 세부보장 이름 여럿이 한 줄에 이어 붙음(표 읽기에서 칸 안의 줄이 합쳐짐)"
     return ""
@@ -2019,7 +2308,7 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
         # 특약 이름의 괄호 짝이 맞지 않으면(원문에서 괄호가 빠짐) 특약ID를 만들 수 없다. 그 추출 단위는 특약 행도 만들지 않는다
         rider_hold = (f"{HOLD}: 특약 이름의 괄호 짝이 맞지 않음(원문에서 괄호가 빠짐)"
                       if any(broken_brackets(n) for n in names) else "")
-        problems = {c.number: rider_hold or name_problem(c) or row_problem(readings.get(c.number), c, piece, pages, docs)
+        problems = {c.number: rider_hold or name_problem(c, piece) or row_problem(readings.get(c.number), c, piece, pages, docs)
                     for c in piece.covers}
         for c in piece.covers:
             if problems[c.number]:
@@ -2039,7 +2328,7 @@ def build_rows(variant_id: str, pieces: Sequence[PieceView], readings: Mapping[s
             # 같은 이름이 또 나오기 전에 먼저 나온 특약이 있었는지 본다(id_name이 taken에 이름을 넣기 전에)
             seen = firsts.get(name, ()) if name in taken else ()
             key_name = T.id_name(name, piece.label, taken)
-            renewal = is_renewal(name)
+            renewal = renews(name, piece)
             years = years_for(name, renewal_years) if renewal else None
             if renewal and years is None:
                 out.skipped_riders[name] = "갱신형 특약인데 갱신주기년이 없음(사람이 정할 값)"

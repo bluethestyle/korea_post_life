@@ -284,6 +284,7 @@ class Summaries:
         self.product = L.products_of(targets)
         self.kinds = L.kinds_of(targets)
         self.excluded = L.excluded_of(targets)
+        self.stages = L.stages_of(targets)
         self.read: dict[str, tuple[list[RR.PieceView], dict[int, str]] | None] = {}
 
     def _load(self, v: variants.Variant) -> tuple[list[RR.PieceView], dict[int, str]] | None:
@@ -320,9 +321,13 @@ class Summaries:
         name = v.row["종형명"]
         mine, _, _ = L.variant_pieces(pieces, name, self.layout, self.kinds.get((v.row["공시상품코드"], name)))
         settings = self.product[(v.row["공시상품코드"], name)]
+        if getattr(self.layout, "paired_names", None):
+            # 주계약도 가입 형태(갱신형, 세만기형)마다 추출 단위가 따로 있다. 급부 적재와 같이 읽을단계의 형태만 남긴다(NH농협손해보험)
+            mine, _, _ = RR.for_stages(mine, self.stages.get((v.row["공시상품코드"], name)) or [])
         # 급부 적재(load_reader_product.build)와 같은 추출 단위와 이름으로 주계약 행을 만든다
         if (v.row["공시상품코드"], name) in self.excluded:
             mine, _ = L.drop_riders(mine, self.excluded[(v.row["공시상품코드"], name)])
+        mine = L.variant_names(mine, v, self.layout)
         if settings.get(L.RENAME_KEY):
             mine = L.rename_riders(mine, settings[L.RENAME_KEY])
         banned = [x["특약명"] for x in settings.get("갱신형특약제외") or []]
@@ -424,7 +429,7 @@ def prepare(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, va
         if summary_pages and v.summary:
             restored = {n: t for n, t in summaries.local_pages(v).items() if n in summary_pages}
             pages["상품요약서"] = {**pages_of(summary_cache, v.summary["저장이름"], summary_pages - set(restored)), **restored}
-        found_problems, marks = RC.machine_checks(value, pages, line.get("쪽범위"))
+        found_problems, marks = RC.machine_checks(value, pages, line.get("쪽범위"), v.row["기관코드"])
         marks += RC.title_marks(value, v.row["종형명"])
         if found_problems:
             rec.건너뜀 = f"{CHECK}: {'; '.join(found_problems)}"[:300]
