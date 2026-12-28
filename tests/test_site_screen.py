@@ -759,7 +759,9 @@ def test_focus_batch_scope_note_names_the_covers_left_out(loaded_batch):
     assert len({d.variants[p]["기관코드"] for p in peers}) == 7
     for p in peers:
         disability = {s for s in I.Holding(d, p).possible if s in d.std and d.std[s]["보장대분류"] == "장해보장"}
-        assert disability and all(s.startswith(("STD_DS_INJURY", "STD_DS_DISEASE", "STD_DS_CANCER", "STD_DS_LIVING")) for s in disability), p
+        # 장애 진단비(STD_DS_DISABLED_REG. 2026-12-28 사전 보완)는 장애인 등록을 기준으로 주는 정액 진단비라 후유장해 지급률 담보가 아니다
+        assert disability and all(s.startswith(("STD_DS_INJURY", "STD_DS_DISEASE", "STD_DS_CANCER", "STD_DS_LIVING", "STD_DS_DISABLED_REG"))
+                                  for s in disability), p
 
 
 def test_focus_batch_counts_match_across_the_screen(loaded_batch):
