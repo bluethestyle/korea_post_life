@@ -21,6 +21,9 @@
 그대로 두고, 그 특약의 주석(뺀 단계의 단계 줄과 그 아래 ※ 문단 포함)도 그대로 싣는다. 남은 줄의 번호는 원래 차례 그대로이고,
 배치 파일에 "읽을단계"를 적는다. --stage가 없으면 배치는 이 기능이 생기기 전과 같다.
 
+급부가 같은 특약을 두 이름으로 적는 요약서(동양생명. 사망 시 계약자적립액 미지급형 (L1)과 지급형 (L2))는 --twin "(L2)" "(L1)"로 앞의 표시가
+있는 특약을 뺀다(dongyang.drop_twins와 같은 규칙. 급부 적재도 대상 설정의 제외특약표시로 같은 줄만 쓴다). 짝이 없거나 급부가 다르면 멈춘다.
+
 --numbers를 주면 그 번호의 세부보장만 배치에 담는다. 공시 문서가 교체됐을 때 다시 추출할 세부보장(scripts/compare_readers.py
 --carry가 내는 "추출할 번호")만 나눌 때 쓴다. 남은 줄의 번호와 특약의 주석은 그대로다. 조각 파일에 없는 번호가 있으면 멈춘다.
 
@@ -43,7 +46,7 @@ from typing import Any, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.extract import reader_rows as RR  # noqa: E402
-from postlife.extract import blocks  # noqa: E402
+from postlife.extract import blocks, dongyang  # noqa: E402
 
 
 def groups(pieces: Sequence[dict[str, Any]], pages: int, gap_pages: int = 0) -> list[list[tuple[int, dict[str, Any]]]]:
@@ -127,17 +130,24 @@ class Dropped:
 
 def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[str] = (),
           pdf: str | None = None, kind: str | None = None, dropped: Dropped | None = None,
-          stages: Sequence[str] = (), numbers: Sequence[str] = (), gap_pages: int = 0) -> list[dict[str, Any]]:
+          stages: Sequence[str] = (), numbers: Sequence[str] = (), gap_pages: int = 0,
+          twin: Sequence[str] = ()) -> list[dict[str, Any]]:
     """kind(읽을 종, "2종")를 주면 그 종이 아닌 조각과 줄을 빼고(reader_rows.for_kind) dropped에 적는다.
     stages(읽을 계약 단계들)를 주면 적용범위가 다른 계약 단계인 줄을 빼고(reader_rows.for_stages) dropped에 적는다.
-    numbers(세부보장 번호들)를 주면 그 번호의 줄만 담는다. 조각 파일에 없는 번호가 있으면 ValueError."""
+    numbers(세부보장 번호들)를 주면 그 번호의 줄만 담는다. 조각 파일에 없는 번호가 있으면 ValueError.
+    twin(뺄 표시, 짝의 표시)을 주면 그 표시가 이름에 있는 특약을 뺀다(dongyang.drop_twins)."""
     if data.get("형식") != RR.PIECES_FORMAT:
         raise ValueError("급부 표 조각 파일이 아닙니다")
     dropped = dropped if dropped is not None else Dropped()
     stages = [s for s in stages if s and s.strip()]
     kept: set[str] | None = None
-    if kind or stages:
+    if kind or stages or twin:
         left = [v for v in RR.load_pieces(data) if not segments or v.segment in segments]
+        if twin:
+            before = {v.index for v in left}
+            left, out_covers = dongyang.drop_twins(left, {"표시": twin[0], "짝": twin[1]})
+            dropped.pieces += [f"R{i:03d}" for i in sorted(before - {v.index for v in left})]
+            dropped.covers += out_covers
         layout = blocks.LAYOUTS.get((data.get("출처") or {}).get("꼴"))
         by_segment = getattr(layout, "kind", None) is not None      # 종마다 추출 단위가 따로인 형식(NH농협생명)인가
         if kind:
@@ -184,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stage", action="append", default=[],
                    help='읽을 계약 단계(예: 최초계약). 여러 번 줄 수 있다. 적용범위가 다른 계약 단계인 세부보장을 빼고 '
                         '배치 파일에 "읽을단계"를 적는다')
+    p.add_argument("--twin", nargs=2, default=[], metavar=("표시", "짝"),
+                   help='급부가 같은 두 특약 가운데 이름에 앞의 표시가 있는 것을 뺀다(예: --twin "(L2)" "(L1)"). 동양생명 대상 설정의 제외특약표시와 같은 값')
     p.add_argument("--numbers", nargs="+", default=[], help="이 번호의 세부보장만 담는다(예: R254-1 R523-13)")
     args = p.parse_args(argv)
 
@@ -191,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     name = args.name or ((data.get("출처") or {}).get("문서", "") or args.pieces.stem).split("_")[0]
     dropped = Dropped()
     bundles = split(data, name, args.pages, args.segment, args.pdf, args.kind, dropped, args.stage,
-                    args.numbers, args.gap)
+                    args.numbers, args.gap, args.twin)
     args.out.mkdir(parents=True, exist_ok=True)
     index: list[dict[str, Any]] = []
     for b in bundles:
@@ -199,17 +211,21 @@ def main(argv: list[str] | None = None) -> int:
         path.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
         index.append({"파일": str(path), "묶음": b["묶음"], "쪽": b["쪽"], "조각수": b["조각수"], "세부보장수": b["세부보장수"]})
         print(f"{b['묶음']}  {b['쪽'][0]}~{b['쪽'][1]}쪽  조각 {b['조각수']}  세부보장 {b['세부보장수']}")
-    if args.kind or args.stage:
+    if args.kind or args.stage or args.twin:
         chosen: dict[str, Any] = {"읽을종": args.kind} if args.kind else {}
         if args.stage:
             chosen["읽을단계"] = args.stage
+        if args.twin:
+            chosen["뺀 표시"] = args.twin[0]
         index.append({**chosen, "뺀 조각": dropped.pieces, "뺀 세부보장": dropped.covers})
     (args.out / f"{name}_index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"묶음 {len(bundles)}, 조각 {sum(b['조각수'] for b in bundles)}, 세부보장 {sum(b['세부보장수'] for b in bundles)}")
-    if args.kind or args.stage:
+    if args.kind or args.stage or args.twin:
         what = [f"읽을 종 {args.kind}"] if args.kind else []
         if args.stage:
             what.append(f"읽을 단계 {', '.join(args.stage)}")
+        if args.twin:
+            what.append(f"뺀 표시 {args.twin[0]}")
         print(f"{', '.join(what)}: 뺀 조각 {len(dropped.pieces)}, 뺀 세부보장 {len(dropped.covers)}"
               f"(통째로 뺀 조각의 줄 포함)")
     return 0

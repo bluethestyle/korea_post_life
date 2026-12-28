@@ -222,6 +222,7 @@ def _names_under_heading(rest: Sequence[str]) -> str | None:
     return None                                  # 그 쪽에서 표가 끝나지 않음
 
 
+METHOD_SUFFIX = "_methodtext.json"     # 추출 단위 폴더(--pieces)의 사업방법서 쪽 글자(본문이 그림인 회사만)
 MAIN_NAME_KEY = "기본계약이름"     # 상품 항목: {"이름": 사업방법서 가입나이 표의 기본계약 이름, "근거": 쪽과 요지}
 _NAME_ATOMS = re.compile(r"[(),]")
 
@@ -312,6 +313,17 @@ class Summaries:
         got = self._load(v)
         return dict(got[1]) if got else {}
 
+    def method_pages(self, v: variants.Variant) -> dict[int, str]:
+        """본문이 그림인 회사(blocks.LifeLayout.page_text. 미래에셋생명)의 사업방법서 쪽 글자. 추출 단위 폴더의 <공시상품코드>_methodtext.json
+        ({"쪽 번호": 글자}. 쪽 그림을 보고 옮긴 가입나이 표의 쪽만)을 읽는다. 다른 회사와 파일이 없는 상품은 빈 값(PDF 글자만 쓴다)."""
+        if self.pieces_dir is None or not getattr(self.layout, "page_text", False) or not v.method:
+            return {}
+        for e in self.index:
+            path = self.pieces_dir / f"{e.get('상품코드')}{METHOD_SUFFIX}"
+            if e.get("해시") == v.method.get("해시") and path.exists():
+                return {int(k): t for k, t in json.loads(path.read_text(encoding="utf-8")).items()}
+        return {}
+
     def mains(self, v: variants.Variant) -> list[dict[str, Any]] | None:
         """그 종형의 주계약 특약 행 목록(reader_rows.build_rows가 만드는 특약 행 가운데 담보구분이 주계약인 행). 요약서가 없으면 None."""
         got = self._load(v)
@@ -328,8 +340,9 @@ class Summaries:
         if (v.row["공시상품코드"], name) in self.excluded:
             mine, _ = L.drop_riders(mine, self.excluded[(v.row["공시상품코드"], name)])
         mine = L.variant_names(mine, v, self.layout)
-        if settings.get(L.RENAME_KEY):
-            mine = L.rename_riders(mine, settings[L.RENAME_KEY])
+        fixes = L.renames_for(settings, self.excluded.get((v.row["공시상품코드"], name)) or [])
+        if fixes:
+            mine = L.rename_riders(mine, fixes)
         banned = [x["특약명"] for x in settings.get("갱신형특약제외") or []]
         built = RR.build_rows(v.id, mine, {}, L.renewal_years(mine, v.plain_renewal_years, banned), pages)
         L.main_renewal(built.riders, v)
@@ -422,6 +435,7 @@ def prepare(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, va
             rec.앞주의.append(f"{v.row['공시상품코드']} {v.row['종형명']}: 받은 사업방법서의 해시가 판독한 문서와 다름. "
                             "기계 검사로만 확인함")
         pages = {"사업방법서": pages_of(method_cache, stem, method_pages_needed(value))}
+        pages["사업방법서"].update(summaries.method_pages(v))
         if not pages["사업방법서"]:
             rec.건너뜀 = f"{NO_METHOD}: 받은 문서 폴더에 사업방법서 PDF가 없음"
             continue
@@ -669,7 +683,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                    help="요약서 급부 표의 형식(회사). epost는 --pieces로 정밀비교 종형의 주계약 행을 만든다")
     p.add_argument("--pieces", type=Path, metavar="폴더",
                    help="요약서 PDF 대신 이 폴더의 추출 단위(<공시상품코드>_pieces.json, _pagetext.json)로 주계약 후보 행을 만든다. "
-                        "--org epost는 꼭 준다")
+                        "--org epost, miraeasset은 꼭 준다")
     p.add_argument("--only", action="extend", nargs="+", help="이 공시상품코드의 종형만 처리")
     p.add_argument("--dry-run", action="store_true", help="시트에 쓰지 않는다")
     p.add_argument("--snapshot", type=Path, help="시트 대신 이 사본 폴더를 읽는다. 시트에 쓰지 않는다")
@@ -687,7 +701,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--docs나 --rows-in이 필요합니다")
     if args.rows_out and args.only:
         p.error("행 패키지는 회사 전체를 담습니다. --rows-out은 --only와 함께 쓰지 않습니다")
-    if args.docs and args.org in L.PIECES_ONLY and not args.pieces:
+    if args.docs and L.needs_pieces(args.org) and not args.pieces:
         p.error(f"--org {args.org}는 요약서 표를 PDF에서 읽지 못합니다. 추출 단위 폴더(--pieces)를 주세요")
     return args
 

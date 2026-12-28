@@ -40,7 +40,7 @@ def rows_in_orgs(script: str) -> set[str]:
 def test_workflow_parses_and_reader_orgs_are_consistent():
     script = run_script()
     readers = reader_orgs(script)
-    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire"} <= readers
+    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire", "shinhanlife", "dongyang", "miraeasset", "metlife"} <= readers
     assert rows_in_orgs(script) == readers
     assert readers <= set(org_options())
     for org in readers:
@@ -63,3 +63,10 @@ def test_epost_takes_the_reader_branch_only_with_rows_in():
     assert 'python scripts/extract_product.py --docs out --targets "data/targets/$INPUT_ORG.json"' in script
     assert "epost" in L.PIECES_ONLY and "epost" not in L.LAYOUTS
 
+
+def test_miraeasset_runs_only_with_rows_in():
+    """본문이 그림인 요약서라 러너에서 추출 단위를 만들 수 없다. rows_in을 끄면 문서로 적재하지 않고 멈춘다."""
+    script = run_script()
+    head, tail = script.split('elif [ "$INPUT_ORG" = "miraeasset" ]; then', 1)
+    assert 'if [ "$INPUT_ROWS_IN" = "true" ]; then' in head and "exit 1" in tail.split("else", 1)[0]
+    assert L.needs_pieces("miraeasset") and L.needs_pieces("epost") and not L.needs_pieces("nhlife") and not L.needs_pieces("kbinsure")

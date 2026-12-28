@@ -55,6 +55,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .. import ids
 from . import benefits as B
+from . import shinhanlife as SH
 from . import table_rules as T
 from .tables import WAIT_CUT_WORD, NotedPage, split_renewal
 
@@ -174,6 +175,17 @@ class PieceView:
     # 아래 둘은 NH농협생명 형식에서만 채운다(nhlife.py). None이면 이 값이 생기기 전과 같게 다룬다. 지문에 넣지 않는다
     renewal: bool | None = None     # 이름만으로 갱신형인지 알 수 없는 특약의 갱신 여부(nhlife.with_renewal). None이면 이름으로 정한다
     starts: tuple[tuple[str, int], ...] | None = None      # 풀이 문단이 정한 보장개시일 이름과 날수(nhlife.with_starts)
+    # 아래 셋은 동양생명 형식에서만 채운다(dongyang.attach). note_cuts가 None이면 이 값이 생기기 전과 같게 다룬다. 지문에 넣지 않는다
+    item_starts: tuple[tuple[str, str, int], ...] = ()     # 치료항목 표의 (세부보장 번호, 보장개시일 이름, 날수). 그 줄의 글자에는 이름이 없다
+    mixed: tuple[str, ...] = ()     # 면책이 걸리는 대상과 계약일부터 보장하는 대상이 함께 있는 세부보장 번호
+    note_cuts: tuple[tuple[int, str, float], ...] | None = None    # 풀이 문단에만 있는 감액(기간, 단위, 받는 비율 %)
+    # 메트라이프생명 형식에서만 채운다(metlife.with_rules가 붙이는 metlife.HouseRules). None이면 기계 검사가 이 값이 생기기 전과 같다. 지문에 넣지 않는다
+    house: Any = None
+    # 미래에셋생명 형식에서만 켠다(miraeasset.attach). 재해가 원인이면 감액 없이 가입금액의 100%를 준다는 풀이 문장과, 감액이 일부 경우에만
+    # 걸린다는 지급금액 칸의 단서, "1회를 한도로"로 적은 한도를 읽고, 대상 뒤의 제외 단서를 낱말 단위로 보고, 두 대상을 함께 적은
+    # 지급사유에서 그 행의 대상 쪽만 면책 대조에 쓴다(own_subject). 지문에 넣지 않는다
+    accident_full: bool = False
+    shinhan: bool = False           # 신한라이프 형식의 추출 단위인가(nhlife.with_starts가 켠다). 기계 검사가 그 회사의 표기를 읽는다(shinhanlife.py)
 
     @property
     def number(self) -> str:
@@ -685,11 +697,15 @@ def limit_phrase(x: Mapping[str, Any], cover: CoverView, piece: PieceView | None
     patterns = [re.compile(rf"(?:각각\s*)?{lead}(?<![\d.]){x['수']}\s*{x['단위']}{tail}")]
     if x["앞말"] == "없음":
         patterns.append(re.compile(_BARE_PAREN.format(n=x["수"], unit=x["단위"])))
+        if piece is not None and piece.accident_full:
+            patterns.append(re.compile(rf"(?<!연간 )(?<!최초 )(?<![\d.]){x['수']}\s*{x['단위']}를 한도로(?: 함)?"))   # "동일한 가나병당 1회를 한도로 함"
     if x["앞말"] == "월간":
         patterns.append(re.compile(rf"(?:각각\s*)?{_MONTH_LEAD}(?<![\d.]){x['수']}\s*{x['단위']}{_MONTH_TAIL}"))
     if x["앞말"] == "1회입원당" and piece is not None and piece.starts is not None:
         # 입원 1회마다 간병인을 쓴 날수의 한도(NH농협생명 건강플러스 상품요약서 PDF 90쪽). 먼저 찾지 않으면 풀이 문단의 문장을 "한도" 없이 중간까지만 자른다
         patterns.insert(0, re.compile(rf"1\s*회\s*입원당\s*간병인\s*사용\s*일수\s*(?<![\d.]){x['수']}\s*{x['단위']}{_LIMIT_TAIL}"))
+    if piece is not None and piece.house is not None:
+        patterns += piece.house.limit_patterns(x)
     for pattern in patterns:
         for text in _texts(cover, piece):
             m = pattern.search(text)
@@ -697,6 +713,8 @@ def limit_phrase(x: Mapping[str, Any], cover: CoverView, piece: PieceView | None
                 end = m.end()
                 if piece is not None and piece.starts is not None and text[m.start():end].endswith("한") and text.startswith("하며", end):
                     end += len("하며")          # "최초 1회에 한하며, …"(NH농협생명)
+                if piece is not None and piece.accident_full and text[m.start():end].endswith("한") and text.startswith("해서", end):
+                    end += len("해서")          # "최초 1회에 한해서 지급"(미래에셋생명)
                 return _tidy(text[_qualifier_start(text, m.start()):end])
     return None
 
@@ -758,6 +776,8 @@ def unit_on_page(unit: str, names: Sequence[str], page_text: str) -> str | None:
 
 
 _EITHER_STAY = re.compile(r"(?<![가-힣])입원\s*또는\s*통원\s*1\s*회\s*당")
+# 입원 한 번이나 통원 한 번에 수술 한 번만 준다는 말(동양생명 1-7종 수술). "입원당 1회"만 자르면 통원이 빠진다. note_cuts가 있는 추출 단위만 본다
+_STAY_AND_VISIT = re.compile(r"「?1\s*회의\s*입원당\s*1\s*회의\s*수술」?\s*또는\s*「?1\s*회의\s*통원\s*(?:\([^()\n]*\)\s*)?당\s*1\s*회의\s*수술」?\s*에\s*한함")
 
 
 def unit_basis(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
@@ -773,6 +793,8 @@ def unit_basis(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
         both = [m for m in (_EITHER_STAY.search(t or "") for t in (cover.amount, cover.reason)) if m]
         if both and _tidy(both[0].group(0)).endswith(found):
             return _tidy(both[0].group(0))
+    if unit == "1회당" and piece is not None and piece.note_cuts is not None and (stay := _STAY_AND_VISIT.search(cover.reason or "")):
+        return _tidy(stay.group(0))
     basis = v.get("지급단위근거")
     if found is not None or not basis:
         return found
@@ -808,6 +830,8 @@ _CLAUSE_CUT = re.compile(r"\n|※|(?:,\s*)?단\s*,")
 # 풀이 문단이 감액과 갱신계약의 예외를 한 항목에 "다만,"으로 이어 적는 형식(PieceView.starts가 있는 추출 단위)은
 # "다만,"에서도 가른다. 가르지 않으면 이름이 비슷한 다른 급부의 항목이 통째로 옮겨 온다
 _CLAUSE_CUT_BUT = re.compile(_CLAUSE_CUT.pattern + r"|다만\s*,")
+# 풀이 한 항목에 용어의 뜻과 재해 예외를 이어 적는 형식(PieceView.accident_full. 미래에셋생명)은 항목 번호, 문장 끝, "…을 말하며,"에서도 가른다
+_CLAUSE_CUT_ITEM = re.compile(r"(?m)^\s*(?:\((?:주)\)|㈜)?\s*\d+\.\s|(?<=다)\.\s|말하며\s*,|" + _CLAUSE_CUT_BUT.pattern)
 _LINE_CUT = re.compile(r"\n|※")
 _DAN_CUT = re.compile(r"(?:,\s*)?단\s*,")
 
@@ -871,6 +895,8 @@ def clause_with(word: str, places: Sequence[str], cover: CoverView, piece: Piece
     if not key:
         return None
     cut = _CLAUSE_CUT_BUT if piece is not None and piece.starts is not None else _CLAUSE_CUT
+    if piece is not None and piece.accident_full:
+        cut = _CLAUSE_CUT_ITEM
     found = [c for place in places for text in texts[place] for c in _clauses(text, cut)
              if key in _word(c) and needs.search(_squash(c))]
     if not found:
@@ -888,6 +914,10 @@ def clause_with(word: str, places: Sequence[str], cover: CoverView, piece: Piece
 # 동일한 보험금을 지급"처럼 감액 없는 금액을 준다는 말
 _EXCEPT_NEED = re.compile(r"감액|삭감|면책|동일한보험금을?지급")
 _TARGET_NEED = re.compile(r"\d+(?:\.\d+)?%|감액")
+# 재해가 원인이면 감액 기간에도 전액을 준다는 풀이 문장. "감액"이라는 말이 없다. PieceView.accident_full인 추출 단위(미래에셋생명)만 본다.
+# "재해 이외의 원인"이 든 문장은 재해 예외가 아니다
+_ACCIDENT_FULL = re.compile(r"^(?![^\n]*재해이외)[^\n]*재해[^\n]*보험가입금액의100%")
+_EXCEPT_NEED_FULL = re.compile(_EXCEPT_NEED.pattern + "|" + _ACCIDENT_FULL.pattern)
 
 
 def exception_cell(v: Mapping[str, Any], cover: CoverView, piece: PieceView | None) -> tuple[str, list[str]]:
@@ -897,14 +927,15 @@ def exception_cell(v: Mapping[str, Any], cover: CoverView, piece: PieceView | No
     삼성화재 규칙(table_rules)이 일부 경우에만 걸리는 감액 문장을 감액예외 칸에 옮기는 것과 같다.
     """
     parts, missing = [], []
+    needs = _EXCEPT_NEED_FULL if piece is not None and piece.accident_full else _EXCEPT_NEED
     if v.get("감액대상"):
         c = clause_with(v["감액대상"], ("지급금액", "지급사유"), cover, piece, _TARGET_NEED)
         (parts if c else missing).append(c or f"감액대상 {v['감액대상']}")
     for e in v.get("감액예외") or []:
         place = (e["자리"],) if e["자리"] != "주석" else ("주석",)
-        c = clause_with(e["대상"], place, cover, piece, _EXCEPT_NEED)
+        c = clause_with(e["대상"], place, cover, piece, needs)
         if c is None and e["자리"] != "주석":       # 자리를 잘못 적었어도 다른 칸에 있으면 찾는다
-            c = clause_with(e["대상"], PLACES, cover, piece, _EXCEPT_NEED)
+            c = clause_with(e["대상"], PLACES, cover, piece, needs)
         (parts if c else missing).append(c or f"감액예외 {e['대상']}")
     return " / ".join(dict.fromkeys(p for p in parts if p)), missing
 
@@ -923,6 +954,8 @@ _CUT_HINT = re.compile(r"\d+(?:년|개월|일)(?:경과[가-힣]{0,6}?시점)?(?
                        r"\d+(?:\.\d+)?(?:%|만원|원)|\d+(?:일|년)미만시|\d+(?:\.\d+)?%감액|감액지급|경과(?:암진단)?시점전일")
 # 한도를 가리키는 말(빈칸을 뗀 글에서). "연간 총지급액 한도"처럼 돈의 한도는 수가 붙지 않아 걸리지 않는다
 _LIMIT_HINT = re.compile(r"\d+회한|\d+회에한|\d+일(?:을)?한도|최초\d+회|(?:연간|월간)\d+(?:회|일)|\d+(?:회|일)까지")
+# "동일한 가나병당 1회를 한도로"로 적은 한도. PieceView.accident_full인 추출 단위(미래에셋생명)만 본다
+_LIMIT_HINT_TO = re.compile(r"\d+(?:회|일)를한도")
 # 한도가 줄 전체가 아니라 칸 안 표의 항목마다 걸리는 행없음사유. 한도 표시를 보지 않는다
 _ITEM_TABLES = ("가입금액구간별금액표", "항목별금액표")
 # 수술은 "수술 1회당" 주고 수술 이외의 치료에만 "연간 1회한"이 걸리는 지급사유(빈칸을 뗀 글에서). 지급단위가 1회당인 줄은
@@ -1343,6 +1376,12 @@ def wait_cuts_on_pages(names: Sequence[str], pages: Mapping[int, str] | None) ->
     return out
 
 
+def _cut_in_note(c: Mapping[str, Any], piece: PieceView | None) -> bool:
+    """감액 항목이 그 특약의 풀이 문단에만 있는 감액(PieceView.note_cuts. 동양생명 통합치료비 특약)인가."""
+    return (piece is not None and c.get("값기준") == "보험금"
+            and (c.get("기간"), c.get("단위"), float(c.get("값") or 0)) in (piece.note_cuts or ()))
+
+
 def _cut_in_table(c: Mapping[str, Any], cover: CoverView, piece: PieceView | None,
                   pages: Mapping[int, str] | None) -> bool:
     """감액 항목(보험금의 50%)이 그 특약의 면책기간 표 감액 줄에 있는가."""
@@ -1382,11 +1421,14 @@ def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     rate = v.get("지급률")
     if form == RATIO and _num(rate) and "지급률" not in unknown:
         bare = re.search(r"가입금액", _squash(cover.amount + cover.reason))
-        if not (_percent_in(rate, texts) or (rate == 100 and bare)):
+        if not (_percent_in(rate, texts) or (rate == 100 and bare) or (piece is not None and piece.shinhan and SH.percent_in(rate, texts))):
             problems.append(f"숫자없음: 지급률 {_fmt(rate)}%")
     if form == AMOUNT:
         for name in ("지급액만원", "기준가입금액만원"):
-            if _num(v.get(name)) and name not in unknown and not _money_in(float(v[name]), _texts(cover, piece)):
+            # 기준 가입금액마다 표가 되풀이되는 특약(동양생명 통합치료비)은 다른 기준의 줄도 주석에 있으므로 그 줄의 적용범위에서만 찾는다
+            scoped = piece is not None and piece.note_cuts is not None and "기준(" in cover.only and name == "기준가입금액만원"
+            where = [cover.only] if scoped else _texts(cover, piece)
+            if _num(v.get(name)) and name not in unknown and not _money_in(float(v[name]), where):
                 problems.append(f"숫자없음: {name} {_fmt(v[name])}")
     _check_cut(cover, v, piece, unknown, problems, pages)
     if form == RATIO and _num(rate) and not 0 < rate <= 1000:
@@ -1403,14 +1445,16 @@ def _check_cut(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, 
     texts = [cover.amount, cover.reason]
     if "감액" not in unknown:
         for c in v.get("감액") or []:
-            if _cut_in_table(c, cover, piece, pages):
+            if _cut_in_table(c, cover, piece, pages) or _cut_in_note(c, piece):
                 continue
             if not _period_in(c["기간"], c["단위"], texts):
                 problems.append(f"숫자없음: 감액 기간 {c['기간']}{c['단위']}")
             ok = _money_in(float(c["값"]), texts) if c["값기준"] == "만원" else _percent_in(float(c["값"]), texts)
             if not ok and c["값기준"] == "보험금":      # "75% 감액 지급"은 보험금의 25%를 받는다
                 ok = any(re.search(rf"(?<![\d.]){re.escape(_fmt(100 - float(c['값'])))}\s*%\s*감액", t) for t in texts) \
-                    or _ratio_in_money_rows(c, cover, piece)
+                    or _ratio_in_money_rows(c, cover, piece) \
+                    or (piece is not None and piece.house is not None and v.get("꼴") == NO_ROW and piece.house.cut_ratio(c, cover)) \
+                    or (piece is not None and piece.shinhan and SH.paired_cut(c, cover.amount))
             if not ok:
                 problems.append(f"숫자없음: 감액 값 {_fmt(c['값'])}{'만원' if c['값기준'] == '만원' else '%'}")
         steps = cut_steps(v)
@@ -1440,6 +1484,9 @@ def _check_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None,
     """
     if piece is not None and piece.starts is not None:
         _check_defined_wait(cover, v, piece, piece.starts, unknown, problems, marks)
+        return
+    if piece is not None and piece.house is not None:
+        piece.house.check(cover, v, unknown, problems, marks)
         return
     days = v.get("면책일수", 0)
     page = (pages or {}).get(v.get("면책근거쪽")) if v.get("면책근거쪽") is not None else None
@@ -1484,6 +1531,28 @@ def _start_named(name: str, text: str) -> bool:
     return bool(name) and re.search(rf"(?<![가-힣A-Za-z0-9]){body}", text or "") is not None
 
 
+_TWO_SUBJECTS = re.compile(r"거나,\s*(?=(?:이 특약의 )?보험기간 중)")
+_KIND_LINE = re.compile(r"\n· ([^,:\n(]+)")
+_QUOTE = "'‘’\"“”"
+
+
+def own_subject(cover: CoverView) -> CoverView:
+    """지급사유 하나에 "가나보장개시일 이후에 '가암' … 거나, 이 특약의 보험기간 중 '나암' …"으로 두 대상을 적고 구분 칸("· 가암", "· 나암, 다암")으로 행을
+    나눈 표(미래에셋생명)에서, 그 행의 대상이 나오는 쪽의 글만 지급사유로 남긴 세부보장. 구분의 첫 이름이 따옴표로 묶여 한쪽에만 나올 때만 나눈다."""
+    kind = _KIND_LINE.search(cover.reason)
+    parts = _TWO_SUBJECTS.split(cover.reason[:kind.start()]) if kind else []
+    if len(parts) != 2:
+        return cover
+    mine = [p for p in parts if re.search(rf"[{_QUOTE}]{re.escape(kind.group(1).strip())}[{_QUOTE}(]", p)]
+    return replace(cover, reason=mine[0]) if len(mine) == 1 else cover
+
+
+# 이름과 띄어 쓴 보장개시일("가나 보장개시일", "가나(다라 제외)에 대한 보장개시일"). _NAMED_START는 바로 앞에 글자가 붙은 이름만 읽는다.
+# PieceView.accident_full인 추출 단위(미래에셋생명)만 본다. 이름 없는 "보험기간 중 보장개시일"과 "이 특약의 보장개시일", 뜻을 정하는
+# "보장개시일은"은 세지 않는다. 따옴표나 쉼표 뒤의 "보장개시일"도 이름이 없는 것이다
+_SPACED_START = re.compile(r"(?<!\S)(?!(?:중|및|또는|각|각각|그|해당|이후|최초)\s)\S*[가-힣A-Za-z0-9)Ⅰ-Ⅻ](?<!기간중)(?<!약의)\s+보장개시일(?![은는])")
+
+
 def _check_defined_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView, starts: Sequence[tuple[str, int]],
                         unknown: set[str], problems: list[str], marks: list[str]) -> None:
     """그 특약의 풀이 문단이 보장개시일 이름마다 날수를 정하는 형식(PieceView.starts)의 면책 검사.
@@ -1491,12 +1560,18 @@ def _check_defined_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView
     기본 검사(_check_wait)는 그 특약의 칸과 주석에 "N일이 지난"으로 적힌 수를 모두 근거로 받는다. 이 형식은 지급금액 칸의 감액 조건도
     "1년이 지난 계약해당일 전일 이전"으로 적어, 감액 기간 365일이나 다른 대상의 날수를 면책으로 읽어도 통과한다. 그래서 판독 값의 보장개시일
     이름이 풀이 문단이 정한 이름과 같고(공백과 따옴표 무시), 날수가 그 이름의 날수이고, 그 이름이 지급사유나 지급금액 칸에 있을 때만 받는다.
-    풀이 문단이 날수를 정한 이름을 지급사유가 가리키는데 면책일수가 0이면 표시한다. 면책근거쪽은 보지 않는다(날수는 늘 그 특약의 풀이
+    풀이 문단이 날수를 정한 이름을 지급사유가 가리키는데 면책일수가 0이면 표시한다. 풀이 문단에 날수가 없어도 지급사유가 이름 붙은
+    보장개시일을 가리키면 표시한다(띄어 쓴 이름은 미래에셋생명만. _SPACED_START). 면책근거쪽은 보지 않는다(날수는 늘 그 특약의 풀이
     문단에 있다)."""
     if "면책일수" in unknown:
         return
     days, name = v.get("면책일수", 0), _word(v.get("보장개시일", ""))
+    if piece.accident_full:
+        cover = own_subject(cover)
     here = f"{cover.reason}\n{cover.amount}"
+    for number, start, n in piece.item_starts:       # 치료항목 표의 줄: 풀이 문단이 그 줄의 치료 구분을 들어 정한 이름과 날수
+        if number == cover.number:
+            starts, here = ((start, n),), f"{here}\n{start}"
     known = {_word(n): d for n, d in starts}
     if days:
         if days > 1095:
@@ -1509,13 +1584,15 @@ def _check_defined_wait(cover: CoverView, v: Mapping[str, Any], piece: PieceView
             problems.append(f"숫자없음: 면책일수 {days} (풀이 문단의 그 보장개시일은 {known[name]}일)")
         if not _start_named(name, here):
             problems.append("낱말없음: 보장개시일")
+        if cover.number in piece.mixed and "주의" not in unknown and "면책예외" not in (v.get("주의") or []):
+            marks.append(f"{MISSED}: 계약일부터 보장하는 대상이 함께 있는데 주의에 면책예외가 없음")
         return
     if name and "보장개시일" not in unknown and not _start_named(name, here):
         problems.append("낱말없음: 보장개시일")
     shown = sorted({d for n, d in known.items() if _start_named(n, here)})
     if shown:
         marks.append(f"지급사유 본문이 보장개시일을 가리키는데 면책일수가 0 ({', '.join(map(str, shown))}일)")
-    elif points_to_named_start(cover):
+    elif points_to_named_start(cover) or (piece.accident_full and _SPACED_START.search(split_remarks(cover.reason)[0])):
         marks.append("지급사유 본문이 보장개시일을 가리키는데 면책일수가 0")
 
 
@@ -1551,6 +1628,9 @@ def same_subcolumns(amount: str) -> bool:
 _CUT_HINT_DAY = re.compile(r"\d+(?:년|개월)이지난계약해당일전일[’'”\"]?이전")
 # 감액이 재해가 아닌 원인에만 걸린다는 말(빈칸을 뗀 지급금액 칸에서). 마찬가지로 NH농협생명 추출 단위만 본다
 _CUT_OTHER_CAUSE = re.compile(r"이전에재해이외의원인으로")
+_CUT_OTHER_CAUSE_UNDER = re.compile(r"미만에재해이외의(?:동일한)?원인으로")       # 같은 뜻을 "1년 미만에"로 적은 말. note_cuts가 있는 추출 단위(동양생명)만 본다
+# 연간 한도에 붙은 지급기간과 총 횟수의 상한(빈칸을 뗀 글에서). 한도 항목에 담을 수 없어 주의의 그밖으로 알린다. note_cuts가 있는 추출 단위(동양생명)만 본다
+_CAPPED = re.compile(r"최대\d+년간|최대\d+회지급")
 
 
 def _cut_hinted(flat: str, piece: PieceView | None) -> bool:
@@ -1574,13 +1654,22 @@ def _check_missed(cover: CoverView, v: Mapping[str, Any], piece: PieceView | Non
     cut_said = _cut_hinted(flat, piece) or (piece is not None and piece.starts is not None and bool(_CUT_HINT_DAY.search(flat)))
     if form in (RATIO, AMOUNT, NO_ROW) and "감액" not in unknown and not v.get("감액") and cut_said:
         marks.append(f"{MISSED}: 감액을 가리키는 말이 있는데 감액이 비어 있음")
+    if piece is not None and piece.note_cuts and form in (RATIO, AMOUNT, NO_ROW) and "감액" not in unknown and not v.get("감액"):
+        marks.append(f"{MISSED}: 풀이 문단이 이 특약의 감액을 정하는데 감액이 비어 있음")
     if piece is not None and piece.starts is not None and v.get("감액") and not v.get("감액대상") \
-            and not {"감액", "감액대상"} & unknown and _CUT_OTHER_CAUSE.search(_squash(cover.amount)):
+            and not {"감액", "감액대상"} & unknown and (
+                (SH.CUT_OTHER_CAUSE if piece.shinhan else _CUT_OTHER_CAUSE).search(_squash(cover.amount))
+                or (piece.note_cuts is not None and _CUT_OTHER_CAUSE_UNDER.search(_squash(cover.amount)))):
         marks.append(f"{MISSED}: 재해가 아닌 원인에만 감액한다는 말이 있는데 감액대상이 비어 있음")
+    if piece is not None and piece.note_cuts is not None and "주의" not in unknown and _CAPPED.search(flat) and "그밖" not in (v.get("주의") or []):
+        marks.append(f"{MISSED}: 지급기간이나 총 횟수의 상한이 있는데 주의에 그밖이 없음")
     limit_flat = flat
     if v.get("지급단위") == "1회당" and _SURGERY_EACH.search(flat):
         limit_flat = _NOT_SURGERY.sub("", flat)
-    if "한도" not in unknown and not v.get("한도") and _LIMIT_HINT.search(limit_flat) \
+    if piece is not None and piece.shinhan:
+        limit_flat = SH.without_daily(limit_flat)
+    limit_said = _LIMIT_HINT.search(limit_flat) or (piece is not None and piece.accident_full and _LIMIT_HINT_TO.search(limit_flat))
+    if "한도" not in unknown and not v.get("한도") and limit_said \
             and not (form == NO_ROW and v.get("행없음사유") in _ITEM_TABLES):
         marks.append(f"{MISSED}: 한도를 가리키는 말이 있는데 한도가 비어 있음")
 
@@ -1603,6 +1692,37 @@ def _check_renewal_cut(v: Mapping[str, Any], piece: PieceView | None, unknown: s
         return
     if not any("갱신" in (e.get("대상") or "") for e in v.get("감액예외") or []):
         marks.append(f"{MISSED}: 주석에 갱신계약에는 감액을 적용하지 않는다는 문장이 있는데 감액예외에 갱신계약이 없음")
+
+
+# 감액이 일부 경우에만 걸린다는 지급금액 칸의 단서(빈칸과 따옴표를 뗀 글에서): "가암의경우계약일로부터1년미만…50%",
+# "2년미만에재해이외의원인으로". PieceView.accident_full인 추출 단위(미래에셋생명)만 본다
+_CUT_SOME = re.compile(r"다만,[^%]*?(?:의경우(?:최초)?계약일로부터\d+(?:년|일)미만|미만에재해이외의원인으로)[^%]*?\d+%")
+
+
+def _check_accident_full(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str], marks: list[str]) -> None:
+    """감액이 있는 줄인데 그 특약의 풀이가 재해면 가입금액의 100%를 준다고 하고 감액예외에 재해가 없는 줄, 감액이 일부 경우에만 걸리는데 감액대상이
+    빈 줄. 두 판독이 함께 빠뜨리면 재해나 다른 대상에도 감액이 걸리는 것으로 확정되므로 판정으로 보낸다. 풀이 문장이 세부보장 이름을 들어
+    한정하면(1-5종수술의 1종과 2종) 그 세부보장만 본다."""
+    if piece is None or not piece.accident_full or not v.get("감액") or "감액" in unknown:
+        return
+    names = [_word(c.name) for c in piece.covers]
+    said = [s for note in piece.notes for s in _clauses(note, _CLAUSE_CUT_ITEM) if _ACCIDENT_FULL.search(_word(s))]
+    mine = [s for s in said if _word(cover.name) in _word(s) or not any(n in _word(s) for n in names)]
+    if mine and "감액예외" not in unknown and not any("재해" in (e.get("대상") or "") for e in v.get("감액예외") or []):
+        marks.append(f"{MISSED}: 풀이 문단에 재해면 감액하지 않는다는 문장이 있는데 감액예외에 재해가 없음")
+    if not v.get("감액대상") and "감액대상" not in unknown and _CUT_SOME.search(_word(cover.amount)):
+        marks.append(f"{MISSED}: 감액이 일부 경우에만 걸린다는 말이 있는데 감액대상이 비어 있음")
+
+
+_YEARLY_CAP = re.compile(r"\(연간(\d+)천만원한도\)")
+
+
+def _check_yearly_cap(cover: CoverView, v: Mapping[str, Any], piece: PieceView | None, unknown: set[str], marks: list[str]) -> None:
+    """이름이 "가나보험금(연간 2천만원 한도)"인 금액 줄의 기준 가입금액은 그 한도다(미래에셋생명의 통합치료비. 표에 기준 가입금액 줄이 없다). 지급액이
+    1,000만원인 줄은 기준을 1,000만원으로 잘못 적어도 숫자 대조를 통과하므로 이름과 맞는지 따로 본다. PieceView.accident_full인 추출 단위만."""
+    cap = _YEARLY_CAP.search(_word(cover.name)) if piece is not None and piece.accident_full and v.get("꼴") == AMOUNT else None
+    if cap and "기준가입금액만원" not in unknown and v.get("기준가입금액만원") != int(cap.group(1)) * 1000:
+        marks.append(f"{NAME_MARK}: 이름의 연간 한도 {cap.group(1)}천만원과 기준가입금액만원이 다름")
 
 
 _NAME_LIMIT = re.compile(r"(연간|최초)(\d+)회한")
@@ -1656,19 +1776,23 @@ def _check_name_marks(cover: CoverView, v: Mapping[str, Any], piece: PieceView |
         marks.append(f"{NAME_MARK}: 이름에 일당이 있는데 지급단위가 비어 있음")
 
 
-def exclusion_dropped(target: str, reason: str) -> bool:
+def exclusion_dropped(target: str, reason: str, whole: bool = False) -> bool:
     """지급사유에서 대상 낱말 바로 뒤에 "제외"가 든 괄호가 이어지는가(빈칸과 따옴표를 뗀 글에서).
 
     대상은 괄호 안의 제외 단서까지 원문 그대로 적는다(판독 지시문 4.11절). 급부ID를 만드는 다듬기는 괄호 글자만 떼고 안의 글은
     남기므로, 단서를 뗀 대상은 단서를 둔 대상과 급부ID가 다르다. 대상이 원문에 그대로 없으면(낱말없음 검사가 본다) 보지 않는다.
+    whole(PieceView.accident_full. 미래에셋생명)이면 더 긴 이름의 꼬리는 세지 않는다("나다암(마바 제외)" 속의 "암").
     """
     t, flat = _word(target), _word(reason)
     if not t:
         return False
+    # 원문에서 낱말의 첫머리인 자리(따옴표와 빈칸을 떼기 전의 바로 앞 글자가 낱말 글자가 아님)
+    kept = [k for k, ch in enumerate(reason or "") if _word(ch)]
+    heads = {n for n, k in enumerate(kept) if k == 0 or not re.match(r"[가-힣A-Za-z0-9]", reason[k - 1])}
     i = flat.find(t)
     while i >= 0:
         end = i + len(t)
-        if flat.startswith("(", end):
+        if flat.startswith("(", end) and not (whole and i not in heads):
             depth = 0
             for j in range(end, len(flat)):
                 depth += {"(": 1, ")": -1}.get(flat[j], 0)
@@ -1733,6 +1857,8 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     form = v.get("꼴")
     if form == UNKNOWN:
         return problems, marks
+    if piece is not None and piece.house is not None:
+        cover = piece.house.view(cover)         # 메트라이프생명: 담지 않기로 한 제2보험기간의 금액 따위를 뺀 글로 검사한다
     unknown = _unknown_fields(v)
     if form == NO_ROW:
         _check_wait(cover, v, piece, unknown, pages, problems, marks)
@@ -1740,6 +1866,7 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         problems += _cut_problems(cover, v, piece, unknown, pages)
         _check_missed(cover, v, piece, unknown, marks)
         _check_renewal_cut(v, piece, unknown, marks)
+        _check_accident_full(cover, v, piece, unknown, marks)
         _check_name_marks(cover, v, piece, unknown, marks)
         return problems, marks
     _check_numbers(cover, v, piece, unknown, problems, marks, pages)
@@ -1747,13 +1874,15 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     _check_limits(cover, v, piece, unknown, problems)
     _check_missed(cover, v, piece, unknown, marks)
     _check_renewal_cut(v, piece, unknown, marks)
+    _check_accident_full(cover, v, piece, unknown, marks)
+    _check_yearly_cap(cover, v, piece, unknown, marks)
     _check_name_marks(cover, v, piece, unknown, marks)
     # 대상 낱말이 그 줄의 글자에 있는가(급부ID 다듬기 기준으로)
     if v.get("대상") and "대상" not in unknown:
         here = target_key(f"{cover.reason}\n{cover.amount}\n{cover.name}")
         if target_key(v["대상"]) not in here:
             problems.append("낱말없음: 대상")
-        elif exclusion_dropped(v["대상"], cover.reason):
+        elif exclusion_dropped(v["대상"], cover.reason, piece is not None and piece.accident_full):
             marks.append("대상: 지급사유에서 대상 바로 뒤에 제외가 든 괄호가 이어지는데 대상에 없음")
     # 구절을 잘라 쓸 수 있는가
     if "지급단위" not in unknown:

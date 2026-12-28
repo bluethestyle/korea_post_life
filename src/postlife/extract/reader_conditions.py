@@ -579,6 +579,19 @@ def _split_range_end_in(period: str, text: str) -> bool:
     return False
 
 
+# 미래에셋생명 사업방법서의 가입나이 식은 상한을 앞에 적는다: "Min(75, (90 - 납입기간))세", "Min(75, 90-납입기간)세". 쉼표를 뗀 글(_flat)에서는
+# 상한과 만기 나이가 붙어("7590-납") 식의 앞부분과 상한을 찾지 못한다. 이 기관코드의 일감에서만 인정한다(machine_checks의 org)
+CAP_FIRST_ORG = "MIRAEASSET"
+
+
+def _cap_first_in(formula: Formula, text: str) -> bool:
+    """상한과 만기 나이가 있는 최고나이식("MIN(90-납입기간,75)")이 쪽 글자에 상한을 앞에 두고 적혀 있는가. 두 숫자가 한 식 안에 있어야 한다."""
+    if formula.base is None or formula.cap is None:
+        return False
+    flat = re.sub(r"\s", "", _DASH.sub("-", unicodedata.normalize("NFKC", text or "")))
+    return re.search(rf"Min\({formula.cap},(?:\({formula.base}-{formula.ref}\)|{formula.base}-{formula.ref})\)", flat, re.I) is not None
+
+
 # NH농협생명 요약서의 주계약 가입한도 표. 단위를 열 제목("가입금액(만원)")에만 적고 주계약 행에는 "300~1,000"처럼 숫자만 적는다
 _LIMIT_HEAD = re.compile(r"가입금액\s*\(\s*만\s*원\s*\)")
 _LIMIT_ROW = re.compile(r"^\s*주계약\s.*?(?<![\d,.])([\d,]+)\s*[~∼〜]\s*([\d,]+)(?![\d,.])")
@@ -598,10 +611,84 @@ def _main_range_in(low: float | None, high: float, text: str) -> bool:
     return False
 
 
+# 메트라이프생명 사업방법서의 주계약 가입나이 표. 단위 "세"를 열 제목("남자(세)", "여자(세)")에만 적고 행에는 "- 77 세 10 년 만15 61 만15 62"(지어낸 값)처럼
+# 유형, 보험기간, 납입기간, 남자의 최소와 최대, 여자의 최소와 최대를 차례로 적는다. 보험기간 "종신"은 보험기간 유형 칸과 겹쳐 두 번 나온다.
+# 숫자가 어느 칸의 것인지는 행 전체로만 알 수 있으므로, 이 기관코드의 일감은 나이와 기간을 이 행에서만 확인한다(machine_checks의 org)
+SEX_ROW_ORG = "METLIFE"
+_SEX_HEAD = re.compile(r"남자\s*\(\s*세\s*\)\s*여자\s*\(\s*세\s*\)")
+_SEX_ROW = re.compile(r"\s*(?:-|\d+\s*년\s*갱신형)\s+(?:(\d{1,3})\s*(세|년)|종신\s+종신)\s+(\d{1,2})\s*(세|년)"
+                      r"\s+(?:만\s*)?(\d{1,3})\s+(\d{1,3})\s+(?:만\s*)?(\d{1,3})\s+(\d{1,3})\s*")
+
+
+def _sex_row_problem(line: Mapping[str, Any], text: str) -> str:
+    """가입나이 줄의 보험기간, 납입기간, 최저나이, 최고나이가 이 회사 표의 한 행과 모두 같으면 빈 글, 아니면 사유.
+
+    갱신형 상품은 표가 최초계약과 갱신계약 둘이다. 갱신계약 표의 나이는 식이라 이 행의 형식에 맞지 않는다. 성별이 "구분없음"이면 남녀의
+    나이가 같아야 한다. 납입기간 "전기납"은 보험기간과 납입기간의 햇수가 같은 행이다."""
+    term, pay = ids.normalize(line["보험기간"]), ids.normalize(line["납입기간"])
+    said, rows, inside = False, [], False
+    for row in unicodedata.normalize("NFKC", text or "").split("\n"):
+        inside = inside or _SEX_HEAD.search(row) is not None
+        m = _SEX_ROW.fullmatch(row) if inside else None
+        if not m:
+            continue
+        end, unit, paid, paid_unit, *ages = m.groups()
+        terms = {"종신"} if end is None else {f"{end}세만기"} if unit == "세" else {f"{end}년만기", f"{end}년"}
+        pays = {f"{paid}{paid_unit}납"} | ({"전기납"} if (unit, paid_unit, paid) == ("년", "년", end) else set())
+        if term in terms and pay in pays:
+            said = True
+            rows.append(tuple(int(x) for x in ages))
+    if not said:
+        return f"보험기간 '{line['보험기간']}'과 납입기간 '{line['납입기간']}'의 행이"
+    wanted = (line["최저나이"], line["최고나이"])
+    for male_lo, male_hi, female_lo, female_hi in rows:
+        by_sex = {"남자": [(male_lo, male_hi)], "여자": [(female_lo, female_hi)]}
+        if all(pair == wanted for pair in by_sex.get(line["성별"], [(male_lo, male_hi), (female_lo, female_hi)])):
+            return ""
+    return f"그 행에 {line['성별']} 나이 {wanted[0]}~{wanted[1]}세가"
+
+
 def _money_in(manwon: float, text: str) -> bool:
     flat = _flat(text)
     return any(abs(value - manwon) < 1e-6 for source in (flat, _BARE_MAN.sub("만원", flat))
                for _, value in B._amounts(source))
+
+
+# 아래 두 표기(_bracket_min_in, _man_range_in)는 이 기관코드의 일감에서만 인정한다. 신한라이프 사업방법서의 가입나이 표는 심사유형마다 한 행에
+# "만N세-min[세만기 -년납, N -년납, 상한]세"처럼 숫자가 빠진 기간("년납")을 넣은 식을 적고, 요약서의 가입한도 표는 주계약 행에 "300만 ~ 1,000만"으로
+# "원" 없이 적는다. 그 행이 쪽의 마지막 행이면 아래 쪽 번호가 이어져("1,000만4") 기본 규칙(_BARE_MAN)이 금액으로 읽지 못한다
+BRACKET_ORG = "SHINHANLIFE"
+_BRACKET_ROW = re.compile(r"^(?P<kind>[가-힣]+심사형)만?(?P<low>\d+)세-min\[(?P<parts>[^\[\]]+)\]세", re.I)
+_MAN_RANGE = re.compile(r"^\s*주계약\s.*?(?<![\d,.])([\d,]+)\s*만\s*[~∼〜]\s*([\d,]+)\s*만\s*$")
+
+
+def _bracket_min_in(line: Mapping[str, Any], words: Iterable[str], text: str) -> bool:
+    """가입나이 행의 최고나이식 "MIN(N-납입기간,상한)"이 그 심사유형 행의 "min[세만기-년납, N-년납, 상한]"과 같은가.
+
+    행의 심사유형(간편심사형, 일반심사형)이 표의 근거낱말에 있고 최저나이도 같은 행만 본다. 심사유형마다 상한만 다르므로 다른 심사유형의
+    상한을 옮겨 적은 값은 통과하지 않는다. 보험기간이 "M세만기"이면 식의 "세만기-년납"이 M-납입기간이므로 M이 N보다 작으면 인정하지 않는다."""
+    formula = parse_formula(line.get("최고나이식"))
+    if formula is None or formula.base is None or formula.cap is None or formula.ref != "납입기간":
+        return False
+    end = re.fullmatch(r"(\d+)세만기", ids.normalize(line["보험기간"]))
+    if end and int(end.group(1)) < formula.base:
+        return False
+    kinds = {_flat(w) for w in words}
+    for row in _DASH.sub("-", unicodedata.normalize("NFKC", text or "")).split("\n"):
+        m = _BRACKET_ROW.match(re.sub(r"\s", "", row))
+        if m and m["kind"] in kinds and int(m["low"]) == line["최저나이"] \
+                and m["parts"].split(",") == ["세만기-년납", f"{formula.base}-년납", str(formula.cap)]:
+            return True
+    return False
+
+
+def _man_range_in(low: float | None, high: float, text: str) -> bool:
+    """주계약 가입한도의 최저, 최고 금액(만 원)이 주계약 행의 "A만 ~ B만"과 둘 다 같은가."""
+    for row in unicodedata.normalize("NFKC", text or "").split("\n"):
+        m = _MAN_RANGE.match(row)
+        if m:
+            return low is not None and [float(x.replace(",", "")) for x in m.groups()] == [float(low), float(high)]
+    return False
 
 
 # 가입나이 표가 주계약의 것이라는 글자
@@ -614,6 +701,34 @@ TERMS_HEAD_ORG = "DB"
 _TERMS_HEAD = re.compile(r"^[\s\x00]*[가-힣]\.[\s\x00]*보통약관[\s\x00]*$", re.M)
 
 
+# 아래 세 표기는 이 기관코드의 일감에서만 인정한다(machine_checks의 org). 동양생명 사업방법서는 최고나이를 "Min(60, 75-년납)세"처럼 상한을 앞에 두고
+# "납입기간" 대신 "년납"으로 적고, 납입기간을 "11∙22∙33년납"처럼 가운뎃점으로 이어 적고, 가입할 수 없는 나이를 표 아래 "가입불가 조건" 표에
+# "만11세~18세"로 따로 적는다(숫자는 지어낸 예)
+DOTTED_ORG = "TONGYANG"
+_DOTTED_PAYS = re.compile(r"(?<!\d)\d{1,2}(?:\s*[·∙‧・ㆍ]\s*\d{1,2})+(?=\s*년납)")
+
+
+def _min_first_in(formula: Formula, text: str) -> bool:
+    """"MIN(75-납입기간,60)"으로 적은 식이 쪽 글자에 "Min(60, 75-년납)" 표기로 있는가. 상한과 앞 숫자가 한 괄호에 함께 있어야 한다."""
+    return formula.base is not None and formula.cap is not None and formula.ref == "납입기간" and \
+        re.search(rf"min\s*\(\s*{formula.cap}\s*,\s*{formula.base}\s*-\s*년납\s*\)",
+                  _DASH.sub("-", unicodedata.normalize("NFKC", text)), re.I) is not None
+
+
+def _dotted_pay_in(pay: str, text: str) -> bool:
+    """납입기간 "22년납"이 가운뎃점으로 이은 나열("11∙22∙33년납")의 한 값인가."""
+    m = re.fullmatch(r"(\d+)년납", ids.normalize(pay))
+    return m is not None and any(m.group(1) in re.findall(r"\d+", x.group(0)) for x in _DOTTED_PAYS.finditer(text))
+
+
+def _barred_ages(line: Mapping[str, Any], text: str) -> list[tuple[int, int]]:
+    """그 쪽 "가입불가 조건" 표에 적힌 나이 구간. 그 표에 그 행의 보험기간과 납입기간이 없으면 빈 목록이다."""
+    _, found, below = _flat(text).partition(_flat("가입불가 조건"))
+    if not found or not all(_flat(line[k]) in below for k in ("보험기간", "납입기간")):
+        return []
+    return [(int(a), int(b)) for a, b in re.findall(r"(\d+)세~(?:만)?(\d+)세", below)]
+
+
 def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, str]] | None,
                    span: Sequence[int] | None = None, org: str | None = None) -> tuple[list[str], list[str]]:
     """표 하나의 (문제, 표시). 둘 다 비어야 자동 확정된다.
@@ -623,9 +738,12 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
     표시: 값을 읽은 쪽이 일감의 쪽 범위 밖이거나 근거쪽보다 앞인 것, 근거쪽부터 값을 읽은 쪽까지 "기본계약"이나 "주계약" 글자(TERMS_HEAD_ORG는
     "가. 보통약관" 소제목도)가 없는 것.
     pages: {문서: {쪽: 글자}}. 줄은 사업방법서의 쪽이고, 한도는 그 항목의 문서다. 글자가 없으면 검사하지 못한 것을 문제로 남긴다.
-    org: 일감이나 종형의 기관코드. RANGE_ORG나 TERMS_HEAD_ORG일 때만 그 회사 문서의 표기를 더 인정한다. 주지 않으면 어느 회사의 표기도 더하지 않는다.
+    org: 일감이나 종형의 기관코드. RANGE_ORG, TERMS_HEAD_ORG, DOTTED_ORG, CAP_FIRST_ORG, BRACKET_ORG일 때만 그 회사 문서의 표기를 더 인정하고,
+    SEX_ROW_ORG는 나이와 기간을 표의 한 행에서 함께 확인한다. 주지 않으면 어느 회사의 표기도 더하지 않는다.
     """
     ranged = org == RANGE_ORG
+    dotted = org == DOTTED_ORG
+    bracketed = org == BRACKET_ORG
     main_words = (_MAIN_WORD, _TERMS_HEAD) if org == TERMS_HEAD_ORG else (_MAIN_WORD,)
     problems: list[str] = []
     marks: list[str] = []
@@ -662,17 +780,31 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
         text = page("사업방법서", n)
         if text is None:
             continue
+        if org == SEX_ROW_ORG:
+            why = _sex_row_problem(line, text)
+            if why:
+                problems.append(f"나이: {label} {why} {n}쪽에 없음")
+            if ids.normalize(line.get("최고나이식") or ""):
+                problems.append(f"식: {label} 이 회사의 최초계약 표에는 최고나이식이 없음")
+            continue
         flat = _flat(text)
-        if not _age_in(lo, text):
+        barred = _barred_ages(line, text) if dotted else []
+        if any(lo <= top and low <= hi for low, top in barred):
+            problems.append(f"나이: {label} 가입나이가 {n}쪽 가입불가 조건 표의 나이와 겹침")
+        if not _age_in(lo, text) and not any(top == lo - 1 for _, top in barred):
             problems.append(f"나이: {label} 최저나이 {lo}세가 {n}쪽에 없음")
         formula = parse_formula(line.get("최고나이식"))
-        if formula is not None:
+        if formula is not None and bracketed and _bracket_min_in(line, table["근거낱말"], text):
+            if formula_value(line) != hi:
+                problems.append(f"식: {label} 최고나이 {hi}세가 식으로 계산한 {formula_value(line)}세와 다름")
+        elif formula is not None:
             head_text, ref = formula.head, formula.ref
             # "(N-보험료 납입기간)"처럼 기간 앞에 "보험료"를 붙여 적은 식도 같은 식이다(KB라이프생명 사업방법서)
-            if re.search(rf"(?<!\d){head_text}-(?:보험료)?{ref[:1]}", flat) is None:
+            whole = (dotted and _min_first_in(formula, text)) or (org == CAP_FIRST_ORG and _cap_first_in(formula, text))
+            if not whole and re.search(rf"(?<!\d){head_text}-(?:보험료)?{ref[:1]}", flat) is None:
                 problems.append(f"식: {label} 최고나이식의 '{head_text}-{ref[:1]}…'이 {n}쪽에 없음")
             # MIN 식의 상한은 쉼표가 떨어진 "…기간70)"으로 남는다
-            if formula.cap is not None and re.search(rf"(?<!\d){formula.cap}\)", flat) is None:
+            if not whole and formula.cap is not None and re.search(rf"(?<!\d){formula.cap}\)", flat) is None:
                 problems.append(f"식: {label} 최고나이식의 상한 {formula.cap}이 {n}쪽에 없음")
             value = formula_value(line)
             if value is None:
@@ -690,7 +822,7 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
             if name == "보험기간":
                 found = _split_end_in(line[name], text) or (ranged and _split_range_end_in(line[name], text))
             else:
-                found = _pay_list_in(line[name], [x["보험기간"] for x in lines], text)
+                found = _pay_list_in(line[name], [x["보험기간"] for x in lines], text) or (dotted and _dotted_pay_in(line[name], text))
             if not found:
                 problems.append(f"기간: {label} {name} '{line[name]}'이 {n}쪽에 없음")
     if lines and method:
@@ -709,7 +841,8 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
         if text is None:
             continue
         for amount in (low, high):
-            if amount is not None and not _money_in(float(amount), text) and not (ranged and _main_range_in(low, high, text)):
+            if amount is not None and not _money_in(float(amount), text) and not (ranged and _main_range_in(low, high, text)) \
+                    and not (bracketed and _man_range_in(low, high, text)):
                 problems.append(f"한도: {label} 금액 {amount}만원이 {x['문서']} {x['쪽']}쪽에 없음")
         # 상한 나이는 가입나이의 최고나이처럼 한 살 위부터의 단서("61세 이상인 경우 …")로만 적힌 것도 인정한다. 하한 나이는 아니다
         for age, is_cap in ((x["최저나이"], False), (x.get("최고나이"), True)):

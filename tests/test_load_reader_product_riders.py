@@ -160,6 +160,29 @@ def test_build_leaves_out_excluded_riders_renames_and_reads_with_the_option(setu
     assert "제외특약으로 뺀 세부보장: 3건" in L.markdown(report)
 
 
+def test_a_rider_dropped_from_one_variant_is_not_renamed_there(setup):
+    """특약명바로잡기는 상품에, 제외특약은 종형에 적는다. 이름을 바로잡을 특약이 이 종형에서 빠지면 그 항목만 쓰지 않는다."""
+    import load_reader_conditions as LC
+    from postlife.extract import variants
+
+    folder, values, _ = setup
+    excluded = [{"특약명": "카타내원비(1-2등급)", "근거": "지어냄"}]
+    setting = targets({"제외특약": excluded}, {"특약명바로잡기": RENAMES})
+    report = L.build(setting, INDEX, folder, values, layout=tables.MERITZ)
+    riders = [r["원시특약명"] for r in report.rows["sys_특약"]]
+    assert not any("카타내원비" in n for n in riders) and "갱신형 자차치료비(가제외)" in riders
+    assert any("특약명바로잡기로 이름을 바꾼 추출 단위 2건" in n for n in report.notes)
+    found, _ = variants.build(setting, INDEX)
+    precise = next(v for v in found if v.row["종형명"] == PRECISE)
+    assert len(LC.Summaries(folder, setting, tables.MERITZ).mains(precise)) == 2      # 가입조건 적재도 멈추지 않는다
+    # 하나만 뺀 제외특약("몇째")과 다른 특약의 제외특약은 바로잡기를 그대로 둔다. 어디에도 없는 이름은 전과 같이 멈춘다
+    for entry in ({"특약명": "카타내원비(1-2등급)", "몇째": 1}, {"특약명": "마바 사망(나형)"}):
+        assert L.renames_for({"특약명바로잡기": RENAMES}, [entry]) == RENAMES
+    with pytest.raises(ValueError, match="특약명바로잡기"):
+        L.build(targets({"제외특약": excluded}, {"특약명바로잡기": [{"요약서특약명": "없는 특약", "특약명": "가"}]}),
+                INDEX, folder, values, layout=tables.MERITZ)
+
+
 def test_build_without_the_new_keys_is_unchanged(setup):
     folder, values, seen = setup
     report = L.build(targets(), INDEX, folder, values, layout=tables.MERITZ)

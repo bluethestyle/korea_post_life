@@ -98,7 +98,7 @@ from postlife.extract import blocks, job, tables, variants  # noqa: E402
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import rerun as R  # noqa: E402
 from postlife.extract import row_package as P  # noqa: E402
-from postlife.extract import nhlife, wait_guide  # noqa: E402
+from postlife.extract import dongyang, metlife, nhlife, wait_guide  # noqa: E402
 from postlife.sheets_io import MemoryBackend, SheetStore  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES, check_rows  # noqa: E402
@@ -135,6 +135,12 @@ PIECES_SUFFIX, PAGES_SUFFIX = "_pieces.json", "_pagetext.json"
 
 def layout_of(org: str) -> Layout:
     return LAYOUTS[org] if org in LAYOUTS else PIECES_ONLY[org]
+
+
+def needs_pieces(org: str) -> bool:
+    """요약서 PDF만으로 추출 단위를 만들 수 없어 로컬에서 만든 추출 단위(--pieces)가 있어야 하는 회사인가. 표 읽기가 형식을 모르는 회사(우체국)와
+    본문이 그림인 회사(blocks.LifeLayout.page_text. 미래에셋생명. scripts/dump_blocks.py --text --page-text-out으로 만든다)다."""
+    return org in PIECES_ONLY or getattr(layout_of(org), "page_text", False)
 
 
 def common_of(layout: Layout) -> str:
@@ -411,6 +417,14 @@ def rename_riders(pieces: Sequence[RR.PieceView], entries: Sequence[Mapping[str,
     return out
 
 
+def renames_for(settings: Mapping[str, Any], excluded: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """상품 항목의 특약명바로잡기 가운데 이 종형에 쓸 것. 특약명바로잡기는 상품에, 제외특약은 종형에 적으므로, 이름을 바로잡을 특약이
+    한 종형에서만 빠지면(신한라이프 간편심사형) 그 종형에는 바꿀 추출 단위가 없다. 그 항목만 뺀다. 이름이 같은 추출 단위 가운데
+    하나만 뺀 제외특약("몇째")은 나머지가 남으므로 그대로 두고, 어디에도 없는 이름은 rename_riders가 전과 같이 멈춘다."""
+    gone = {RR._squash(e["특약명"]) for e in excluded if e.get("몇째") is None}
+    return [e for e in settings.get(RENAME_KEY) or [] if RR._squash(e["요약서특약명"]) not in gone]
+
+
 def check_values(group: Group, lines: Sequence[Mapping[str, Any]], clash: set[str] | None = None) -> dict[str, dict[str, Any]]:
     """값 파일을 다시 읽은 조각과 맞춰 보고 행 만들기에 넣을 판정 값을 고른다. 쓰지 않을 줄은 group.reasons에 사유를 남긴다.
     clash는 값 파일 여럿에 서로 다른 줄로 나온 번호(merged_lines)다."""
@@ -516,6 +530,8 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
         waits, notes = wait_guide.read(product[(first.row["공시상품코드"], first.row["종형명"])], index,
                                        list(dict.fromkeys(codes + same_file)), docs, group.pieces, layout)
         group.pieces = nhlife.with_starts(RR.for_layout(wait_guide.attach(group.pieces, waits), layout, pages), layout)
+        group.pieces = dongyang.attach(group.pieces, layout)
+        group.pieces = metlife.with_rules(group.pieces, layout)
         report.notes += notes
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
@@ -527,6 +543,11 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             if key in kind_of:
                 group.kinds[v.row["종형명"]] = kind_of[key]
             chosen[v.id], dropped, _ = variant_pieces(group.pieces, v.row["종형명"], layout, kind_of.get(key))
+            if product[key].get(dongyang.TWIN_KEY):
+                # 급부가 같은 특약을 두 이름으로 적는 요약서(동양생명의 L1과 L2): 표시가 있는 쪽은 행을 만들지 않는다
+                chosen[v.id], gone = dongyang.drop_twins(chosen[v.id], product[key][dongyang.TWIN_KEY])
+                outside += gone
+                report.notes.append(f"{key[0]} {key[1]}: {dongyang.TWIN_KEY}({product[key][dongyang.TWIN_KEY]['표시']})로 뺀 세부보장 {len(gone)}건")
             if key in stage_of:
                 # 계약 단계 표가 따로 있는 요약서: 읽을 단계가 아닌 줄은 행을 만들지 않는다(배치 나누기의 --stage와 같은 줄)
                 group.stages[v.row["종형명"]] = stage_of[key]
@@ -559,11 +580,12 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             mine = chosen[v.id]
             settings = product[(v.row["공시상품코드"], v.row["종형명"])]
             mine = variant_names(mine, v, layout)
-            if settings.get(RENAME_KEY):
+            fixes = renames_for(settings, exclude_of.get((v.row["공시상품코드"], v.row["종형명"])) or [])
+            if fixes:
                 # 요약서 표의 이름에 원문부터 오류가 있는 특약: 사업방법서 이름으로 행을 만든다(조각 지문은 위에서 원래 추출 단위로 맞췄다)
-                mine = rename_riders(mine, settings[RENAME_KEY])
+                mine = rename_riders(mine, fixes)
                 report.notes.append(f"{v.row['공시상품코드']} {v.row['종형명']}: {RENAME_KEY}로 이름을 바꾼 추출 단위 "
-                                    f"{len(settings[RENAME_KEY])}건")
+                                    f"{len(fixes)}건")
             banned = [x["특약명"] for x in settings.get("갱신형특약제외") or []]
             built = RR.build_rows(v.id, mine, readings, renewal_years(mine, v.plain_renewal_years, banned), pages, other)
             main_renewal(built.riders, v)
@@ -875,7 +897,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                    help="요약서 급부 표의 꼴(회사). 값 파일 이름의 앞머리이기도 하다. epost는 --pieces로만 행을 만든다")
     p.add_argument("--pieces", type=Path, metavar="폴더",
                    help="요약서 PDF에서 표를 다시 읽지 않고 이 폴더의 추출 단위(<공시상품코드>_pieces.json)와 쪽 글자"
-                        "(<공시상품코드>_pagetext.json)를 쓴다. --org epost는 꼭 준다")
+                        "(<공시상품코드>_pagetext.json)를 쓴다. --org epost, miraeasset은 꼭 준다")
     p.add_argument("--only", action="extend", nargs="+", help="이 공시상품코드의 종형만 처리")
     p.add_argument("--dry-run", action="store_true", help="시트에 쓰지 않는다")
     p.add_argument("--snapshot", type=Path, help="시트 대신 이 사본 폴더를 읽는다. 시트에 쓰지 않는다")
@@ -892,7 +914,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--docs나 --rows-in이 필요합니다")
     if args.rows_out and args.only:
         p.error("행 패키지는 회사 전체를 담습니다. --rows-out은 --only와 함께 쓰지 않습니다")
-    if args.docs and args.org in PIECES_ONLY and not args.pieces:
+    if args.docs and needs_pieces(args.org) and not args.pieces:
         p.error(f"--org {args.org}는 요약서 표를 PDF에서 읽지 못합니다. 추출 단위 폴더(--pieces)를 주세요")
     return args
 

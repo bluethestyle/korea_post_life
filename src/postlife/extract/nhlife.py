@@ -16,7 +16,7 @@ import re
 from dataclasses import replace
 from typing import Any, Sequence
 
-from . import table_rules
+from . import miraeasset, shinhanlife, table_rules
 from .reader_rows import PieceView
 
 # 풀이 문단이 이름 붙은 보장개시일의 날수를 정하는 문장(건강플러스 상품요약서 PDF 40쪽, 73쪽 등). 이름("가나보장개시일", "다라병 보장개시일")
@@ -38,6 +38,10 @@ def defined_starts(notes: Sequence[str]) -> tuple[tuple[str, int], ...]:
 
 def with_starts(pieces: Sequence[PieceView], layout: Any) -> list[PieceView]:
     """추출 단위마다 그 풀이 문단이 정한 보장개시일을 붙인다. 정한 것이 없는 추출 단위는 빈 튜플이다(그 특약에는 면책이 없다)."""
+    if getattr(layout, "accident_notes", False):
+        return miraeasset.attach(pieces)        # 미래에셋생명: 날수를 정하는 문장이 다르고 재해 예외 문장도 읽는다
+    if getattr(layout, "start_names", False):         # 신한라이프는 적는 형식이 달라 규칙이 따로다
+        return [replace(p, starts=shinhanlife.defined_starts(p.notes), shinhan=True) for p in pieces]
     if not getattr(layout, "note_starts", False):
         return list(pieces)
     return [replace(p, starts=defined_starts(p.notes)) for p in pieces]

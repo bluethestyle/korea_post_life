@@ -59,7 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import tables, wait_guide  # noqa: E402
-from postlife.extract import blocks, nhlife  # noqa: E402
+from postlife.extract import blocks, dongyang, metlife, nhlife  # noqa: E402
 
 MISSING = "판독 없음"
 WAITING = "검토 대기"           # 판정이 끝나지 않은 행의 판정 값(비어 있는 것과 같이 다룬다)
@@ -98,8 +98,10 @@ def life_layout_of(data: Any) -> blocks.LifeLayout | None:
 
 def with_layout(pieces: Sequence[RR.PieceView], layout: Any, pages: Mapping[int, str] | None = None) -> list[RR.PieceView]:
     """기계 검사 전에 추출 단위에 회사 형식의 기준을 붙인다: 내용 칸 하나인 표(reader_rows.for_layout. DB손해보험), 풀이 문단이 정한 면책 날수
-    (nhlife.with_starts. NH농협생명). 다른 형식은 그대로다. 적재(load_reader_product.build)와 같은 함수, 같은 차례다."""
-    return nhlife.with_starts(RR.for_layout(pieces, layout, pages), layout)
+    (nhlife.with_starts. NH농협생명), 풀이 문단이 정한 면책 날수와 감액(dongyang.attach. 동양생명), 풀이 문단의 면책 날수와 기준 줄의 금액
+    (metlife.with_rules. 메트라이프생명). 다른 형식은 그대로다. 적재(load_reader_product.build)와 같은 함수, 같은 차례다."""
+    pieces = nhlife.with_starts(RR.for_layout(pieces, layout, pages), layout)
+    return metlife.with_rules(dongyang.attach(pieces, layout), layout)
 
 
 def product_of(data: Any, targets: Mapping[str, Any], docs: Path) -> tuple[Mapping[str, Any], list[dict[str, Any]], list[str]]:
