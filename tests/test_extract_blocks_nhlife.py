@@ -70,10 +70,15 @@ KINDS = [
 # ---------------------------------------------------------------------------
 
 def test_new_switches_are_off_for_the_other_companies():
+    # 메트라이프생명 형식은 이 가운데 넷을 함께 쓴다(머리 말은 그 회사 표의 말이다)
+    used = {"metlife": {"item_word": "수술종류", "headless_cut": True, "line_ends": True, "amount_cells": True}}
     for name, layout in B.LAYOUTS.items():
         values = {k: getattr(layout, k) for k in SWITCHES}
-        assert (values == SWITCHES) == (name != "nhlife"), name
-    assert set(B.LAYOUTS) == {"samsunglife", "kyobo", "nhlife"}
+        if name == "dongyang":          # 동양생명은 쪽 넘김과 줄 끝, 지급금액 칸 스위치 셋만 함께 쓴다
+            assert {k for k in SWITCHES if values[k] != SWITCHES[k]} == {"headless_cut", "line_ends", "amount_cells"}
+            continue
+        assert (values == {**SWITCHES, **used.get(name, {})}) == (name != "nhlife"), name
+    assert set(B.LAYOUTS) == {"samsunglife", "kyobo", "nhlife", "dongyang", "metlife", "miraeasset", "shinhanlife"}
 
 
 def test_main_contract_heading_with_spaced_letters_is_the_main_piece():
