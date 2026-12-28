@@ -77,8 +77,11 @@ def test_new_switches_are_off_for_the_other_companies():
         if name == "dongyang":          # 동양생명은 쪽 넘김과 줄 끝, 지급금액 칸 스위치 셋만 함께 쓴다
             assert {k for k in SWITCHES if values[k] != SWITCHES[k]} == {"headless_cut", "line_ends", "amount_cells"}
             continue
+        if name == "heungkuklife":      # 흥국생명은 그 셋에 두 단 읽기를 더해 함께 쓴다
+            assert {k for k in SWITCHES if values[k] != SWITCHES[k]} == {"two_up", "headless_cut", "line_ends", "amount_cells"}
+            continue
         assert (values == {**SWITCHES, **used.get(name, {})}) == (name != "nhlife"), name
-    assert set(B.LAYOUTS) == {"samsunglife", "kyobo", "nhlife", "dongyang", "metlife", "miraeasset", "shinhanlife"}
+    assert set(B.LAYOUTS) == {"samsunglife", "kyobo", "nhlife", "dongyang", "metlife", "miraeasset", "shinhanlife", "heungkuklife"}
 
 
 def test_main_contract_heading_with_spaced_letters_is_the_main_piece():

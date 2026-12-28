@@ -73,6 +73,8 @@ def test_new_switches_are_off_for_the_other_companies():
         values = {k: getattr(layout, k) for k in SWITCHES}
         if name == "dongyang":
             assert all(values[k] != SWITCHES[k] for k in SWITCHES)
+        elif name == "heungkuklife":        # 흥국생명은 이 가운데 둘만 함께 쓴다
+            assert values == {**SWITCHES, "wide_rows": True, "free_labels": True}
         else:
             assert values == SWITCHES, name
 

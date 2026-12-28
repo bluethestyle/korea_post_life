@@ -12,6 +12,7 @@
   python scripts/dump_blocks.py <요약서.pdf> --org miraeasset --text <확정한 쪽별 글자.json> --out <추출 단위.json> [--check 점검.json]
       [--page-text-out <쪽 글자.json>]
   python scripts/dump_blocks.py <요약서.pdf> --org metlife --out <추출 단위.json> [--check 점검.json]
+  python scripts/dump_blocks.py <요약서.pdf> --org heungkuklife --out <추출 단위.json> [--check 점검.json]
 """
 from __future__ import annotations
 

@@ -73,7 +73,9 @@ def test_metlife_switches_are_off_for_the_other_companies():
     assert B.LAYOUTS["metlife"] is METLIFE
     for name, layout in B.LAYOUTS.items():
         if name != "metlife":
-            assert {k: getattr(layout, k) for k in SWITCHES} == SWITCHES, name
+            # 흥국생명은 이름 끝의 약관 조항 번호를 떼는 것만 함께 쓴다
+            used = {"name_clause": METLIFE.name_clause} if name == "heungkuklife" else {}
+            assert {k: getattr(layout, k) for k in SWITCHES} == {**SWITCHES, **used}, name
 
 
 def test_title_lines_open_pieces_and_the_product_title_is_the_main_contract():
