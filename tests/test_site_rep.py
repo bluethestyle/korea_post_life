@@ -661,8 +661,9 @@ def test_amount_excluded_dictionary_entries():
     off = sorted(sid for sid, n in notes.items() if n["금액비교"] is False)
     # 2026-12-02 사전 확장의 20개에 2026-12-15 사전 보완의 넷(상해 한방치료비, 자동차사고 부상 한방치료비, 자동차사고 상해 진단비(진단
     # 주수별), 암 입통원일당(통합))을 더했다. 넷 모두 항목, 진단 주수, 치료 종류마다 금액이 달라 금액으로 비교하지 않는다.
-    # 2026-12-22 사전 보완의 둘(질병, 상해 입원치료비(연간 정액))은 질병, 상해 구분과 병원 등급마다 금액이 다르다
-    assert len(off) == 26
+    # 2026-12-22 사전 보완의 둘(질병, 상해 입원치료비(연간 정액))은 질병, 상해 구분과 병원 등급마다 금액이 다르다.
+    # 2026-12-28 사전 보완의 여섯은 묶은 질병이나 장애, 치료 항목, 지급 주기가 급부마다 다르다
+    assert len(off) == 32
     assert REP.no_amount_form({"표준담보ID": "STD_CA_LIVING", "급부유형": "생활자금"}) == "분할지급"
     assert REP.no_amount_form({"표준담보ID": "STD_CL_LIABILITY", "급부유형": "비용"}) == "실손보상"
     assert REP.no_amount_form({"표준담보ID": "STD_IJ_DX_FRACTURE_TIER", "급부유형": "진단"}) == "차등지급"
@@ -677,7 +678,8 @@ def test_amount_excluded_dictionary_entries():
     assert {sid for sid in off if kinds[sid] not in ("생활자금", "비용")} == {
         "STD_CM_TX_PROCEDURE", "STD_IJ_DX_FRACTURE_TIER", "STD_IJ_DX_BURN_TIER", "STD_IJ_TX_AUTO", "STD_IJ_SURG_FRACTURE_TIER",
         "STD_IJ_TX_KOREAN_MED", "STD_IJ_TX_KOREAN_MED_AUTO", "STD_IJ_DX_AUTO_WEEKS", "STD_CA_HOSP_OUT_INTEGRATED",
-        "STD_CM_TX_HOSP_DISEASE_ANNUAL", "STD_CM_TX_HOSP_INJURY_ANNUAL"}
+        "STD_CM_TX_HOSP_DISEASE_ANNUAL", "STD_CM_TX_HOSP_INJURY_ANNUAL", "STD_CM_DX_MAJOR3", "STD_DS_DISABLED_REG",
+        "STD_SD_TX_LKL_MAJOR", "STD_SD_TX_OBESITY", "STD_DM_TX_INTEGRATED"}
 
 
 def test_excluded_dictionary_entry_is_not_compared_by_amount(gbook):

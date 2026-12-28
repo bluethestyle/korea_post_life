@@ -13,6 +13,7 @@ MOVED = ROOT / "data" / "proposals" / "표준담보_관계_이동후.jsonl"
 ADDED_1215 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261215.jsonl"
 ADDED_1223 = ROOT / "data" / "proposals" / "표준담보_관계_정위적방사선_20261223.jsonl"
 ADDED_1224 = ROOT / "data" / "proposals" / "표준담보_관계_일반사망_20261224.jsonl"
+ADDED_1228 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261228.jsonl"
 
 
 def read(path):
@@ -31,17 +32,18 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     # 두 판독 의견의 행 뒤에, 매핑 이동 뒤에만 성립하던 관계 2행(표준담보_관계_이동후.jsonl)을 붙였다(2026-12-03). 그 뒤에 2026-12-15
     # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을, 2026-12-23 에
     # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을, 2026-12-24 에
-    # 사용자 결정으로 2행(일반사망보험금 ⊃ 상해사망보험금, 질병사망보험금. 표준담보_관계_일반사망_20261224.jsonl)을 붙였다
+    # 사용자 결정으로 2행(일반사망보험금 ⊃ 상해사망보험금, 질병사망보험금. 표준담보_관계_일반사망_20261224.jsonl)을, 2026-12-28
+    # 사전 보완(사용자 승인)의 12행(모두 포함. 표준담보_관계_사전보완_20261228.jsonl)을 붙였다
     assert seed == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
                     + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary)
-                    + R.rows_from_names(read(ADDED_1224), dictionary))
+                    + R.rows_from_names(read(ADDED_1224), dictionary) + R.rows_from_names(read(ADDED_1228), dictionary))
     # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행,
-    # 2026-12-24 의 2행을 더했다
-    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2
+    # 2026-12-24 의 2행, 2026-12-28 의 12행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2 + 12
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 134
+    assert len(relations) == 146
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -61,7 +63,7 @@ def test_relations_after_the_move_are_in_the_seed():
     assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
         [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
     seed = read(R.RELATIONS_PATH)
-    tail = len(read(ADDED_1215)) + len(read(ADDED_1223)) + len(read(ADDED_1224))
+    tail = len(read(ADDED_1215)) + len(read(ADDED_1223)) + len(read(ADDED_1224)) + len(read(ADDED_1228))
     assert seed[-2 - tail:len(seed) - tail] == [{k: r[k] for k in R.FIELDS} for r in later]
     # 두 판독 의견의 행과 겹치지 않는다(고리와 겹침은 Relations 가 막는다)
     pairs = {(r["넓은담보ID"], r["좁은담보ID"]) for r in later}
@@ -91,6 +93,28 @@ def test_general_death_covers_every_cause_of_death():
         assert r.cover(sid, {"STD_DT_GENERAL"}) == R.Cover(R.BROADER, ("STD_DT_GENERAL",)), sid
     back = r.cover("STD_DT_GENERAL", {"STD_DT_INJURY", "STD_DT_DISEASE"})
     assert (back.kind, back.narrower) == (R.NONE, ("STD_DT_DISEASE", "STD_DT_INJURY"))
+
+
+def test_dictionary_supplement_1228_relations():
+    """2026-12-28 사전 보완의 관계: 장기요양 진단비는 등급 범위가 넓은 쪽이 좁은 쪽을 차례로 덮고, 원인을 가리지 않는 지원금과 합산 후유장해는
+    치매 한정, 원인별 담보를 덮는다. 거꾸로는 덮지 않는다. 3대질병 진단비(통합)는 관계를 두지 않아 각 질병의 진단비를 덮지도, 각 질병의 진단비로
+    덮이지도 않는다(뇌와 심장의 범위가 좁은 급부가 들어와도 부분 담보 전체를 가진 것으로 계산하지 않는다)."""
+    r = R.load_relations()
+    chain = ["STD_DM_DX_LTC_1TO4", "STD_DM_DX_LTC_1TO3", "STD_DM_DX_LTC_SEVERE", "STD_DM_DX_LTC_1"]
+    for i, wide in enumerate(chain):
+        for narrow in chain[i + 1:]:
+            assert r.cover(narrow, {wide}) == R.Cover(R.BROADER, (wide,)), (wide, narrow)
+            assert r.cover(wide, {narrow}).kind == R.NONE, (wide, narrow)
+    pairs = [("STD_CA_TX_CHEMO", "STD_CA_TX_CART"), ("STD_SD_DX_PNEUMONIA_ALL", "STD_SD_DX_PNEUMONIA_SEVERE"),
+             ("STD_SD_DX_LUNG_EARLY", "STD_SD_DX_LUNG"), ("STD_DM_SVC_FACILITY_ANY", "STD_DM_SVC_FACILITY"),
+             ("STD_DM_SVC_HOME_ANY", "STD_DM_SVC_HOME"), ("STD_DM_SVC_DAYNIGHT_ANY", "STD_DM_SVC_DAYNIGHT"),
+             ("STD_DS_ANY_50", "STD_DS_INJURY_80"), ("STD_DS_ANY_80", "STD_DS_DISEASE_80")]
+    for wide, narrow in pairs:
+        assert r.cover(narrow, {wide}).kind == R.BROADER and r.cover(wide, {narrow}).kind == R.NONE, (wide, narrow)
+    major3 = "STD_CM_DX_MAJOR3"
+    assert major3 not in r.up and major3 not in r.down
+    parts = {"STD_CA_DX_GENERAL", "STD_BR_DX_CEREBRO", "STD_HT_DX_IHD"}
+    assert r.cover(major3, parts).kind == R.NONE and all(r.cover(s, {major3}).kind == R.NONE for s in parts)
 
 
 def test_relations_within_the_data_dictionary():

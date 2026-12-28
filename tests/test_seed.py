@@ -21,9 +21,9 @@ ID_HEAD = {"암보장": "STD_CA_", "뇌혈관보장": "STD_BR_", "심장보장":
            "어린이보장": "STD_KD_", "임신출산보장": "STD_MT_", "치아보장": "STD_DN_", "비용배상보장": "STD_CL_"}
 # 2026-12-02 사전 확장 전의 87행(ID와 값을 바꾸지 않는다). 확장한 담보는 88행째부터다. 2026-12-15 사전 보완(사용자 승인)의 17행은
 # 확장 구역 안에서 같은 대분류, 중분류의 이웃 담보 뒤에 넣었다(시트에는 사전 동기화가 끝에 붙인다. 주간 마감 자료는 ID 차례다).
-# 2026-12-22 사전 보완(사용자 승인)의 2행도 같은 방식이다
+# 2026-12-22 사전 보완(사용자 승인)의 2행과 2026-12-28 사전 보완(사용자 승인)의 29행도 같은 방식이다
 OLD_ROWS = 87
-NEW_ROWS = 329 + 17 + 2
+NEW_ROWS = 329 + 17 + 2 + 29
 # 정의 시드에서 대표선정이나 정의를 적은 기존 87행의 담보: 2026-12-02~03 의 8개와 2026-12-15 정의 보완의 중환자실 치료비
 OLD_NOTES = 9
 
@@ -49,8 +49,9 @@ def test_dictionary_size_and_units():
     rows = load("hum_표준담보사전")
     # 2026-12-02 사전 확장(재해와 상해, 사망, 장해까지 전 담보): 87행에서 416행. 그 전의 상한 100개(확장안 9절 3번)는 이 결정으로 풀었다.
     # 2026-12-15 사전 보완(타사 상해 상품 적재 뒤 사전 보완안, 사용자 승인)으로 17행을 더해 433행,
-    # 2026-12-22 사전 보완(메리츠화재 개정 문서의 새 급부, 사용자 승인)으로 2행을 더해 435행
-    assert len(rows) == OLD_ROWS + NEW_ROWS == 435
+    # 2026-12-22 사전 보완(메리츠화재 개정 문서의 새 급부, 사용자 승인)으로 2행을 더해 435행,
+    # 2026-12-28 사전 보완(새로 적재한 회사들의 검수 대기 행, 사용자 승인)으로 29행을 더해 464행
+    assert len(rows) == OLD_ROWS + NEW_ROWS == 464
     old = rows[:OLD_ROWS]
     wrong = {r["표준담보ID"]: r["비교기준단위만원"] for r in old if r["비교기준단위만원"] != expected_unit(r)}
     assert wrong == {}
@@ -77,8 +78,8 @@ def test_expansion_keeps_the_old_rows():
 
 
 def test_definition_seed_matches_the_dictionary():
-    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 348개(2026-12-02 의 329개, 2026-12-15 의 17개,
-    2026-12-22 의 2개)와 기존 담보 9개(대표선정을 적은 질병 수술비, 상해 수술비, 2026-12-02 4차 보완에서 재해우선을 준 창상봉합술 치료비, 2026-12-03 5차
+    """담보 정의 시드(data/seed/표준담보_정의.jsonl, 시트에 올리지 않음): 새 담보 377개(2026-12-02 의 329개, 2026-12-15 의 17개,
+    2026-12-22 의 2개, 2026-12-28 의 29개)와 기존 담보 9개(대표선정을 적은 질병 수술비, 상해 수술비, 2026-12-02 4차 보완에서 재해우선을 준 창상봉합술 치료비, 2026-12-03 5차
     보완에서 질병우선을 준 입원일당 다섯: 중환자실, 간호·간병통합서비스, 간병인 사용, 1인실, 2~3인실. 2026-12-15 정의 보완에서 정의를
     적은 중환자실 치료비)."""
     from postlife import std_notes
@@ -113,7 +114,7 @@ def test_dictionary_groups_ids_and_names():
     assert {r["보장대분류"] for r in rows} <= set(GROUP_ORDER)
     assert GROUP_ORDER.index("뇌심장보장") == GROUP_ORDER.index("심장보장") + 1
     assert len(GROUP_ORDER) == 14 and set(GROUP_ORDER) == set(ID_HEAD)
-    # 기존 87행은 앞의 다섯 대분류 차례로, 확장 구역(2026-12-02 의 329행, 2026-12-15 의 17행, 2026-12-22 의 2행)은
+    # 기존 87행은 앞의 다섯 대분류 차례로, 확장 구역(2026-12-02 의 329행, 2026-12-15 의 17행, 2026-12-22 의 2행, 2026-12-28 의 29행)은
     # 14개 대분류 차례로 묶여 있다
     assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[:OLD_ROWS])] == GROUP_ORDER[:5]
     assert [k for k, _ in itertools.groupby(r["보장대분류"] for r in rows[OLD_ROWS:])] == GROUP_ORDER
@@ -178,3 +179,51 @@ def test_dictionary_additions_1222():
                               "비교기준단위만원": 100.0, "사용여부": True}
         assert notes[sid]["금액비교"] is False and notes[sid]["출처"] == "사전 보완(2026-12-22 사용자 승인)"
     assert max(u for u in DICTIONARY_UNIT_STEPS if u / 0.03 <= 5000) == 100.0
+
+
+# 2026-12-28 사전 보완(새로 적재한 회사들의 검수 대기 행, 사용자 승인)으로 더한 담보 29개
+ADDED_1228 = ("STD_CA_TX_CART", "STD_CM_DX_MAJOR3", "STD_CM_HOSP_WARD45", "STD_SD_DX_PNEUMONIA_ALL", "STD_SD_DX_LUNG_EARLY",
+              "STD_SD_DX_ASTHMA", "STD_SD_DX_CATARACT", "STD_SD_DX_RETINA", "STD_SD_DX_MENTAL", "STD_SD_DX_VARICOSE",
+              "STD_SD_DX_BENIGN_SITE", "STD_SD_DX_APNEA", "STD_SD_DX_CNS_INFLAM", "STD_SD_DX_HEMIPLEGIA", "STD_SD_TX_LKL_MAJOR",
+              "STD_SD_TX_OBESITY", "STD_SD_HOSP_MENTAL", "STD_SD_OUT_MENTAL", "STD_DM_DX_LTC_1TO3", "STD_DM_DX_LTC_1",
+              "STD_DM_SVC_FACILITY_ANY", "STD_DM_SVC_HOME_ANY", "STD_DM_SVC_DAYNIGHT_ANY", "STD_DM_TX_INTEGRATED", "STD_IJ_DX_TOOTH",
+              "STD_IJ_DX_EYE", "STD_DS_DISABLED_REG", "STD_DS_ANY_80", "STD_DS_LIVING_DISEASE")
+
+
+def test_dictionary_additions_1228():
+    """2026-12-28 사전 보완: 새 담보 29개는 확장 구역에 있고 정의가 있다. 금액 비교를 하지 않는 담보는 묶은 질병이나 장애, 치료 항목, 지급 주기가
+    급부마다 다른 여섯이다. 관계로 이어진 담보는 비교 단위가 같다(장기요양 진단비, 치매 한정 지원금, 폐렴, 만성폐질환, 카티와 항암약물치료, 합산 후유장해).
+    심장병 합병증 담보는 약관 분류표를 확인한 뒤 정하기로 해 더하지 않았다."""
+    from postlife import std_notes
+    from postlife.site import relations, rep
+    rows = load("hum_표준담보사전")
+    by_id = {r["표준담보ID"]: r for r in rows}
+    assert set(ADDED_1228) <= {r["표준담보ID"] for r in rows[OLD_ROWS:]} and len(set(ADDED_1228)) == 29
+    assert "STD_HT_DX_OTHER" not in by_id
+    assert all(by_id[s]["사용여부"] is True for s in ADDED_1228)
+    notes = {n["표준담보ID"]: n for n in std_notes.read()}
+    assert {notes[s]["출처"] for s in ADDED_1228} == {"사전 보완(2026-12-28 사용자 승인)"}
+    assert sorted(s for s in ADDED_1228 if not notes[s]["금액비교"]) == sorted(
+        ["STD_CM_DX_MAJOR3", "STD_DS_DISABLED_REG", "STD_SD_TX_LKL_MAJOR", "STD_SD_TX_OBESITY", "STD_DM_TX_INTEGRATED",
+         "STD_DS_LIVING_DISEASE"])
+    assert [s for s in ADDED_1228 if notes[s]["대표규칙"] != rep.RULE_DEFAULT] == ["STD_CM_HOSP_WARD45"]
+    assert notes["STD_CM_HOSP_WARD45"]["대표규칙"] == rep.RULE_DISEASE
+    linked = [r for r in relations.load_relations().rows if {r["넓은담보ID"], r["좁은담보ID"]} & set(ADDED_1228)]
+    assert len(linked) == 12
+    assert [r for r in linked if by_id[r["넓은담보ID"]]["비교기준단위만원"] != by_id[r["좁은담보ID"]]["비교기준단위만원"]] == []
+
+
+def test_definitions_1228_boundaries():
+    """2026-12-28 정의 보완 16개: 새 담보와의 경계를 기존 담보 쪽에도 적고, 인지지원등급만 주는 급부는 치매 담보에 둔다(치매 환자에게만 나오는
+    등급). 특정전염병 치료비는 지급사유를 확인해 법정감염병 진단비에 넣는다."""
+    from postlife import std_notes
+    notes = {n["표준담보ID"]: n for n in std_notes.read()}
+    fixed = {sid for sid, n in notes.items() if n["출처"].endswith("정의 보완(2026-12-28 사전 보완)")}
+    assert fixed == {"STD_DS_LIVING", "STD_SD_DX_INFECTION", "STD_SD_DX_PNEUMONIA", "STD_SD_DX_LUNG", "STD_DM_DX_LTC", "STD_DM_SVC_FACILITY",
+                     "STD_DM_SVC_HOME", "STD_DM_SVC_DAYNIGHT", "STD_DS_ANY_50", "STD_CM_HOSP_MAJOR", "STD_IJ_DX_FRACTURE",
+                     "STD_CM_TX_INTEGRATED", "STD_SD_DX_DIABETES_COMP", "STD_SD_SURG_BARIATRIC", "STD_SD_SURG_LKL", "STD_IJ_DX_BURN_SEVERE"}
+    for kind in ("FACILITY", "HOME", "DAYNIGHT"):
+        assert "인지지원등급만 주는 급부도 넣는다" in notes[f"STD_DM_SVC_{kind}"]["정의"]
+        assert "인지지원등급만 주면 치매 장기요양" in notes[f"STD_DM_SVC_{kind}_ANY"]["정의"]
+    major3 = notes["STD_CM_DX_MAJOR3"]["정의"]
+    assert "6대질병" not in major3 and "뇌와 심장의 범위가 좁은 급부는 구성을 확인한 뒤 정한다" in major3
