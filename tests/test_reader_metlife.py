@@ -122,7 +122,9 @@ def test_only_this_layout_attaches_the_rules():
         assert M.with_rules([p], layout) == [p]
     [got] = M.with_rules([p], MET)
     assert got.house and RR.cover_fingerprint(got, got.covers[0]) == RR.cover_fingerprint(p, p.covers[0])
-    assert [name for name, layout in B.LAYOUTS.items() if layout.house_rules or layout.name_clause] == ["metlife"]
+    assert [name for name, layout in B.LAYOUTS.items() if layout.house_rules] == ["metlife"]
+    # 이름 끝의 약관 조항 번호를 떼는 것은 흥국생명 형식도 함께 쓴다
+    assert [name for name, layout in B.LAYOUTS.items() if layout.name_clause] == ["metlife", "heungkuklife"]
 
 
 # ---------------------------------------------------------------------------

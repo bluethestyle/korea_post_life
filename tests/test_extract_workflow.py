@@ -40,7 +40,7 @@ def rows_in_orgs(script: str) -> set[str]:
 def test_workflow_parses_and_reader_orgs_are_consistent():
     script = run_script()
     readers = reader_orgs(script)
-    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire", "shinhanlife", "dongyang", "miraeasset", "metlife"} <= readers
+    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire", "shinhanlife", "dongyang", "miraeasset", "metlife", "heungkuklife", "heungkukfire", "lotteins"} <= readers
     assert rows_in_orgs(script) == readers
     assert readers <= set(org_options())
     for org in readers:

@@ -180,6 +180,9 @@ class PieceView:
     mixed: tuple[str, ...] = ()     # 면책이 걸리는 대상과 계약일부터 보장하는 대상이 함께 있는 세부보장 번호
     note_cuts: tuple[tuple[int, str, float], ...] | None = None    # 풀이 문단에만 있는 감액(기간, 단위, 받는 비율 %)
     # 메트라이프생명 형식에서만 채운다(metlife.with_rules가 붙이는 metlife.HouseRules). None이면 기계 검사가 이 값이 생기기 전과 같다. 지문에 넣지 않는다
+    # 흥국생명 형식도 같은 자리에 heungkuklife.HeungkukRules를 붙인다. base_ok는 흥국생명에만 있다
+    # 흥국화재 형식은 heungkukfire.with_rules가 heungkukfire.HouseRules를 붙인다
+    # 롯데손해보험 형식은 lotteins.with_rules가 lotteins.LotteRules를 붙인다
     house: Any = None
     # 미래에셋생명 형식에서만 켠다(miraeasset.attach). 재해가 원인이면 감액 없이 가입금액의 100%를 준다는 풀이 문장과, 감액이 일부 경우에만
     # 걸린다는 지급금액 칸의 단서, "1회를 한도로"로 적은 한도를 읽고, 대상 뒤의 제외 단서를 낱말 단위로 보고, 두 대상을 함께 적은
@@ -706,6 +709,8 @@ def limit_phrase(x: Mapping[str, Any], cover: CoverView, piece: PieceView | None
         patterns.insert(0, re.compile(rf"1\s*회\s*입원당\s*간병인\s*사용\s*일수\s*(?<![\d.]){x['수']}\s*{x['단위']}{_LIMIT_TAIL}"))
     if piece is not None and piece.house is not None:
         patterns += piece.house.limit_patterns(x)
+    if piece is not None and hasattr(piece.house, "limit_first"):
+        patterns[:0] = piece.house.limit_first(x)           # 흥국화재: 한도 앞에 붙은 "하나의 「…」당"을 함께 자른다(heungkukfire.py)
     for pattern in patterns:
         for text in _texts(cover, piece):
             m = pattern.search(text)
@@ -733,6 +738,8 @@ def unit_phrase(unit: str, cover: CoverView, piece: PieceView | None = None) -> 
     if not unit:
         return ""
     more = [_CONTENT_UNIT_RE[unit]] if piece is not None and piece.content and unit in _CONTENT_UNIT_RE else []
+    if piece is not None and hasattr(piece.house, "unit_patterns"):
+        more = more + piece.house.unit_patterns(unit)       # 흥국화재의 표기(heungkukfire.py)
     for pattern in _unit_patterns(unit) + more:
         for text in (cover.amount, cover.reason, cover.name):
             m = pattern.search(text or "")
@@ -819,6 +826,8 @@ def times_phrase(cover: CoverView, piece: PieceView | None = None) -> str | None
         m = _TIMES_RE.search(text or "")
         if m:
             return "× " + _tidy(m.group(0)[1:])
+    if piece is not None and hasattr(piece.house, "times"):         # 롯데손해보험(lotteins.LotteRules)
+        return piece.house.times(cover)
     if piece is not None and piece.content:
         m = _CONTENT_TIMES_RE.search(cover.reason or "")
         if m:
@@ -914,6 +923,7 @@ def clause_with(word: str, places: Sequence[str], cover: CoverView, piece: Piece
 # 동일한 보험금을 지급"처럼 감액 없는 금액을 준다는 말
 _EXCEPT_NEED = re.compile(r"감액|삭감|면책|동일한보험금을?지급")
 _TARGET_NEED = re.compile(r"\d+(?:\.\d+)?%|감액")
+_TARGET_NEED_WON = re.compile(_TARGET_NEED.pattern + r"|\d만원")       # 흥국생명 주계약: 줄어든 금액을 만원으로 적는다("재해 이외의 원인으로 … 50만원 지급")
 # 재해가 원인이면 감액 기간에도 전액을 준다는 풀이 문장. "감액"이라는 말이 없다. PieceView.accident_full인 추출 단위(미래에셋생명)만 본다.
 # "재해 이외의 원인"이 든 문장은 재해 예외가 아니다
 _ACCIDENT_FULL = re.compile(r"^(?![^\n]*재해이외)[^\n]*재해[^\n]*보험가입금액의100%")
@@ -929,7 +939,8 @@ def exception_cell(v: Mapping[str, Any], cover: CoverView, piece: PieceView | No
     parts, missing = [], []
     needs = _EXCEPT_NEED_FULL if piece is not None and piece.accident_full else _EXCEPT_NEED
     if v.get("감액대상"):
-        c = clause_with(v["감액대상"], ("지급금액", "지급사유"), cover, piece, _TARGET_NEED)
+        c = clause_with(v["감액대상"], ("지급금액", "지급사유"), cover, piece,
+                        _TARGET_NEED_WON if hasattr(getattr(piece, "house", None), "base_ok") else _TARGET_NEED)
         (parts if c else missing).append(c or f"감액대상 {v['감액대상']}")
     for e in v.get("감액예외") or []:
         place = (e["자리"],) if e["자리"] != "주석" else ("주석",)
@@ -1427,6 +1438,11 @@ def _check_numbers(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
         for name in ("지급액만원", "기준가입금액만원"):
             # 기준 가입금액마다 표가 되풀이되는 특약(동양생명 통합치료비)은 다른 기준의 줄도 주석에 있으므로 그 줄의 적용범위에서만 찾는다
             scoped = piece is not None and piece.note_cuts is not None and "기준(" in cover.only and name == "기준가입금액만원"
+            base_ok = getattr(piece.house, "base_ok", None) if piece is not None and name == "기준가입금액만원" else None
+            if base_ok is not None and _num(v.get(name)) and name not in unknown:       # 흥국생명: 그 세부보장의 표에 걸린 기준 줄과만 대조한다
+                if not base_ok(cover, float(v[name])):
+                    problems.append(f"숫자없음: {name} {_fmt(v[name])} (그 표의 기준 줄에 없음)")
+                continue
             where = [cover.only] if scoped else _texts(cover, piece)
             if _num(v.get(name)) and name not in unknown and not _money_in(float(v[name]), where):
                 problems.append(f"숫자없음: {name} {_fmt(v[name])}")
@@ -1739,8 +1755,9 @@ def name_marks(piece: PieceView | None, cover: CoverView) -> dict[str, Any]:
     text = "\n".join(dict.fromkeys(_squash(n) for n in (cover.name, *((piece.title,) if piece else ())) if n))
     # 내용 칸 하나인 표에서 세부보장 이름에 횟수가 있으면 그것이 그 줄의 횟수다("…(연간1회한)" 특약의 "…(최초1회한)" 세부보장)
     own = piece is not None and piece.content and _NAME_LIMIT.search(_squash(cover.name))
+    each = piece is not None and hasattr(piece.house, "each_time") and piece.house.each_time(cover)     # 롯데손해보험(lotteins.LotteRules)
     return {
-        "한도": sorted({(m.group(1), int(m.group(2)), "회") for m in _NAME_LIMIT.finditer(_squash(cover.name) if own else text)}),
+        "한도": sorted({(m.group(1), int(m.group(2)), "회") for m in _NAME_LIMIT.finditer("" if each else _squash(cover.name) if own else text)}),
         "일수한도": sorted({int(m.group(1)) for m in _NAME_DAYS.finditer(text)}),
         "감액없음": bool(_NAME_NO_CUT.search(text)),
         "면책없음": bool(_NAME_NO_WAIT.search(text)),
@@ -2337,6 +2354,8 @@ def name_problem(cover: CoverView, piece: PieceView | None = None) -> str:
     """
     content = piece is not None and piece.content
     plain = _EACH_TIME_TAG.sub("", cover.name or "")
+    if piece is not None and hasattr(piece.house, "plain_name"):
+        plain = piece.house.plain_name(plain)       # 흥국화재: "(5년간매월지급)"처럼 이름에 괄호로 붙인 지급 방식을 뗀다(heungkukfire.py)
     if _SENTENCE_NAME.search(_CONTENT_TAG.sub("", plain) if content else plain):
         return f"{HOLD}: 이름 칸에 지급사유 문장이 들어 있음(표 읽기에서 칸이 뒤바뀜)"
     if broken_brackets(cover.name):

@@ -98,7 +98,7 @@ from postlife.extract import blocks, job, tables, variants  # noqa: E402
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import rerun as R  # noqa: E402
 from postlife.extract import row_package as P  # noqa: E402
-from postlife.extract import dongyang, metlife, nhlife, wait_guide  # noqa: E402
+from postlife.extract import dongyang, heungkukfire, heungkuklife, lotteins, metlife, nhlife, wait_guide  # noqa: E402
 from postlife.sheets_io import MemoryBackend, SheetStore  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES, check_rows  # noqa: E402
@@ -324,6 +324,7 @@ def basis_pages(index: Sequence[Mapping[str, Any]], codes: Sequence[str], readin
 
 
 NAMED_YEARS = re.compile(r"(\d+)\s*년\s*갱신형")
+NAMED_YEARS_AFTER = re.compile(r"\(갱신형_(\d+)년\)")        # 흥국화재: 이름 끝의 "(갱신형_10년)"
 
 
 def renewal_years(pieces: Sequence[RR.PieceView], years: int | None, excluded: Sequence[str]) -> dict[str, int]:
@@ -338,7 +339,7 @@ def renewal_years(pieces: Sequence[RR.PieceView], years: int | None, excluded: S
         for name in p.names or (p.title,):
             if not RR.renews(name, p) or RR._squash(name) in banned:
                 continue
-            named = NAMED_YEARS.search(name)
+            named = NAMED_YEARS.search(name) or NAMED_YEARS_AFTER.search(name)
             mine = int(named.group(1)) if named else years
             if mine is not None:
                 out[name] = mine
@@ -524,14 +525,28 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             pages = with_wait_table(pdf, pages, group.pieces, layout)
             pages = tables.with_wait_marks(pdf, pages, group.pieces, layout,
                                            tables.wait_pairs(product[(first.row["공시상품코드"], first.row["종형명"])]))
+        if getattr(layout, "column_lists", False):
+            # 롯데손해보험: 셀에 없는 면책 날수를 PDF의 지급제한 절 목록에서 읽는다. 추출 단위를 파일에서 읽을 때도(--pieces) 목록은 파일에 없으므로 PDF를 연다
+            pdf = docs / f"{first.summary['저장이름']}.pdf"
+            if pdf.exists():
+                pages = lotteins.with_start_lists(pdf, pages, [n for p in group.pieces for n in (p.names or (p.title,))], layout)
+            else:
+                report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 지급제한 절의 특약 목록을 읽지 않음(목록에만 면책 날수가 있는 "
+                                    "행은 기계 검사로 빠진다)")
         # 표 밖의 면책 각주를 따로 읽는 회사(Layout.wait_notes)는 그 날수를 줄로 붙인다. 교차 검증(compare_readers.py)과 같은 글자다
         pages = tables.with_wait_notes(pages, [n for p in group.pieces for n in (p.names or (p.title,))], layout)
+        # 급부 표와 면책 문단이 이름을 다르게 적은 특약의 짝(대상 설정의 면책문단특약명짝. 흥국화재). 다른 회사는 그대로다
+        pages = heungkukfire.with_pairs(pages, layout, product[(first.row["공시상품코드"], first.row["종형명"])],
+                                        [n for p in group.pieces for n in (p.names or (p.title,))])
         # 면책 날수의 근거가 요약서가 아닌 문서의 특약별 안내에만 있는 특약(대상 설정의 면책안내). 교차 검증과 같은 함수로 읽는다
         waits, notes = wait_guide.read(product[(first.row["공시상품코드"], first.row["종형명"])], index,
                                        list(dict.fromkeys(codes + same_file)), docs, group.pieces, layout)
         group.pieces = nhlife.with_starts(RR.for_layout(wait_guide.attach(group.pieces, waits), layout, pages), layout)
         group.pieces = dongyang.attach(group.pieces, layout)
         group.pieces = metlife.with_rules(group.pieces, layout)
+        group.pieces = heungkuklife.with_rules(group.pieces, layout)
+        group.pieces = heungkukfire.with_rules(group.pieces, layout, pages)
+        group.pieces = lotteins.with_rules(group.pieces, layout)
         report.notes += notes
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()
