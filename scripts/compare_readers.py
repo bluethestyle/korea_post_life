@@ -59,7 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import tables, wait_guide  # noqa: E402
-from postlife.extract import blocks, dongyang, heungkukfire, heungkuklife, lotteins, metlife, nhlife  # noqa: E402
+from postlife.extract import blocks, dongyang, hanwhafire, heungkukfire, heungkuklife, lotteins, metlife, nhlife  # noqa: E402
 
 MISSING = "판독 없음"
 WAITING = "검토 대기"           # 판정이 끝나지 않은 행의 판정 값(비어 있는 것과 같이 다룬다)
@@ -91,6 +91,8 @@ def page_texts_of(data: Any, pages: Mapping[int, str], targets: Mapping[str, Any
         return heungkukfire.with_pairs(pages, layout, product_of(data, targets, docs)[0], names)
     if getattr(layout, "column_lists", False):       # 셀에 없는 면책 날수를 지급제한 절의 특약 목록에서 읽는다(롯데손해보험. docs의 PDF가 있어야 한다)
         return lotteins.with_start_lists(docs / f"{data['출처']['문서']}.pdf" if targets and docs else None, pages, names, layout)
+    if getattr(layout, "form_names", False):         # 급부 표 밖의 면책과 감액 표를 읽는다(한화손해보험. docs의 PDF가 있어야 한다)
+        return hanwhafire.with_guides(docs / f"{data['출처']['문서']}.pdf" if targets and docs else None, pages, RR.load_pieces(data), layout)
     return tables.with_wait_notes(pages, names, layout)
 
 
@@ -104,10 +106,11 @@ def with_layout(pieces: Sequence[RR.PieceView], layout: Any, pages: Mapping[int,
     """기계 검사 전에 추출 단위에 회사 형식의 기준을 붙인다: 내용 칸 하나인 표(reader_rows.for_layout. DB손해보험), 풀이 문단이 정한 면책 날수
     (nhlife.with_starts. NH농협생명), 풀이 문단이 정한 면책 날수와 감액(dongyang.attach. 동양생명), 풀이 문단의 면책 날수와 기준 줄의 금액
     (metlife.with_rules. 메트라이프생명. 흥국생명은 heungkuklife.with_rules), 특약 이름을 늘어놓은 문단의 면책 날수와 감액 목록(heungkukfire.with_rules.
-    흥국화재), 셀과 지급제한 절의 면책 날수와 감액, 한도 표기(lotteins.with_rules. 롯데손해보험). 다른 형식은 그대로다. 적재(load_reader_product.build)와 같은 함수, 같은 차례다."""
+    흥국화재), 셀과 지급제한 절의 면책 날수와 감액, 한도 표기(lotteins.with_rules. 롯데손해보험), 셀과 급부 표 밖의 표에 적힌 면책 날수와 감액
+    (hanwhafire.with_rules. 한화손해보험). 다른 형식은 그대로다. 적재(load_reader_product.build)와 같은 함수, 같은 차례다."""
     pieces = nhlife.with_starts(RR.for_layout(pieces, layout, pages), layout)
     pieces = heungkuklife.with_rules(metlife.with_rules(dongyang.attach(pieces, layout), layout), layout)
-    return lotteins.with_rules(heungkukfire.with_rules(pieces, layout, pages), layout)
+    return hanwhafire.with_rules(lotteins.with_rules(heungkukfire.with_rules(pieces, layout, pages), layout), layout, pages)
 
 
 def product_of(data: Any, targets: Mapping[str, Any], docs: Path) -> tuple[Mapping[str, Any], list[dict[str, Any]], list[str]]:

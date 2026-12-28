@@ -98,7 +98,7 @@ from postlife.extract import blocks, job, tables, variants  # noqa: E402
 from postlife.extract import reader_rows as RR  # noqa: E402
 from postlife.extract import rerun as R  # noqa: E402
 from postlife.extract import row_package as P  # noqa: E402
-from postlife.extract import dongyang, heungkukfire, heungkuklife, lotteins, metlife, nhlife, wait_guide  # noqa: E402
+from postlife.extract import dongyang, hanwhafire, heungkukfire, heungkuklife, lotteins, metlife, nhlife, wait_guide  # noqa: E402
 from postlife.sheets_io import MemoryBackend, SheetStore  # noqa: E402
 from postlife.snapshot import KST  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES, check_rows  # noqa: E402
@@ -179,6 +179,8 @@ def variant_names(pieces: Sequence[RR.PieceView], v: variants.Variant, layout: L
     """요약서가 이름 끝의 "(비갱신형/갱신형)"으로 두 특약을 한 번에 적는 회사(tables.Layout.renewal_pairs. DB손해보험)는 세만기 종형에
     비갱신형 이름만, 갱신형 종형에 갱신형 이름만 남긴다(reader_rows.pick_renewal). 다른 회사는 그대로다. 가입조건 적재
     (load_reader_conditions.py)도 이 함수로 주계약 행을 만든다."""
+    if getattr(layout, "form_names", False):         # 한화손해보험: "(갱신형포함)"이나 줄을 바꿔 비갱신형과 갱신형을 함께 적은 이름 칸
+        return hanwhafire.pick_names(pieces, v.row["갱신유형"] == "갱신")
     if not getattr(layout, "renewal_pairs", False):
         return list(pieces)
     return RR.pick_renewal(pieces, v.row["갱신유형"] == "갱신")
@@ -533,6 +535,14 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
             else:
                 report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 지급제한 절의 특약 목록을 읽지 않음(목록에만 면책 날수가 있는 "
                                     "행은 기계 검사로 빠진다)")
+        if getattr(layout, "form_names", False):
+            # 한화손해보험: 급부 표 밖의 면책과 감액 표를 PDF에서 읽는다. 추출 단위를 파일에서 읽을 때도(--pieces) 표는 파일에 없으므로 PDF를 연다
+            pdf = docs / f"{first.summary['저장이름']}.pdf"
+            if pdf.exists():
+                pages = hanwhafire.with_guides(pdf, pages, group.pieces, layout)
+            else:
+                report.notes.append(f"{', '.join(codes)}: 상품요약서 PDF({pdf.name})가 없어 급부 표 밖의 면책과 감액 표를 읽지 않음(그 표에만 면책 날수가 "
+                                    "있는 행은 기계 검사로 빠진다)")
         # 표 밖의 면책 각주를 따로 읽는 회사(Layout.wait_notes)는 그 날수를 줄로 붙인다. 교차 검증(compare_readers.py)과 같은 글자다
         pages = tables.with_wait_notes(pages, [n for p in group.pieces for n in (p.names or (p.title,))], layout)
         # 급부 표와 면책 문단이 이름을 다르게 적은 특약의 짝(대상 설정의 면책문단특약명짝. 흥국화재). 다른 회사는 그대로다
@@ -547,6 +557,7 @@ def build(targets: dict[str, Any], index: list[dict[str, Any]], docs: Path, valu
         group.pieces = heungkuklife.with_rules(group.pieces, layout)
         group.pieces = heungkukfire.with_rules(group.pieces, layout, pages)
         group.pieces = lotteins.with_rules(group.pieces, layout)
+        group.pieces = hanwhafire.with_rules(group.pieces, layout, pages)
         report.notes += notes
         chosen: dict[str, list[RR.PieceView]] = {}
         in_variant: set[str] = set()

@@ -708,6 +708,19 @@ DOTTED_ORG = "TONGYANG"
 _DOTTED_PAYS = re.compile(r"(?<!\d)\d{1,2}(?:\s*[·∙‧・ㆍ]\s*\d{1,2})+(?=\s*년납)")
 
 
+# 아래 두 표기는 이 기관코드의 일감에서만 인정한다(machine_checks의 org). 한화손해보험 사업방법서도 주계약을 "보통약관"이라고 적는다: 한아름종합보험은
+# 소제목 "1) 보통약관(공통)", 3N5 더간편건강보험은 표 첫 행의 "보통약관(가나장해(간편)) 15년납 …". 3N5의 보험기간 칸은 "만기" 없이 "95세"라고만 적으므로
+# 납입기간과 가입나이가 같은 줄에 바로 이어지는 행("95세 20년납 15세~60세". 지어낸 값)에서만 만기로 읽는다
+PLAIN_END_ORG = "HANWHAFIRE"
+_PLAIN_TERMS = re.compile(r"^\s*(?:\d+\)\s*보통약관\(공통\)\s*$|보통약관\([^\n]+\)\s+\d+년납\s)", re.M)
+
+
+def _plain_end_in(period: str, text: str) -> bool:
+    """보험기간 "N세만기"가 납입기간과 가입나이 바로 앞에 "N세"로만 적혀 있는가."""
+    m = re.fullmatch(r"(\d+)세만기", ids.normalize(period))
+    return m is not None and re.search(rf"(?<![\d~∼〜])(?<!~ ){m.group(1)}세[ \t]+\d+년납[ \t]+(?:만\s*)?\d+세\s*[~∼〜]", text or "") is not None
+
+
 def _min_first_in(formula: Formula, text: str) -> bool:
     """"MIN(75-납입기간,60)"으로 적은 식이 쪽 글자에 "Min(60, 75-년납)" 표기로 있는가. 상한과 앞 숫자가 한 괄호에 함께 있어야 한다."""
     return formula.base is not None and formula.cap is not None and formula.ref == "납입기간" and \
@@ -738,13 +751,15 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
     표시: 값을 읽은 쪽이 일감의 쪽 범위 밖이거나 근거쪽보다 앞인 것, 근거쪽부터 값을 읽은 쪽까지 "기본계약"이나 "주계약" 글자(TERMS_HEAD_ORG는
     "가. 보통약관" 소제목도)가 없는 것.
     pages: {문서: {쪽: 글자}}. 줄은 사업방법서의 쪽이고, 한도는 그 항목의 문서다. 글자가 없으면 검사하지 못한 것을 문제로 남긴다.
-    org: 일감이나 종형의 기관코드. RANGE_ORG, TERMS_HEAD_ORG, DOTTED_ORG, CAP_FIRST_ORG, BRACKET_ORG일 때만 그 회사 문서의 표기를 더 인정하고,
+    org: 일감이나 종형의 기관코드. RANGE_ORG, TERMS_HEAD_ORG, DOTTED_ORG, CAP_FIRST_ORG, BRACKET_ORG, PLAIN_END_ORG일 때만 그 회사 문서의 표기를 더 인정하고,
     SEX_ROW_ORG는 나이와 기간을 표의 한 행에서 함께 확인한다. 주지 않으면 어느 회사의 표기도 더하지 않는다.
     """
     ranged = org == RANGE_ORG
     dotted = org == DOTTED_ORG
     bracketed = org == BRACKET_ORG
     main_words = (_MAIN_WORD, _TERMS_HEAD) if org == TERMS_HEAD_ORG else (_MAIN_WORD,)
+    if org == PLAIN_END_ORG:
+        main_words += (_PLAIN_TERMS,)
     problems: list[str] = []
     marks: list[str] = []
     method = (pages or {}).get("사업방법서") or {}
@@ -820,7 +835,8 @@ def machine_checks(table: Mapping[str, Any], pages: Mapping[str, Mapping[int, st
                 continue
             # 이어진 글자로 찾지 못했을 때만 쓰는 표기. 보험기간은 셀 안에서 나뉜 "N세만기", 납입기간은 "납" 없는 나열
             if name == "보험기간":
-                found = _split_end_in(line[name], text) or (ranged and _split_range_end_in(line[name], text))
+                found = _split_end_in(line[name], text) or (ranged and _split_range_end_in(line[name], text)) \
+                    or (org == PLAIN_END_ORG and _plain_end_in(line[name], text))
             else:
                 found = _pay_list_in(line[name], [x["보험기간"] for x in lines], text) or (dotted and _dotted_pay_in(line[name], text))
             if not found:

@@ -336,6 +336,9 @@ class Summaries:
         if getattr(self.layout, "paired_names", None):
             # 주계약도 가입 형태(갱신형, 세만기형)마다 추출 단위가 따로 있다. 급부 적재와 같이 읽을단계의 형태만 남긴다(NH농협손해보험)
             mine, _, _ = RR.for_stages(mine, self.stages.get((v.row["공시상품코드"], name)) or [])
+        if getattr(self.layout, "form_names", False):
+            # 한화손해보험 3N5는 보통약관도 간편고지형과 일반고지형 이름이 따로다. 이름의 "(간편)"은 비교할 때 떼므로 여기서 고르지 않으면 둘 다 맞는다
+            mine, _, _ = RR.for_stages(mine, self.stages.get((v.row["공시상품코드"], name)) or [])
         # 급부 적재(load_reader_product.build)와 같은 추출 단위와 이름으로 주계약 행을 만든다
         if (v.row["공시상품코드"], name) in self.excluded:
             mine, _ = L.drop_riders(mine, self.excluded[(v.row["공시상품코드"], name)])

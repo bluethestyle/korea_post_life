@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from postlife.extract import heungkukfire
+from postlife.extract import hanwhafire, heungkukfire
 from postlife.extract import lotteins as LT
 from postlife.extract import reader_rows as RR
 from postlife.extract import tables
@@ -57,10 +57,11 @@ def clean(p, **values):
 
 def test_rules_are_attached_only_to_this_company():
     assert isinstance(piece("가나").house, LT.LotteRules)
-    # 흥국화재 형식에는 그 회사의 기준(heungkukfire.HouseRules)이 붙는다
-    others = [*(x for x in tables.LAYOUTS.values() if x not in (LOTTE, tables.HEUNGKUKFIRE)), None]
+    # 흥국화재와 한화손해보험 형식에는 그 회사의 기준(heungkukfire.HouseRules, hanwhafire.HouseRules)이 붙는다
+    others = [*(x for x in tables.LAYOUTS.values() if x not in (LOTTE, tables.HEUNGKUKFIRE, tables.HANWHAFIRE)), None]
     assert all(piece("가나", layout=x).house is None for x in others)
     assert isinstance(piece("가나", layout=tables.HEUNGKUKFIRE).house, heungkukfire.HouseRules)
+    assert isinstance(piece("가나", layout=tables.HANWHAFIRE).house, hanwhafire.HouseRules)
     assert piece("가나", listed=90).guide_days == 90 and piece("가나", listed=90).house.listed == 90
 
 

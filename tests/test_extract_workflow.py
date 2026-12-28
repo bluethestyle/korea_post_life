@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import load_reader_product as L  # noqa: E402
+from postlife.disclosure import sources  # noqa: E402
 
 yaml = pytest.importorskip("yaml")
 WORKFLOW = ROOT / ".github/workflows/extract.yml"
@@ -40,7 +41,7 @@ def rows_in_orgs(script: str) -> set[str]:
 def test_workflow_parses_and_reader_orgs_are_consistent():
     script = run_script()
     readers = reader_orgs(script)
-    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire", "shinhanlife", "dongyang", "miraeasset", "metlife", "heungkuklife", "heungkukfire", "lotteins"} <= readers
+    assert {"meritz", "samsunglife", "kblife", "kyobo", "hyundai", "kbinsure", "dbins", "nhlife", "nhfire", "shinhanlife", "dongyang", "miraeasset", "metlife", "heungkuklife", "heungkukfire", "lotteins", "hanwhafire"} <= readers
     assert rows_in_orgs(script) == readers
     assert readers <= set(org_options())
     for org in readers:
@@ -70,3 +71,12 @@ def test_miraeasset_runs_only_with_rows_in():
     head, tail = script.split('elif [ "$INPUT_ORG" = "miraeasset" ]; then', 1)
     assert 'if [ "$INPUT_ROWS_IN" = "true" ]; then' in head and "exit 1" in tail.split("else", 1)[0]
     assert L.needs_pieces("miraeasset") and L.needs_pieces("epost") and not L.needs_pieces("nhlife") and not L.needs_pieces("kbinsure")
+
+
+def test_hanwhafire_runs_only_with_rows_in():
+    """이 회사는 접속 모듈이 없어 러너가 공시 문서를 받을 수 없다. rows_in을 끄면 문서로 적재하지 않고 멈추고, 수집 연결도 없다."""
+    script = run_script()
+    head, tail = script.split('elif [ "$INPUT_ORG" = "hanwhafire" ]; then', 1)
+    assert 'if [ "$INPUT_ROWS_IN" = "true" ]; then' in head and "exit 1" in tail.split("else", 1)[0]
+    assert "hanwhafire" not in (ROOT / ".github/workflows/fetch-disclosure.yml").read_text(encoding="utf-8")
+    assert "hanwhafire" not in sources.SOURCES

@@ -183,6 +183,7 @@ class PieceView:
     # 흥국생명 형식도 같은 자리에 heungkuklife.HeungkukRules를 붙인다. base_ok는 흥국생명에만 있다
     # 흥국화재 형식은 heungkukfire.with_rules가 heungkukfire.HouseRules를 붙인다
     # 롯데손해보험 형식은 lotteins.with_rules가 lotteins.LotteRules를 붙인다
+    # 한화손해보험 형식은 hanwhafire.with_rules가 hanwhafire.HouseRules를 붙인다
     house: Any = None
     # 미래에셋생명 형식에서만 켠다(miraeasset.attach). 재해가 원인이면 감액 없이 가입금액의 100%를 준다는 풀이 문장과, 감액이 일부 경우에만
     # 걸린다는 지급금액 칸의 단서, "1회를 한도로"로 적은 한도를 읽고, 대상 뒤의 제외 단서를 낱말 단위로 보고, 두 대상을 함께 적은
@@ -938,6 +939,7 @@ def exception_cell(v: Mapping[str, Any], cover: CoverView, piece: PieceView | No
     """
     parts, missing = [], []
     needs = _EXCEPT_NEED_FULL if piece is not None and piece.accident_full else _EXCEPT_NEED
+    needs = getattr(getattr(piece, "house", None), "except_need", needs)          # 한화손해보험의 "상해로 인한 경우 … 100% 지급"(hanwhafire.py)
     if v.get("감액대상"):
         c = clause_with(v["감액대상"], ("지급금액", "지급사유"), cover, piece,
                         _TARGET_NEED_WON if hasattr(getattr(piece, "house", None), "base_ok") else _TARGET_NEED)
@@ -1897,7 +1899,7 @@ def machine_checks(cover: CoverView, v: Mapping[str, Any], piece: PieceView | No
     # 대상 낱말이 그 줄의 글자에 있는가(급부ID 다듬기 기준으로)
     if v.get("대상") and "대상" not in unknown:
         here = target_key(f"{cover.reason}\n{cover.amount}\n{cover.name}")
-        if target_key(v["대상"]) not in here:
+        if target_key(v["대상"]) not in here and not (hasattr(getattr(piece, "house", None), "target_in") and piece.house.target_in(v["대상"], cover)):
             problems.append("낱말없음: 대상")
         elif exclusion_dropped(v["대상"], cover.reason, piece is not None and piece.accident_full):
             marks.append("대상: 지급사유에서 대상 바로 뒤에 제외가 든 괄호가 이어지는데 대상에 없음")
@@ -2355,10 +2357,10 @@ def name_problem(cover: CoverView, piece: PieceView | None = None) -> str:
     content = piece is not None and piece.content
     plain = _EACH_TIME_TAG.sub("", cover.name or "")
     if piece is not None and hasattr(piece.house, "plain_name"):
-        plain = piece.house.plain_name(plain)       # 흥국화재: "(5년간매월지급)"처럼 이름에 괄호로 붙인 지급 방식을 뗀다(heungkukfire.py)
+        plain = piece.house.plain_name(plain)       # 흥국화재: "(5년간매월지급)"처럼 이름에 괄호로 붙인 지급 방식을 뗀다(heungkukfire.py). 한화손해보험은 "1년감액지급"
     if _SENTENCE_NAME.search(_CONTENT_TAG.sub("", plain) if content else plain):
         return f"{HOLD}: 이름 칸에 지급사유 문장이 들어 있음(표 읽기에서 칸이 뒤바뀜)"
-    if broken_brackets(cover.name):
+    if broken_brackets(cover.name) and not (piece is not None and hasattr(piece.house, "odd_brackets") and piece.house.odd_brackets(cover.name)):
         return f"{HOLD}: 이름의 괄호 짝이 맞지 않음(원문에서 괄호가 빠짐)"
     for part in (cover.name or "").split("/"):
         found, lines = _subjects_in(_word(_outside_groups(part) if content else part), cover.reason)
