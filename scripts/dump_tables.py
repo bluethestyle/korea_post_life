@@ -13,6 +13,7 @@ PDF는 저장소에 두지 않는다. 받은 자리에서 조각만 뽑아 두�
   python scripts/dump_tables.py <요약서.pdf> --org nhfire --out <추출 단위.json>
   python scripts/dump_tables.py <요약서.pdf> --org heungkukfire --out <추출 단위.json>
   python scripts/dump_tables.py <요약서.pdf> --org lotteins --out <추출 단위.json>
+  python scripts/dump_tables.py <요약서.pdf> --org hanwhafire --out <추출 단위.json>
   python scripts/dump_tables.py <요약서.pdf> --org meritz --read-option 세부보장행 --out <추출 단위.json>
   python scripts/dump_tables.py <요약서.pdf> --org meritz --read-option 세부보장행 --read-rider "<특약명>" --out <추출 단위.json>
 --read-option은 대상 설정의 상품 항목 "표읽기"에 적은 값과 같게 준다(tables.with_options. 적재가 같은 형식으로 다시 읽는다).

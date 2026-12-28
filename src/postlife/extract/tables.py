@@ -196,6 +196,8 @@ class Layout:
     # 지급사유, 지급금액 칸에서 칸 너비를 채우지 않고 끝난 줄(글쓴이가 줄을 바꾼 자리)과 다음 줄 사이를 한 칸 띄우고, 지급금액 칸의
     # "1종 : …", "10년이상 : …" 줄은 새 문단으로 둔다(_spaced_lines). 끄면 "가입금액의 50%3종 : …", "1일당7만원"처럼 붙는다
     short_lines: bool = False
+    # 위에서 칸을 채우지 않은 줄로 보는 남은 너비(지급사유 칸, 지급금액 칸. pt). 칸 안쪽 여백이 넓은 표는 낱말 가운데서 바뀐 줄도 이만큼 남는다(한화손해보험)
+    short_room: tuple[float, float] = (12, 12)
     # 이름 끝에 여는 괄호만 남은 이름("가나비(1일-120일)(")을 "()"로 닫지 않고 원문의 글자 그대로 둔다. 괄호 안에 있던 글자를 모르므로 이름을
     # 사람이 정해야 하고, 짝이 맞지 않는 이름이라야 행 만들기가 보류한다(reader_rows.broken_brackets)
     open_names: bool = False
@@ -219,6 +221,14 @@ class Layout:
     # 셀에 없는 면책 날수를 지급제한 절에 두 단으로 늘어놓은 특약 목록과 그 아래 보장개시일 문단에 적는 요약서. 그 날수와 이 회사 표기를 기계 검사의
     # 기준으로 붙인다(lotteins.py). 표 읽기에는 쓰지 않는다
     column_lists: bool = False
+    # 머리행에서 지급금액 칸에 적히는 말. 한화손해보험의 한 요약서는 "지급액"으로 적는다
+    amount_heads: tuple[str, ...] = ("지급금액",)
+    # 표의 행을 회사 모듈(hanwhafire.riders)이 특약으로 묶는다(한화손해보험). 이름 칸 하나에 간편고지형 이름과 일반고지형 이름을 함께 적고, 이름만
+    # 적은 행 아래에 세부보장 행을 들여 적고, 지급금액이 조건마다 다른 특약은 조건 행을 따로 둔 표다. 끄면 group_riders로 묶는다
+    form_names: bool = False
+    # 지급사유 칸 안에 조건 칸을 들여 그린 표. 위쪽 행과 왼쪽 여백이 ㄱ자로 이어진 칸을 표 찾기가 조건 칸까지 덮은 큰 칸으로 읽는다. 켜면 다른 칸 안에
+    # 든 글자를 큰 칸의 글에서 뺀다. 끄면 조건 칸의 글이 앞 행의 지급사유에도 들어간다(한화손해보험)
+    boxed_cells: bool = False
 
 
 # 삼성화재: "□ 보험금 지급사유 및 지급금액" 절, "◆ 기본계약" 구분, 쉼표로 이은 이름
@@ -374,8 +384,25 @@ LOTTEINS = Layout(
     own_covers=True, column_lists=True,
 )
 
+# 한화손해보험: "나-1. 보험금 지급사유 및 지급금액" 절(다음 절은 "나-2. 보험금 지급제한 사항"). 표 하나가 쪽마다 머리행을 다시 적으며 이어지는 3열
+# 표다. 머리행은 한아름종합이 "구 분 | 지급사유 | 지급액", 3N5 더간편이 "보 장 | 지급 사유 | 지급 금액"이고, 비용손해 특약의 네 쪽(한아름종합
+# 103~106쪽)에는 머리행이 없다(headless). "■ 보통약관", "■ 상해관련 특별약관", "2) 특별약관" 줄이 구분을 적는다. 형 구간은 없다: 3N5 더간편은 간편고지형
+# 이름("가나진단비(간편)")과 일반고지형 이름("가나진단비")을 이름 칸 하나에 함께 적거나 행을 따로 둔다. 특약으로 묶는 규칙은 hanwhafire.py에
+# 있다. 지급사유 칸 안에 선으로 나뉜 것은 작은 표가 아니라 세부보장 행과 조건 행이다(inner_tables를 끈다). 각주 표시("주1)")는 위첨자다(line_order).
+HANWHAFIRE = Layout(
+    "hanwhafire",
+    section_start=re.compile(r"^나-1\.\s*보험금\s*지급사유\s*및\s*지급금액\s*$"),
+    section_end=re.compile(r"^나-2\.\s*보험금\s*지급제한\s*사항"),
+    section_title="나-1. 보험금 지급사유 및 지급금액",
+    label=re.compile(r"^(?:■|\d+\))\s*((?:\(독립특별약관\)\s*)?[^()]*(?:\([^()]*\)[^()]*)*(?:보통|특별)약관(?:\d{4})?)\s*$"),
+    name_heads=("구분", "보장"), amount_heads=("지급액", "지급금액"),
+    headless=True, trailing=True, merged=True, inner_tables=False,
+    main_label="보통약관",
+    line_order=True, spaced_names=True, short_lines=True, short_room=(17, 20), form_names=True, boxed_cells=True,
+)
+
 LAYOUTS = {layout.name: layout for layout in (SAMSUNGFIRE, MERITZ, KBLIFE, HYUNDAI, KBINSURE, DBINS, NHFIRE, HEUNGKUKFIRE,
-                                              LOTTEINS)}
+                                              LOTTEINS, HANWHAFIRE)}
 # 대상 설정의 상품 항목 "표읽기"에 적는 값 → 그 상품의 요약서에만 켜는 Layout 설정(with_options)
 READ_OPTIONS = {"세부보장행": "cover_rows"}
 
@@ -731,7 +758,7 @@ def split_only(name: str) -> tuple[str, str]:
 
 def _head_words(layout: Layout) -> tuple[str, ...]:
     """머리행에 적히는 말. 보장명 칸의 말(Layout.name_heads)과 지급사유, 지급금액."""
-    return (*layout.name_heads, *_HEAD_WORDS[1:])
+    return (*layout.name_heads, _HEAD_WORDS[1], *layout.amount_heads)
 
 
 def _columns(rows: Sequence[Sequence[str | None]], layout: Layout = SAMSUNGFIRE) -> tuple[int, int, int] | None:
@@ -750,7 +777,7 @@ def _columns(rows: Sequence[Sequence[str | None]], layout: Layout = SAMSUNGFIRE)
         for j, c in enumerate(cells):
             if c == "지급사유":
                 reason = j
-            elif c == "지급금액":
+            elif c in layout.amount_heads:
                 amount = j
     if reason is None or amount is None or not 0 < reason < amount:
         return None
@@ -1785,6 +1812,10 @@ def _title_key(cell: str) -> str:
 
 def riders_from_tables(tables: Iterable[PageTable], layout: Layout = SAMSUNGFIRE) -> list[Rider]:
     """쪽 순서로 읽은 표들을 특별약관 조각으로 바꾼다. 급부 표가 아닌 표는 건너뛴다."""
+    if layout.form_names:
+        from . import hanwhafire        # 이 파일의 이름을 쓰는 모듈이라 여기서 불러온다
+
+        return hanwhafire.riders(tables, layout)
     lines: Iterable[Line] = (line for table in tables for line in table_lines(table, layout))
     if layout.content_rows:
         lines = _content_rows(lines, layout)
@@ -2334,20 +2365,21 @@ def _text_lines(chars: list[dict], gaps: bool = True) -> list[_TextLine]:
     return sorted(out, key=lambda l: (l.top, l.first))
 
 
-def _spaced_lines(lines: Sequence[_TextLine], cell: Sequence[float], amount: bool) -> list[_TextLine]:
+def _spaced_lines(lines: Sequence[_TextLine], cell: Sequence[float], amount: bool, room: float = 12) -> list[_TextLine]:
     """칸 너비를 채우지 않고 끝난 줄 뒤에 빈칸을 남긴다(Layout.short_lines). 글자가 하나 더 들어갈 자리(12pt)가 남았는데 줄이 바뀌었으면 낱말
     가운데가 아니라 글쓴이가 줄을 바꾼 자리다. 다음 줄이 "("로 시작하면 붙여 쓴다(원문의 다른 줄에서도 괄호는 앞말에 붙는다).
 
     칸의 마지막 줄 뒤의 빈칸은 행이 쪽을 넘을 때만 쓰인다(쪽을 넘지 않으면 이름과 글을 만들 때 떨어진다).
     amount(지급금액 칸)는 글을 오른쪽에 맞춘 칸이 있어 양쪽 여백을 함께 보고, 조건을 여는 줄("2종 : …", ": …"이 이어지는 줄) 앞에 빈 줄을 두어
     문단을 가른다. 앞 줄이 칸을 꽉 채운 줄("치료횟" / "수 3회이상 : …")이면 낱말 가운데이므로 가르지 않는다.
+    room(Layout.short_room)은 글자가 하나 더 들어갈 자리의 너비다.
     """
     out: list[_TextLine] = []
     for i, line in enumerate(lines):
         text = line.text
         if not text.endswith(" "):
             left = max(line.left - cell[0], 0) if amount else 0
-            if cell[2] - line.right + left >= 12 and not (i + 1 < len(lines) and lines[i + 1].text.startswith("(")):
+            if cell[2] - line.right + left >= room and not (i + 1 < len(lines) and lines[i + 1].text.startswith("(")):
                 text += " "
         if amount and out:
             before = out[-1].text
@@ -2359,13 +2391,13 @@ def _spaced_lines(lines: Sequence[_TextLine], cell: Sequence[float], amount: boo
 
 
 def _cell_text(chars: list[dict], inner: list[Any], gaps: bool = True, paired: bool = False,
-               frame: tuple[Sequence[float], bool] | None = None) -> str:
+               frame: tuple[Sequence[float], bool, float] | None = None) -> str:
     """칸 하나의 글자. 칸 안에 작은 표가 있으면 그 자리에 "· 왼쪽 칸: 오른쪽 칸" 줄로 풀어 넣는다.
 
     작은 표의 마지막 칸에서 넘쳐 가려진 글자(바깥 글과 겹쳐 찍힌 줄)는 그 칸의 글 끝에 붙인다.
     gaps가 거짓이면 작은 표 밖의 글은 PDF에 적힌 빈칸 글자만 빈칸으로 읽는다(_text_lines).
     paired(Layout.amount_tables)이면 행이 둘이고 두 행의 칸 수가 같은 작은 표는 같은 열의 위 칸과 아래 칸을 "· 위 칸: 아래 칸"으로 적는다.
-    frame(Layout.short_lines. 칸 상자와 지급금액 칸인가)을 주면 칸을 채우지 않은 줄 뒤에 빈칸을 남긴다(_spaced_lines).
+    frame(Layout.short_lines. 칸 상자, 지급금액 칸인가, 남은 너비의 기준)을 주면 칸을 채우지 않은 줄 뒤에 빈칸을 남긴다(_spaced_lines).
     """
     loose = _text_lines([c for c in chars if not any(_within([c], t.bbox) for t in inner)], gaps)
     if frame is not None:
@@ -2412,7 +2444,7 @@ def _header(table: Any, chars: list[dict], layout: Layout = SAMSUNGFIRE) -> tupl
                 continue
             word = squash("".join(c["text"] for c in _within(chars, cell)))
             if word in words:
-                found.setdefault(word, cell[0])
+                found.setdefault("지급금액" if word in layout.amount_heads else word, cell[0])
     if (any(w in found for w in layout.name_heads) and all(w in found for w in _HEAD_WORDS[1:])
             and found["지급사유"] < found["지급금액"]):
         return found["지급사유"], found["지급금액"]
@@ -2781,8 +2813,13 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
                              and cell[1] <= (s.bbox[1] + s.bbox[3]) / 2 < cell[3]]
                     named = layout.spaced_names and cell[2] <= columns[0] + _SNAP      # 지급사유 칸 왼쪽의 이름 칸
                     paired = layout.amount_tables and cell[0] >= columns[1] - _SNAP
-                    frame = (cell, cell[0] >= columns[1] - _SNAP) if layout.short_lines and cell[0] >= columns[0] - _SNAP else None
-                    cells.append(_cell_text(_within(mine, cell), small, not named, paired, frame))
+                    paid = cell[0] >= columns[1] - _SNAP
+                    frame = (cell, paid, layout.short_room[paid]) if layout.short_lines and cell[0] >= columns[0] - _SNAP else None
+                    held = _within(mine, cell)
+                    if layout.boxed_cells:
+                        boxed = [c for c in t.cells if c != cell and cell[0] <= c[0] and cell[1] <= c[1] and c[2] <= cell[2] and c[3] <= cell[3]]
+                        held = [c for c in held if not any(_within([c], b) for b in boxed)]
+                    cells.append(_cell_text(held, small, not named, paired, frame))
                     texts[cell] = cells[-1]
                 if layout.merged and numbers and numbers[1] < len(cells) and cells[numbers[1]] is None and any(
                         c is not None and c[0] < columns[1] - _SNAP < columns[1] + _SNAP < c[2] for c in row.cells[:numbers[1]]):

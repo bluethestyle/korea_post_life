@@ -36,8 +36,9 @@ def test_heungkukfire_is_registered_and_other_layouts_keep_the_switches_off():
     assert all(getattr(HK, s) for s in SWITCHES)
     assert HK.group_column and HK.open_inner and HK.page_rows and HK.spaced_names and HK.doubled_names
     others = [layout for name, layout in tables.LAYOUTS.items() if name != "heungkukfire"]
-    assert len(others) == 8
-    assert not any(getattr(layout, s) for layout in others for s in SWITCHES)
+    assert len(others) == 9
+    # 한화손해보험 형식은 short_lines 하나만 함께 쓴다(남은 너비의 기준은 short_room으로 따로 정한다)
+    assert [(layout.name, s) for layout in others for s in SWITCHES if getattr(layout, s)] == [("hanwhafire", "short_lines")]
 
 
 def test_section_label_and_segment_lines():

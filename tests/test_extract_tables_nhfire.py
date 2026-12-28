@@ -28,7 +28,7 @@ def test_nhfire_is_registered_and_other_layouts_keep_the_switches_off():
     assert NHFIRE.form_space and NHFIRE.segment_at_end and NHFIRE.wait_marks
     assert NHFIRE.nested and NHFIRE.headless and NHFIRE.trailing and NHFIRE.merged and NHFIRE.main_label == "기본계약"
     others = [layout for name, layout in tables.LAYOUTS.items() if name != "nhfire"]
-    assert len(others) == 8
+    assert len(others) == 9
     for layout in others:
         assert layout.paired_names is None
         assert not (layout.name_rests or layout.sold_only or layout.amount_tables or layout.repeated_riders)

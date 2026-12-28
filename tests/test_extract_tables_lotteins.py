@@ -39,7 +39,7 @@ def test_lotteins_is_registered_and_other_layouts_keep_the_switches_off():
     assert LOTTE.content_heads and LOTTE.content_rows and LOTTE.renewal_pairs
     assert LOTTE.shared_names and LOTTE.form_rows and LOTTE.paid_sentence and LOTTE.bare_names and LOTTE.own_covers and LOTTE.column_lists
     others = [layout for name, layout in tables.LAYOUTS.items() if name != "lotteins"]
-    assert len(others) == 8
+    assert len(others) == 9
     for layout in others:
         assert not (layout.shared_names or layout.paid_sentence or layout.bare_names or layout.own_covers or layout.column_lists) and layout.form_rows is None
 
