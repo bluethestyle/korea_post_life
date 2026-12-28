@@ -778,7 +778,7 @@ def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[st
     쓰는 상품의 관문전용 종형)은 뺀다. 고객군 지도와 인수기준 비교(관문)는 간편심사 유형별 비교라 건강보험 종형만 쓴다
     (screen.line_of. 2026-12-14 에 화면에 올린 상해보험 종형은 넣지 않는다)."""
     return [v for v in data.variant_order
-            if data.variants[v].get("비교역할구분") in roles and _blank(data.variants[v].get("판매종료일"))
+            if data.variants[v].get("비교역할구분") in roles and not data.ended(v)
             and (renewal is None or data.variants[v].get("갱신유형") == renewal) and not SC.excluded(data, v)
             and SC.line_of(data, v) == SC.LINE_HEALTH]
 
@@ -1106,7 +1106,7 @@ def limited_label(data: Data, vid: str, scope: list[str]) -> str:
     found: dict[str, int] = {}
     for v in data.variant_order:
         x = data.variants[v]
-        if x.get("기관코드") != _org(data, vid) or not _blank(x.get("판매종료일")) or product_short(data, v) != head:
+        if x.get("기관코드") != _org(data, vid) or data.ended(v) or product_short(data, v) != head:
             continue
         m = _FOCUS.search(str(x.get("종형명") or ""))
         sc = I.coverage_scope(data, v) if m else None

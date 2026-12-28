@@ -109,7 +109,7 @@ def pick_lineup(d: Data, codes: list[str]) -> dict[str, list[str | None]]:
         for code in codes:
             found = [v for v in d.variant_order if d.variants[v].get("기관코드") == code
                      and d.variants[v].get("비교역할구분") == C.COMPARE_ROLE
-                     and d.variants[v].get("판매종료일") in (None, "") and NT.grade(d.variants[v]) == grade]
+                     and not d.ended(v) and NT.grade(d.variants[v]) == grade]
             if code == HOME_ORG:
                 found = SC.prefer_default_product(d, [v for v in found if not SC.excluded(d, v)])
             row.append(found[0] if len(found) == 1 else None)

@@ -29,7 +29,7 @@ import argparse
 from typing import Any
 
 from .. import config
-from .model import HOME_ORG, Data, _blank
+from .model import HOME_ORG, Data
 
 # 화면 비교에서 빼는 상품(모상품ID).
 # 2026-11-25 담당자 결정. 우체국통합건강보험 2504 는 실무자 의견(비교 상대로 알맞지 않음)에 따라 화면 비교에서 뺀다.
@@ -376,7 +376,7 @@ def default_base(data: Data, bases: list[str]) -> str | None:
     """화면이 처음 여는 기준 종형. bases(기준 종형 후보) 가운데 화면 기본 상품의 판매 중 종형으로 간편고지약칭이
     lineup.DEFAULT_GRADE 인 첫 종형, 그런 종형이 없으면 화면 기본 상품의 첫 종형, 그것도 없으면 bases 의 첫 종형이다."""
     grade = default_grade()
-    mine = [v for v in bases if is_default_product(data, v) and _blank(data.variants[v].get("판매종료일"))]
+    mine = [v for v in bases if is_default_product(data, v) and not data.ended(v)]
     for vid in mine:
         if data.variants[vid].get("간편고지약칭") == grade:
             return vid

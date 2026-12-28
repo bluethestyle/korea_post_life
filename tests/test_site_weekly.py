@@ -225,6 +225,23 @@ def test_판매_중은_적용이_시작됐고_판매종료일이_지나지_않�
     assert overview.build(Data(tables, {}))["counts"]["onSale"] == 3          # NEW_A, NEW_B, future
 
 
+def test_판매_종료_여부는_판매종료일이_자료_기준일보다_앞일_때만이다():
+    """공시실이 판매기간의 끝을 미리 적어 둔 상품(판매종료일이 자료 기준일 뒤)은 아직 판매 중이다. 화면 계산(기준 종형, 회사별
+    대표 종형, 고객군 지도의 종형)은 Data.ended 하나로 판매 종료를 본다. 판매종료일의 판정은 weekly.on_sale 과 같아야 한다."""
+    data = make(ending_private(fake_tables()))                # 자료 기준일 2026-11-18, PRIV 의 판매종료일 2026-12-31
+    assert data.today == weekly.today_of(data) == "2026-11-18"
+    assert not data.ended(PRIV) and data.ended(OLD_A) and not data.ended(NEW_A)
+    for vid, v in data.variants.items():                      # 적용시작일 조건을 뺀 판정이 같다
+        assert data.ended(vid) == (not weekly.on_sale({**v, "적용시작일": None}, data.today)), vid
+    assert not make(ending_private(fake_tables(), "2026-11-18")).ended(PRIV)       # 판매하는 마지막 날
+    assert make(ending_private(fake_tables(), "2026-11-17")).ended(PRIV)
+    assert make(ending_private(fake_tables(), "미정")).ended(PRIV)                  # 날짜로 읽을 수 없으면 끝난 것으로 본다
+    assert Data(ending_private(fake_tables()), {}).ended(PRIV)                     # 자료 기준일이 없으면 적혀 있는 것만으로 본다
+    # 판매 종료 예정인 종형은 판매 중인 종형과 같은 자리에 정렬된다(끝난 종형보다 앞)
+    order = data.variant_order
+    assert order.index(PRIV) < len(order) and data._variant_sort_key(PRIV)[2] is False and data._variant_sort_key(OLD_A)[2] is True
+
+
 def test_개정판이_그대로인데_판정이_바뀐_것은_정정으로_건수만_센다():
     now = rep_tables()
     sh = weekly.shifts(make(now), make(with_private_pay(now, 100), "2026-11-11T17:00:00+09:00"))

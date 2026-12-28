@@ -923,7 +923,7 @@ def base_variants(data: Data) -> tuple[list[str], list[str]]:
     vids = [v for v in data.variant_order if data.variants[v].get("비교역할구분") == C.COMPARE_ROLE
             and not SC.excluded(data, v)]
     bases = [v for v in vids if data.variants[v].get("기관코드") == HOME_ORG
-             and data.variants[v].get("판매종료일") in (None, "")]
+             and not data.ended(v)]
     return vids, bases
 
 

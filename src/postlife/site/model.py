@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -81,6 +82,22 @@ def _blank(value: Any) -> bool:
     return value is None or value == ""
 
 
+def snapshot_day(meta: dict[str, Any] | None) -> str | None:
+    """자료 기준일(meta 의 snapshot_at 을 서울 날짜로 읽은 것). 시간대가 없는 시각은 서울 시간으로 본다. 없거나 읽지 못하면 None.
+    weekly.week_of 의 today 와 같은 값이다."""
+    stamp = (meta or {}).get("snapshot_at")
+    if _blank(stamp):
+        return None
+    try:
+        moment = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return None
+    kst = timezone(timedelta(hours=9))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=kst)
+    return moment.astimezone(kst).date().isoformat()
+
+
 def _columns(text: Any) -> list[str]:
     """작업로그의 대상열. "감액개월1, 지급횟수제한"처럼 여러 열이 함께 적히기도 한다."""
     return [c.strip() for c in str(text or "").split(",") if c.strip()]
@@ -117,6 +134,7 @@ class Data:
         self.meta = meta or {}
         t = lambda name: self.tables.get(name, [])
 
+        self.today = snapshot_day(self.meta)
         self.variants = {r["종형ID"]: r for r in t("sys_상품종형")}
         self.variant_order = sorted(self.variants, key=self._variant_sort_key)
         self.riders = {r["특약ID"]: r for r in t("sys_특약")}
@@ -160,8 +178,22 @@ class Data:
         """우리 기관 먼저, 판매 중인 종형 먼저, 최근 개정판 먼저."""
         v = self.variants[vid]
         started = int(str(v.get("적용시작일") or "0").replace("-", "") or 0)
-        return (v.get("기관코드") != HOME_ORG, str(v.get("기관코드")), not _blank(v.get("판매종료일")),
+        return (v.get("기관코드") != HOME_ORG, str(v.get("기관코드")), self.ended(vid),
                 -started, str(v.get("공시상품명")), str(v.get("종형명")))
+
+    def ended(self, vid: str) -> bool:
+        """판매가 끝난 종형인지. 판매종료일은 판매하는 마지막 날이라, 자료 기준일(today)과 같거나 그 뒤이면 아직 판매 중이다
+        (공시실이 판매기간의 끝을 미리 적어 둔 상품. weekly.on_sale 과 같은 기준). 판매종료일이 적혀 있는데 날짜로 읽을 수 없거나
+        자료 기준일이 없으면 적혀 있는 것만으로 끝난 것으로 본다."""
+        end = self.variants[vid].get("판매종료일")
+        if _blank(end):
+            return False
+        text = str(end)[:10]
+        try:
+            date.fromisoformat(text)
+        except ValueError:
+            return True
+        return self.today is None or text < self.today
 
     def org_name(self, code: str) -> str:
         """기관 이름. 사본의 meta.json 에 이름 표(기관이름)가 있으면 먼저 읽고(가상 사본. scripts/dev/make_synthetic_snapshot.py),

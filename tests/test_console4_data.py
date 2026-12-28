@@ -1437,7 +1437,7 @@ def test_all_companies_follow_the_same_contract(made_all):
     for grade, vs in d["lineup"].items():
         for code, v in zip(order, vs):
             found = [x for x in data.variant_order if data.variants[x].get("기관코드") == code
-                     and data.variants[x].get("비교역할구분") == "정밀비교" and not data.variants[x].get("판매종료일")
+                     and data.variants[x].get("비교역할구분") == "정밀비교" and not data.ended(x)
                      and NT.grade(data.variants[x]) == grade]     # 네 자리 유형은 대응하는 세 자리 유형(notice.py)
             if code == HOME:      # 우체국은 화면 비교에서 뺀 상품을 빼고, 둘 이상이면 화면 기본 상품의 종형을 고른다(site/screen.py)
                 found = SCR.prefer_default_product(data, [x for x in found if not SCR.excluded(data, x)])
