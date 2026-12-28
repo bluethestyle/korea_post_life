@@ -10,7 +10,8 @@
 상품명으로만 찾을 수 있는 회사는 공시상품명이 있어야 하고, 동양생명은 공시상품명이 없으면 공시상품코드 자리의 값을
 상품명으로 본다. 현대해상은 공시상품코드 자리에 목록 행의 대표코드(repInsCd)를 적고, 공시상품명은 목록의 상품명에서
 개정 표시("(Hi2610)")만 뗀 이름으로 적는다. DB손해보험은 상품코드로 검색할 수 없어 공시상품명이 있어야 하고, 이름의 가장 긴
-낱말로 검색하므로 그 낱말 안의 띄어쓰기가 목록과 다르면 찾지 못한다. 그 밖의 회사도 상품명을 공시 목록에 적힌 그대로(빈칸, 괄호
+낱말로 검색하므로 그 낱말 안의 띄어쓰기가 목록과 다르면 찾지 못한다. 흥국화재는 상품코드가 없어 공시상품명(종까지 적고,
+개정 표시 "(26.11)"은 떼도 된다)으로 찾는다. 그 밖의 회사도 상품명을 공시 목록에 적힌 그대로(빈칸, 괄호
 포함) 적는다.
 한 번의 find가 요청을 두 번 보내는 회사(상품코드로 상품명을 먼저 찾는 곳 등)는 그 사이에도 GAP초 쉰다.
 
@@ -25,12 +26,13 @@ riders와 rider_docs는 특약만 따로 공시하는 목록(제도성특약, �
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from postlife.disclosure import (dbins, dongyang, heungkuklife, hyundai, kbinsure, kblife, kyobo, meritz, metlife,
-                                 miraeasset, nhfire, nhlife, samsunglife, shinhanlife)
+from postlife.disclosure import (dbins, dongyang, heungkukfire, heungkuklife, hyundai, kbinsure, kblife, kyobo, lotteins,
+                                 meritz, metlife, miraeasset, nhfire, nhlife, samsunglife, shinhanlife)
 
 KINDS = ("사업방법서", "상품요약서")
 GAP = 1.0            # find 안에서 같은 공시실에 요청을 두 번 보낼 때 그 사이에 쉬는 초
@@ -520,6 +522,116 @@ def _nhfire_find(session: Any, code: str, on: str, name: str | None = None) -> F
     return _listed(code, product.name, nhfire.documents_of(periods[0]), lambda d: d.file_name)
 
 
+# ---------------------------------------------------------------------------
+# 흥국화재: 상품코드가 공시 목록에도 서류와 파일 이름에도 없어 상품명으로 찾는다. 공시상품코드 = 회사의 코드가 아니라 대상 설정에서
+# 붙인 내부 식별값(동양생명과 같은 방식. 저장 파일 이름과 종형ID에 들어간다)이고, 공시상품명을 함께 적는다. 공시상품명이 없으면
+# 공시상품코드 자리의 값을 상품명으로 본다. 목록은 종(1종, 2종)마다 행과 서류가 따로라 공시상품명에 종까지 적는다.
+# 개정 표시(지어낸 예: "가나 종합보험(26.11)(1종)"의 "(26.11)")는 적으면 그 개정만 찾고, 떼고 적으면("가나 종합보험(1종)") 지금 판매
+# 중인 개정을 찾는다. 공시 목록의 '사업방법서'는 사업방법서 별지다
+# ---------------------------------------------------------------------------
+
+_HEUNGKUKFIRE_REVISION = re.compile(r"\(\d{2}\.\d{2}\)(?:_\d{8}이후)?")     # "(26.05)_20260701이후"처럼 적용일이 붙은 행도 있다
+HEUNGKUKFIRE_PAGE_ROWS = 10      # 목록 한 쪽의 행 수
+
+
+def _heungkukfire_find(session: Any, code: str, on: str, name: str | None = None) -> Found:
+    """판매 중인 장기보험 목록을 상품명의 앞부분(괄호 앞)으로 검색해(요청 한 번) 이름이 같은 행의 서류를 고른다.
+
+    판매 탭에는 개시일만 있어 개시일이 on 이전인 행을 판매 중으로 본다. 목록은 첫 쪽만 받고, 다른 쪽에 행이 더 있을 수 있거나
+    맞는 행이 하나로 정해지지 않으면 고르지 않고 멈춘다. 검색 결과가 없으면 검색어를 화면에 남기고 None을 돌려준다.
+    """
+    def squeeze(text: str) -> str:
+        return re.sub(r"\s+", "", text)
+
+    wanted = (name or code).strip()
+    if not re.search("[가-힣]", wanted):
+        raise ValueError(f"흥국화재: 상품명으로만 서류를 찾을 수 있어 대상 설정의 {code} 종형에 공시상품명이 있어야 함")
+    keyword = re.match(r"(?:\([^)]*\))?[^(]*", wanted).group().strip()
+    listed = heungkukfire.list_products(session, selling=True, keyword=keyword, max_pages=1)
+    if not listed:
+        print(f"흥국화재 {code}: 검색어 '{keyword}'로 찾은 판매 중인 상품이 없음. 대상 설정의 공시상품명({wanted})을 공시 목록의 "
+              "띄어쓰기대로 적었는지 확인하세요")
+        return None
+    if any(squeeze(keyword).lower() not in squeeze(p.name).lower() for p in listed):
+        raise ValueError(f"흥국화재: '{keyword}'로 검색한 응답에 다른 상품이 있음(검색 조건이 적용됐는지 확인): {[p.name for p in listed][:3]}")
+    if len(listed) >= HEUNGKUKFIRE_PAGE_ROWS:
+        raise ValueError(f"흥국화재: '{keyword}'로 검색한 상품이 {len(listed)}행이라 다음 쪽에 더 있을 수 있음. 공시 목록을 직접 확인한다")
+    dated = _HEUNGKUKFIRE_REVISION.search(wanted) is not None
+    rows = [p for p in listed
+            if squeeze(p.name if dated else _HEUNGKUKFIRE_REVISION.sub("", p.name)) == squeeze(wanted)]
+    if not rows:
+        raise ValueError(f"흥국화재: 판매 중인 상품에 {wanted}이 없음(종과 개정 표시를 확인). 검색된 상품명: {sorted({p.name for p in listed})}")
+    rows = [p for p in rows if p.start <= on and (p.end is None or on <= p.end)]
+    if not rows:
+        return None
+    if len(rows) > 1:
+        raise ValueError(f"흥국화재: {wanted}에 맞는 판매 중인 행이 {len(rows)}개라 하나로 고를 수 없음: "
+                         f"{[(p.name, p.start) for p in rows]}")
+    product = rows[0]
+    kinds = [d.kind for d in product.documents]
+    doubled = [k for k in KINDS if kinds.count(k) > 1]
+    if doubled:
+        raise ValueError(f"흥국화재: {product.name} 행에 {', '.join(doubled)}가 둘 이상이라 하나로 고를 수 없음: "
+                         f"{[d.file_name for d in product.documents if d.kind in doubled]}")
+    return _listed(code, product.name, list(product.documents), lambda d: d.file_name)
+
+
+# ---------------------------------------------------------------------------
+# 롯데손해보험: 공시상품코드 = '보험상품약관' 화면의 상품 순번(scode. 숫자. 예: 1104). 상품코드도 게시 번호도 아니다. 상품코드는 목록에도,
+# 서류 파일 이름과 본문에도 없다. 이름의 개정 연월((2604))이 바뀌면 순번도 새로 붙는 것으로 보인다(미확인. 3N5 연만기형은 2609가
+# 나오면서 2604가 판매중지 탭으로 옮겨졌다). 판매중지 탭의 상품은 여기서 찾지 않으므로, 개정되면 새 순번을 목록에서 확인해 대상
+# 설정을 고친다. 같은 순번이 다른 상품에 다시 쓰이는지도 미확인이라, 대상 설정의 종형에 공시상품명(목록에 적힌 그대로. 개정
+# 연월까지)을 적어 대조하는 편이 안전하다.
+# 한 상품의 여러 종과 심사형은 서류 한 벌에 함께 적혀 있다(2026-11-19 조사. 3N5 세만기형은 일반심사형 1~4종과 간편심사형 5~28종)
+# ---------------------------------------------------------------------------
+
+def _lotteins_find(session: Any, code: str, on: str, name: str | None = None) -> Found:
+    """판매상품 탭의 상해,질병 목록(요청 한 번)에서 순번을 찾고, 그 상품의 판매기간 목록과 서류 목록을 받는다(요청 한 번씩).
+
+    건강 보장 상품은 모두 상해,질병에 있어 다른 상품군은 조회하지 않는다. 공시상품명은 상품을 찾는 데 쓰지 않고, 있으면 찾은 행의
+    상품명과 같은지만 본다. 기준일이 드는 판매기간이 여럿이거나, 받을 서류가 종류마다 하나로 정해지지 않거나, 서류 목록이 고른
+    상품과 판매기간의 것이 아니면 고르지 않고 멈춘다.
+    """
+    code = code.strip()
+    listed = lotteins.list_products(session, selling=True, categories=lotteins.HEALTH)
+    if not listed:
+        raise ValueError("롯데손해보험: 판매상품 탭의 상해,질병 목록이 비어 있음(공시 화면의 요청 형식이 바뀌었는지 확인)")
+    rows = list(dict.fromkeys(p for p in listed if p.scode == code))
+    if name:
+        name = name.strip()
+        if rows and all(p.name != name for p in rows):
+            raise ValueError(f"롯데손해보험: 상품 순번 {code}의 상품명이 {sorted({p.name for p in rows})}이고 대상 설정의 {name}과 다름")
+        if not rows and (moved := sorted({p.scode for p in listed if p.name == name})):
+            raise ValueError(f"롯데손해보험: {name}의 상품 순번이 {moved}이고 대상 설정의 {code}와 다름")
+    product = _one([p for p in rows if not name or p.name == name], f"상품 순번 {code}", "롯데손해보험")
+    if product is None:
+        print(f"롯데손해보험 {code}: 판매상품 탭의 상해,질병 {len(listed)}개에 이 순번이 없음. 개정되거나 판매가 끝나면 순번이 목록에서 "
+              "빠지므로 새 순번을 확인하세요")
+        return None
+    _rest()
+    periods = lotteins.list_periods(session, product)
+    if any(p.scode != code for p in periods):
+        raise ValueError(f"롯데손해보험: 상품 순번 {code}로 조회한 판매기간의 순번이 {sorted({p.scode for p in periods})}임")
+    periods = list(dict.fromkeys(p for p in periods if lotteins.pick_period([p], on)))
+    if not periods:
+        return None
+    if len(periods) > 1:
+        raise ValueError(f"롯데손해보험: 상품 순번 {code}에 {on}이 드는 판매기간이 {len(periods)}개라 하나로 고를 수 없음: "
+                         f"{[(p.start, p.end) for p in periods]}")
+    period = periods[0]
+    _rest()
+    docs = list(dict.fromkeys(lotteins.documents_for(session, product, period.start)))
+    wrong = {(d.name, d.start, d.end) for d in docs
+             if "".join(d.name.split()) != "".join(product.name.split()) or (d.start, d.end) != (period.start, period.end)}
+    if wrong:
+        raise ValueError(f"롯데손해보험: 상품 순번 {code}({product.name}, {period.start}부터)로 조회한 서류 목록이 {sorted(wrong, key=str)}의 것임")
+    for kind in KINDS:
+        same = [d.file_name for d in docs if d.kind == kind]
+        if len(same) > 1:
+            raise ValueError(f"롯데손해보험: 상품 순번 {code}의 {period.start} 판매기간에 {kind}가 {len(same)}개라 하나로 고를 수 없음: {same}")
+    return _listed(code, product.name, docs, lambda d: d.file_name)
+
+
 SOURCES: dict[str, Source] = {
     "meritz": Source("meritz", "MERITZ", "메리츠화재", _meritz_find, lambda s, item: meritz.download(s, item.handle),
                      lookup="상품코드(nwPdCd)"),
@@ -554,4 +666,9 @@ SOURCES: dict[str, Source] = {
                     riders=_dbins_riders, rider_docs=_dbins_rider_docs),
     "nhfire": Source("nhfire", "NHFIRE", "NH농협손해보험", _nhfire_find, lambda s, item: nhfire.download(s, item.handle),
                      lookup="상품코드(pdtCd)"),
+    "heungkukfire": Source("heungkukfire", "HEUNGKUKFIRE", "흥국화재", _heungkukfire_find,
+                           lambda s, item: heungkukfire.download(s, item.handle),
+                           lookup="내부 식별값(상품코드 없음. 공시상품명 필요. 종까지 적은 목록의 상품명)"),
+    "lotteins": Source("lotteins", "LOTTE", "롯데손해보험", _lotteins_find, lambda s, item: lotteins.download(s, item.handle),
+                       lookup="상품 순번(scode)"),
 }
