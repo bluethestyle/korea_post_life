@@ -17,6 +17,10 @@
 받는 서류는 kinds(기본 사업방법서와 상품요약서)와 optional이다. optional은 받으면 쓰고, 목록에 없거나 받지 못해도
 갖추지 못한 상품으로 세지 않는다. KB라이프생명은 약관을 optional로 받는다(입원 특약의 "1일당"이 요약서에 없고 약관의
 특약 조항에만 있어, 급부 적재가 판정값의 지급단위근거로 그 쪽을 본다). 상품설명서는 받지 않는다.
+그 밖의 회사도 수집 스크립트에 --terms를 주면 약관을 optional처럼 받는다. 종류 이름이 "약관"인 서류를 모두 받으므로 find는
+약관을 고르거나 거르지 않고 그대로 넘긴다.
+riders와 rider_docs는 특약만 따로 공시하는 목록(제도성특약, 독립특별약관 등)이 있고 접속 모듈에 그 요청이 있는 회사에만 있다
+(--riders). 이 목록의 특약이 대상 상품에 부가되는 특약인지는 목록만으로 알 수 없다.
 급부 표 조각은 만들지 않는다(삼성화재 경로에만 있다).
 """
 from __future__ import annotations
@@ -50,6 +54,15 @@ Found = tuple[str, list[Listed]] | None
 
 
 @dataclass(frozen=True)
+class Rider:
+    """특약만 따로 공시하는 목록의 특약 하나. handle은 rider_docs에 그대로 넘긴다."""
+    code: str         # 상품코드가 없는 목록이면 빈 글
+    name: str
+    group: str        # 목록의 구분(제도성특약, 독립특별약관 등)
+    handle: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
 class Source:
     key: str          # --org 값이자 저장 파일 이름의 앞머리
     org: str          # 기관코드 (postlife.config.INSTITUTIONS의 열쇠. 정밀 비교에만 들어가는 회사는 COMPARE_ONLY_LIFE에도 있다)
@@ -60,6 +73,8 @@ class Source:
     optional: tuple[str, ...] = ()   # 받으면 쓰고 없어도 갖추지 못한 상품으로 세지 않는 서류
     pause: float = 1.0   # 같은 공시실에 보내는 요청(목록 조회, 서류 받기) 사이의 쉬는 초
     lookup: str = ""     # 공시상품코드 자리에 넣는 값(실행 요약과 오류 글에 쓴다)
+    riders: Callable[[Any, list[str]], list[Rider]] | None = None               # (session, 특약명 일부들) → 특약 목록
+    rider_docs: Callable[[Any, Rider, str], list[Listed]] | None = None         # (session, Rider, 기준일) → 서류. 없으면 빈 목록
 
     @property
     def targets(self) -> str:
@@ -145,6 +160,10 @@ def _shinhanlife_find(session: Any, code: str, on: str, name: str | None = None)
     product = _one(rows, f"상품코드 {code}", "신한라이프")
     if product is None:
         return None
+    return _shinhanlife_period_docs(session, product, code, on)
+
+
+def _shinhanlife_period_docs(session: Any, product: shinhanlife.Product, code: str, on: str) -> Found:
     if shinhanlife.pick_period([product], on):
         period = product
     else:
@@ -153,6 +172,17 @@ def _shinhanlife_find(session: Any, code: str, on: str, name: str | None = None)
     if period is None:
         return None
     return _listed(code, period.name, period.documents, lambda d: d.file_name)
+
+
+def _shinhanlife_riders(session: Any, names: list[str]) -> list[Rider]:
+    """판매중 목록 전체(요청 한 번)에서 상품구분이 특약, 중도부가특약이거나 보장구분이 제도성특약인 행."""
+    return [Rider(p.code, p.name, f"{p.channel}, {p.kind}", p) for p in shinhanlife.list_products(session, True)
+            if p.channel in ("특약", "중도부가특약") or p.kind == "제도성특약"]
+
+
+def _shinhanlife_rider_docs(session: Any, rider: Rider, on: str) -> list[Listed]:
+    found = _shinhanlife_period_docs(session, rider.handle, rider.code, on)
+    return found[1] if found else []
 
 
 # ---------------------------------------------------------------------------
@@ -186,12 +216,27 @@ def _dongyang_find(session: Any, code: str, on: str, name: str | None = None) ->
     product = _one(rows, f"상품명 {name}", "동양생명")
     if product is None:
         return None
+    return _dongyang_docs(session, product, code, on)
+
+
+def _dongyang_docs(session: Any, product: dongyang.Product, code: str, on: str) -> Found:
     if not (on is None or on >= product.start):
         _rest()
     docs = dongyang.list_documents(session, product, on)
     if not docs:
         return None
     return _listed(code, product.name, docs, lambda d: d.file_name or d.file_id)
+
+
+def _dongyang_riders(session: Any, names: list[str]) -> list[Rider]:
+    """판매상품 목록에서 구분이 제도성특약(08)인 행(10행마다 요청 한 번). 상품코드가 없어 code는 빈 글이다."""
+    return [Rider("", p.name, f"{p.kind}, {p.channel}", p)
+            for p in dongyang.list_products(session, goods_kind="08", rest=_rest)]
+
+
+def _dongyang_rider_docs(session: Any, rider: Rider, on: str) -> list[Listed]:
+    found = _dongyang_docs(session, rider.handle, rider.code, on)
+    return found[1] if found else []
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +272,30 @@ def _miraeasset_find(session: Any, code: str, on: str, name: str | None = None) 
     if period is None:
         return None
     return _listed(code, period.name, period.documents(), lambda d: d.file_name)
+
+
+def _miraeasset_riders(session: Any, names: list[str]) -> list[Rider]:
+    """판매중인상품 목록을 이름으로 검색한다(이름마다 한 번, 100행이 넘으면 쪽마다 한 번. 이름이 없으면 "특약"으로 검색).
+
+    특약만 따로 두는 상품분류가 있는지는 확인하지 않았다. 이름이 맞으면 주계약 상품도 나오므로 group에 목록의 상품분류를 적는다.
+    """
+    found: dict[str, list[miraeasset.Period]] = {}
+    for i, keyword in enumerate(names or ["특약"]):
+        page, pages = 0, 1
+        while page < pages:
+            if i or page:
+                _rest()
+            got = miraeasset.list_page(session, True, keyword=keyword.strip(), page=page)
+            page, pages = page + 1, got.pages
+            for p in got.periods:
+                if p not in found.setdefault(p.name, []):
+                    found[p.name].append(p)
+    return [Rider("", name, periods[0].category, periods) for name, periods in found.items()]
+
+
+def _miraeasset_rider_docs(session: Any, rider: Rider, on: str) -> list[Listed]:
+    period = miraeasset.pick_period(rider.handle, on)
+    return _listed(rider.code, rider.name, period.documents(), lambda d: d.file_name)[1] if period else []
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +403,22 @@ def _kbinsure_find(session: Any, code: str, on: str, name: str | None = None) ->
     return _listed(code, product.name, kbinsure.documents_of(product, periods, note=note), lambda d: d.file_name)
 
 
+def _kbinsure_riders(session: Any, names: list[str]) -> list[Rider]:
+    """판매 중 목록을 보험종류 독립특별약관(i)과 제도성 특별약관(j)으로 한 번씩 조회한다(200행이 넘으면 쪽마다 한 번)."""
+    out = []
+    for i, gubun in enumerate(("i", "j")):
+        if i:
+            _rest()
+        out += [Rider(p.code, p.name, p.kind or kbinsure.BOJONG_KINDS[gubun], p)
+                for p in kbinsure.list_products(session, selling=True, gubun=gubun, rest=_rest)]
+    return out
+
+
+def _kbinsure_rider_docs(session: Any, rider: Rider, on: str) -> list[Listed]:
+    docs = kbinsure.list_documents(session, rider.handle, on)
+    return _listed(rider.code, rider.name, docs, lambda d: d.file_name)[1]
+
+
 # ---------------------------------------------------------------------------
 # DB손해보험: 공시상품코드 = 서류 파일 이름의 다섯 자리 상품코드(dbins.code_of. 지어낸 예: 요약_90001(25)_20260701.pdf → 90001).
 # 목록 응답에는 상품코드가 따로 없고 상품명으로만 검색할 수 있어 대상 설정의 종형에 공시상품명(개정 연월까지. 예: "…종합보험2607")이
@@ -382,6 +467,21 @@ def _dbins_find(session: Any, code: str, on: str, name: str | None = None) -> Fo
     return _listed(code, found_name, docs, lambda d: d.file_name)
 
 
+def _dbins_riders(session: Any, names: list[str]) -> list[Rider]:
+    """판매상품 탭의 상품군 '제도성 특별약관'의 상품명 목록(요청 한 번). 이 단계에는 상품코드가 없다."""
+    groups = tuple(c for c in dbins.LONG_TERM if c[0] == "제도성 특별약관")
+    return [Rider("", p.name, p.group, p) for p in dbins.list_products(session, categories=groups)]
+
+
+def _dbins_rider_docs(session: Any, rider: Rider, on: str) -> list[Listed]:
+    """판매기간 목록과 서류 목록을 차례로 받는다(요청 두 번. 그 사이에도 GAP초 쉰다)."""
+    period = dbins.pick_period(dbins.list_periods(session, rider.name), on)
+    if period is None:
+        return []
+    _rest()
+    return _listed(rider.code, rider.name, dbins.documents_for(session, period.sqno), lambda d: d.file_name)[1]
+
+
 # ---------------------------------------------------------------------------
 # NH농협손해보험: 공시상품코드 = 상품명 목록의 상품코드(pdtCd. 영문과 숫자. 예: D31181I). 종마다, 개정마다 따로 붙는다.
 # 한 상품의 여러 종은 요약서와 사업방법서 한 벌에 함께 적혀 있어(2026-11-19 조사) 문서를 받을 때는 한 종의 코드만 적어도 된다.
@@ -428,15 +528,18 @@ SOURCES: dict[str, Source] = {
     "kyobo": Source("kyobo", "KYOBO", "교보생명", _kyobo_find, lambda s, item: kyobo.download(s, item.handle),
                     lookup="상품코드(dgtPdtCd)"),
     "shinhanlife": Source("shinhanlife", "SHINHANLIFE", "신한라이프", _shinhanlife_find,
-                          lambda s, item: shinhanlife.download(s, item.handle), lookup="상품코드 칸(meta04)"),
+                          lambda s, item: shinhanlife.download(s, item.handle), lookup="상품코드 칸(meta04)",
+                          riders=_shinhanlife_riders, rider_docs=_shinhanlife_rider_docs),
     "nhlife": Source("nhlife", "NHLIFE", "NH농협생명", _nhlife_find, lambda s, item: nhlife.download(s, item.handle),
                      lookup="보험상품 메뉴의 상품코드(prodCd)"),
     "dongyang": Source("dongyang", "TONGYANG", "동양생명", _dongyang_find,
-                       lambda s, item: dongyang.download(s, item.handle), lookup="상품명(코드 없음)"),
+                       lambda s, item: dongyang.download(s, item.handle), lookup="상품명(코드 없음)",
+                       riders=_dongyang_riders, rider_docs=_dongyang_rider_docs),
     "kblife": Source("kblife", "KBLIFE", "KB라이프생명", _kblife_find, lambda s, item: kblife.download(s, item.handle),
                      optional=("약관",), lookup="상품코드(P_CODE)"),
     "miraeasset": Source("miraeasset", "MIRAEASSET", "미래에셋생명", _miraeasset_find,
-                         lambda s, item: miraeasset.download(s, item.handle), lookup="상품안내 메뉴의 상품코드(publicCd)"),
+                         lambda s, item: miraeasset.download(s, item.handle), lookup="상품안내 메뉴의 상품코드(publicCd)",
+                         riders=_miraeasset_riders, rider_docs=_miraeasset_rider_docs),
     "metlife": Source("metlife", "METLIFE", "메트라이프생명", _metlife_find,
                       lambda s, item: metlife.download(s, item.handle), lookup="상품 순번(insProdSeq)"),
     "heungkuklife": Source("heungkuklife", "HEUNGKUKLIFE", "흥국생명", _heungkuklife_find,
@@ -444,9 +547,11 @@ SOURCES: dict[str, Source] = {
     "hyundai": Source("hyundai", "HYUNDAI", "현대해상", _hyundai_find, _hyundai_download,
                       lookup="대표코드 repInsCd(공시상품명 필요. 목록의 상품명에서 개정 표시를 뗀 이름)"),
     "kbinsure": Source("kbinsure", "KB", "KB손해보험", _kbinsure_find, lambda s, item: kbinsure.download(s, item.handle),
-                       lookup="상품코드 칸(bojongNo)"),
+                       lookup="상품코드 칸(bojongNo)",
+                       riders=_kbinsure_riders, rider_docs=_kbinsure_rider_docs),
     "dbins": Source("dbins", "DB", "DB손해보험", _dbins_find, lambda s, item: dbins.download(s, item.handle),
-                    lookup="서류 파일 이름의 상품코드(공시상품명 필요. 개정 연월까지 적은 목록의 상품명)"),
+                    lookup="서류 파일 이름의 상품코드(공시상품명 필요. 개정 연월까지 적은 목록의 상품명)",
+                    riders=_dbins_riders, rider_docs=_dbins_rider_docs),
     "nhfire": Source("nhfire", "NHFIRE", "NH농협손해보험", _nhfire_find, lambda s, item: nhfire.download(s, item.handle),
                      lookup="상품코드(pdtCd)"),
 }

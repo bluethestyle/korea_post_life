@@ -8,7 +8,8 @@
 
 초기 적재 회사(--org meritz 등, postlife.disclosure.sources에 이은 회사)는 대상 설정(data/targets/<회사>.json)의
 공시상품코드마다 사업방법서와 상품요약서만 받고(KB라이프생명은 약관도 받는다. sources.Source.optional), 항목마다 파일 전체의
-sha256을 더 적는다. 급부 표 조각은 만들지 않는다.
+sha256을 더 적는다. 급부 표 조각은 만들지 않는다. --terms를 주면 약관도 함께 받고, --riders를 주면 대상 설정 대신
+특약만 따로 공시하는 목록에서 이름으로 골라 받는다(둘 다 급부 적재에 쓰는 문서 폴더와 다른 폴더에 받는다).
 회사마다 공시상품코드 자리의 값(상품코드, 게시 번호, 상품명)과 공시상품명이 필요한지는 sources.SOURCES에 적었다.
 
 우체국의 이중 추출 상품(--org epost --dual)은 대상 설정(data/targets/epost.json)에서 상품 항목에 "추출방식": "이중 추출"이 있는
@@ -24,6 +25,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import asdict
@@ -45,6 +47,7 @@ EPOST_NAMES = ["우체국통합건강보험 2504", "우체국간편한건강보�
 EPOST_PREVIOUS = ["우체국간편건강보험"]
 # 삼성화재에서 받는 서류. 약관과 상품설명서는 받지 않는다.
 SAMSUNGFIRE_KINDS = ("사업방법서", "상품요약서")
+TERMS = "약관"              # --terms로 함께 받는 서류
 # 초기 적재 회사의 요청 사이 쉬기. 시험에서 바꿔 끼운다
 pause = time.sleep
 EPOST_DUAL_PAUSE = 1.5      # 우체국 이중 추출 상품을 받을 때 요청 사이 쉬는 초
@@ -53,8 +56,12 @@ EPOST_DUAL_PAUSE = 1.5      # 우체국 이중 추출 상품을 받을 때 요�
 def pdf_pages(data: bytes) -> list[str]:
     import pdfplumber
 
+    out = []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
-        return [page.extract_text() or "" for page in pdf.pages]
+        for page in pdf.pages:
+            out.append(page.extract_text() or "")
+            page.close()      # 쪽의 글자 객체를 비운다. 비우지 않으면 쪽마다 몇 MB씩 쌓여 수천 쪽인 약관에서 메모리가 모자란다
+    return out
 
 
 def save(out: Path, stem: str, data: bytes) -> dict:
@@ -190,8 +197,39 @@ def fetch_samsungfire(s, out: Path, targets: Path,
     return index, rows, missing
 
 
+def _waiter(src: sources.Source):
+    """요청 앞에서 부르는 함수. 첫 요청 앞에서는 쉬지 않고, 그다음부터 src.pause초 쉰다."""
+    asked = False
+
+    def wait():
+        nonlocal asked
+        if asked and src.pause > 0:
+            pause(src.pause)
+        asked = True
+
+    return wait
+
+
+def _is_terms(doc: sources.Listed) -> bool:
+    """약관 칸의 파일. KB라이프생명은 같은 칸에 더 걸린 파일을 "약관 추가1", "약관 추가2"로 구분한다."""
+    return doc.kind == TERMS or doc.kind.startswith(TERMS + " ")
+
+
+def _same_file(a: sources.Listed, b: sources.Listed) -> bool:
+    """접속 모듈의 서류 객체가 같으면 같은 요청이므로 같은 파일이다. 파일 이름만 같은 것은 같다고 보지 않는다."""
+    return a.handle is not None and a.handle == b.handle
+
+
+def _distinct(docs) -> list[sources.Listed]:
+    out: list[sources.Listed] = []
+    for d in docs:
+        if not any(_same_file(d, x) for x in out):
+            out.append(d)
+    return out
+
+
 def fetch_source(src: sources.Source, s, out: Path, targets: Path, list_only: bool,
-                 on: str) -> tuple[list[dict], list[str], dict[str, list[str]]]:
+                 on: str, terms: bool = False) -> tuple[list[dict], list[str], dict[str, list[str]]]:
     """초기 적재 회사(postlife.disclosure.sources에 이은 회사)의 대상 코드마다 사업방법서와 상품요약서를 받는다.
 
     대상 설정 파일의 공시상품코드마다 on(기준일)에 판매 중인 판매기간을 고른다. 같은 세션으로 목록과 서류를 받고,
@@ -200,20 +238,17 @@ def fetch_source(src: sources.Source, s, out: Path, targets: Path, list_only: bo
     받으면 항목에 넣고, 받지 못해도 여기에 세지 않는다.
     종형에 "공시상품명"이 있으면 상품을 찾는 데 쓰도록 find에 넘긴다(상품명으로만 찾을 수 있는 회사가 있다).
     같은 공시상품코드의 종형끼리 공시상품명이 다르면 그 코드는 받지 않는다.
+    terms(--terms)면 약관도 src.optional처럼 받는다. 한 상품에 약관 파일이 여럿이면 모두 받고 둘째부터 저장이름 끝에 _2, _3을
+    붙인다. 앞 코드에서 받은 것과 같은 약관은 다시 받지 않고 앞의 저장이름을 적는다(여러 코드가 한 상품의 서류를 함께 쓰는 회사가 있다).
     """
     names: dict[str, set[str]] = {}
     for product in json.loads(targets.read_text(encoding="utf-8"))["상품"]:
         for v in product["종형"]:
             names.setdefault(v["공시상품코드"], set()).update([v["공시상품명"]] if v.get("공시상품명") else [])
     codes = sorted(names)
-    index, rows, asked = [], [], False
-
-    def wait():
-        nonlocal asked
-        if asked and src.pause > 0:
-            pause(src.pause)
-        asked = True
-
+    index, rows, done = [], [], []
+    wanted = src.kinds + src.optional + ((TERMS,) if terms and TERMS not in src.optional else ())
+    wait = _waiter(src)
     for code in codes:
         if len(names[code]) > 1:
             rows.append(f"| {code} | | 공시상품명이 종형마다 다름 | {', '.join(sorted(names[code]))} | | | |")
@@ -229,28 +264,36 @@ def fetch_source(src: sources.Source, s, out: Path, targets: Path, list_only: bo
             rows.append(f"| {code} | (판매상품 목록에 없음) | | | | | |")
             continue
         name, docs = found
-        docs = {d.kind: d for d in docs}
-        for kind in src.kinds + src.optional:
-            doc = docs.get(kind)
-            if doc is None:
+        for kind in wanted:
+            every = terms and kind == TERMS          # 그 밖의 서류는 종류마다 마지막 한 건만 받는다
+            picked = _distinct(d for d in docs if _is_terms(d)) if every else [d for d in docs if d.kind == kind][-1:]
+            if not picked:
                 rows.append(f"| {code} | {name} | {kind} | (공시 목록에 서류 경로 없음) | | | |")
-                continue
-            entry = {"기관": src.org, "상품코드": code, "상품명": name, "판매시작일": doc.start, "판매종료일": doc.end,
-                     "문서": kind, "파일": doc.file_name, "등록일": doc.registered}
-            if list_only:
-                rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | | | |")
-                continue
-            wait()
-            try:
-                data = src.download(s, doc)
-                saved = save(out, f"{src.key}_{code}_{kind}", data)
-            except Exception as e:  # noqa: BLE001
-                print(f"  실패 {code} {kind}: {e}"[:400])
-                rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | 실패: {type(e).__name__} | | |")
-                continue
-            digest = hashlib.sha256(data).hexdigest()
-            index.append({**entry, **saved, "sha256": digest})
-            rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | {saved['쪽수']} | {len(data):,} | {digest} |")
+            for n, doc in enumerate(picked, 1):
+                entry = {"기관": src.org, "상품코드": code, "상품명": name, "판매시작일": doc.start, "판매종료일": doc.end,
+                         "문서": kind, "파일": doc.file_name, "등록일": doc.registered}
+                if list_only:
+                    rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | | | |")
+                    continue
+                same = next((saved for d, saved in done if _same_file(d, doc)), None) if every else None
+                if same is not None:
+                    index.append({**entry, **same})
+                    rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | (앞 코드와 같은 파일) | | |")
+                    continue
+                wait()
+                try:
+                    data = src.download(s, doc)
+                    saved = save(out, f"{src.key}_{code}_{kind}" + (f"_{n}" if n > 1 else ""), data)
+                except Exception as e:  # noqa: BLE001
+                    print(f"  실패 {code} {kind}: {e}"[:400])
+                    rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | 실패: {type(e).__name__} | | |")
+                    continue
+                digest = hashlib.sha256(data).hexdigest()
+                saved = {**saved, "sha256": digest}
+                if every:
+                    done.append((doc, saved))
+                index.append({**entry, **saved})
+                rows.append(f"| {code} | {name} | {kind} | {doc.file_name} | {saved['쪽수']} | {len(data):,} | {digest} |")
     missing = {}
     if not list_only:
         for code in codes:
@@ -258,6 +301,59 @@ def fetch_source(src: sources.Source, s, out: Path, targets: Path, list_only: bo
             lack = [k for k in src.kinds if k not in have]
             if lack:
                 missing[code] = lack
+    return index, rows, missing
+
+
+def _squeeze(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def fetch_riders(src: sources.Source, s, out: Path, names: list[str], list_only: bool,
+                 on: str) -> tuple[list[dict], list[str], dict[str, list[str]]]:
+    """특약만 따로 공시하는 목록(src.riders)에서 이름에 names 가운데 하나가 든 특약의 사업방법서, 상품요약서, 약관을 받는다.
+
+    목록에 있는 서류만 받는다(특약에는 약관만 있을 수 있다). list_only면 이름만 적고 특약마다의 서류 목록은 요청하지 않는다.
+    대상 설정은 읽지 않는다. 저장이름은 "<회사>_특약_<특약명>_<문서>"이고 겹치면 _2부터 붙인다.
+    세 번째 값은 특약마다 받지 못한 서류다. 이름이 맞는 특약이 없는 names도 여기에 적는다.
+    """
+    wait = _waiter(src)
+    wait()
+    listed = src.riders(s, names)
+    found = [r for r in listed if not names or any(_squeeze(n) in _squeeze(r.name) for n in names)]
+    index, rows, used = [], [], set()
+    missing = {n: ["이름이 맞는 특약 없음"] for n in names if not any(_squeeze(n) in _squeeze(r.name) for r in listed)}
+    if list_only:
+        return [], [f"| {r.code} | {r.name} | {r.group} | | | | |" for r in found], missing
+    for rider in found:
+        wait()
+        try:
+            docs = [d for d in src.rider_docs(s, rider, on) if d.kind in src.kinds or _is_terms(d)]
+        except Exception as e:  # noqa: BLE001
+            print(f"  실패 {rider.name} 서류 목록: {e}"[:400])
+            docs, why = [], f"서류 목록 실패: {type(e).__name__}"
+        else:
+            why = "기준일에 판매 중인 서류 없음"
+        if not docs:
+            rows.append(f"| {rider.code} | {rider.name} | {why} | | | | |")
+            missing.setdefault(rider.name, []).append(why)
+        for doc in _distinct(docs):
+            base = f"{src.key}_특약_{re.sub('[^0-9A-Za-z가-힣]+', '_', rider.name).strip('_')[:50]}_{doc.kind.replace(' ', '')}"
+            stem = next(x for x in (base, *(f"{base}_{n}" for n in range(2, len(used) + 3))) if x not in used)
+            used.add(stem)
+            wait()
+            try:
+                data = src.download(s, doc)
+                saved = save(out, stem, data)
+            except Exception as e:  # noqa: BLE001
+                print(f"  실패 {rider.name} {doc.kind}: {e}"[:400])
+                rows.append(f"| {rider.code} | {rider.name} | {doc.kind} | {doc.file_name} | 실패: {type(e).__name__} | | |")
+                missing.setdefault(rider.name, []).append(doc.kind)
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            index.append({"기관": src.org, "상품코드": rider.code, "상품명": rider.name, "판매시작일": doc.start,
+                          "판매종료일": doc.end, "문서": doc.kind, "파일": doc.file_name, "등록일": doc.registered,
+                          **saved, "sha256": digest})
+            rows.append(f"| {rider.code} | {rider.name} | {doc.kind} | {doc.file_name} | {saved['쪽수']} | {len(data):,} | {digest} |")
     return index, rows, missing
 
 
@@ -329,9 +425,26 @@ def main() -> int:
     p.add_argument("--dual", action="store_true",
                    help="우체국(--org epost)만: 대상 설정(기본 data/targets/epost.json)에서 추출방식이 '이중 추출'인 상품의 "
                         "공시상품코드만 코드로 골라 받는다(두 모델 경로의 행 패키지를 로컬에서 만들 때)")
+    p.add_argument("--terms", action="store_true",
+                   help="초기 적재 회사만: 사업방법서와 상품요약서에 더해 약관도 받는다. 목록에 약관이 없거나 받지 못해도 "
+                        "갖추지 못한 상품으로 세지 않는다. 급부 적재에 쓰는 문서 폴더가 아닌 새 폴더를 --out으로 준다")
+    p.add_argument("--riders", nargs="*", metavar="특약명 일부",
+                   help="특약만 따로 공시하는 목록이 연결된 회사만(" + ", ".join(k for k, x in sources.SOURCES.items() if x.riders)
+                        + "): 대상 설정 대신 그 목록에서 이름에 이 글자가 든 특약의 서류를 받는다. "
+                        "이름 없이 --list-only와 함께 주면 특약 이름만 모두 적는다")
     args = p.parse_args()
     if args.dual and args.org != "epost":
         p.error("--dual은 --org epost에서만 씁니다")
+    if args.terms and args.org not in sources.SOURCES:
+        p.error("--terms는 초기 적재 회사(postlife.disclosure.sources)에서만 씁니다")
+    if args.riders is not None:
+        if args.org not in sources.SOURCES or sources.SOURCES[args.org].riders is None:
+            p.error(f"--riders: {args.org}는 특약만 따로 공시하는 목록이 연결되어 있지 않습니다")
+        if args.terms:
+            p.error("--riders와 --terms는 함께 쓰지 않습니다(--riders는 약관도 받습니다)")
+        if not args.list_only and not any(n.strip() for n in args.riders):
+            p.error("--riders로 서류를 받을 때는 특약명 일부를 적습니다(이름만 보려면 --list-only)")
+        args.riders = [n for n in args.riders if n.strip()]
     if args.targets is None:
         if args.dual:
             args.targets = Path("data/targets/epost.json")
@@ -346,7 +459,10 @@ def main() -> int:
 
     if args.org in sources.SOURCES:
         src = sources.SOURCES[args.org]
-        index, rows, missing = fetch_source(src, s, args.out, args.targets, args.list_only, today)
+        if args.riders is not None:
+            index, rows, missing = fetch_riders(src, s, args.out, args.riders, args.list_only, today)
+        else:
+            index, rows, missing = fetch_source(src, s, args.out, args.targets, args.list_only, today, args.terms)
         (args.out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
         table = "\n".join(["| 상품코드 | 상품명 | 문서 | 파일 | 쪽수 | 크기 | sha256 |",
                            "| --- | --- | --- | --- | --- | --- | --- |"] + rows)

@@ -25,7 +25,7 @@ import html
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 BASE = "https://pbano.myangel.co.kr"
 LIST_PAGE = BASE + "/paging/WE_AC_WEPAAP020100L"
@@ -194,14 +194,17 @@ def _post_list(session: Any, form: dict[str, str]) -> str:
 
 
 def list_products(session: Any, sale_kind: str = "ALL", goods_kind: str = "ALL", search: str = "",
-                  max_pages: int = 30) -> list[Product]:
-    """판매상품 목록 전체(쪽마다 요청 한 번, 2026-11-19 기준 59행 6쪽). sale_kind는 CHANNELS, goods_kind는 GOODS_KINDS의 코드."""
+                  max_pages: int = 30, rest: Callable[[], None] | None = None) -> list[Product]:
+    """판매상품 목록 전체(쪽마다 요청 한 번, 2026-11-19 기준 59행 6쪽). sale_kind는 CHANNELS, goods_kind는 GOODS_KINDS의 코드.
+    rest는 다음 쪽을 요청하기 전에 부르는 쉬기 함수다."""
     form = {**_FORM, "sale_kind": sale_kind, "goods_kind": goods_kind, "nameStr": search,
             "saleCode": sale_kind, "goodsCode": goods_kind, "searchWord": search}
     total, products = parse_list(_post_list(session, form))
     page = 1
     while len(products) < total and page < max_pages:
         page += 1
+        if rest:
+            rest()
         _, rows = parse_list(_post_list(session, {**form, "_biz_op_code": "_Q", "_paging_action": "PP",
                                                   "_paging_dw_name": "dw_99", "_paging_page_idx": str(page)}))
         if not rows:

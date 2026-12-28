@@ -25,7 +25,7 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote, urlencode
 
 BASE = "https://www.kbinsure.co.kr"
@@ -188,15 +188,19 @@ def _post(session: Any, url: str, fields: dict[str, str]) -> bytes:
 
 
 def list_products(session: Any, keyword: str = "", selling: bool | None = True, gubun: str = ALL,
-                  code: str = "", rows: int = 200, max_pages: int = 30) -> list[Product]:
+                  code: str = "", rows: int = 200, max_pages: int = 30,
+                  rest: Callable[[], None] | None = None) -> list[Product]:
     """상품명에 keyword가 든 상품. selling=None이면 판매 중·중지 모두. 쪽마다 rows행씩 받아 끝까지 넘긴다.
+    rest는 다음 쪽을 요청하기 전에 부르는 쉬기 함수다.
 
     keyword 없이 전체를 부르면 4천 행이 넘으니 검색어나 보험종류로 좁혀 쓴다.
     """
     flag = ALL if selling is None else ("Y" if selling else "N")
     out: list[Product] = []
     target = 1
-    for _ in range(max_pages):
+    for n in range(max_pages):
+        if n and rest:
+            rest()
         fields = {
             "devonTargetRow": str(target), "devonOrderBy": "", "devonRowSize": str(rows),
             "gubun": gubun, "goodsNm": keyword, "onsaleYn": flag, "bojongNo": code, "bojongSeq": "",
