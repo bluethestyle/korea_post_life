@@ -1,7 +1,7 @@
 """급부 표 조각 파일(tables.write_riders의 결과)을 판독 묶음으로 나눈다. 초기 적재의 두 판독에 쓴다.
 
 묶음은 쪽이 이어지는 10쪽 안팎이고, 특약(조각) 하나가 두 묶음에 갈리지 않는다. 조각 하나가 10쪽을 넘으면 그 조각만으로
-묶음 하나다. 걸러 낸 조각 사이에 쪽이 비면(앞 조각의 끝쪽 다음 쪽보다 뒤에서 시작하면) 새 묶음을 연다.
+묶음 하나다. 걸러 낸 조각 사이에 쪽이 비면(앞 조각의 끝쪽 다음 쪽보다 뒤에서 시작하면) 새 묶음을 연다(--gap으로 몇 쪽까지는 잇는다).
 묶음 파일에는 판독자가 볼 것만 담는다: 번호, 쪽, 특약명, 세부보장명, 지급사유와 지급금액 칸의 글자, 그 특약에 걸린 주석.
 번호는 원래 조각 파일의 순번을 그대로 쓴다(R012-3). 형이 있는 문서는 조각마다 형도 적는다. 한 칸을 쓰는 특약 이름이
 여럿이면 특약명들을, 한 조각 안에 이름이 같은 세부보장이 여럿이면 그 줄에 "이름같은줄": true를 적는다(판독자가 대상을
@@ -11,6 +11,9 @@
 않으면 조각을 통째로 빼고, 세부보장의 적용범위(없으면 지급사유 칸의 "[1/3종(…)]" 같은 종 표시)가 그 종을 포함하지 않는 줄을
 뺀다(reader_rows.for_kind와 같은 규칙. 급부 적재도 같은 줄만 쓴다). 남은 줄의 번호는 원래 차례 그대로이고, 묶음 파일에
 "읽을종"을 적는다. 뺀 조각과 줄의 수는 화면과 색인 파일에 낸다. --kind가 없으면 묶음은 이 기능이 생기기 전과 같다.
+
+한 특약의 종마다 추출 단위가 따로인 요약서(NH농협생명. 추출 단위의 형이 "2종(비갱신형)")도 --kind로 읽을 종을 준다. 형이 다른 종인
+추출 단위를 통째로 빼고, 형이 없는 추출 단위는 둔다.
 
 한 특약 안에 계약 단계마다 표가 따로 있는 요약서(교보생명의 최초계약과 갱신계약, 보장형 계약과 연장전환형 계약)는 --stage로
 읽을 단계를 준다(여러 번. 예: --stage 최초계약 --stage "보장형 계약"). 세부보장의 적용범위가 계약 단계 이름인데 그 단계가
@@ -40,16 +43,18 @@ from typing import Any, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from postlife.extract import reader_rows as RR  # noqa: E402
+from postlife.extract import blocks  # noqa: E402
 
 
-def groups(pieces: Sequence[dict[str, Any]], pages: int) -> list[list[tuple[int, dict[str, Any]]]]:
-    """조각을 묶음 [(순번, 조각)]들로 나눈다. pieces의 조각마다 원래 순번이 _index 칸에 붙어 있다."""
+def groups(pieces: Sequence[dict[str, Any]], pages: int, gap_pages: int = 0) -> list[list[tuple[int, dict[str, Any]]]]:
+    """조각을 묶음 [(순번, 조각)]들로 나눈다. pieces의 조각마다 원래 순번이 _index 칸에 붙어 있다.
+    앞 조각과 다음 조각 사이에 비는 쪽이 gap_pages를 넘으면 새 묶음을 연다."""
     out: list[list[tuple[int, dict[str, Any]]]] = []
     current: list[tuple[int, dict[str, Any]]] = []
     start = last = 0
     for p in pieces:
         first, end = int(p["첫쪽"]), int(p["끝쪽"])
-        gap = current and first > last + 1
+        gap = current and first > last + 1 + gap_pages
         too_long = current and end - start + 1 > pages
         if gap or too_long:
             out.append(current)
@@ -122,7 +127,7 @@ class Dropped:
 
 def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[str] = (),
           pdf: str | None = None, kind: str | None = None, dropped: Dropped | None = None,
-          stages: Sequence[str] = (), numbers: Sequence[str] = ()) -> list[dict[str, Any]]:
+          stages: Sequence[str] = (), numbers: Sequence[str] = (), gap_pages: int = 0) -> list[dict[str, Any]]:
     """kind(읽을 종, "2종")를 주면 그 종이 아닌 조각과 줄을 빼고(reader_rows.for_kind) dropped에 적는다.
     stages(읽을 계약 단계들)를 주면 적용범위가 다른 계약 단계인 줄을 빼고(reader_rows.for_stages) dropped에 적는다.
     numbers(세부보장 번호들)를 주면 그 번호의 줄만 담는다. 조각 파일에 없는 번호가 있으면 ValueError."""
@@ -133,12 +138,14 @@ def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[s
     kept: set[str] | None = None
     if kind or stages:
         left = [v for v in RR.load_pieces(data) if not segments or v.segment in segments]
+        layout = blocks.LAYOUTS.get((data.get("출처") or {}).get("꼴"))
+        by_segment = getattr(layout, "kind", None) is not None      # 종마다 추출 단위가 따로인 형식(NH농협생명)인가
         if kind:
-            left, out_covers, out_pieces = RR.for_kind(left, kind)
+            left, out_covers, out_pieces = RR.for_kind(left, kind, by_segment)
             dropped.pieces += [f"R{i:03d}" for i in out_pieces]
             dropped.covers += out_covers
         if stages:
-            left, out_covers, out_pieces = RR.for_stages(left, stages)
+            left, out_covers, out_pieces = RR.for_stages(left, stages, by_segment)
             dropped.pieces += [f"R{i:03d}" for i in out_pieces]
             dropped.covers += out_covers
         kept = {c.number for p in left for c in p.covers}
@@ -159,7 +166,7 @@ def split(data: dict[str, Any], name: str, pages: int = 10, segments: Sequence[s
         chosen.append({**p, "_index": i})
     source = (data.get("출처") or {}).get("문서", "")
     return [bundle(name, n, members, data.get("주석") or [], source, pdf, kind, stages)
-            for n, members in enumerate(groups(chosen, pages), 1)]
+            for n, members in enumerate(groups(chosen, pages, gap_pages), 1)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -168,6 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True, help="묶음 파일을 쓸 폴더(리포 밖)")
     p.add_argument("--name", help="묶음 이름 앞머리. 비우면 문서 이름의 첫 토막(공시상품코드)")
     p.add_argument("--pages", type=int, default=10, help="묶음 하나의 쪽 수 기준")
+    p.add_argument("--gap", type=int, default=0, metavar="쪽",
+                   help="걸러 낸 조각 사이에 비는 쪽이 이 수 이하이면 묶음을 나누지 않는다(기본 0). 한 특약의 종마다 표가 따로인 "
+                        "요약서(NH농협생명)를 --kind로 거르면 한 쪽 걸러 비어 묶음이 잘게 나뉜다")
     p.add_argument("--segment", action="append", default=[], help="이 형의 조각만 담는다. 여러 번 줄 수 있다")
     p.add_argument("--pdf", help="판독자가 열 PDF의 경로. 묶음 파일에 적는다")
     p.add_argument("--kind", help='읽을 종(예: "2종"). 이 종이 아닌 조각과 세부보장을 빼고 묶음 파일에 "읽을종"을 적는다')
@@ -181,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     name = args.name or ((data.get("출처") or {}).get("문서", "") or args.pieces.stem).split("_")[0]
     dropped = Dropped()
     bundles = split(data, name, args.pages, args.segment, args.pdf, args.kind, dropped, args.stage,
-                    args.numbers)
+                    args.numbers, args.gap)
     args.out.mkdir(parents=True, exist_ok=True)
     index: list[dict[str, Any]] = []
     for b in bundles:

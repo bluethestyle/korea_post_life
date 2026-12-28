@@ -62,6 +62,21 @@ def code_of(file_name: str) -> tuple[str, str]:
     return (m.group(1), m.group(2) or "") if m else ("", "")
 
 
+def keyword_of(name: str) -> str:
+    """검색에 보낼 상품명 일부: 빈칸으로 나눈 말 가운데 가장 긴 것("무배당 가나 다라마바종합보험2607" → "다라마바종합보험2607").
+
+    모든 상품에 붙는 앞머리를 빼려는 것이다. 공시실은 상품명에 검색어가 글자 그대로 든 상품만 찾으므로, 가장 긴 낱말 안의 띄어쓰기는 목록과
+    같아야 한다(목록이 "다라마바종합보험"인데 "다라 마바종합보험"으로 적으면 찾고, 목록이 "다라 마바종합보험"인데 "다라마바종합보험"으로
+    적으면 0건이다). 그 밖의 띄어쓰기만 달라도 된다(same_name). 대상 설정에는 목록에 적힌 상품명을 그대로 적는다.
+    """
+    return max(name.split(), key=len, default="")
+
+
+def same_name(a: str, b: str) -> bool:
+    """빈칸만 다른 상품명은 같은 이름으로 본다(목록은 "나에게 맞춘", 상품요약서 제목은 "나에게맞춘"으로 적는 상품이 있다)."""
+    return "".join(a.split()) == "".join(b.split())
+
+
 @dataclass(frozen=True)
 class Product:
     """상품명 목록(2단계)의 한 행. 이 단계에는 상품코드도 판매기간도 없다."""

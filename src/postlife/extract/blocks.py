@@ -71,6 +71,15 @@ class LifeLayout:
     row_labels: bool = False                 # 머리 없는 지급금액 하위 칸 둘 가운데 왼쪽 칸이 행마다 기간을 적은 칸이다("…부터 …까지")
     name_cols: bool = False                  # 이름 칸이 세로선으로 다시 갈리면 맨 오른쪽 칸만 세부보장 이름으로 읽는다
     label_col: bool = False                  # 지급사유 칸과 지급금액 칸 사이에 머리 있는 칸("재해골절 등급")이 더 있으면 행마다 금액과 짝짓는다
+    # 아래는 NH농협생명 형식을 읽으려고 더한 값이다. 다른 회사는 꺼져 있다
+    two_up: bool = False                     # 가로가 세로보다 긴 쪽은 책자 두 쪽을 한 쪽에 모아 찍은 것이다. 왼쪽 단을 다 읽고 오른쪽 단을 읽는다
+    kind: re.Pattern | None = None           # 특약 안에서 종을 가르는 줄("-1종(갱신형)(기본형)"). group(1)은 추출 단위의 형, group(2)는 적용범위가 된다
+    reason_split: bool = False               # 지급사유 칸 일부 행이 "종이나 형 칸 | 지급사유 칸"으로 갈린다. 왼쪽 칸을 그 행의 적용범위로 읽는다
+    item_word: str = ""                      # 지급금액 머리 아래 첫 칸이 이 머리("치료항목")이면 항목마다 금액을 짝짓는다
+    headless_cut: bool = False               # 머리행 없이 이어진 표의 첫 행도 앞 쪽 행의 잘린 뒷부분인지 본다(repeat_head와 함께 쓴다)
+    line_ends: bool = False                  # 줄 끝 빈칸과 짧게 끝난 줄을 낱말 사이로 읽는다(지급사유, 지급금액, 풀이 문단). 이름 칸은 그대로다
+    amount_cells: bool = False               # 지급사유 한 행에 지급금액 칸이 위아래로 여럿이면 칸마다 줄을 나눠 적는다
+    note_starts: bool = False                # 면책 날수를 특약마다 풀이 문단이 정한다. 기계 검사가 보장개시일 이름과 날수의 짝으로 대조한다(nhlife.py)
 
 
 # 삼성생명: "2. 보험금 지급사유" ~ "3. 일반적인 보험금 지급제한사항". "가. 주계약"(급부명 표), "나. 플러스보장플랜"(주계약의
@@ -129,7 +138,38 @@ KYOBO = LifeLayout(
     label_col=True,
 )
 
-LAYOUTS = {layout.name: layout for layout in (SAMSUNGLIFE, KYOBO)}
+# NH농협생명: "나. 보험금 지급사유 및 보험급부별 보험금 지급제한 사유" ~ "4. 일반적인 보험금 지급제한 사유". 소절이 없고 특약마다
+# 제목 줄("■ 가나특약(갱신형,비갱신형,무배당)_W")이 있다. 첫 제목 줄 "■ 주 계 약"이 주계약이다. 표 머리는 "급부명 | 지급사유 |
+# 지급금액"(이름 칸 말은 급부명, 구분)이고 이름 칸이 세부보장 이름이다. 표 아래 "주) 1. …"이 풀이 문단이다.
+# 한 특약 안에서 "-1종(갱신형)", "-2종(비갱신형)(체증형)" 줄이 종마다 표와 풀이 문단을 가른다. 종은 추출 단위의 형으로 두어 특약
+# 이름이 같은 두 추출 단위로 나눈다(풀이 문단이 종마다 다르다). 그 아래 "▪ 1형(일반가입형)", "• 12회 확정지급형" 줄은 세부보장의
+# 적용범위다. 적용범위에는 종과 형의 번호를 떼고 괄호 안의 이름만 둔다. 백세팔팔 요약서의 표 안 형 번호(2형, 3형)가 상품 구성의
+# 형 번호(1형, 2형)와 달라 번호로 이으면 틀린다.
+# 백세팔팔 요약서는 가로로 긴 쪽 하나에 책자 두 쪽이 있다. 쪽 글자로 풀면 두 단의 줄이 한 줄로 이어지므로 급부 절 끝 제목은 줄
+# 가운데 있어도 찾는다.
+NHLIFE = LifeLayout(
+    "nhlife",
+    section_start=re.compile(r"^나\.\s*보험금\s*지급사유\s*및\s*보험급부별\s*보험금\s*지급제한\s*사유"),
+    section_end=re.compile(r"^(?:.*\s)?\d+\.\s*일반적인\s*보험금\s*지급제한\s*사유\s*$"),
+    section_title="나. 보험금 지급사유 및 보험급부별 보험금 지급제한 사유",
+    parts=(
+        Part(re.compile(r"^■\s*주\s*계\s*약\s*$"), "기본계약", True, "주계약"),
+        Part(re.compile(r"^■\s*(\S.*?)\s*$"), "선택특약", False, named=True),
+    ),
+    cover_words=("급부명", "구분"),
+    variant=re.compile(r"^[•▪∙]\s*(\S.*?)\s*$"),
+    repeat_head=True,
+    two_up=True,
+    kind=re.compile(r"^[-–]\s*(\d+종\s*\([^()]+\))\s*((?:\([^()]+\))*)\s*$"),
+    reason_split=True,
+    item_word="치료항목",
+    headless_cut=True,
+    line_ends=True,
+    amount_cells=True,
+    note_starts=True,
+)
+
+LAYOUTS = {layout.name: layout for layout in (SAMSUNGLIFE, KYOBO, NHLIFE)}
 
 # 종 표시. "[1종,2종]", "[1,2종]", "[3종]", "[1, 2, 3종]"
 _SCOPE_BODY = r"(?:\d+\s*종?\s*[,·/~]\s*)*\d+\s*종"
@@ -146,6 +186,22 @@ _SPACES = re.compile(r"\s+")
 def scope_text(found: str) -> str:
     """종 표시의 글자에서 빈칸을 뗀다. "1종, 2종" → "1종,2종"."""
     return _SPACES.sub("", found)
+
+
+_UPRIGHT = str.maketrans({"︵": "(", "︶": ")", "⁀": "(", "‿": ")", "︹": "[", "︺": "]"})      # 세로쓰기 괄호
+_NUMBERED_SCOPE = re.compile(r"^\(?\s*\d+\s*[종형]\s*\(?\s*([^()]+?)\s*\)*$")
+
+
+def scope_name(text: str) -> str:
+    """종이나 형 표시에서 번호를 떼고 이름만 남긴다(LifeLayout.kind를 쓰는 형식).
+
+    "1종(갱신형)" → "갱신형", "3형(가나간편가입형Ⅱ)" → "가나간편가입형Ⅱ", 세로로 한 글자씩 적은 "⁀2형간편가입형Ⅱ‿" → "간편가입형Ⅱ".
+    번호가 없는 글("12회 확정지급형")은 양 끝 괄호만 떼고 그대로 둔다."""
+    flat = _SPACES.sub(" ", (text or "").translate(_UPRIGHT)).strip()
+    m = _NUMBERED_SCOPE.match(flat)
+    if m:
+        return m.group(1)
+    return flat[1:-1].strip() if flat[:1] == "(" and flat[-1:] == ")" else flat
 
 
 def clean_name(text: str) -> tuple[str, str]:
@@ -186,6 +242,7 @@ class Row:
     name: str | None
     reason: str
     amounts: tuple[tuple[str, str], ...] = ()
+    only: str = ""              # 지급사유 칸 왼쪽의 종이나 형 칸(LifeLayout.reason_split)의 글
 
 
 @dataclass(frozen=True)
@@ -210,28 +267,32 @@ _SPACED_NEXT = re.compile(r"^[\[\-–:※□·]")
 _SPACED_PREV = re.compile(r"(?:\]|원|%)$")
 
 
-def join_amount(text: str) -> str:
+def join_amount(text: str, line_ends: bool = False) -> str:
     """지급금액 칸의 줄을 한 줄로 잇는다.
 
     좁은 칸이라 낱말 가운데서 줄이 바뀐다("연간 1회 한" / "도)"). 그래서 붙여 쓰되, 다음 줄이 종 표시나 항목 표시
     ("[3종]", "- …", ": 7만원")로 시작하거나 앞 줄이 "]", "원", "%"로 끝나면 빈칸 하나를 둔다
     ("[1종,2종] 1,000만원 [3종] 500만원", "1종 5만원 2종 10만원"). "500만" / "원"처럼 단위가 갈린 것은 붙인다.
+    line_ends(LifeLayout.line_ends)이면 빈칸으로 끝난 줄 뒤에도 빈칸을 둔다.
     """
     out = ""
-    for line in (l.strip() for l in (text or "").split("\n")):
+    gap = False                 # 앞 줄 끝에 빈칸이 있었는가(line_ends)
+    for raw in (text or "").split("\n"):
+        line = raw.strip()
         if not line:
             continue
-        if out and (_SPACED_NEXT.match(line) or _SPACED_PREV.search(out)):
+        if out and (gap or _SPACED_NEXT.match(line) or _SPACED_PREV.search(out)):
             out += " "
         out += line
+        gap = line_ends and raw[-1:].isspace()
     return _SPACES.sub(" ", out).strip()
 
 
-def amount_text(amounts: Sequence[tuple[str, str]]) -> str:
+def amount_text(amounts: Sequence[tuple[str, str]], line_ends: bool = False) -> str:
     """하위 칸별 지급금액을 한 글로 잇는다. 머리가 있으면 "머리: 글" 줄로 적고, 글이 빈 칸은 뺀다."""
     out = []
     for head, text in amounts:
-        text = join_amount(text)
+        text = join_amount(text, line_ends)
         if not text:
             continue
         out.append(f"{head}: {text}" if head else text)
@@ -298,12 +359,12 @@ def _row_cut(prev: Row, row: Row) -> bool:
     return not _REASON_END.search(_SPACES.sub("", prev.reason))
 
 
-def _merge_rows(prev: Row, row: Row) -> Row:
+def _merge_rows(prev: Row, row: Row, items: bool = False) -> Row:
     """쪽 끝에서 잘린 행(prev)과 다음 쪽의 뒷토막(row)을 한 행으로 잇는다.
 
     이름 칸과 지급사유 칸은 줄을 이어 붙인다. 지급금액은 하위 칸 머리가 같은 칸끼리 글을 잇는다. 행마다 기간을 적는 하위 칸
     (LifeLayout.row_labels)은 앞 기간 글이 기간 끝말("까지", "이후" 따위)로 끝나지 않았을 때만 두 토막을 한 칸으로 잇고, 아니면
-    새 기간 칸으로 더한다. 쪽은 앞 행의 쪽이다.
+    새 기간 칸으로 더한다. 쪽은 앞 행의 쪽이다. items(LifeLayout.item_word가 있는 형식)이면 머리가 치료 항목 이름이라 잇지 않고 더한다.
     """
     name = prev.name
     if (row.name or "").strip():
@@ -315,10 +376,11 @@ def _merge_rows(prev: Row, row: Row) -> Row:
         if h1 == h2:
             amounts[-1] = (h1, f"{t1}\n{t2}")
             rest = rest[1:]
-        elif h1 and h2 and not _LABEL_END.search(h1):
+        elif h1 and h2 and not items and not _LABEL_END.search(h1):
             amounts[-1] = (h1 + h2, f"{t1}\n{t2}")
             rest = rest[1:]
-    return Row(prev.page, name, "\n".join(x for x in (prev.reason, row.reason) if x.strip()), tuple(amounts + rest))
+    return Row(prev.page, name, "\n".join(x for x in (prev.reason, row.reason) if x.strip()), tuple(amounts + rest),
+               prev.only or row.only)
 
 
 @dataclass
@@ -342,6 +404,7 @@ class _Rider:
     main: bool
     covers: list[_Cover] = field(default_factory=list)
     last_page: int = 0
+    segment: str = ""           # 종 줄(LifeLayout.kind)의 종. 추출 단위의 형이 된다
 
 
 class _Builder:
@@ -366,6 +429,7 @@ class _Builder:
         self.held_used = False
         self.ended = False          # 급부 절 다음 절의 제목 줄을 보았다. 그 뒤는 읽지 않는다
         self.variant = ""           # 특약 안의 계약 단계 줄("■ 최초계약")의 이름. 세부보장의 적용범위가 된다
+        self.segment = ""           # 특약 안의 종 줄("-1종(갱신형)")의 종. 추출 단위의 형이 된다
         self.heading_open = False   # 바로 앞 줄이 이름 제목 줄(Part.named)이다. 다음 줄이 그 뒷토막일 수 있다
         self._last_row: tuple[Row, str] | None = None     # (마지막 급부명 표 행, 그 행을 읽기 전의 묶음 이름). repeat_head에서만
 
@@ -378,6 +442,8 @@ class _Builder:
         """이름 제목 줄 바로 다음 줄이 그 제목의 뒷토막인가. 괄호가 닫히지 않았거나, 다음 줄이 괄호 토막("(무해약환급금형)")이다."""
         lay = self.layout
         if lay.base.match(t) or lay.note_start.match(t) or (lay.variant is not None and lay.variant.match(t)):
+            return False
+        if lay.kind is not None and lay.kind.match(t):
             return False
         return T._unclosed(self.sub) > 0 or bool(lay.head_tail is not None and lay.head_tail.match(t))
 
@@ -402,16 +468,25 @@ class _Builder:
             if part.named:
                 self.sub = _SPACES.sub(" ", part.pattern.match(t).group(1)).strip()
                 self.heading_open = True
-            self.variant = ""
+            self.variant = self.segment = ""
             self.after_table = False
             return
+        if self.layout.kind is not None and self.part is not None:
+            m = self.layout.kind.match(t)
+            if m:
+                self._close_note()
+                self.segment, self.variant = _SPACES.sub("", m.group(1)), scope_name(m.group(2))
+                self.base = [(line.page, t)]        # 종 줄을 그 추출 단위의 주석으로도 남긴다
+                self.after_table = False
+                return
         if self.layout.variant is not None and self.part is not None:
             m = self.layout.variant.match(t)
             if m:
                 self._close_note()
-                self.variant = m.group(1)
+                self.variant = m.group(1) if self.layout.kind is None else scope_name(m.group(1))
                 cur = self.current
-                if cur is not None and cur.covers and cur.title == self._title() and cur.label == self.part.label:
+                if (cur is not None and cur.covers and cur.title == self._title() and cur.label == self.part.label
+                        and cur.segment == self.segment):
                     # 같은 특약의 다음 단계. 이 줄과 그 아래 "※" 문단을 그 특약의 주석으로 단다
                     self._pending.append((cur, line.page, t))
                     self.table_riders, self.after_table = [cur], True
@@ -432,10 +507,10 @@ class _Builder:
             self.after_table = False
             return
         if self.note is not None:
-            self.note.append(t)
+            self.note.append(line.text if self.layout.line_ends else t)
             return
         if self.after_table and self.layout.note_start.match(t):
-            self.note, self.note_page = [t], line.page
+            self.note, self.note_page = [line.text if self.layout.line_ends else t], line.page
             return
 
     def _close_note(self) -> None:
@@ -467,7 +542,7 @@ class _Builder:
         self._flush_group()
         part = self.part
         assert part is not None
-        r = _Rider(title, only, part.label, part.main, last_page=page)
+        r = _Rider(title, only, part.label, part.main, last_page=page, segment=self.segment)
         self.riders.append(r)
         for p, text in self.base:
             self._pending.append((r, p, text))
@@ -475,6 +550,9 @@ class _Builder:
         self.current = r
         self.group, self.pure = "", False
         return r
+
+    def _amount(self, row: Row) -> str:
+        return amount_text(row.amounts, self.layout.line_ends)
 
     def _touch(self, r: _Rider, page: int) -> None:
         r.last_page = max(r.last_page, page)
@@ -486,7 +564,7 @@ class _Builder:
         if self.held is not None:
             paragraphs = [self.held[1]] + paragraphs        # 묶음 행의 지급사유(그 아래 세부보장 모두에 걸리는 조건)
             self.held_used = True
-        r.covers.append(_Cover(name, [p for p in paragraphs if p], amount_text(row.amounts), row.page, only))
+        r.covers.append(_Cover(name, [p for p in paragraphs if p], self._amount(row), row.page, only))
         self._touch(r, row.page)
 
     def _flush_group(self) -> None:
@@ -494,7 +572,7 @@ class _Builder:
         held, self.held = self.held, None
         if held is not None and not self.held_used and self.current is not None:
             name, reason, row, only = held[0], held[1], held[2], held[3]
-            self.current.covers.append(_Cover(name, [reason], amount_text(row.amounts), row.page, only))
+            self.current.covers.append(_Cover(name, [reason], self._amount(row), row.page, only))
             self._touch(self.current, row.page)
         self.held_used = False
 
@@ -503,7 +581,7 @@ class _Builder:
         세부보장 이름이나 종 표시, 대상 표시("[")로 시작하지 않는다."""
         if not (table.headless and i == 0 and self.current is not None and self.current.covers):
             return False
-        if (row.name or "").strip() or amount_text(row.amounts):
+        if (row.name or "").strip() or self._amount(row):
             return False
         first = lines[0] if lines else ""
         return bool(first) and not (self.layout.cover_mark.match(first) or self.layout.sub_mark.match(first)
@@ -551,9 +629,9 @@ class _Builder:
             return
         r = self._rider_for(table, i, row)
         if not lines:
-            if amount_text(row.amounts) and r.covers:
+            if self._amount(row) and r.covers:
                 last = r.covers[-1]
-                last.amount = "\n".join(x for x in (last.amount, amount_text(row.amounts)) if x)
+                last.amount = "\n".join(x for x in (last.amount, self._amount(row)) if x)
                 self._touch(r, row.page)
                 self.events.append({"쪽": row.page, "이유": "지급사유 없이 지급금액만 있는 행을 앞 세부보장에 이음"})
             return
@@ -568,10 +646,10 @@ class _Builder:
             cover, _ = clean_name(head)
             if not rest:
                 self.group, self.pure = cover, True       # "□ 이름"만 적힌 묶음 행
-                if amount_text(row.amounts):
+                if self._amount(row):
                     self.events.append({"쪽": row.page, "이유": f"묶음 행에 지급금액이 있음(세부보장으로 보지 않음): {cover}"})
                 return
-            if not amount_text(row.amounts):
+            if not self._amount(row):
                 # 지급금액이 빈 "□ 이름 + 지급사유" 행. 아래 행들이 이름을 물려받으면 이 지급사유는 그 행들 모두의 조건이다
                 self.group, self.pure = cover, True
                 self.held, self.held_used = (cover, _paragraph(rest), row, only), False
@@ -591,7 +669,7 @@ class _Builder:
         part = self.part
         assert part is not None
         title = self.sub or part.rider
-        lines = [l.strip() for l in row.reason.split("\n") if l.strip()]
+        lines = self._reason_lines(row)
         if self._continuation(table, i, row, lines):
             r = self.current
             assert r is not None
@@ -599,7 +677,8 @@ class _Builder:
             self._touch(r, row.page)
             self.events.append({"쪽": row.page, "이유": "앞 쪽에서 잘린 행의 뒷부분을 앞 세부보장에 이음"})
             return
-        if self.current is None or self.current.title != title or self.current.label != part.label:
+        if (self.current is None or self.current.title != title or self.current.label != part.label
+                or self.current.segment != self.segment):
             self._start(title, "", row.page)
         elif self.base:
             # 같은 특약의 다음 표("■ 연장전환형 계약" 아래 표) 위 기준 줄은 그 특약에 단다
@@ -613,11 +692,11 @@ class _Builder:
             self.group = group
             self._touch(self.current, row.page)
             self.events.append({"쪽": row.page, "이유": "앞 쪽 끝에서 잘린 행을 다음 쪽 첫 행과 이어 세부보장 하나로 읽음"})
-            row = _merge_rows(prev, row)
-            lines = [l.strip() for l in row.reason.split("\n") if l.strip()]
+            row = _merge_rows(prev, row, bool(self.layout.item_word))
+            lines = self._reason_lines(row)
         r = self.current
         assert r is not None
-        if not lines and not amount_text(row.amounts):
+        if not lines and not self._amount(row):
             return
         if self.layout.repeat_head:
             self._last_row = (row, self.group)
@@ -626,12 +705,21 @@ class _Builder:
             name, name_only = clean_name(row.name or "")
             self.group = name
             only = only or name_only
-        self._add(r, self.group, lines, row, only or self.variant)
+        if row.only:
+            self.events.append({"쪽": row.page, "이유": f"지급사유 칸 왼쪽의 표시 {row.only!r}를 적용범위 {scope_name(row.only)!r}로 적음"})
+        self._add(r, self.group, lines, row, only or scope_name(row.only) or self.variant)
+
+    def _reason_lines(self, row: Row) -> list[str]:
+        """지급사유 칸의 줄들. line_ends이면 줄 끝 빈칸을 남긴다(tables.join_text가 낱말 사이로 읽는다)."""
+        return [l.lstrip() if self.layout.line_ends else l.strip() for l in row.reason.split("\n") if l.strip()]
 
     def _cut(self, table: Table, i: int, row: Row) -> bool:
         """쪽마다 머리행을 다시 적는 요약서(LifeLayout.repeat_head)에서 머리행 아래 첫 행이 앞 쪽 마지막 행의 잘린 뒷부분인가.
-        앞 표 뒤에 표 밖 글(풀이 문단, 제목, 기준 줄)이 없었을 때만 보고, 표시는 _row_cut이 정한다."""
-        if not (self.layout.repeat_head and i == 0 and not table.headless and self._last_row is not None):
+        앞 표 뒤에 표 밖 글(풀이 문단, 제목, 기준 줄)이 없었을 때만 보고, 표시는 _row_cut이 정한다. 머리행 없이 이어진 표는
+        LifeLayout.headless_cut일 때만 본다."""
+        if not (self.layout.repeat_head and i == 0 and self._last_row is not None):
+            return False
+        if table.headless and not self.layout.headless_cut:
             return False
         cur = self.current
         if cur is None or not cur.covers:
@@ -654,10 +742,10 @@ class _Builder:
             title = r.title or covers[0].name
             covers = tuple(c if c.name else T.Cover(title, c.reason, c.amount, c.page, c.only) for c in covers)
             rider = T.Rider(title, covers, covers[0].page, max(r.last_page, covers[-1].page), r.label, r.only,
-                            "", r.main)
+                            r.segment, r.main)
             riders.append(rider)
             kept[id(r)] = rider
-        notes = [{"쪽": page, "형": "", "특약머리": kept[id(r)].title, "글": text}
+        notes = [{"쪽": page, "형": r.segment, "특약머리": kept[id(r)].title, "글": text}
                  for r, page, text in self._pending if id(r) in kept and text]
         return Result(riders, notes, check_names(riders), self.events)
 
@@ -771,6 +859,7 @@ class _Columns:
     mode: str                   # "특약" 또는 "급부"
     head: str = ""              # 지급금액 머리 칸의 덧글
     pair: bool = False          # 첫 하위 칸이 머리 있는 구분 칸("재해골절 등급")이다. 행마다 그 칸의 글과 금액 칸을 짝짓는다
+    items: bool = False         # 첫 하위 칸이 치료 항목 칸(LifeLayout.item_word)이다. 항목마다 오른쪽 칸들의 금액을 짝짓는다
 
     @property
     def right(self) -> float:
@@ -820,6 +909,11 @@ def _header(t: Any, chars: list[dict], v: list[dict], layout: LifeLayout,
         if aword != layout.amount_word and aword not in layout.amount_more:
             head = " ".join(_lines_in(chars, acell[0], acell[2], acell[1], acell[3]))
         body_top = reason[3]
+        if layout.item_word:
+            found = _item_columns(t, rows[k + 1:k + 2], chars, acell, layout.item_word)
+            if found is not None:
+                subs, names, low = found
+                return _Columns(t.bbox[0], reason[0], subs, names, mode, head, False, True), body_top, low
         # 지급금액 머리 아래의 하위 칸 머리 행들(1년이내 | 1년초과)
         subs_rows: list[list[Sequence[float]]] = []
         for row2 in rows[k + 1:k + 4]:
@@ -853,6 +947,18 @@ def _header(t: Any, chars: list[dict], v: list[dict], layout: LifeLayout,
                         body_top, max(amount_top, cell[3]))
         return _Columns(t.bbox[0], reason[0], subs, tuple(labels), mode, head), body_top, amount_top
     return None
+
+
+def _item_columns(t: Any, rows: Sequence[Any], chars: list[dict], amount: Sequence[float],
+                  word: str) -> tuple[tuple[float, ...], tuple[str, ...], float] | None:
+    """지급금액 머리 바로 아래 행이 "치료항목 | 연간 가나 한도형 | …"이면 (하위 칸 왼쪽들과 표 오른쪽, 하위 칸 머리들, 그 행의 아래 높이)."""
+    if not rows:
+        return None
+    cells = sorted((c for c in rows[0].cells if c is not None and c[0] >= amount[0] - _SNAP), key=lambda c: c[0])
+    texts = [" ".join(l.strip() for l in _lines_in(chars, c[0], c[2], c[1], c[3])) for c in cells]
+    if len(cells) < 2 or T.squash(texts[0]) != word:
+        return None
+    return tuple(c[0] for c in cells) + (t.bbox[2],), tuple(texts), max(c[3] for c in cells)
 
 
 def _middle_cell(words: Sequence[tuple[Sequence[float], str]], reason: Sequence[float],
@@ -913,7 +1019,8 @@ def _row_label_amounts(chars: list[dict], cols: _Columns, subs: list[list[tuple[
 
 
 def _rows(t: Any, chars: list[dict], h: list[dict], v: list[dict], cols: _Columns, body_top: float,
-          amount_top: float, page: int, row_labels: bool = False, name_cols: bool = False) -> list[Row]:
+          amount_top: float, page: int, row_labels: bool = False, name_cols: bool = False,
+          layout: LifeLayout | None = None) -> list[Row]:
     top, bottom = t.bbox[1], t.bbox[3]
     has_name = abs(t.bbox[0] - cols.left) <= 3
     bands = [b for b in _spans(h, cols.reason, cols.subs[0], top, bottom) if b[0] >= body_top - _SNAP]
@@ -932,11 +1039,28 @@ def _rows(t: Any, chars: list[dict], h: list[dict], v: list[dict], cols: _Column
         names = [(top, bottom)]
     subs = [[b for b in _spans(h, a, z, top, bottom) if b[0] >= amount_top - _SNAP]
             for a, z in zip(cols.subs, cols.subs[1:])]
+    worded = layout is not None and layout.line_ends
+    lines_in = _worded_lines if worded else _lines_in
+    scopes: dict[tuple[float, float], tuple[float, tuple[float, float] | None]] = {}      # 갈린 행 → (지급사유 칸 왼쪽, 종이나 형 칸)
+    if layout is not None and layout.reason_split:
+        whole, bands = bands, []
+        for band in whole:
+            split = _split_reason(h, v, cols, band)
+            if split is None:
+                bands.append(band)
+                continue
+            x, lefts, rights = split
+            for sub in rights:
+                at = (sub[0] + sub[1]) / 2
+                scopes[sub] = (x, next((c for c in lefts if c[0] - _SNAP <= at <= c[1] + _SNAP), None))
+                bands.append(sub)
     out = []
     last_name: tuple[float, float] | None = None
     for band in bands:
         mid = (band[0] + band[1]) / 2
-        reason = "\n".join(_lines_in(chars, cols.reason, cols.subs[0], band[0], band[1]))
+        reason_left, scope_cell = scopes.get(band, (cols.reason, None))
+        reason = "\n".join(lines_in(chars, reason_left, cols.subs[0], band[0], band[1]))
+        only = "".join(l.strip() for l in _lines_in(chars, cols.reason, reason_left, *scope_cell)) if scope_cell else ""
         name_band = next((b for b in names if b[0] - _SNAP <= mid <= b[1] + _SNAP), None)
         name: str | None = None
         if name_band is not None and name_band != last_name:
@@ -944,7 +1068,9 @@ def _rows(t: Any, chars: list[dict], h: list[dict], v: list[dict], cols: _Column
             last_name = name_band
         amounts: list[tuple[str, str]] = []
         k = 0
-        if cols.pair and len(subs) == 2:
+        if cols.items:
+            amounts, k = _item_amounts(chars, cols, h, v, band), len(subs)
+        elif cols.pair and len(subs) == 2:
             # 지급사유 칸과 지급금액 칸 사이의 구분 칸(LifeLayout.label_col). 구분 칸마다 같은 높이의 금액을 짝짓는다
             paired = _row_label_amounts(chars, cols, subs, band, mid, period=False)
             if paired:
@@ -967,12 +1093,100 @@ def _rows(t: Any, chars: list[dict], h: list[dict], v: list[dict], cols: _Column
                 while stop < len(subs) and not _has_v(v, cols.subs[stop], cmid):
                     stop += 1           # 오른쪽 하위 칸과 옆으로 병합된 칸
                 end = max(end, stop)
-                texts.append("\n".join(_lines_in(chars, cols.subs[k], cols.subs[stop], cell[0], cell[1])))
+                texts.append("\n".join(lines_in(chars, cols.subs[k], cols.subs[stop], cell[0], cell[1])))
             if texts:
-                amounts.append((", ".join(x for x in cols.labels[k:end] if x), "\n".join(texts)))
+                label = ", ".join(x for x in cols.labels[k:end] if x)
+                apart = layout is not None and layout.amount_cells
+                amounts += [(label, x) for x in texts] if apart else [(label, "\n".join(texts))]
             k = end
-        out.append(Row(page, name, reason, tuple(amounts)))
+        out.append(Row(page, name, reason, tuple(amounts), only))
     return out
+
+
+_INDENT = 0.9        # 줄 끝에 남은 자리가 글자 너비의 이 배수보다 넓으면 다음 글자가 들어갈 자리가 있는데 줄을 바꾼 것으로 본다
+_UNIT_LINE = re.compile(r"^(?:만\s*원|원|만|%)")       # 앞 줄 숫자의 단위로 시작하는 줄("700" / "만원"). 숫자에 붙여 읽는다
+_CASE_LINE = re.compile(r"경우$")                       # 조건을 다 적은 줄("… 미만인 경우" / "사용일수 1일당"). 자리를 꽉 채웠어도 낱말이 끝났다
+_PARTICLE = re.compile(r"^(?:에|의|로|를|가|도|만|이)")
+_WORD_LINE = re.compile(r"^(?:및|또는|연간)\s")          # 앞말에 붙여 쓰지 않는 낱말로 시작하는 줄("혈전제거술" / "및 …"). 앞줄이 칸을 꽉 채웠어도 띄운다
+
+
+def _worded_lines(chars: list[dict], x0: float, x1: float, y0: float, y1: float) -> list[str]:
+    """칸의 줄들. 빈칸 없이 끝났어도 자리를 남기고 바뀐 줄은 끝에 빈칸을 붙인다(LifeLayout.line_ends).
+
+    칸을 꽉 채운 줄은 낱말 가운데서도 바뀌지만("계약일부" / "터"), 자리가 남았는데 바뀐 줄은 글쓴이가 나눈 것이라
+    ("입원일수" / "1일당 1만원") 낱말 사이다. 줄의 절반 넘게 왼쪽 끝이 같으면(왼쪽 맞춤, 양끝 맞춤) 가장 긴 줄의 오른쪽 끝까지 남은 자리를,
+    다르면(가운데 맞춤) 칸 양옆에 남은 자리 가운데 좁은 쪽을 본다. 다음 줄이 단위("만원")로 시작하면 붙인다. 칸을 꽉 채운 줄은 남은 자리로
+    낱말 끝인지 알 수 없으므로, 다음 줄이 앞말에 붙여 쓰지 않는 낱말("및", "또는", "연간")로 시작할 때만 띄운다."""
+    mine = _chars_in(chars, x0, x1, y0, y1)
+    lines = T._text_lines(mine)
+    if not lines:
+        return []
+    shown = [[c for c in mine if line.first <= c["n"] <= line.last and not c["text"].isspace()] for line in lines]
+    size = max(c["x1"] - c["x0"] for run in shown for c in run)
+    lefts = [min(c["x0"] for c in run) for run in shown]
+    far = max(line.right for line in lines)
+    centered = 2 * sum(x - min(lefts) <= 0.15 * size for x in lefts) <= len(lefts)
+    out = []
+    for k, line in enumerate(lines):
+        text = line.text
+        after = lines[k + 1].text if k + 1 < len(lines) else ""
+        if not text[-1:].isspace() and not _UNIT_LINE.match(after):
+            room = min(lefts[k] - x0, x1 - line.right) if centered else far - line.right
+            if (room > _INDENT * size or (_CASE_LINE.search(text) and not _PARTICLE.match(after))
+                    or _WORD_LINE.match(after)):
+                text += " "
+        out.append(text)
+    return out
+
+
+def _split_reason(h: list[dict], v: list[dict], cols: _Columns, band: tuple[float, float]) -> tuple[
+        float, list[tuple[float, float]], list[tuple[float, float]]] | None:
+    """지급사유 칸의 이 행이 세로선 하나로 갈렸으면 (세로선 자리, 왼쪽 칸의 구간들, 오른쪽 칸의 구간들)(LifeLayout.reason_split)."""
+    inner = sorted({round(e["x0"], 1) for e in v if cols.reason + 2 * _SNAP < e["x0"] < cols.subs[0] - 2 * _SNAP
+                    and e["top"] <= band[0] + 2 * _SNAP and e["bottom"] >= band[1] - 2 * _SNAP})
+    if len(inner) != 1:
+        return None
+    x = inner[0]
+    return x, _spans(h, cols.reason, x, *band), _spans(h, x, cols.subs[0], *band)
+
+
+def _item_amounts(chars: list[dict], cols: _Columns, h: list[dict], v: list[dict],
+                  band: tuple[float, float]) -> list[tuple[str, str]]:
+    """치료 항목마다 (항목 이름, 금액 글). 한도형 칸마다 금액이 다르면 "연간 가나 한도형 700만원, …"으로 적고, 칸을 가로질러
+    적힌 글("(연간1회한)")은 그 뒤에 그대로 붙인다."""
+    out = []
+    left, right = cols.subs[1], cols.subs[-1]
+    for item in _spans(h, cols.subs[0], left, *band):
+        name = T.join_text("\n".join(_worded_lines(chars, cols.subs[0], left, *item))).replace("\n", " ")
+        parts = []
+        for sub in _spans(h, left, right, *item):
+            mid = (sub[0] + sub[1]) / 2
+            cells = []
+            k = 1
+            while k < len(cols.subs) - 1:
+                stop = k + 1
+                while stop < len(cols.subs) - 1 and not _has_v(v, cols.subs[stop], mid):
+                    stop += 1
+                text = join_amount("\n".join(_worded_lines(chars, cols.subs[k], cols.subs[stop], *sub)), True)
+                if text:
+                    cells.append((", ".join(cols.labels[k:stop]), text))
+                k = stop
+            if len(cells) > 1:
+                parts.append(", ".join(f"{head} {text}" for head, text in cells))
+            elif cells:
+                parts.append(cells[0][1])
+        if name or parts:
+            out.append((name, " ".join(parts)))
+    return out
+
+
+def _views(page: Any, layout: LifeLayout) -> list[Any]:
+    """읽을 차례대로 나눈 쪽. 두 단 요약서(LifeLayout.two_up)의 가로로 긴 쪽은 왼쪽 단과 오른쪽 단, 아니면 쪽 그대로다."""
+    if not layout.two_up or page.width <= page.height:
+        return [page]
+    x0, top, x1, bottom = page.bbox
+    middle = (x0 + x1) / 2
+    return [page.crop((x0, top, middle, bottom)), page.crop((middle, top, x1, bottom))]
 
 
 def page_items(page: Any, number: int, layout: LifeLayout, state: dict[str, Any],
@@ -998,14 +1212,14 @@ def page_items(page: Any, number: int, layout: LifeLayout, state: dict[str, Any]
         state["cols"] = cols
         mine = _chars_in(T._numbered(page.chars, t.bbox), min(cols.left, t.bbox[0]), t.bbox[2] + _SNAP,
                          t.bbox[1], t.bbox[3])
-        rows = _rows(t, mine, h, v, cols, body_top, amount_top, number, layout.row_labels, layout.name_cols)
+        rows = _rows(t, mine, h, v, cols, body_top, amount_top, number, layout.row_labels, layout.name_cols, layout)
         placed.append((t.bbox[1], 1, Table(number, tuple(rows), cols.mode, headless, "" if headless else cols.head)))
         regions.append((min(cols.left, t.bbox[0]) - _SNAP, t.bbox[1] - _SNAP, t.bbox[2] + _SNAP, t.bbox[3] + _SNAP))
     loose = [c for c in chars if not any(r[0] <= c["at"][0] < r[2] and r[1] <= c["at"][1] < r[3] for r in regions)]
     for line in T._text_lines(loose):
         if line.top < layout.top_margin:
             continue
-        placed.append((line.top, 0, Text(number, line.text.strip())))
+        placed.append((line.top, 0, Text(number, line.text if layout.line_ends else line.text.strip())))
         part = next((p for p in layout.parts if p.pattern.match(line.text.strip())), None)
         if part is not None:
             state["part"] = part
@@ -1027,7 +1241,7 @@ def read_events(source: Path | str | bytes, first_page: int, last_page: int, lay
     with T._open(source) as pdf:
         for number in range(max(first_page, 1), min(last_page, len(pdf.pages)) + 1):
             page = pdf.pages[number - 1]
-            got = page_items(page, number, layout, state, misses)
+            got = [x for view in _views(page, layout) for x in page_items(view, number, layout, state, misses)]
             if not any(isinstance(x, Table) for x in got):
                 texts = [x.text for x in got if isinstance(x, Text)]
                 if any(layout.section_end.match(x) for x in texts):

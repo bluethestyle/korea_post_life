@@ -6,6 +6,7 @@
 
   python scripts/dump_blocks.py <요약서.pdf> --org samsunglife --out 조각.json [--check 점검.json]
   python scripts/dump_blocks.py <요약서.pdf> --org kyobo --out <추출 단위.json> [--check 점검.json]
+  python scripts/dump_blocks.py <요약서.pdf> --org nhlife --out <추출 단위.json> [--check 점검.json]
 """
 from __future__ import annotations
 

@@ -9,7 +9,9 @@
 회사마다 공시상품코드 자리의 값이 무엇인지(공시실의 상품코드, 게시 번호, 상품명)는 SOURCES의 각 줄 위에 적었다.
 상품명으로만 찾을 수 있는 회사는 공시상품명이 있어야 하고, 동양생명은 공시상품명이 없으면 공시상품코드 자리의 값을
 상품명으로 본다. 현대해상은 공시상품코드 자리에 목록 행의 대표코드(repInsCd)를 적고, 공시상품명은 목록의 상품명에서
-개정 표시("(Hi2610)")만 뗀 이름으로 적는다. 그 밖의 회사는 상품명을 공시 목록에 적힌 그대로(빈칸, 괄호 포함) 적는다.
+개정 표시("(Hi2610)")만 뗀 이름으로 적는다. DB손해보험은 상품코드로 검색할 수 없어 공시상품명이 있어야 하고, 이름의 가장 긴
+낱말로 검색하므로 그 낱말 안의 띄어쓰기가 목록과 다르면 찾지 못한다. 그 밖의 회사도 상품명을 공시 목록에 적힌 그대로(빈칸, 괄호
+포함) 적는다.
 한 번의 find가 요청을 두 번 보내는 회사(상품코드로 상품명을 먼저 찾는 곳 등)는 그 사이에도 GAP초 쉰다.
 
 받는 서류는 kinds(기본 사업방법서와 상품요약서)와 optional이다. optional은 받으면 쓰고, 목록에 없거나 받지 못해도
@@ -23,8 +25,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from postlife.disclosure import (dongyang, heungkuklife, hyundai, kbinsure, kblife, kyobo, meritz, metlife, miraeasset,
-                                 nhlife, samsunglife, shinhanlife)
+from postlife.disclosure import (dbins, dongyang, heungkuklife, hyundai, kbinsure, kblife, kyobo, meritz, metlife,
+                                 miraeasset, nhfire, nhlife, samsunglife, shinhanlife)
 
 KINDS = ("사업방법서", "상품요약서")
 GAP = 1.0            # find 안에서 같은 공시실에 요청을 두 번 보낼 때 그 사이에 쉬는 초
@@ -332,6 +334,92 @@ def _kbinsure_find(session: Any, code: str, on: str, name: str | None = None) ->
     return _listed(code, product.name, kbinsure.documents_of(product, periods, note=note), lambda d: d.file_name)
 
 
+# ---------------------------------------------------------------------------
+# DB손해보험: 공시상품코드 = 서류 파일 이름의 다섯 자리 상품코드(dbins.code_of. 지어낸 예: 요약_90001(25)_20260701.pdf → 90001).
+# 목록 응답에는 상품코드가 따로 없고 상품명으로만 검색할 수 있어 대상 설정의 종형에 공시상품명(개정 연월까지. 예: "…종합보험2607")이
+# 있어야 한다. 개정이 바뀌어도 상품코드가 같은 상품이 있어(참좋은 훼밀리더블플러스종합보험 2604와 2607이 모두 30636)
+# 상품코드는 고른 서류가 그 상품의 것인지 확인하는 데만 쓰고, 개정은 공시상품명과 판매기간으로 고른다
+# ---------------------------------------------------------------------------
+
+def _dbins_find(session: Any, code: str, on: str, name: str | None = None) -> Found:
+    """상품명 일부로 검색해(요청 한 번) 판매 중인 상품과 서류 파일 이름을 찾고, 그 상품의 판매기간 목록(요청 한 번)에서 on이
+    속한 기간을 고른다. 검색 응답에는 판매 종료일이 없어 판매기간 목록이 따로 필요하다.
+
+    검색 결과가 없으면 검색어와 확인할 것을 화면에 남기고 None을 돌려준다(대상 설정의 띄어쓰기가 목록과 다르면 판매 중인 상품도 0건이다).
+    상품명, 판매 중인 기간, 서류 행이 하나로 정해지지 않거나 서류 파일의 상품코드가 다르면 고르지 않고 멈춘다.
+    """
+    code = code.strip()
+    if not name:
+        raise ValueError(f"DB손해보험: 상품명으로만 서류를 찾을 수 있어 대상 설정의 {code} 종형에 공시상품명이 있어야 함")
+    products = dbins.search_products(session, dbins.keyword_of(name))
+    if not products:
+        print(f"DB손해보험 {code}: 검색어 '{dbins.keyword_of(name)}'로 찾은 상품이 없음. 대상 설정의 공시상품명({name})을 공시 목록의 "
+              "띄어쓰기대로 적었는지 확인하세요")
+    listed = [p for p in products if p.selling]
+    rows = [p for p in listed if dbins.same_name(p.name, name)]
+    if listed and not rows:
+        raise ValueError(f"DB손해보험: 판매 중인 상품에 {name}이 없음. 검색된 상품명: {sorted({p.name for p in listed})}")
+    found_name = _one(sorted({p.name for p in rows}), f"상품명 {name}", "DB손해보험")
+    if found_name is None:
+        return None
+    _rest()
+    # 같은 행이 되풀이되면 한 번만 본다
+    periods = list({p.sqno: p for p in dbins.list_periods(session, found_name) if dbins.pick_period([p], on)}.values())
+    if not periods:
+        return None
+    if len(periods) > 1:
+        raise ValueError(f"DB손해보험: {found_name}의 판매 중인 기간이 {len(periods)}개라 하나로 고를 수 없음: "
+                         f"{[(p.start, p.sqno) for p in periods]}")
+    period = periods[0]
+    files = {tuple(p.files.items()) for p in rows if p.sqno == period.sqno}
+    if len(files) != 1:
+        raise ValueError(f"DB손해보험: {found_name}의 {period.start} 판매기간({period.sqno})에 서류 행이 {len(files)}개라 "
+                         "하나로 고를 수 없음")
+    docs = [dbins.Document(period.sqno, found_name, kind, f, period.start, period.end) for kind, f in files.pop()]
+    codes = sorted({d.code for d in docs if d.kind in KINDS})
+    if codes and codes != [code]:
+        raise ValueError(f"DB손해보험: {found_name}의 서류 파일에 적힌 상품코드가 {codes}이고 대상 설정의 {code}와 다름")
+    return _listed(code, found_name, docs, lambda d: d.file_name)
+
+
+# ---------------------------------------------------------------------------
+# NH농협손해보험: 공시상품코드 = 상품명 목록의 상품코드(pdtCd. 영문과 숫자. 예: D31181I). 종마다, 개정마다 따로 붙는다.
+# 한 상품의 여러 종은 요약서와 사업방법서 한 벌에 함께 적혀 있어(2026-11-19 조사) 문서를 받을 때는 한 종의 코드만 적어도 된다.
+# 서류 목록에는 종, 심사형, 판매채널을 나누는 항목이 없어, 기준일에 드는 행이 여럿이면 고르지 않고 멈춘다
+# 2026-12-28 이 서버에서 공시 화면 요청이 400(Bad Request)으로 거부되어 문서를 받지 못했다(2026-12-27 에는 상품명 목록 요청이 400).
+# 원인은 미확인이다. 문서는 사람이 공시실에서 내려받아 대조한다(한화손해보험과 같은 방식). 머리글이나 경로를 바꿔 우회하지 않는다.
+# 화면을 먼저 열어 쿠키를 받는 방식도 같은 날 거부되어, 2026-11-19 에 성공한 호출과 같이 목록을 바로 요청하는 형태로 둔다
+# ---------------------------------------------------------------------------
+
+def _nhfire_find(session: Any, code: str, on: str, name: str | None = None) -> Found:
+    """판매 중인 장기보험 목록 전체(요청 한 번, 약 30KB)에서 상품코드를 찾고, 그 코드의 판매기간과 서류를 받는다(요청 한 번).
+
+    서류 목록은 판매가 끝난 상품코드에도 응답하므로 판매 중 목록에 있는지 먼저 본다. 공시상품명은 상품을 찾는 데 쓰지 않고,
+    있으면 찾은 행의 상품명과 같은지만 본다.
+    """
+    code = code.strip()
+    listed = nhfire.list_products(session)
+    if not listed:
+        raise ValueError("NH농협손해보험: 판매 중인 장기보험 목록이 비어 있음(공시 화면의 요청 형식이 바뀌었는지 확인)")
+    rows = [p for p in listed if p.code == code]
+    if name and rows and all(p.name != name.strip() for p in rows):
+        raise ValueError(f"NH농협손해보험: 상품코드 {code}의 상품명이 {sorted({p.name for p in rows})}이고 대상 설정의 {name}과 다름")
+    product = _one([p for p in rows if not name or p.name == name.strip()], f"상품코드 {code}", "NH농협손해보험")
+    if product is None:
+        return None
+    _rest()
+    periods = nhfire.list_periods(session, code)
+    if periods and periods[0].code != code:
+        raise ValueError(f"NH농협손해보험: 상품코드 {code}로 조회한 서류 목록의 상품코드가 {periods[0].code!r}임")
+    periods = [p for p in periods if nhfire.pick_period([p], on)]
+    if len(periods) > 1:
+        raise ValueError(f"NH농협손해보험: 상품코드 {code}에 {on}이 드는 서류 행이 {len(periods)}개라 하나로 고를 수 없음: "
+                         + ", ".join(f"{p.start}부터 {p.file_id}" for p in periods))
+    if not periods:
+        return None
+    return _listed(code, product.name, nhfire.documents_of(periods[0]), lambda d: d.file_name)
+
+
 SOURCES: dict[str, Source] = {
     "meritz": Source("meritz", "MERITZ", "메리츠화재", _meritz_find, lambda s, item: meritz.download(s, item.handle),
                      lookup="상품코드(nwPdCd)"),
@@ -357,4 +445,8 @@ SOURCES: dict[str, Source] = {
                       lookup="대표코드 repInsCd(공시상품명 필요. 목록의 상품명에서 개정 표시를 뗀 이름)"),
     "kbinsure": Source("kbinsure", "KB", "KB손해보험", _kbinsure_find, lambda s, item: kbinsure.download(s, item.handle),
                        lookup="상품코드 칸(bojongNo)"),
+    "dbins": Source("dbins", "DB", "DB손해보험", _dbins_find, lambda s, item: dbins.download(s, item.handle),
+                    lookup="서류 파일 이름의 상품코드(공시상품명 필요. 개정 연월까지 적은 목록의 상품명)"),
+    "nhfire": Source("nhfire", "NHFIRE", "NH농협손해보험", _nhfire_find, lambda s, item: nhfire.download(s, item.handle),
+                     lookup="상품코드(pdtCd)"),
 }

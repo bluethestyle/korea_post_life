@@ -17,8 +17,9 @@
 뒷부분만 pdfplumber를 쓴다(표의 선과 글자 읽기).
 
 회사마다 다른 것(급부 절의 제목, 표 위 구분 줄의 꼴, 머리행의 말, 한 칸에 이어 적은 이름을 가르는 규칙, 머리행 없이
-이어지는 표, 쪽을 넘는 병합 칸, 한 쪽에 두 단으로 실린 표, 양옆 테두리가 없는 표, 한 줄의 글자를 되돌아가 찍은 PDF)은
-Layout에 모았다. 함수마다 layout을 받고, 주지 않으면 삼성화재(SAMSUNGFIRE)다. 회사별 차이는 docs/table_layouts.md에 적었다.
+이어지는 표, 쪽을 넘는 병합 칸, 한 쪽에 두 단으로 실린 표, 양옆 테두리가 없는 표, 한 줄의 글자를 되돌아가 찍은 PDF,
+지급금액 칸이 없는 2열 표, 가입 형태 둘을 묶어 적은 이름)은 Layout에 모았다. 함수마다 layout을 받고, 주지 않으면 삼성화재(SAMSUNGFIRE)다.
+회사별 차이는 docs/table_layouts.md에 적었다.
 
 수집 단계는 PDF를 받은 실행 안에서 글자 파일만 남기고 PDF는 버린다. 표 조각도 그 실행에서
 write_riders로 JSON에 써 두면 추출 단계가 read_riders와 to_blocks로 읽는다.
@@ -138,6 +139,45 @@ class Layout:
     # 표 밖의 면책 날수를 "이름 : 계약일로부터 … N일" 각주와 "(1) <특약명> 특별약관" 안내 항목으로 적는 요약서(KB손해보험). 기계 검사가
     # 대조할 "<이름> N일면책" 줄을 쪽 글자 뒤에 붙인다(with_wait_notes). 표 읽기에는 쓰지 않는다
     wait_notes: bool = False
+    # 지급사유 칸과 지급금액 칸이 따로 없고 이름 칸과 내용 칸 둘뿐인 표(DB손해보험)의 내용 칸 머리말(빈칸을 뗀 글자). 적으면 표를
+    # _content_tables로 읽는다. 내용 칸의 글은 모두 지급사유로 두고 지급금액은 비운다. 비우면 3열 표만 읽는다
+    content_heads: tuple[str, ...] = ()
+    # 2열 표의 행을 특약으로 묶기 전에 _content_rows로 정리한다: 쪽 끝에서 잘린 행을 이름과 내용에 이어 붙이고, "다음 N개의 세부보장으로
+    # 구성" 목록이 있는 행을 세부보장마다 한 행으로 나눈다
+    content_rows: bool = False
+    # 이름 끝의 "(비갱신형/갱신형)"은 비갱신형 특약과 갱신형 특약 둘을 한 번에 적은 표시다. 이름은 원문 그대로 특별약관에 두고,
+    # 특약명들에 표시를 뗀 이름과 "(갱신형)"으로 바꾼 이름을 적는다(split_renewal). 세부보장 이름 칸이 없으므로 세부보장이 하나인
+    # 특약의 세부보장 이름은 표시를 뗀 이름이다
+    renewal_pairs: bool = False
+    # 표 밖의 면책 날수를 "이름, 이름 … 특별약관의 보장개시일은 계약일로부터 N일이 지난날의 다음날" 문단에 특약 이름을 늘어놓아 적는
+    # 요약서(DB손해보험). 문단을 읽어 기계 검사용 날수로 쓴다(list_waits, with_wait_notes). 표 읽기에는 쓰지 않는다
+    wait_lists: bool = False
+    # 위 문단의 이름과 급부 표의 특약명이 다르게 적힌 특약: ((문단의 이름, 급부 표의 특약명), …). 같은 특약임을 문서에서 확인한 것만 적는다
+    wait_list_names: tuple[tuple[str, str], ...] = ()
+    # 이름 칸 첫머리의 "(갱신형/세만기형)"처럼 가입 형태 둘을 "/"로 묶은 표시(NH농협손해보험). 그 행은 특약 둘이다: 갱신형 종의
+    # "갱신형 가나진단비"와 다른 종의 "가나진단비". 켜면 특약으로 묶은 다음 둘로 나누고(_split_paired), 세부보장의 적용범위에 원문의
+    # 형태 이름("갱신형", "세만기형")을 둔다. 배치 나누기와 적재는 읽을단계(reader_rows.for_stages)로 한쪽만 고를 수 있다
+    paired_names: re.Pattern | None = None
+    # paired_names의 표시가 이름의 첫머리를 알려 주는 표에서, 쪽 첫 행의 이름 칸에 앞 쪽 이름의 뒷부분만 적힌 행("(355간편가입)")은
+    # 지급금액이 적혀 있어도 앞 행에 잇는다(_name_rest). 잘린 지급금액 글은 문단을 가르지 않고 잇는다
+    name_rests: bool = False
+    # 이름 끝에 "(1종, 3종만 판매)"로 적은 적용 범위를 이름에서 떼어 특약의 적용범위에 둔다
+    sold_only: bool = False
+    # 지급금액 칸 안의 작은 표("1종 | 2종 | 3종" 아래 "1/30 | 1/10 | 1/6"). 오른쪽 테두리에 닿은 작은 표도 작은 표로 보고, 행이 둘인
+    # 작은 표는 위 칸과 아래 칸을 짝지어 "· 1종: 1/30" 줄로 적는다
+    amount_tables: bool = False
+    # 같은 특약 이름이 다음 행에 또 나오고 그 세부보장 이름이 이미 읽은 것이면, 원문이 특약을 되풀이해 적은 것으로 보고 새 특약으로
+    # 읽는다(행 만들기가 되풀이를 가린다. reader_rows.REPEAT). 끄면 세부보장이 두 벌인 특약 하나가 된다
+    repeated_riders: bool = False
+    # 이름 첫머리의 "갱신형" 뒤에 한 칸을 띄운다(_spaced_form). 이름 칸에서 "갱신형"만 첫 줄에 적은 행은 줄 끝에 빈칸 글자가 있는 행과
+    # 없는 행이 섞여 있어, 그대로 이으면 같은 문서에서 "갱신형 가나"와 "갱신형가나"가 함께 나온다
+    form_space: bool = False
+    # 대상 설정의 종형명이 형을 맨 끝 괄호에 적는다("5종(가나형(325간편심사형))"). 켜면 끝 괄호의 글이 형과 같은 종형을 그 형의 추출 단위와
+    # 잇는다(reader_rows.variants_for). 표 읽기에는 쓰지 않는다
+    segment_at_end: bool = False
+    # 표 밖의 면책 날수를 급부 표 아래의 "** 암보장개시일 : …" 풀이와 지급제한 절의 특약별 면책기간 표에 적는 요약서(NH농협손해보험).
+    # 기계 검사에 줄 쪽 글자에 그 날수를 붙인다(with_wait_marks). 표 읽기에는 쓰지 않는다
+    wait_marks: bool = False
 
 
 # 삼성화재: "□ 보험금 지급사유 및 지급금액" 절, "◆ 기본계약" 구분, 쉼표로 이은 이름
@@ -217,7 +257,45 @@ KBINSURE = Layout(
     head_amounts=True, wait_notes=True,
 )
 
-LAYOUTS = {layout.name: layout for layout in (SAMSUNGFIRE, MERITZ, KBLIFE, HYUNDAI, KBINSURE)}
+# DB손해보험: "2. 보험금 지급사유 및 지급제한 사항" 절의 첫 소절(다음 소절은 "2) 보험금 지급제한 사항"이나 "(2) …"). 표가 2열이다.
+# 머리행은 "구분 | 보장(보상)내용"(참좋은행복더블플러스)이나 "담보명 | 보험금의 종류 및 지급사유"(나에게맞춘간편)이고 쪽마다 다시
+# 나온다. 내용 칸에 지급사유("▶")와 지급금액("●")을 차례로 적는다(content_heads). 표 위에 "□ 보통약관", "■ 특별약관(상해 관련)"
+# 줄이 구분을 적는다. 종이나 간편고지 유형에 따른 구간은 없다. 쪽 끝에서 잘린 행의 이름은 앞 쪽, 뒤 쪽, 두 쪽에 나뉘어 적힌다.
+# 내용 칸 안의 금액표는 양옆 테두리가 없고 칸이 여러 행에 걸쳐 병합되어 있다(_grids).
+DBINS = Layout(
+    "dbins",
+    # 쪽 글자의 빈칸 일부가 NUL로 풀린다(PDF의 글자 표에 없는 고정폭 빈칸)
+    section_start=re.compile(r"^2\.[\s\0]*보험금[\s\0]*지급사유[\s\0]*및[\s\0]*지급제한[\s\0]*사항[\s\0]*$"),
+    section_end=re.compile(r"^\(?2\)[\s\0]*보험금[\s\0]*지급제한[\s\0]*사항"),
+    section_title="2. 보험금 지급사유 및 지급제한 사항",
+    label=re.compile(r"^[□■]\s*((?:보통|특별)약관.*?)\s*$"),
+    name_heads=("구분", "담보명"),
+    main_label="보통약관",
+    content_heads=("보장(보상)내용", "보험금의종류및지급사유"), content_rows=True, renewal_pairs=True, wait_lists=True,
+    # 나에게맞춘간편 요약서 120쪽 문단은 "(유사암제외)"를 빼고 적었다. 통합암진단비Ⅱ로 시작하는 특약은 표에 이것 하나뿐이다(45쪽)
+    wait_list_names=(("통합암진단비Ⅱ(맞춤간편고지)(비갱신형/갱신형)", "통합암진단비Ⅱ(유사암제외)(맞춤간편고지)(비갱신형/갱신형)"),),
+)
+
+# NH농협손해보험: "◆ 보험금 지급사유 및 지급제한 사항" 아래 "1. 보험금 지급사유 및 지급금액" 절(다음 절은 "2. 보험금 지급제한 사항").
+# "가. 기본계약", "나. 선택계약"(간편심사 요약서는 "가)", "나)"), "3) 상해관련 보장 특별약관" 줄이 구분을 적고 줄마다 새 표가 시작한다
+# (원문에 끝 글자가 빠진 "7) 기타 특별약"도 있다). 간편심사 요약서는 "[ 1종(…(355간편심사형)) ]", "[ 2종(갱신형(355간편심사형)) ]" 두 줄이
+# 형 구간을 연다. 이름 칸은 "(갱신형/세만기형)"이나 "(비갱신형/갱신형)"으로 시작해 갱신형 종의 특약과 다른 종의 특약을 함께 적는다
+# (paired_names). 쪽을 넘는 행은 다음 쪽에 이름의 뒷부분만 적고(name_rests), 점선으로 그은 표는 다음 쪽에 머리행이 없다(headless).
+NHFIRE = Layout(
+    "nhfire",
+    section_start=re.compile(r"^1\.\s*보험금\s*지급사유\s*및\s*지급금액\s*$"),
+    section_end=re.compile(r"^2\.\s*보험금\s*지급제한\s*사항"),
+    section_title="1. 보험금 지급사유 및 지급금액",
+    label=re.compile(r"^(?:[가-하][.)]|\d+\))\s*(기본계약|선택계약|[^()]*특별약관?)\s*$"),
+    segment_line=re.compile(r"^\[\s*\d+종\(.*\((\d+간편심사형)\)\)\s*\]$"),
+    nested=True, headless=True, trailing=True, merged=True,
+    main_label="기본계약",
+    paired_names=re.compile(r"^\(\s*((?:비?갱신|세만기)형)\s*/\s*((?:비?갱신|세만기)형)\s*\)\s*"),
+    name_rests=True, sold_only=True, amount_tables=True, repeated_riders=True,
+    form_space=True, segment_at_end=True, wait_marks=True,
+)
+
+LAYOUTS = {layout.name: layout for layout in (SAMSUNGFIRE, MERITZ, KBLIFE, HYUNDAI, KBINSURE, DBINS, NHFIRE)}
 # 대상 설정의 상품 항목 "표읽기"에 적는 값 → 그 상품의 요약서에만 켜는 Layout 설정(with_options)
 READ_OPTIONS = {"세부보장행": "cover_rows"}
 
@@ -247,6 +325,7 @@ def with_options(layout: Any, options: Iterable[str | Mapping[str, Any]] | None)
 
 
 _ONLY = re.compile(r"\s*[*＊※]\s*([^*＊※]*?에\s*한함)\s*")       # 이름 칸에 붙은 "*7종에 한함"
+_SOLD = re.compile(r"\s*\(\s*(\d+\s*종(?:\s*,\s*\d+\s*종)*\s*만\s*판매)\s*\)\s*$")     # 이름 끝의 "(1종, 3종만 판매)". Layout.sold_only
 # 종 번호. "7종", 그리고 번호를 이어 적은 "1, 2, 3종", "1~3종"
 _VARIANT = re.compile(r"(?<!\d)(\d+(?:\s*(?:[,·ㆍ/~∼-]|및)\s*\d+)*)\s*종")
 _VARIANT_STEP = re.compile(r"([~∼-])?\s*(\d+)")
@@ -478,6 +557,21 @@ def split_doubled(title: str) -> tuple[str, ...]:
         pieces.append(rest.strip())
         out += [mend_brackets(p) for p in pieces] if len(pieces) > 1 else pieces
     return tuple(n for n in out if n)
+
+
+_RENEWAL_PAIR = re.compile(r"\(\s*비갱신형\s*/\s*갱신형\s*\)(?:\s*특별약관)?$")
+
+
+def split_renewal(title: str) -> tuple[str, ...]:
+    """이름 끝의 "(비갱신형/갱신형)"을 두 특약 이름으로 푼다(Layout.renewal_pairs). 표시 뒤에 붙은 "특별약관"은 뗀다. 표시가 없으면 빈 묶음이다.
+
+    "가나진단비(다라고지)(비갱신형/갱신형)" → "가나진단비(다라고지)", "가나진단비(다라고지)(갱신형)". 사업방법서가 두 특약을 따로 적는 이름이다.
+    """
+    found = _RENEWAL_PAIR.search(title)
+    if not found:
+        return ()
+    name = title[:found.start()].rstrip()
+    return name, name + "(갱신형)"
 
 
 _RENEWAL_MARK = re.compile(r"\[갱신형\]|(?<!비)갱신형")      # reader_rows.is_renewal의 기준에서 【갱신계약】만 뺀 것(빈칸을 지운 글자에서 찾음)
@@ -858,7 +952,20 @@ def _new_row(prev: Line, line: Line) -> bool:
             and _unclosed(prev.reason) <= 0 and _unclosed(prev.amount) <= 0)
 
 
-def _continues(prev: Line | None, line: Line, unnamed: bool = False, fresh: bool = False) -> bool:
+def _name_rest(title: str, cell: str | None, lead: re.Pattern) -> bool:
+    """쪽 첫 행의 이름 칸에 앞 쪽 이름(title)의 뒷부분만 적혀 있는가(Layout.name_rests).
+
+    특약 이름은 가입 형태 표시(lead, Layout.paired_names)나 낱말로 시작한다. 앞 쪽에 표시만 적혔거나("(비갱신형/갱신형)") 앞 이름의
+    괄호가 열린 채 끝났거나, 이 칸이 표시가 아닌 괄호 토막("(355간편가입)")이나 여는 괄호 없이 닫는 토막("연간1회한)")이면 뒷부분이다.
+    """
+    before, rest = squash(title), squash(cell)
+    if not rest or lead.match(rest):
+        return False
+    return bool(rest.startswith("(") or _unopened(rest) or _unclosed(before) > 0 or lead.fullmatch(before))
+
+
+def _continues(prev: Line | None, line: Line, unnamed: bool = False, fresh: bool = False,
+               rest: bool = False) -> bool:
     """쪽 첫 행이 앞 쪽 마지막 행에서 이어지는 행인가(행 하나가 쪽 끝에서 잘린 경우).
 
     잘린 행의 뒷부분은 지급금액 칸이 비어 있다(금액은 앞 쪽에 적힌다). 지급금액 칸이 빈 쪽 첫 행 가운데
@@ -869,9 +976,12 @@ def _continues(prev: Line | None, line: Line, unnamed: bool = False, fresh: bool
     이어지는 행으로 본다. 나머지는 병합된 지급금액 칸이 쪽을 넘어온 새 세부보장이다.
     unnamed(Layout.unnamed_rows)이면 특약 이름 칸이 빈 행은 _cut_tail로 가린다.
     fresh(Layout.page_rows)이면 이름 셀이 비고 지급금액이 있는 행도 _new_row이면 새 세부보장으로 본다.
+    rest는 이름 칸에 앞 쪽 이름의 뒷부분만 적힌 행인가(_name_rest). 그러면 지급금액이 있어도 이어지는 행이다.
     """
     if prev is None or not line.top or (prev.page, prev.part) == (line.page, line.part) or prev.label != line.label:
         return False
+    if rest:
+        return True
     named = bool((line.rider or "").strip() or (line.cover or "").strip())
     if unnamed and not (line.rider or "").strip():
         return _cut_tail(prev, line)
@@ -1026,6 +1136,224 @@ def _split_series(rows: Sequence[Line]) -> list[Line]:
     return out
 
 
+_COVER_COUNT = re.compile(r"^[ㅇ○]?\s*※?\s*이\s*특별약관은\s*다음\s*(\d+)\s*개의\s*세부보장으로\s*구성되어\s*있음")
+_LIST_ITEM = re.compile(r"^-\s*\.?\s*(?=\S)")                       # 세부보장 목록의 줄("- 가나진단비", "-. 가나진단비")
+_BY_SEX = re.compile(r"^\((?:남성|여성)의\s*경우\)")               # 목록의 한 줄에 성별로 나눠 적은 이름의 둘째 줄
+_COVER_HEAD = re.compile(r"^<\s*세부보장\s*:?\s*(.+?)\s*>\s*$|^▶\s*(.+?)\s*$")      # 세부보장마다 내용을 여는 줄
+_ONLY_GROUPS = re.compile(r"^(?:\((?:[^()]|\([^()]*\))*\))+$")      # 괄호 묶음만으로 된 이름 토막("(다라고지)(비갱신형/갱신형)")
+
+
+def _content_rows(lines: Iterable[Line]) -> list[Line]:
+    """2열 표의 행을 정리한다(Layout.content_rows). 글자는 바꾸지 않는다.
+
+    1. 쪽 첫 행이 앞 쪽 마지막 행의 잘린 뒷부분이면(_cut_row) 이름과 내용을 앞 행에 잇는다. 지급금액 칸이 없으므로
+       _continues의 규칙(지급금액이 빈 행)을 쓸 수 없다.
+    2. "다음 N개의 세부보장으로 구성" 목록이 있는 행은 세부보장마다 한 행으로 나눈다(_listed_covers). 목록 없이 지급사유와 금액을 두 번
+       따로 적은 행(사망과 후유장해, 관혈수술과 비관혈수술)은 문단마다 한 행으로 나눈다(_paid_paragraphs).
+    이은 다음에는 모든 행이 새 특약의 행이므로 top과 cut을 끈다.
+    """
+    rows: list[Line] = []
+    page = 0
+    for line in lines:
+        if rows and line.top and page != line.page and rows[-1].label == line.label and _cut_row(rows[-1], line):
+            prev = rows[-1]
+            rows[-1] = replace(prev, rider="\n".join(t for t in (prev.rider, line.rider) if (t or "").strip()),
+                               reason=f"{prev.reason or ''}\n{line.reason or ''}", last=line.page)
+        else:
+            rows.append(line)
+        page = line.page
+    out: list[Line] = []
+    for line in rows:
+        line = replace(line, top=False, cut=False)
+        covers = _listed_covers(line.reason or "") or _paid_paragraphs(line.rider or "", line.reason or "")
+        if covers:
+            out += [replace(line, rider=line.rider if k == 0 else None, cover=name, reason=_marked(text))
+                    for k, (name, text) in enumerate(covers)]
+        else:
+            out.append(replace(line, reason=_marked(line.reason or "")))
+    return out
+
+
+def _marked(text: str) -> str:
+    """"<보장개시일>", "[통합보장 가입금액 …]"처럼 꺾쇠나 대괄호로 시작하는 줄 앞에 빈 줄을 두어 새 문단으로 읽히게 한다(join_text)."""
+    return re.sub(r"\n(?=\s*[<\[])", "\n\n", text)
+
+
+def _cut_row(prev: Line, line: Line) -> bool:
+    """쪽 첫 행이 앞 쪽 마지막 행의 잘린 뒷부분인가. 아래 가운데 하나면 잘린 행이다.
+
+    - 이름 칸이 비었다(이름은 앞 쪽에 다 적혔다).
+    - 이름이 괄호 묶음뿐이거나("(다라고지)(비갱신형/갱신형)"), 앞 이름이 괄호가 열린 채 끝났거나, 여는 괄호 없이 닫는 괄호가 나온다.
+    - 앞 행의 내용에 금액 줄("●")이 아직 없고, 이 행의 내용이 지급사유("▶")나 세부보장 목록으로 시작하지 않는다.
+      이름이 낱말 사이에서 갈려 이름만으로는 알 수 없는 행이다("가나암및" / "다라암주요치료비…").
+    """
+    name, text = squash(line.rider), (line.reason or "").strip()
+    if not name or _ONLY_GROUPS.match(name) or _unopened(name) or _unclosed(prev.rider) > 0:
+        return True
+    return "●" not in (prev.reason or "") and not text.startswith("▶") and not _COVER_COUNT.match(text)
+
+
+def _listed_covers(text: str) -> list[tuple[str, str]]:
+    """세부보장 목록이 있는 내용을 [(세부보장 이름, 내용)]으로 나눈다. 목록이 없으면 빈 목록.
+
+    이름은 목록에 적힌 글자 그대로다(제목 줄의 글자가 달라도 목록을 따른다. 괄호 하나가 빠진 이름만 금액표의 같은 이름을 보고
+    채운다. _listed_name). 목록 다음에 세부보장마다 제목 줄이 있으면(_cover_heads)
+    제목 줄 다음부터 다음 제목 줄까지가 그 세부보장의 내용이다. 첫 제목 줄 앞의 글은 모두에 붙이고, 제목 줄을 찾지 못한 이름의 내용은
+    비운다(원문에 그 세부보장의 설명이 없다). 제목 줄이 없어도 세부보장마다 "▶" 문단이 따로 있으면 제 문단만 둔다(_own_paragraphs).
+    그 밖에는 지급사유와 금액표를 함께 쓰는 세부보장이므로 목록 뒤의 글 전체를 세부보장마다 똑같이 둔다. 목록에 이름이 둘 이상 없으면 나누지 않는다.
+    """
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip()), 0)
+    if not lines or not _COVER_COUNT.match(lines[start].strip()):
+        return []
+    names: list[str] = []
+    end = start + 1
+    for end in range(start + 1, len(lines) + 1):
+        line = lines[end].strip() if end < len(lines) else "▶"
+        if not line:
+            continue
+        item = _LIST_ITEM.match(line)
+        if item:
+            names.append(lines[end].strip("\n").lstrip()[item.end():])
+        elif names and _BY_SEX.match(line):
+            names.append(lines[end].lstrip())
+        elif names and not re.match(r"^(?:[▶●※<①]|· )", line):
+            names[-1] += lines[end].lstrip()
+        else:
+            break
+    if len(names) < 2:
+        return []
+    names = [re.sub(r"\s+", " ", n).strip() for n in names]
+    body = lines[end:]
+    names = [_listed_name(n, body) for n in names]
+    heads = _cover_heads(names, body)
+    if not heads:
+        own = _own_paragraphs(names, body)
+        return [(n, "\n".join(own[k] if own else body)) for k, n in enumerate(names)]
+    starts = sorted(at for at, _ in heads.values())
+    common = [l for l in body[:starts[0]] if l.strip()]
+    out = []
+    for k, name in enumerate(names):
+        text: list[str] = []
+        if k in heads:
+            at, after = heads[k]
+            stop = next((s for s in starts if s > at), len(body))
+            text = common + [re.sub(r"^\s*:\s*", "", l) if n == 0 else l for n, l in enumerate(body[after:stop])]
+        out.append((name, "\n".join(text)))
+    return out
+
+
+def _cover_heads(names: Sequence[str], body: Sequence[str]) -> dict[int, tuple[int, int]]:
+    """{목록의 이름 순번: (제목 줄 번호, 그다음 줄 번호)}. 제목 줄이 없거나 이름과 짝지을 수 없는 제목 줄이 있으면 빈 dict.
+
+    제목 줄은 "<세부보장 : 가나진단비>"이거나, 이름과 글자가 같은 "▶ 가나진단비" 줄, 다음 줄이 ":"로 시작하는 "▶ …" 줄이다(세 줄까지 갈린 것도 잇는다).
+    글자가 같은 것부터 짝짓고(적힌 차례가 목록과 다른 문서가 있다), 남은 제목 줄은 괄호 묶음 차이가 가장 작은 이름과 짝짓는다. 가장 가까운
+    이름이 둘이면 짝짓지 않는다. 원문의 제목 줄에는 괄호 묶음 하나가 빠지거나 더 적힌 것, 다른 세부보장의 이름을 되풀이한 것이 있다.
+    """
+    keys = [squash(n) for n in names]
+    found: list[tuple[str, int, int]] = []
+    i = 0
+    while i < len(body):
+        size = 1
+        for size in (1, 2, 3):
+            head = _COVER_HEAD.match("".join(l.strip() for l in body[i:i + size]))
+            if not head:
+                continue
+            key = squash(head.group(1) or head.group(2))
+            following = body[i + size].strip() if i + size < len(body) else ""
+            if head.group(1) or key in keys or following.startswith(":"):
+                found.append((key, i, i + size))
+                break
+        else:
+            size = 1
+        i += size
+    out: dict[int, tuple[int, int]] = {}
+    left = []
+    for key, at, after in found:
+        k = next((k for k, n in enumerate(keys) if n == key and k not in out), None)
+        if k is None:
+            left.append((key, at, after))
+        else:
+            out[k] = (at, after)
+    for key, at, after in left:
+        rest = sorted((len(_name_groups(key) ^ _name_groups(keys[k])), k) for k in range(len(keys)) if k not in out)
+        if not rest or (len(rest) > 1 and rest[0][0] == rest[1][0]):
+            return {}
+        out[rest[0][1]] = (at, after)
+    return out
+
+
+def _paid_paragraphs(name: str, text: str) -> list[tuple[str, str]]:
+    """세부보장 목록 없이 "▶ 지급사유"와 "● 금액"을 둘 이상 따로 적은 내용을 [(특약 이름, 문단)]으로 나눈다. 아니면 빈 목록.
+
+    이름은 모두 특약 이름이다. 새 이름을 짓지 않는다. 한 특약 안에 이름이 같은 세부보장이 여럿인 줄이 되므로, 판독자가 줄마다 대상("사망",
+    "관혈수술")을 적고 급부명은 "특약명(대상)"이 된다(docs/backfill_reader_guide.md 4.11절).
+    문단마다 "▶ 피보험자"로 시작하고 금액 줄("●")이 있을 때만 나눈다. 한도나 지급 규칙만 적은 "▶" 문단이 있으면 한 급부의 설명이다.
+    """
+    lines = text.split("\n")
+    starts = [i for i, l in enumerate(lines) if l.lstrip().startswith("▶")]
+    if len(starts) < 2 or any(l.strip() for l in lines[:starts[0]]):
+        return []
+    parts = ["\n".join(lines[a:b]) for a, b in zip(starts, [*starts[1:], len(lines)])]
+    if not all(squash(p).startswith("▶피보험자") and "●" in p for p in parts):
+        return []
+    clean = _RENEWAL_PAIR.sub("", join_name(name)).rstrip()
+    return [(clean, p) for p in parts]
+
+
+def _own_paragraphs(names: Sequence[str], body: Sequence[str]) -> list[list[str]]:
+    """제목 줄 없이 세부보장마다 "▶" 문단(지급사유와 금액표)이 따로 있는 글을 이름 순서대로 가른 것. 가를 수 없으면 빈 목록.
+
+    문단 수와 이름 수가 같고, 이름마다 다른 이름에 없는 괄호 묶음이 하나뿐이고("가나비(다라병)"의 "다라병"), 문단마다 그 낱말이 꼭 하나씩
+    서로 다르게 들어 있을 때만 가른다. 하나라도 어긋나면 어느 문단이 어느 세부보장의 것인지 글자로 정할 수 없다.
+    첫 문단 앞의 글은 모두에 붙인다.
+    """
+    starts = [i for i, l in enumerate(body) if l.lstrip().startswith("▶")]
+    if len(starts) != len(names):
+        return []
+    groups = [_name_groups(squash(n)) for n in names]
+    words = [g - set().union(*(o for o in groups if o is not g)) for g in groups]
+    if any(len(w) != 1 for w in words):
+        return []
+    keys = [next(iter(w)).strip("()") for w in words]
+    common = [l for l in body[:starts[0]] if l.strip()]
+    found: dict[int, list[str]] = {}
+    for a, b in zip(starts, [*starts[1:], len(body)]):
+        text = squash("\n".join(body[a:b]))
+        mine = [k for k, key in enumerate(keys) if key in text]
+        if len(mine) != 1 or mine[0] in found:
+            return []
+        found[mine[0]] = common + list(body[a:b])
+    return [found[k] for k in range(len(names))]
+
+
+def _listed_name(name: str, body: Sequence[str]) -> str:
+    """목록에서 괄호 하나가 빠진 이름("가나비다라제외)(마바)")을, 금액표의 이름 칸에 괄호만 다른 이름이 있으면 그 괄호대로 채운 것.
+
+    금액표에서 찾지 못하거나 짝이 맞는 이름이면 그대로 둔다(그런 이름은 행을 만들 때 보류된다. reader_rows.name_problem).
+    """
+    if not _unclosed(name) and not _unopened(name):
+        return name
+    bare = re.sub(r"[()]", "", squash(name))
+    for line in body:
+        label = squash(line.lstrip("· ").split(":", 1)[0]) if line.startswith("· ") else ""
+        if not label or re.sub(r"[()]", "", label) != bare or _unclosed(label) or _unopened(label):
+            continue
+        letters, out = [c for c in name if c not in "()"], ""
+        for ch in label:
+            while ch not in "()" and letters and letters[0].isspace():
+                out += letters.pop(0)               # 목록에 있던 낱말 사이의 빈칸은 그대로 둔다
+            out += ch if ch in "()" else letters.pop(0)
+        return out
+    return name
+
+
+def _name_groups(name: str) -> set[str]:
+    """이름의 괄호 묶음들과 나머지 글자. "가나비(다라)(마바)" → {"가나비", "(다라)", "(마바)"}."""
+    groups = re.findall(r"\((?:[^()]|\([^()]*\))*\)", name)
+    return {re.sub(r"\((?:[^()]|\([^()]*\))*\)", "", name), *groups}
+
+
 def _append_reason(parts: list[str], more: str) -> None:
     """이어지는 행의 지급사유를 붙인다. 칸 안의 작은 표가 쪽 끝에서 잘렸으면 두 토막을 한 줄로 합친다."""
     before = _INNER.match(parts[-1].rstrip("\n").split("\n")[-1]) if parts else None
@@ -1098,7 +1426,8 @@ class _Open:
         doubled = split_doubled(title) if self.layout.doubled_names else ()
         if len(doubled) > 1:
             title = ", ".join(doubled)      # 원문은 줄만 바꿔 이었다. 쉼표 하나와 빈칸으로 잇는다
-        first = plain_name(doubled) if len(doubled) > 1 else title
+        pair = split_renewal(title) if self.layout.renewal_pairs else ()
+        first = plain_name(doubled) if len(doubled) > 1 else pair[0] if pair else title
         single = first_doubled if self.layout.doubled_names else (lambda n: n)
         covers = []
         for row in self.rows:
@@ -1115,7 +1444,7 @@ class _Open:
         main = squash(self.label) == squash(self.layout.main_label) if self.layout.main_label else None
         if main and self.layout.main_title:
             title = self.layout.main_title          # 이름 칸은 급부명이다. 세부보장 이름으로만 쓴다
-        parts = split_slash(title) if self.layout.slash_names else doubled
+        parts = split_slash(title) if self.layout.slash_names else pair or doubled
         return Rider(title, tuple(covers), covers[0].page, max(self.last_page, covers[-1].page), self.label, only,
                      self.segment, main, parts)
 
@@ -1196,7 +1525,9 @@ def group_riders(lines: Iterable[Line], layout: Layout = SAMSUNGFIRE) -> list[Ri
                                     or current.heading != line.heading):
             close()
 
-        if current is not None and _continues(prev, line, layout.unnamed_rows, layout.page_rows):
+        rest = (layout.name_rests and layout.paired_names is not None and current is not None
+                and _name_rest(join_name("\n".join(current.name)), line.rider, layout.paired_names))
+        if current is not None and _continues(prev, line, layout.unnamed_rows, layout.page_rows, rest):
             last = current.rows[-1]
             if rider and _title_key(rider) != name_key(current.title):
                 current.name.append(line.rider)
@@ -1207,12 +1538,16 @@ def group_riders(lines: Iterable[Line], layout: Layout = SAMSUNGFIRE) -> list[Ri
                     last["name"].append(line.cover)
                 if reason:
                     _append_reason(last["reason"], line.reason)
-                if amount and not "".join(last["amount"]).strip():
+                if amount and layout.name_rests:
+                    last["amount"] = [a for a in last["amount"] if a.strip()] + [line.amount]
+                elif amount and not "".join(last["amount"]).strip():
                     last["amount"] = [line.amount]
                 elif amount:
                     last["amount"] += ["", line.amount]         # 두 쪽에 다 금액이 적힌 경우. 문단을 갈라 둘 다 남긴다
         else:
             same = current is not None and rider and _title_key(rider) == name_key(current.title)
+            if same and layout.repeated_riders and cover and squash(cover) in {squash("".join(r["name"])) for r in current.rows}:
+                same = False                        # 이미 읽은 세부보장이 또 나온다. 원문이 특약을 되풀이해 적었다
             if current is not None and _name_tail(prev, line, layout.name_tails):
                 current.name.append(line.rider)     # 이름 꼬리는 앞 특별약관 이름에 잇고, 행은 그 특별약관의 다음 세부보장이다
             elif rider and not (same and cover):
@@ -1245,7 +1580,52 @@ def _title_key(cell: str) -> str:
 def riders_from_tables(tables: Iterable[PageTable], layout: Layout = SAMSUNGFIRE) -> list[Rider]:
     """쪽 순서로 읽은 표들을 특별약관 조각으로 바꾼다. 급부 표가 아닌 표는 건너뛴다."""
     lines: Iterable[Line] = (line for table in tables for line in table_lines(table, layout))
-    return group_riders(_name_rows(lines) if layout.name_rows else lines, layout)
+    if layout.content_rows:
+        lines = _content_rows(lines)
+    riders = group_riders(_name_rows(lines) if layout.name_rows else lines, layout)
+    if layout.sold_only:
+        riders = [_split_sold(r) for r in riders]
+    if layout.form_space:
+        riders = [_spaced_form(r) for r in riders]
+    return [part for r in riders for part in _split_paired(r, layout.paired_names)] if layout.paired_names else riders
+
+
+def _renamed(rider: Rider, title: str, **changes: Any) -> Rider:
+    """특약 이름을 바꾼 특약. 세부보장 이름 칸이 없어 특약 이름을 쓰던 세부보장의 이름도 바꾼다."""
+    covers = tuple(replace(c, name=title) if c.name == rider.title else c for c in changes.pop("covers", rider.covers))
+    return replace(rider, title=title, covers=covers, **changes)
+
+
+def _split_sold(rider: Rider) -> Rider:
+    """이름 끝의 "(1종, 3종만 판매)"를 떼어 적용범위에 둔다(Layout.sold_only)."""
+    m = _SOLD.search(rider.title)
+    if not m:
+        return rider
+    return _renamed(rider, rider.title[:m.start()], only=re.sub(r"\s+", " ", m.group(1)))
+
+
+def _spaced_form(rider: Rider) -> Rider:
+    """이름 첫머리의 "갱신형"과 이어지는 이름 사이를 한 칸 띄운다(Layout.form_space). "갱신형가나진단비" → "갱신형 가나진단비"."""
+    title = re.sub(r"^갱신형(?=\S)", "갱신형 ", rider.title)
+    return rider if title == rider.title else _renamed(rider, title)
+
+
+def _split_paired(rider: Rider, paired: re.Pattern) -> list[Rider]:
+    """이름 첫머리에 가입 형태 둘을 묶어 적은 특약("(갱신형/세만기형) 가나진단비")을 형태마다 하나씩 둘로 나눈다(Layout.paired_names).
+
+    갱신형의 이름은 "갱신형 가나진단비", 다른 형태(비갱신형, 세만기형)의 이름은 "가나진단비"다. 같은 요약서의 가입나이 표와
+    사업방법서가 두 특약을 이렇게 적는다. 세부보장의 적용범위에 원문의 형태 이름을 둔다. 차례는 원문의 차례다. 어느 종이 어느
+    형태인지는 여기서 정하지 않는다(대상 설정의 읽을단계). 표시가 없는 이름은 그대로다.
+    """
+    m = paired.match(rider.title)
+    if not m:
+        return [rider]
+    rest = rider.title[m.end():]
+    out = []
+    for form in m.groups():
+        title = f"{form} {rest}" if form == "갱신형" else rest
+        out.append(_renamed(rider, title, covers=tuple(replace(c, only=form) for c in rider.covers)))
+    return out
 
 
 def applies_to(only: str, variant_name: str) -> bool:
@@ -1677,11 +2057,12 @@ def _text_lines(chars: list[dict], gaps: bool = True) -> list[_TextLine]:
     return sorted(out, key=lambda l: (l.top, l.first))
 
 
-def _cell_text(chars: list[dict], inner: list[Any], gaps: bool = True) -> str:
+def _cell_text(chars: list[dict], inner: list[Any], gaps: bool = True, paired: bool = False) -> str:
     """칸 하나의 글자. 칸 안에 작은 표가 있으면 그 자리에 "· 왼쪽 칸: 오른쪽 칸" 줄로 풀어 넣는다.
 
     작은 표의 마지막 칸에서 넘쳐 가려진 글자(바깥 글과 겹쳐 찍힌 줄)는 그 칸의 글 끝에 붙인다.
     gaps가 거짓이면 작은 표 밖의 글은 PDF에 적힌 빈칸 글자만 빈칸으로 읽는다(_text_lines).
+    paired(Layout.amount_tables)이면 행이 둘이고 두 행의 칸 수가 같은 작은 표는 같은 열의 위 칸과 아래 칸을 "· 위 칸: 아래 칸"으로 적는다.
     """
     loose = _text_lines([c for c in chars if not any(_within([c], t.bbox) for t in inner)], gaps)
     pieces: list[tuple[float, int, str]] = []
@@ -1697,8 +2078,10 @@ def _cell_text(chars: list[dict], inner: list[Any], gaps: bool = True) -> str:
                 texts.append(spill.text)
                 loose.remove(spill)
         lines = []
-        for row in rows:
-            cells = [join_text("\n".join(texts)).replace("\n", " ") for _, texts in row]
+        table = [[join_text("\n".join(texts)).replace("\n", " ") for _, texts in row] for row in rows]
+        if paired and len(table) == 2 and len(table[0]) == len(table[1]) > 1 and all(c for row in table for c in row):
+            table = [list(pair) for pair in zip(*table)]
+        for cells in table:
             cells = [c for c in cells if c]
             if len(cells) > 1:
                 lines.append(f"· {cells[0].replace(' ', '')}: {' '.join(cells[1:])}")
@@ -1961,6 +2344,8 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
     misses를 주면 급부 표로 읽지 못한 표(머리행이 없고 앞 표와 칸 자리도 다른 표)를 쪽 번호와 함께 적는다.
     Layout.two_up이면 쪽을 왼쪽 단과 오른쪽 단으로 나눠 단마다 위에서 아래로 읽는다(표의 가운데가 쪽 가운데의 어느 쪽인가로 가른다).
     """
+    if layout.content_heads:
+        return _content_tables(page, number, marks, layout, misses)
     h, v = _border_edges(page, layout.dotted, layout.cell_fills)
     if layout.close_frame:
         h = h + _frame_caps(v)
@@ -2031,6 +2416,9 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
                     and (layout.open_inner or abs(e["x0"] - amount_left) > _SNAP)):
                 # Layout.open_inner이면 지급금액 칸 경계와 같은 자리의 세로선도 행의 가로선에 닿지 않으면 작은 표의 선이다
                 return not splits(e, reason_left, amount_left)
+            # 지급금액 칸 안쪽에서 시작해 오른쪽 테두리에 닿은 가로선. 행을 가르는 선은 지급금액 칸 왼쪽 경계에서 시작하거나 그 왼쪽에서 온다
+            if layout.amount_tables and e["orientation"] == "h" and e["x0"] > amount_left + _SNAP:
+                return True
         return False
 
     inner_h, inner_v = ([e for e in h if nested(e)], [e for e in v if nested(e)]) if layout.inner_tables else ([], [])
@@ -2044,7 +2432,8 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
         sides, caps = [], []
         for t, (reason_left, amount_left) in heads:
             if not layout.open_inner:
-                sides += [_edge(x, t.bbox[1], x, t.bbox[3]) for x in (reason_left, amount_left)]
+                ends = (reason_left, amount_left, t.bbox[2]) if layout.amount_tables else (reason_left, amount_left)
+                sides += [_edge(x, t.bbox[1], x, t.bbox[3]) for x in ends]
             for e in inner_v:
                 caps += [_edge(reason_left, o["top"], amount_left, o["top"]) for o in outer_h
                          if o["x0"] - _SNAP <= e["x0"] <= o["x1"] + _SNAP and t.bbox[1] - _SNAP <= o["top"] <= t.bbox[3] + _SNAP
@@ -2082,7 +2471,8 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
                     small = [s for s in inner if cell[0] <= (s.bbox[0] + s.bbox[2]) / 2 < cell[2]
                              and cell[1] <= (s.bbox[1] + s.bbox[3]) / 2 < cell[3]]
                     named = layout.spaced_names and cell[2] <= columns[0] + _SNAP      # 지급사유 칸 왼쪽의 이름 칸
-                    cells.append(_cell_text(_within(mine, cell), small, not named))
+                    paired = layout.amount_tables and cell[0] >= columns[1] - _SNAP
+                    cells.append(_cell_text(_within(mine, cell), small, not named, paired))
                     texts[cell] = cells[-1]
                 if layout.merged and numbers and numbers[1] < len(cells) and cells[numbers[1]] is None and any(
                         c is not None and c[0] < columns[1] - _SNAP < columns[1] + _SNAP < c[2] for c in row.cells[:numbers[1]]):
@@ -2099,6 +2489,295 @@ def _page_tables(page: Any, number: int, marks: _Marks, layout: Layout = SAMSUNG
         if layout.trailing:
             _read_marks(_marks(page, page.bbox[3], floor, span(part)), marks, layout)
     return tables
+
+
+# 2열 표의 글자 바꾸기: PDF의 글자 표에 없는 빈칸(NUL)은 빈칸으로, 전각 숫자와 부호(U+FF01~U+FF5E)는 반각으로
+_CONTENT_CHARS = {0: " ", **{n: chr(n - 0xFEE0) for n in range(0xFF01, 0xFF5F)}}
+
+
+def _content_tables(page: Any, number: int, marks: _Marks, layout: Layout,
+                    misses: list[dict[str, Any]] | None = None) -> list[PageTable]:
+    """한 쪽의 2열 급부 표들(Layout.content_heads). 행마다 [이름, 내용, ""]으로 담는다(지급금액 칸이 없어 비운다).
+
+    내용 칸 안에 든 선은 모두 금액표의 선이므로 바깥 표를 찾을 때 빼고, 금액표는 _grids로 읽어 "· 왼쪽 칸: 나머지 칸" 줄로 풀어 넣는다.
+    머리행 없이 이어지는 표는 양 끝과 내용 칸의 자리가 앞 표와 같을 때만 읽는다.
+    PDF의 글자 표에 없는 글자(NUL)는 빈칸으로 읽는다(기호 "▶", "●" 뒤와 낱말 사이의 고정폭 빈칸이다).
+    전각 숫자와 부호("１년미만", "50％")는 반각으로 읽는다. 기계 검사는 반각 "%"와 숫자만 찾으므로, 그대로 두면 바르게 읽은 감액이 원문에 없는
+    값으로 걸린다.
+    크기가 1pt보다 작아 보이지 않는 글자는 버린다. 금액 칸 앞에 숨은 "1"이 "50만원"을 "150만원"으로 바꾼다.
+    """
+    h, v = _border_edges(page)
+    written = [{**c, "text": c["text"].translate(_CONTENT_CHARS)} for c in page.chars if c["bottom"] - c["top"] >= 1.0]
+    chars = _numbered(written)
+
+    def columns(t: Any) -> tuple[int, float] | None:
+        """(머리행 수, 내용 칸의 왼쪽 자리)."""
+        found: dict[str, float] = {}
+        for cell in t.rows[0].cells:
+            if cell is not None:
+                found.setdefault(squash("".join(c["text"] for c in _within(chars, cell))), cell[0])
+        content = next((found[w] for w in layout.content_heads if w in found), None)
+        if content is not None and any(w in found for w in layout.name_heads):
+            return 1, content
+        if marks.frame is not None:
+            left, _, x0, x1 = marks.frame
+            if (abs(t.bbox[0] - x0) <= 3 and abs(t.bbox[2] - x1) <= 3
+                    and any(c is not None and abs(c[0] - left) <= 2 * _SNAP for r in t.rows for c in r.cells)):
+                return 0, left
+        return None
+
+    heads = [(t, found[1]) for t in _find(page, h, v) for found in [columns(t)] if found]
+
+    def inside(e: dict) -> bool:
+        """내용 칸에 든 선인가. 금액표가 표의 오른쪽 테두리를 몇 pt 넘기도 한다(테두리 자리의 세로선은 표의 선이다)."""
+        for t, left in heads:
+            right = t.bbox[2]
+            if e["bottom"] < t.bbox[1] - _SNAP or e["top"] > t.bbox[3] + _SNAP or e["x1"] > right + 10:
+                continue
+            if e["x0"] >= left - _SNAP if e["orientation"] == "h" else e["x0"] > left + _SNAP and abs(e["x0"] - right) > _SNAP:
+                return True
+        return False
+
+    outer = _find(page, [e for e in h if not inside(e)], [e for e in v if not inside(e)])
+    borders = [e["top"] for e in h if not inside(e)]
+
+    def lining(e: dict) -> bool:
+        """내용 칸의 테두리 바로 안쪽에 겹줄로 그은 선인가. 금액표의 선이 아니라 칸 테두리의 둘째 줄이다."""
+        for t, left in heads:
+            if t.bbox[1] - _SNAP <= e["top"] <= t.bbox[3] + _SNAP:
+                if e["orientation"] == "v":
+                    return e["x0"] - left <= 4.0
+                return e["x1"] - e["x0"] >= 0.97 * (t.bbox[2] - left) - 4.0 and any(abs(e["top"] - y) <= 4.0 for y in borders)
+        return False
+
+    small = [e for e in h + v if inside(e) and not lining(e)]
+    grids = _grids([e for e in small if e["orientation"] == "h"], [e for e in small if e["orientation"] == "v"], chars,
+                   _shaded_edges(page))
+    out: list[PageTable] = []
+    floor = page.bbox[1]
+    for t in sorted(outer, key=lambda t: t.bbox[1]):
+        found = columns(t)
+        if found is None:
+            if misses is not None and _within(chars, t.bbox):
+                misses.append({"쪽": number, "이유": f"머리행이 없고 앞 급부 표와 칸 자리가 다른 표(위쪽 {t.bbox[1]:.0f}pt)"})
+            continue
+        _read_marks((l.replace("\x00", " ") for l in _marks(page, t.bbox[1], floor)), marks, layout)
+        floor = t.bbox[3]
+        mine = _within(_numbered(written, t.bbox), t.bbox)
+        rows = []
+        for row in t.rows:
+            cells = [c for c in row.cells if c is not None]
+            if len(cells) != 2:
+                if misses is not None:
+                    misses.append({"쪽": number, "이유": f"칸이 둘이 아닌 행(위쪽 {row.bbox[1]:.0f}pt)"})
+                continue
+            held = [g for g in grids if cells[1][1] <= (g.bbox[1] + g.bbox[3]) / 2 < cells[1][3]]
+            rows.append([_cell_text(_within(mine, cells[0]), []), _grid_text(_within(mine, cells[1]), held), ""])
+        out.append(PageTable(number, rows, marks.label, head=(found[0], 1, 2)))
+        marks.frame = (found[1], t.bbox[2], t.bbox[0], t.bbox[2])
+    _read_marks((l.replace("\x00", " ") for l in _marks(page, page.bbox[3], floor)), marks, layout)
+    return out
+
+
+def _shaded_edges(page: Any) -> list[dict]:
+    """회색으로 칠한 금액표 머리 칸의 네 변. 머리 칸 사이와 머리행 아래에 선 없이 바탕색만 칸마다 칠한 표가 있다.
+
+    회색만 본다. 글자 뒤에 칠한 형광색 표시와 표 전체 머리행의 하늘색은 칸이 아니다.
+    """
+    out = []
+    for r in page.rects:
+        color = r.get("non_stroking_color")
+        shade = {round(float(c), 3) for c in (color if isinstance(color, (list, tuple)) else [color]) if isinstance(c, (int, float))}
+        if not r.get("fill") or min(r["x1"] - r["x0"], r["bottom"] - r["top"]) < 8 or len(shade) != 1 or not 0.5 < min(shade) < 0.95:
+            continue
+        out += [_edge(r["x0"], r["top"], r["x1"], r["top"]), _edge(r["x0"], r["bottom"], r["x1"], r["bottom"]),
+                _edge(r["x0"], r["top"], r["x0"], r["bottom"]), _edge(r["x1"], r["top"], r["x1"], r["bottom"])]
+    return out
+
+
+@dataclass(frozen=True)
+class _Grid:
+    """내용 칸 안의 금액표 하나. rows는 행마다 칸 상자 묶음의 번호이고, 병합된 칸은 걸친 행마다 같은 번호다."""
+    bbox: tuple[float, float, float, float]
+    rows: tuple[tuple[int, ...], ...]
+    cells: tuple[tuple[tuple[float, float, float, float], ...], ...]    # 번호마다의 작은 상자들
+    boxed: tuple[frozenset[int], ...] = ()      # 오른쪽 칸 안에 제 왼쪽 테두리를 따로 두른 작은 표가 걸친 행들
+
+
+def _bands(values: Iterable[float], room: float) -> list[float]:
+    """가까운 좌표를 하나로 모은 자리들."""
+    out: list[list[float]] = []
+    for x in sorted(values):
+        if out and x - out[-1][-1] <= room:
+            out[-1].append(x)
+        else:
+            out.append([x])
+    return [sum(g) / len(g) for g in out]
+
+
+def _grids(h: Sequence[dict], v: Sequence[dict], chars: Sequence[dict], shaded: Sequence[dict] = ()) -> list[_Grid]:
+    """양옆 테두리가 없고 칸이 여러 행에 걸쳐 병합된 금액표들(Layout.content_heads).
+
+    선이 만나는 자리로 칸을 찾으면(_find) 맨 왼쪽과 오른쪽 칸, 가로선에 닿지 않는 짧은 세로선의 칸을 잃는다. 여기서는 세로선과 가로선의
+    자리로 바둑판을 만들고, 이웃한 두 칸 사이를 절반 넘게 막는 선이 없으면 한 칸으로 합친다.
+    세로선 없이 양 끝이 같은 가로선 둘 이상으로만 된 표는 한 칸짜리 표(한도 금액)다. 하나만 떨어진 가로선은 바로 아래 표의 머리행 윗선이다.
+    shaded(_shaded_edges)는 표를 찾을 때는 쓰지 않고, 찾은 표 안에서 머리 칸을 가를 때만 쓴다.
+    """
+    reach = 4.0
+    parent = list(range(len(h) + len(v)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(h):
+        for j, b in enumerate(v, len(h)):
+            if a["x0"] - reach <= b["x0"] <= a["x1"] + reach and b["top"] - 6 <= a["top"] <= b["bottom"] + 6:
+                parent[root(i)] = root(j)
+    groups: dict[int, list[dict]] = {}
+    for i, e in enumerate([*h, *v]):
+        groups.setdefault(root(i), []).append(e)
+
+    def box(edges: Sequence[dict]) -> tuple[float, float, float, float]:
+        return (min(e["x0"] for e in edges), min(e["top"] for e in edges), max(e["x1"] for e in edges), max(e["bottom"] for e in edges))
+
+    blocks = sorted((g for g in groups.values() if any(e["orientation"] == "v" for e in g)), key=lambda g: box(g)[1])
+    loose = [g for g in groups.values() if all(e["orientation"] == "h" for e in g)]
+    merged: list[list[dict]] = []
+    for g in blocks:
+        if merged:
+            a, b = box(merged[-1]), box(g)
+            between = [c for c in chars if not c["text"].isspace() and a[3] < c["at"][1] < b[1] and min(a[0], b[0]) <= c["at"][0] <= max(a[2], b[2])]
+            if b[1] <= a[3] or (b[1] - a[3] <= 12 and not between):
+                merged[-1] = merged[-1] + g
+                continue
+        merged.append(g)
+    for g in merged:            # 세로선에 닿지 않고 표 안에 떠 있는 짧은 가로선(가운데 칸들만 가르는 선)
+        b = box(g)
+        g += [e for more in loose for e in more if b[1] - reach <= e["top"] <= b[3] + reach
+              and b[0] - reach <= e["x0"] and e["x1"] <= b[2] + reach]
+    single: list[list[dict]] = []
+    for e in sorted((e for g in loose for e in g if not any(e is k for m in merged for k in m)), key=lambda e: e["top"]):
+        last = single[-1][-1] if single else None
+        if last and abs(last["x0"] - e["x0"]) <= reach and abs(last["x1"] - e["x1"]) <= reach and e["top"] - last["top"] <= 40:
+            single[-1].append(e)
+        else:
+            single.append([e])
+    loose = [g for g in single if len(g) == 1]
+    for g in merged:
+        b = box(g)
+        above = [e for e, in loose if 0 < b[1] - e["top"] <= 25 and abs(e["x0"] - b[0]) <= 6 and abs(e["x1"] - b[2]) <= 6]
+        g += above[-1:]
+    out = []
+    for g in merged + [g for g in single if len(g) > 1]:
+        b = box(g)
+        across, down = [e for e in g if e["orientation"] == "h"], [e for e in g if e["orientation"] == "v"]
+        xs = _bands([b[0], b[2], *(e["x0"] for e in down)], reach)
+        ys = _bands([b[1], b[3], *(e["top"] for e in across)], 2.5)
+        inner = [e for e in shaded if b[1] - reach <= e["top"] and e["bottom"] <= b[3] + reach
+                 and b[0] - 2 * reach <= e["x0"] and e["x1"] <= b[2] + 2 * reach]
+        # 선과 가까이 겹친 머리 칸의 아랫변은 그 선이 이미 가른다. 선이 없는 자리의 아랫변만 행을 더 가른다
+        ys = sorted(ys + [y for y in _bands([e["top"] for e in inner if e["orientation"] == "h"], 2.5)
+                          if all(abs(y - at) > 6 for at in ys)])
+        out.append(_grid(xs, ys, across + [e for e in inner if e["orientation"] == "h"], down, b,
+                         [e for e in inner if e["orientation"] == "v"]))
+    return out
+
+
+def _grid(xs: Sequence[float], ys: Sequence[float], across: Sequence[dict], down: Sequence[dict],
+          bbox: tuple[float, float, float, float], sides: Sequence[dict] = ()) -> _Grid:
+    """바둑판의 이웃 칸을 막는 선이 없으면 합친 금액표. sides는 머리 칸 바탕색의 양 변이다(칸은 가르지만 작은 표의 테두리로 보지 않는다)."""
+    wide, tall = len(xs) - 1, len(ys) - 1
+    parent = list(range(wide * tall))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    def blocked(edges: Iterable[tuple[float, float, float]], at: float, a: float, b: float) -> bool:
+        """at 자리의 선들이 a~b를 절반 넘게 덮는가."""
+        cover = sum(max(0.0, min(b, end) - max(a, start)) for where, start, end in edges if abs(where - at) <= 4.0)
+        return cover >= 0.5 * (b - a)
+
+    walls = [(e["x0"], e["top"], e["bottom"]) for e in [*down, *sides]]
+    floors = [(e["top"], e["x0"], e["x1"]) for e in across]
+    for i in range(tall):
+        for j in range(wide):
+            if j + 1 < wide and not blocked(walls, xs[j + 1], ys[i], ys[i + 1]):
+                parent[root(i * wide + j)] = root(i * wide + j + 1)
+            if i + 1 < tall and not blocked(floors, ys[i + 1], xs[j], xs[j + 1]):
+                parent[root(i * wide + j)] = root((i + 1) * wide + j)
+    boxed = []
+    for a in down:
+        for b in down:
+            top, bottom = max(a["top"], b["top"]), min(a["bottom"], b["bottom"])
+            if _SNAP < b["x0"] - a["x0"] <= 4.0 and bottom - top >= 40 and b["bottom"] - b["top"] <= a["bottom"] - a["top"]:
+                boxed.append(frozenset(i for i in range(tall) if top - 2.5 <= ys[i] and ys[i + 1] <= bottom + 2.5))
+    number: dict[int, int] = {}
+    cells: list[list[tuple[float, float, float, float]]] = []
+    rows = []
+    for i in range(tall):
+        row: list[int] = []
+        for j in range(wide):
+            k = number.setdefault(root(i * wide + j), len(number))
+            if k == len(cells):
+                cells.append([])
+            cells[k].append((xs[j], ys[i], xs[j + 1], ys[i + 1]))
+            if k not in row:
+                row.append(k)
+        rows.append(tuple(row))
+    return _Grid(bbox, tuple(rows), tuple(tuple(c) for c in cells), tuple(boxed))
+
+
+def _grid_rows(grid: _Grid, texts: Sequence[str]) -> list[list[str]]:
+    """금액표의 행마다 적을 칸의 글들. 글이 없는 칸은 빼고, 다른 행의 칸 일부만 되풀이하는 행(안쪽 표의 여백)은 뺀다.
+
+    오른쪽 칸 하나에 경과기간별 작은 표가 따로 들어 있으면(제 왼쪽 테두리가 있거나, 빈 여백에 둘러싸였거나, 왼쪽 이름 칸 둘의 경계를 가로질러 놓인 칸이 있다) 그
+    작은 표는 걸친 이름들에 함께 걸린다. 그런 이름들은 " / "로 이어 한 이름으로 적는다. 행마다 짝지으면 이름마다 일부 기간의 금액만 적힌 것처럼 읽힌다.
+    """
+    spans = {k: {i for i, row in enumerate(grid.rows) if k in row} for row in grid.rows for k in row}
+    joined = {row[0]: {row[0]} for row in grid.rows}
+    for k, rows in spans.items():
+        crossed = [a for a in joined if a != k and spans[a] & rows]
+        if any(spans[a] - rows and rows - spans[a] for a in crossed):
+            whole = set().union(*(joined[a] for a in crossed))
+            for a in whole:
+                joined[a] = whole
+    around = [rows for k, rows in spans.items() if k not in joined and not texts[k]
+              and any(texts[j] and spans[j] < rows for j in spans if j not in joined)]      # 작은 표를 둘러싼 빈 칸(오른쪽 병합 칸의 여백)
+    for rows in [*grid.boxed, *around]:
+        whole = set().union(*(joined[a] for a in joined if spans[a] & rows))
+        for a in whole:
+            joined[a] = whole
+    rows = []
+    for row in grid.rows:
+        names = [texts[k] for k in sorted(joined[row[0]], key=lambda k: min(spans[k])) if texts[k]]
+        keys = [k for k in (tuple(sorted(joined[row[0]])), *row[1:]) if (names if isinstance(k, tuple) else texts[k])]
+        rows.append((set(keys), [" / ".join(names)] * bool(names) + [texts[k] for k in row[1:] if texts[k]]))
+    return [cells for keys, cells in rows if cells and not any(keys < other for other, _ in rows)]
+
+
+def _grid_text(chars: list[dict], grids: Sequence[_Grid]) -> str:
+    """내용 칸의 글. 금액표는 그 자리에 행마다 "· 왼쪽 칸: 나머지 칸" 줄로 풀어 넣는다. 병합된 칸의 글은 걸친 행마다 다시 적는다."""
+    def held(c: dict, box: Sequence[float]) -> bool:
+        return box[0] <= c["at"][0] < box[2] and box[1] <= c["at"][1] < box[3]
+
+    pieces: list[tuple[float, int, str]] = []
+    for g in grids:
+        texts = [join_text("\n".join(l.text for l in _text_lines([c for c in chars if any(held(c, b) for b in cell)]))).replace("\n", " ")
+                 for cell in g.cells]
+        lines: list[str] = []
+        for cells in _grid_rows(g, texts):
+            line = f"· {cells[0].replace(' ', '')}: {' '.join(cells[1:])}" if len(cells) > 1 else f"· {cells[0]}"
+            if line not in lines[-1:]:
+                lines.append(line)
+        if lines:
+            first = min((c["n"] for c in chars if held(c, g.bbox)), default=0)
+            pieces.append((g.bbox[1], first, "\n" + "\n".join(lines) + "\n"))
+    pieces += [(l.top, l.first, l.text) for l in _text_lines([c for c in chars if not any(held(c, g.bbox) for g in grids)])]
+    return "\n".join(text for _, _, text in sorted(pieces))
 
 
 def read_tables(source: Path | str | bytes, first_page: int, last_page: int, layout: Layout = SAMSUNGFIRE,
@@ -2698,13 +3377,92 @@ def guide_waits(text: str, following: str = "") -> list[tuple[str, int]]:
     return out
 
 
+_LIST_OPEN = re.compile(r"^\s*(?:[○◯●※-]|[①-⑳]|\(\d+\)|\d\)|단\s*,)")                     # 새 문단을 여는 줄
+_LIST_MID = re.compile(r"다\.\s*단,\s*[^\s]")                                               # 앞 문장 끝에 이어 적은 "단,"
+_FROM_CONTRACT = r"계약(?:\(부활\(효력회복\)\))?일(?:로)?부터(?:그날을포함하여)?(\d+)(일|개월|년)이지난날의다음날"
+_LIST_WAIT = re.compile(r"(?:특별약관)?의보장개시일은" + _FROM_CONTRACT)
+_LIST_ABOVE = re.compile(r"^-위특별약관중암에대하여는" + _FROM_CONTRACT)                         # 바로 위 문단의 특약들에 걸리는 줄
+_LIST_LEAD = re.compile(r"^(?:.*다\.단,|단,|[○◯])")
+_LIST_PAGES = 3             # 문단 하나가 걸칠 수 있는 쪽 수
+
+
+def list_waits(pages: Mapping[int, str]) -> list[tuple[str, int, tuple[int, ...]]]:
+    """특약 이름을 쉼표로 늘어놓고 끝에 "… 특별약관의 보장개시일은 계약일로부터 N일이 지난날의 다음날"을 적은 문단의
+    (특약명, 날수, 문단이 걸친 쪽들). 이름은 빈칸을 뗀 글이다(Layout.wait_lists. DB손해보험).
+
+    - 문단은 "단,"이나 "○"에서 시작한다. 앞 문장 끝에 이어 적은 "…봅니다. 단, 가나진단비, …"도 "단,"부터 센다. 문단이 쪽을 넘으면 다음
+      쪽의 첫 줄부터 잇는다.
+    - 이름을 늘어놓은 문단 바로 아래의 "- 위 특별약관 중 암에 대하여는 계약일로부터 N일 …" 줄은 그 문단의 특약들에 걸린다.
+    - 계약일부터 세는 날수만 받는다. 앞선 진단확정일부터 세는 보장개시일(재진단암)은 날수로 돌려주지 않는다.
+    - "가나의 누수사고에 대한 보장개시일은 …"처럼 이름 뒤에 말이 더 붙은 것은 그 말까지 이름에 남아 어느 특약과도 같지 않다.
+    """
+    lines = [(n, l) for n in sorted(pages) for l in (pages[n] or "").replace("\x00", " ").split("\n")
+             if l.strip() and not re.fullmatch(r"\s*-?\s*\d+\s*-?\s*", l)]
+    starts = [i for i, (_, l) in enumerate(lines) if _LIST_OPEN.match(l) or _LIST_MID.search(l)]
+    blocks: list[tuple[str, list[tuple[int, int]]]] = []         # (빈칸 뗀 글, [(이 줄까지의 글자 수, 쪽)])
+    for i, end in zip(starts, [*starts[1:], len(lines)]):
+        flat, spans = "", []
+        for n, l in lines[i:end]:
+            if n < lines[i][0] + _LIST_PAGES:
+                flat += re.sub(r"\s", "", l)
+                spans.append((len(flat), n))
+        blocks.append((flat, spans))
+    out = []
+    for (flat, spans), (below, tail) in zip(blocks, [*blocks[1:], ("", [])]):
+        lead, found, above = _LIST_LEAD.match(flat), _LIST_WAIT.search(flat), _LIST_ABOVE.match(below)
+        if not lead or (not found and not above):
+            continue
+        if found:
+            text, last = flat[lead.end():found.start()], next(n for end, n in spans if end >= found.end())
+        else:
+            found = above
+            text, last = flat[lead.end():], next(n for end, n in tail if end >= above.end())
+        if "보장개시일은" in text:              # 앞선 진단확정일부터 세는 문장이 먼저 나온다. 날수가 어느 이름의 것인지 정할 수 없다
+            continue
+        days = _days_of(found.group(1), found.group(2))
+        out += [(name, days, tuple(range(spans[0][1], last + 1))) for name in _outer_commas(text)]
+    return out
+
+
+def _with_wait_lists(pages: Mapping[int, str], names: Iterable[str], layout: Any) -> dict[int, str]:
+    """list_waits의 날수를 추출 단위의 특약명(names)과 짝지어, 그 문단이 걸친 쪽의 글자를 NotedPage로 바꾼 쪽 글자.
+
+    문단의 이름이 "(비갱신형/갱신형)"으로 끝나면 두 이름으로 푼다(split_renewal). 빈칸만 빼고 같은 특약이나 Layout.wait_list_names에 적은
+    짝만 짝짓고, 한 이름의 날수가 문단마다 다르면 받지 않는다.
+    PDF의 글자 표에 없는 빈칸(NUL)은 모든 쪽에서 빈칸으로 바꾼다(보장개시일 이름과 쪽 글자를 대조할 때 어긋나지 않게).
+    """
+    known = {re.sub(r"\s", "", n) for n in names}
+    pairs = {re.sub(r"\s", "", a): re.sub(r"\s", "", b) for a, b in layout.wait_list_names}
+    found: dict[str, dict[int, set[int]]] = {}
+    for listed, days, on in list_waits(pages):
+        listed = pairs.get(listed, listed)
+        for name in split_renewal(listed) or (listed,):
+            if name in known:
+                found.setdefault(name, {}).setdefault(days, set()).update(on)
+    riders: dict[int, list[tuple[str, int]]] = {}
+    for name, by_days in found.items():
+        if len(by_days) == 1:
+            for days, on in by_days.items():
+                for n in on:
+                    riders.setdefault(n, []).append((name, days))
+    out = {}
+    for n, text in pages.items():
+        text = (text or "").replace("\x00", " ")
+        mine = riders.get(n, [])
+        out[n] = NotedPage.of(text, (), mine, [f"{a} {d}일면책" for a, d in mine]) if mine else text
+    return out
+
+
 def with_wait_notes(pages: Mapping[int, str], names: Iterable[str], layout: Any) -> dict[int, str]:
     """쌍점 각주와 특약별 안내의 면책 날수를 "<이름> N일면책" 줄로 그 쪽 글자 뒤에 붙인 쪽 글자(Layout.wait_notes. 다른 형식은 그대로).
 
     적재(scripts/load_reader_product.py)와 교차 검증(scripts/compare_readers.py)이 기계 검사에 주기 전에 쓴다. 이름은 빈칸을 떼어 적는다.
     names는 추출 단위의 특약 이름들이고, 안내의 특약명이 이 가운데 하나와 빈칸만 빼고 같을 때만 줄을 만든다. 각주나 안내가 있는 쪽은
-    NotedPage로 돌려주어, 기계 검사가 이름 전체가 같은 날수만 받게 한다.
+    NotedPage로 돌려주어, 기계 검사가 이름 전체가 같은 날수만 받게 한다. 특약 이름을 늘어놓은 문단에 날수를 적는 형식(Layout.wait_lists.
+    DB손해보험)은 _with_wait_lists가 같은 모양으로 붙인다.
     """
+    if getattr(layout, "wait_lists", False):
+        return _with_wait_lists(pages, names, layout)
     if not getattr(layout, "wait_notes", False):
         return dict(pages)
     known = {re.sub(r"\s", "", n) for n in names}
@@ -2714,4 +3472,114 @@ def with_wait_notes(pages: Mapping[int, str], names: Iterable[str], layout: Any)
         riders = [(n, d) for n, d in guide_waits(text or "", pages.get(page + 1) or "") if n in known]
         added = dict.fromkeys(f"{n} {d}일면책" for n, d in [(n, d) for n, d, colon in foot if colon] + riders)
         out[page] = NotedPage.of(text, [x[:2] for x in foot], riders, added) if foot or riders else text
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 표 아래 풀이와 특약별 면책기간 표(Layout.wait_marks. NH농협손해보험)
+# ---------------------------------------------------------------------------
+# 급부 표의 지급사유는 "암보장개시일 이후"나 이름 없는 "보장개시일 이후"만 적고, 날수는 급부 표 아래의 "** 암보장개시일 : …" 풀이와
+# 지급제한 절의 "이 상품의 보장별 보험금 감액지급 및 면책기간" 표에 있다. 표는 쪽마다 머리행이 다시 나오고, 쪽을 넘는 면책기간 칸은 다음
+# 쪽에서 비어 있다. 간편심사 요약서의 표는 특약 이름을 "(비갱신형/갱신형)가나진단비(간편가입)"처럼 형태 표시를 묶고 유형 숫자를 떼어 적는다.
+
+_STAR_WAIT = re.compile(r"^\*{1,2}(암보장개시일)[:：]암\([^()]*제외\)의경우계약일을포함하여(\d+)(일|개월|년)이지난날의다음날로하")
+_PAIR_MARK = re.compile(r"\(\s*비갱신형\s*/\s*갱신형\s*\)")
+_SIMPLE_TAG = re.compile(r"\(\s*\d{3}\s*간편가입\s*\)")
+
+
+class ExactPage(NotedPage):
+    """표 아래 풀이나 특약별 면책기간 표가 있는 쪽 글자(with_wait_marks). 기계 검사(reader_rows.wait_days_on_page)는 이 쪽에서 코드가
+    칸 단위로 읽은 날수(starts, riders)만 받고, 쪽 글자에서 이름 옆의 날수를 찾지 않는다. 병합된 면책기간 칸은 글자로 풀면 다른 특약의
+    이름 옆에 놓이기 때문이다. 보장개시일 이름은 그 세부보장의 글자에 있을 때만 근거로 본다(reader_rows._check_wait)."""
+    exact = True
+
+
+def star_waits(text: str) -> list[tuple[str, int]]:
+    """급부 표 아래의 "** 암보장개시일 : 암(… 제외)의 경우 계약일을 포함하여 N일이 지난날의 다음날로 하며, …" 풀이의 (이름, 날수)."""
+    lines, out = text.split("\n"), []
+    for i, line in enumerate(lines):
+        found = _STAR_WAIT.match(re.sub(r"\s", "", line + (lines[i + 1] if i + 1 < len(lines) else "")))
+        if found:
+            out.append((found.group(1), _days_of(found.group(2), found.group(3))))
+    return out
+
+
+def fill_continued(rows: Sequence[WaitRow]) -> list[WaitRow]:
+    """쪽을 넘는 면책기간 칸을 채운다. 쪽의 첫 행부터 이어지는, 면책기간 칸과 대상 칸이 모두 빈 행은 바로 앞 쪽 마지막 이름 칸의 행들(대상마다
+    하나)을 물려받는다. 이 표는 면책이 없으면 "-"를 적으므로 빈 칸은 앞 쪽의 칸이 이어진 것이다. 쪽 가운데의 빈 칸은 채우지 않는다."""
+    out: list[WaitRow] = []
+    last: list[WaitRow] = []            # 앞 행의 이름 칸이 가진 행들
+    carried: list[WaitRow] = []         # 이 쪽 위쪽의 빈 행이 물려받을 행들
+    page = None
+    for row in rows:
+        if row.page != page:
+            carried = last if page is not None and row.page == page + 1 else []
+            page = row.page
+        if carried and not squash(row.wait) and not squash(row.detail):
+            made = [replace(r, page=row.page, part=row.part, names_text=row.names_text) for r in carried]
+        else:
+            carried, made = [], [row]
+        same = bool(last) and (last[0].page, last[0].names_text) == (row.page, row.names_text)
+        last = last + made if same else made
+        out += made
+    return out
+
+
+WAIT_PAIR_KEY = "면책표특약명짝"    # 대상 설정의 상품 항목: [{"요약서특약명", "면책표특약명", "근거"}]
+
+
+def wait_pairs(product: Mapping[str, Any]) -> dict[str, str]:
+    """대상 설정 상품 항목의 면책표특약명짝: {급부 표의 특약명: 특약별 면책기간 표의 특약명}. 적재와 교차 검증이 함께 쓴다."""
+    return {x["요약서특약명"]: x["면책표특약명"] for x in product.get(WAIT_PAIR_KEY) or []}
+
+
+def marked_waits(rows: Iterable[WaitRow], units: Iterable[tuple[str, int]], pairs: Mapping[str, str] | None = None) -> dict[int, list[tuple[str, int]]]:
+    """면책기간 표에서 쪽마다 (특약 이름, 날수)를 찾는다. units는 추출 단위의 (특약 이름, 세부보장 수)다.
+
+    - 표의 "(비갱신형/갱신형)가나"는 "가나"와 "갱신형 가나" 둘이고, "(간편가입)"은 "(325간편가입)"처럼 유형 숫자가 있는 이름과 같다.
+    - pairs는 두 표가 이름을 다르게 적은 특약의 {급부 표의 이름: 면책기간 표의 이름}(대상 설정의 면책표특약명짝)이다.
+    - 대상 칸이 있는 행(암과 유사암의 날수가 다름)은 세부보장이 하나인 특약만 받는다. 세부보장이 대상마다 나뉜 특약은 이름으로 어느
+      세부보장의 날수인지 알 수 없다(그 세부보장의 날수는 급부 표 아래 풀이에서 대조한다).
+    - 한 이름에 0이 아닌 날수가 둘 이상이면 기계 검사가 받지 않는다. 감액기간 칸은 읽지 않는다.
+    """
+    renamed = {squash(a): b for a, b in (pairs or {}).items()}
+    named: dict[str, list[tuple[str, int]]] = {}
+    for name, covers in units:
+        named.setdefault(squash(_SIMPLE_TAG.sub("(간편가입)", renamed.get(squash(name), name))), []).append((name, covers))
+    out: dict[int, list[tuple[str, int]]] = {}
+    for row in rows:
+        days = sorted({d for d in row.days or () if d})
+        texts = [_PAIR_MARK.sub(mark, row.names_text) for mark in ("", "갱신형")] if _PAIR_MARK.search(row.names_text) else [row.names_text]
+        for text in texts if days else ():
+            for key in wait_name_spans(text, named, atoms=False):
+                for name, covers in named[key]:
+                    if covers > 1 and squash(row.detail):
+                        continue
+                    found = out.setdefault(row.page, [])
+                    found += [(name, d) for d in days if (name, d) not in found]
+    return out
+
+
+def with_wait_marks(pdf: Path | str | bytes | None, pages: Mapping[int, str], pieces: Iterable[Any], layout: Any,
+                    pairs: Mapping[str, str] | None = None) -> dict[int, str]:
+    """급부 표 아래 풀이와 특약별 면책기간 표의 날수를 붙인 쪽 글자(Layout.wait_marks. 다른 형식은 그대로).
+
+    적재(scripts/load_reader_product.py)와 교차 검증(scripts/compare_readers.py)이 기계 검사에 주기 전에 쓴다. pieces는 추출 단위
+    (reader_rows.PieceView)들이다. pdf가 None이면 표를 읽지 않고 풀이만 붙인다. 표의 특약 이름이 있는 쪽이 근거 쪽이다(면책기간 칸이
+    앞 쪽에서 이어져도 이름이 적힌 쪽). pairs의 급부 표 이름이 추출 단위에 없으면 ValueError다."""
+    if not getattr(layout, "wait_marks", False):
+        return dict(pages)
+    units = [(n, len(p.covers)) for p in pieces for n in (p.names or (p.title,))]
+    missing = {squash(a) for a in pairs or {}} - {squash(n) for n, _ in units}
+    if missing:
+        raise ValueError(f"면책표특약명짝의 이름이 추출 단위에 없음: {', '.join(sorted(missing))}")
+    rows = fill_continued(wait_table(pdf, dict(pages))) if pdf is not None else []
+    riders = marked_waits(rows, units, pairs)
+    tables = {r.page for r in rows}
+    out = {}
+    for page, text in pages.items():
+        starts = star_waits(text or "")
+        mine = [(re.sub(r"\s", "", n), d) for n, d in riders.get(page, ())]
+        added = dict.fromkeys(f"{n} {d}일면책" for n, d in starts + mine)
+        out[page] = ExactPage.of(text, starts, mine, added) if starts or page in tables else text
     return out
