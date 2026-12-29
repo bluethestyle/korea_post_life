@@ -2340,71 +2340,113 @@ function stickyVerdictCellHTML(r, m, pIdxs) {
   return `<span class="cv-vds-list is-wrap">${parts.join(' ')}</span>`;
 }
 
-function tableRows(c) {
-  const m = model(c.baseId);
+/* 담보 비교표의 회사 열. 열 선택은 표시하는 열만 바꾼다. 비교 결과 열, 집계, 차이 항목만 보기 필터, 표 복사, 표 구조(many)는
+   상단에서 선택한 비교 타사 전체(peerIdxOf)를 그대로 쓴다. */
+let colMode = 'sum';      // sum(비교 요약지 타사), all, life, nonlife, pick(회사별 선택)
+let colPick = [];         // colMode 가 pick 일 때 표시할 기관코드
+let colOpen = false;      // 회사별 선택 목록을 펼쳤는지
+const PRINT_ORGS = 4;     // 인쇄할 때 표 하나에 넣는 타사 열 수(A4 가로)
+function colState(m, c) {
   const pIdxs = peerIdxOf(m, c);
-  const colIdxs = [0].concat(pIdxs.map(i => i + 1));
-  const manyOrgs = colIdxs.length >= 4;
-  const colSpan = manyOrgs ? (2 + colIdxs.length) : (2 + colIdxs.length + pIdxs.length);
+  const by = fn => pIdxs.filter(i => fn(orgOf(m.cols[i + 1])));
+  const sum = new Set(c.summaryPeerOrgs || []), pick = new Set(colPick);
+  const sets = { sum: by(o => sum.has(o)), all: pIdxs, life: by(o => txt.orgSector(o) === 'life'), nonlife: by(o => txt.orgSector(o) === 'nonlife'), pick: by(o => pick.has(o)) };
+  const many = pIdxs.length >= 3;
+  let mode = many ? [colMode, 'sum', 'all'].find(k => sets[k].length) || 'all' : 'all';
+  if (sets[mode].length === pIdxs.length) mode = 'all';
+  const modes = ['sum', 'all', 'life', 'nonlife'].filter(k => k === 'all' || (sets[k].length && sets[k].length < pIdxs.length));
+  return { pIdxs, many, mode, modes, idxs: sets[mode] };
+}
+function colsNote(cs) {
+  return cs.idxs.length < cs.pIdxs.length ? t('cvColsNoteTpl', { n: cs.pIdxs.length, m: cs.idxs.length }) : '';
+}
+function colsHTML(m, cs) {
+  if (!cs.many) return '<div class="cv-cols" id="cv-cols" hidden></div>';
+  const names = { sum: t('cvColsSum'), all: t('peerAll'), life: t('peerLife'), nonlife: t('peerNonLife') };
+  const on = new Set(cs.idxs);
+  const chipBtn = i => {
+    const o = orgOf(m.cols[i + 1]), isOn = on.has(i);
+    return `<button type="button" class="cv-sb" data-act="cv-col-org" data-v="${esc(o)}" aria-pressed="${isOn}"${isOn && on.size === 1 ? ' disabled' : ''}>${esc(orgN(m.cols[i + 1]))}</button>`;
+  };
+  const grps = [['life', t('peerLifeGroup')], ['nonlife', t('peerNonLifeGroup')]]
+    .map(([k, nm]) => [nm, cs.pIdxs.filter(i => txt.orgSector(orgOf(m.cols[i + 1])) === k)]).filter(x => x[1].length);
+  const note = colsNote(cs);
+  return `<div class="cv-cols" id="cv-cols">
+    <div class="cv-seg no-print" role="group" aria-label="${esc(t('cvColsLabel'))}"><span class="cv-cols-l">${esc(t('cvColsLabel'))}</span>
+      ${cs.modes.map(k => `<button type="button" class="cv-sb" data-act="cv-col-mode" data-v="${k}" aria-pressed="${cs.mode === k}">${esc(names[k])}</button>`).join('')}
+      <button type="button" class="cv-sb" data-act="cv-col-open" aria-expanded="${colOpen}" aria-controls="cv-cols-list">${esc(t('cvColsPick'))}</button></div>
+    <div class="cv-cols-list no-print" id="cv-cols-list"${colOpen ? '' : ' hidden'}>${grps.map(([nm, xs]) => `<div class="cv-seg" role="group" aria-label="${esc(nm)}"><span class="cv-cols-l">${esc(nm)}</span>${xs.map(chipBtn).join('')}</div>`).join('')}</div>
+    <p class="cv-cols-note" aria-live="polite"${note ? '' : ' hidden'}>${esc(note)}</p>
+  </div>`;
+}
+/* idxs: 표시할 타사 열, withVd: 비교 결과 열을 넣는지(인쇄에서 나눈 표는 마지막 표에만 넣는다) */
+function tableHead(m, cs, idxs, withVd) {
+  const colIdxs = [0].concat(idxs.map(i => i + 1));
+  const head2 = '<span class="cv-v hd"><span class="pv">지급</span><span class="wv">면책</span><span class="rv">감액</span></span>';
+  const orgThs = colIdxs.map(k => { const v = m.cols[k]; return `<th scope="col" class="cv-c k${k}" title="${esc(fullN(v))}">${esc(orgN(v))} <span class="sub">${esc(txt.shortName(kindN(v)).short)}</span>${k ? '' : ' ' + ui.tag('기준')}</th>`; }).join('');
+  let vdThs = '';
+  if (withVd && cs.many) vdThs = '<th scope="col" class="cv-vd cv-vd-sticky" rowspan="2">비교 결과<br><span class="sub">우체국 기준</span></th>';
+  else if (withVd) vdThs = `${cs.pIdxs.map(i => { const v = m.cols[i + 1]; return `<th scope="col" class="cv-vd" rowspan="2">${esc(t('cvPeerCmpTpl', { peer: txt.josa(orgN(v), '과') }))}<br><span class="sub">우체국 기준</span></th>`; }).join('')}<th rowspan="2" class="cv-ch"><span class="sr">${esc(t('cvColSelectSr'))}</span></th>`;
+  return `<thead><tr><th scope="col" rowspan="2" class="cv-n">담보</th>${orgThs}
+        ${vdThs}</tr>
+        <tr class="cv-h2">${colIdxs.map(k => `<th scope="col" class="cv-c k${k}">${head2}</th>`).join('')}</tr></thead>`;
+}
+function tableRows(c, m, cs, idxs = cs.idxs, withVd = true) {
+  const pIdxs = cs.pIdxs;
+  const colIdxs = [0].concat(idxs.map(i => i + 1));
+  const colSpan = 1 + colIdxs.length + (!withVd ? 0 : cs.many ? 1 : pIdxs.length + 1);
   let rows = m.rows;
   if (fGroup) rows = rows.filter(r => r.major === fGroup);
   if (diffOnly) rows = rows.filter(r => pIdxs.some(i => { const v = verdFor(r, m, i, pIdxs); return v && v.kind !== 'same'; }));
   let html = '', last = '';
   const cnt = {};
   rows.forEach(r => { cnt[r.major] = (cnt[r.major] || 0) + 1; });
-  const pSet = new Set(c.activePeerOrgs || []);
+  const vdTds = r => {
+    if (!withVd) return '';
+    if (cs.many) return `<td class="cv-vd cv-vd-sticky">${stickyVerdictCellHTML(r, m, pIdxs)}${ui.RCHEV}</td>`;
+    return `${pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs); return `<td data-l="${esc(t('cvPeerCmpTpl', { peer: txt.josa(orgN(m.cols[i + 1]), '과') }))}" class="cv-vd${v && v.kind === 'better' ? ' vl-better' : v && v.kind === 'worse' ? ' vl-worse' : ''}">${chip(v)}</td>`; }).join('')}
+        <td class="cv-ch" aria-hidden="true">${ui.IC.chevR}</td>`;
+  };
   rows.forEach(r => {
     if (r.major !== last) {
       last = r.major;
       html += `<tr class="cv-gh no-copy"><th colspan="${colSpan}" scope="colgroup"><span class="cv-gh-pin"><span class="cv-ghn">${esc(r.major)}</span> <span class="num">${cnt[r.major]}</span>${esc(t('cvRowUnit'))}</span></th></tr>`;
     }
-    if (manyOrgs) {
-      html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
+    html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
         <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
         ${colIdxs.map(k => compCell(r, k, m.cols[k])).join('')}
-        <td class="cv-vd cv-vd-sticky">${stickyVerdictCellHTML(r, m, pIdxs)}${ui.RCHEV}</td></tr>`;
-    } else {
-      html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
-        <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
-        ${colIdxs.map(k => compCell(r, k, m.cols[k])).join('')}
-        ${pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs); return `<td data-l="${esc(t('cvPeerCmpTpl', { peer: txt.josa(orgN(m.cols[i + 1]), '과') }))}" class="cv-vd${v && v.kind === 'better' ? ' vl-better' : v && v.kind === 'worse' ? ' vl-worse' : ''}">${chip(v)}</td>`; }).join('')}
-        <td class="cv-ch" aria-hidden="true">${ui.IC.chevR}</td></tr>`;
-    }
+        ${vdTds(r)}</tr>`;
   });
-  return { html, n: rows.length, total: m.rows.length, manyOrgs };
+  return { html, n: rows.length, total: m.rows.length };
+}
+function twHint(tw) {
+  const tbl = tw && tw.querySelector('#cover-tbl');
+  const many = !!(tbl && tbl.classList.contains('is-many-orgs'));
+  const k0 = tbl && tbl.querySelector('thead th.k0');
+  if (many && k0 && getComputedStyle(k0).position === 'sticky') return t('cvTwHintPin');
+  return innerWidth <= 640 || !many
+    ? '담보 열은 고정되고, 회사 및 비교 결과 열을 좌우로 스크롤해 확인합니다.'
+    : '담보와 비교 결과 열은 고정되고, 가운데 회사 열을 좌우로 스크롤해 확인합니다.';
 }
 function tableHTML(c) {
   const m = model(c.baseId);
   const B = CV && CV.b[c.baseId];
   if (!m || !B) return `<section class="panel"><p class="placeholder">${esc(t('cvNoDataTable'))}</p></section>`;
-  const pIdxs = peerIdxOf(m, c);
-  const colIdxs = [0].concat(pIdxs.map(i => i + 1));
-  const manyOrgs = colIdxs.length >= 4;
-  const peerN = pIdxs.length;
+  const cs = colState(m, c);
+  const peerN = cs.pIdxs.length;
   const totCells = m.rows.length * peerN;
   const groups = [...new Set(m.rows.map(r => r.major))];
-  const tr = tableRows(c);
+  const tr = tableRows(c, m, cs);
   const { order, byName } = sumVerdictSummary(B, c);
   const chipNames = order.filter(nm => nm !== BOTH_NONE_TEXT);
   const sumChipsHTML = chipNames.map(nm => `${ui.verdict(chipKindByName(nm), nm)} <b class="num" data-sum-name="${esc(nm)}">${byName[nm] || 0}</b>`).join(' ');
-  const head2 = '<span class="cv-v hd"><span class="pv">지급</span><span class="wv">면책</span><span class="rv">감액</span></span>';
-  const twHintTxt = (innerWidth <= 640 || !manyOrgs)
-    ? '담보 열은 고정되고, 회사 및 비교 결과 열을 좌우로 스크롤해 확인합니다.'
-    : '담보와 비교 결과 열은 고정되고, 가운데 회사 열을 좌우로 스크롤해 확인합니다.';
   const scrollBarHTML = `<div class="cv-tw-bar no-print" id="cv-tw-bar" hidden>
-    <span class="cv-tw-hint" id="cv-tw-hint">${esc(twHintTxt)}</span>
+    <span class="cv-tw-hint" id="cv-tw-hint"></span>
     <span class="cv-tw-btns">
       <button type="button" class="btn sm ghost" id="cv-scroll-l" data-act="cv-scroll-l" disabled>${ui.IC.chevL}<span>이전 회사 열</span></button>
       <button type="button" class="btn sm ghost" id="cv-scroll-r" data-act="cv-scroll-r"><span>다음 회사 열</span>${ui.IC.chevR}</button>
     </span>
   </div>`;
-  const theadHTML = manyOrgs
-    ? `<thead><tr><th scope="col" rowspan="2" class="cv-n">담보</th>${colIdxs.map(k => { const v = m.cols[k]; return `<th scope="col" class="cv-c k${k}" title="${esc(fullN(v))}">${esc(orgN(v))} <span class="sub">${esc(txt.shortName(kindN(v)).short)}</span>${k ? '' : ' ' + ui.tag('기준')}</th>`; }).join('')}
-        <th scope="col" class="cv-vd cv-vd-sticky" rowspan="2">비교 결과<br><span class="sub">우체국 기준</span></th></tr>
-        <tr class="cv-h2">${colIdxs.map(k => `<th scope="col" class="cv-c k${k}">${head2}</th>`).join('')}</tr></thead>`
-    : `<thead><tr><th scope="col" rowspan="2" class="cv-n">담보</th>${colIdxs.map(k => { const v = m.cols[k]; return `<th scope="col" class="cv-c k${k}" title="${esc(fullN(v))}">${esc(orgN(v))} <span class="sub">${esc(txt.shortName(kindN(v)).short)}</span>${k ? '' : ' ' + ui.tag('기준')}</th>`; }).join('')}
-        ${pIdxs.map(i => { const v = m.cols[i + 1]; return `<th scope="col" class="cv-vd" rowspan="2">${esc(t('cvPeerCmpTpl', { peer: txt.josa(orgN(v), '과') }))}<br><span class="sub">우체국 기준</span></th>`; }).join('')}<th rowspan="2" class="cv-ch"><span class="sr">${esc(t('cvColSelectSr'))}</span></th></tr>
-        <tr class="cv-h2">${colIdxs.map(k => `<th scope="col" class="cv-c k${k}">${head2}</th>`).join('')}</tr></thead>`;
   return `${tableBand(c, m, byName, peerN)}<section class="panel tbl-wrap cv-tb" id="cover-table" aria-labelledby="cover-table-h">
     <div class="panel-h"><div><span class="k">${ui.scope('base')} 표준담보마다 대표 급부끼리, 우체국 기준</span><h2 id="cover-table-h">담보 비교표</h2></div>
       <div class="r"><span class="live">${ui.btn(t('cvCopyTableBtn'), { sm: true, ghost: true, icon: 'copy', attrs: 'data-act="cv-copy-table"' })}${ui.btn('인쇄', { sm: true, ghost: true, icon: 'print', attrs: 'data-print="cover-table" data-title="담보 비교표"' })}</span></div></div>
@@ -2417,12 +2459,46 @@ function tableHTML(c) {
       <span class="cv-cnt" aria-live="polite">${esc(tr.n === tr.total ? t('cvRowCntAllTpl', { total: tr.total }) : t('cvRowCntPartTpl', { total: tr.total, n: tr.n }))}</span>
     </div>
     <div class="cv-sum">${esc(t('cvSumCellsTpl', { tot: totCells, rows: m.rows.length, peers: peerN }))}: ${sumChipsHTML} <span class="note">나머지 <b class="num" data-sum-name="${esc(BOTH_NONE_TEXT)}">${byName[BOTH_NONE_TEXT] || 0}</b>${esc(t('cvSumRestSuffixTpl', { bothNone: App.label(BOTH_NONE_TEXT) }))}</span></div>
+    ${colsHTML(m, cs)}
     ${scrollBarHTML}
-    <div class="cv-tbox" id="cover-tbox"><div class="cv-tw" id="cover-tw"><table class="tbl cv-t ${manyOrgs ? 'is-many-orgs' : 'is-compact-orgs'}" id="cover-tbl">
-      ${theadHTML}
+    <div class="cv-tbox" id="cover-tbox"><div class="cv-tw" id="cover-tw"><table class="tbl cv-t ${cs.many ? 'is-many-orgs' : 'is-compact-orgs'}" id="cover-tbl">
+      ${tableHead(m, cs, cs.idxs, true)}
       <tbody>${tr.html}</tbody></table></div></div>
     <div class="panel-f">${esc(t('cvTblFoot'))}</div>
   </section>`;
+}
+/* 회사 열 선택을 바꿨을 때: 표와 선택 버튼만 다시 그린다(창의 세로 스크롤 위치는 그대로) */
+function refreshCols(body, c, focusSel) {
+  const m = model(c.baseId), tbl = body.querySelector('#cover-tbl'), box = body.querySelector('#cv-cols');
+  if (!m || !tbl || !box) return;
+  const cs = colState(m, c);
+  const top = body.scrollTop;
+  box.outerHTML = colsHTML(m, cs);
+  tbl.innerHTML = `${tableHead(m, cs, cs.idxs, true)}<tbody>${tableRows(c, m, cs).html}</tbody>`;
+  const key = App.state.sel.cover;
+  tbl.querySelectorAll('[data-pick]').forEach(el => el.classList.toggle('is-sel', el.dataset.pick === key));
+  const tw = body.querySelector('#cover-tw');
+  if (tw) tw.scrollLeft = 0;
+  syncCoverTwScroll(body);
+  buildCoverHead(body);
+  body.scrollTop = top;
+  const f = focusSel && body.querySelector(focusSel);
+  if (f) f.focus({ preventScroll: true });
+}
+/* 담보 비교표 인쇄: 표시한 회사 열을 PRINT_ORGS 개씩 나눠 표를 반복한다. 담보 열과 우체국 열은 표마다, 비교 결과 열은 마지막 표에 넣는다 */
+function printClone(node, el) {
+  if (!el || el.id !== 'cover-table') return node;
+  const c = App.ctx(), m = model(c.baseId), box = node.querySelector('.cv-tbox');
+  if (!m || !box) return node;
+  const cs = colState(m, c);
+  const parts = [];
+  for (let i = 0; i < Math.max(1, cs.idxs.length); i += PRINT_ORGS) parts.push(cs.idxs.slice(i, i + PRINT_ORGS));
+  box.innerHTML = parts.map((p, i) => {
+    const isLast = i === parts.length - 1;
+    const h = parts.length > 1 ? `<p class="cv-pt-h">${esc(t('cvColsPrintTpl', { i: i + 1, k: parts.length, names: p.map(x => orgN(m.cols[x + 1])).join(', ') }))}</p>` : '';
+    return `<div class="cv-pt">${h}<table class="tbl cv-t ${cs.many ? 'is-many-orgs' : 'is-compact-orgs'}">${tableHead(m, cs, p, isLast)}<tbody>${tableRows(c, m, cs, p, isLast).html}</tbody></table></div>`;
+  }).join('');
+  return node;
 }
 function syncCoverTwScroll(root) {
   const scope = root || document;
@@ -2448,13 +2524,7 @@ function syncCoverTwScroll(root) {
   if (bar) {
     bar.hidden = !hasOver;
     const hint = bar.querySelector('#cv-tw-hint');
-    if (hint) {
-      const tbl = tw.querySelector('#cover-tbl');
-      const manyOrgs = !!(tbl && tbl.classList.contains('is-many-orgs'));
-      hint.textContent = (innerWidth <= 640 || !manyOrgs)
-        ? '담보 열은 고정되고, 회사 및 비교 결과 열을 좌우로 스크롤해 확인합니다.'
-        : '담보와 비교 결과 열은 고정되고, 가운데 회사 열을 좌우로 스크롤해 확인합니다.';
-    }
+    if (hint) hint.textContent = twHint(tw);
     const btnL = bar.querySelector('#cv-scroll-l');
     const btnR = bar.querySelector('#cv-scroll-r');
     if (btnL) btnL.disabled = !moreL;
@@ -2498,6 +2568,8 @@ function buildCoverHead(root) {
   tw._hdTries = 0;
   const rect = tbl.getBoundingClientRect();
   const k = tblW && rect.width ? rect.width / tblW : 1;
+  // 우체국 열을 담보 열 바로 오른쪽에 고정하기 위한 담보 열의 실제 폭(tab4.css 의 .cv-c.k0)
+  box.style.setProperty('--cv-n-w', Math.floor(thead.rows[0].cells[0].getBoundingClientRect().width / k) + 'px');
   const widths = [...thead.rows[0].cells].map(c => (c.getBoundingClientRect().width / k).toFixed(2));
   const ct = tbl.cloneNode(false);
   ct.removeAttribute('id');
@@ -2555,7 +2627,8 @@ function bindCoverTw(root) {
 function refreshTable(body, c) {
   const tb = body.querySelector('#cover-tbl tbody');
   if (!tb) return;
-  const tr = tableRows(c);
+  const m = model(c.baseId);
+  const tr = tableRows(c, m, colState(m, c));
   tb.innerHTML = tr.html;
   body.querySelectorAll('[data-act="cv-group"]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v || null) === fGroup)));
   const sw = body.querySelector('[data-act="cv-diff"]'); if (sw) sw.setAttribute('aria-checked', String(diffOnly));
@@ -2837,6 +2910,25 @@ document.addEventListener('click', e => {
     }
     if (act === 'cv-group' && dmBody) { e.stopPropagation(); fGroup = a.dataset.v || null; refreshTable(dmBody, App.ctx()); return; }
     if (act === 'cv-diff' && dmBody) { e.stopPropagation(); diffOnly = !diffOnly; refreshTable(dmBody, App.ctx()); return; }
+    if (act === 'cv-col-mode' && dmBody) { e.stopPropagation(); colMode = a.dataset.v; refreshCols(dmBody, App.ctx(), `[data-act="cv-col-mode"][data-v="${colMode}"]`); return; }
+    if (act === 'cv-col-open' && dmBody) {
+      e.stopPropagation();
+      colOpen = !colOpen;
+      a.setAttribute('aria-expanded', String(colOpen));
+      const list = dmBody.querySelector('#cv-cols-list');
+      if (list) list.hidden = !colOpen;
+      return;
+    }
+    if (act === 'cv-col-org' && dmBody) {
+      e.stopPropagation();
+      const c = App.ctx(), m = model(c.baseId), code = a.dataset.v;
+      if (!m) return;
+      const cur = colState(m, c).idxs.map(i => orgOf(m.cols[i + 1]));
+      const next = cur.includes(code) ? cur.filter(o => o !== code) : cur.concat([code]);
+      if (next.length) { colMode = 'pick'; colPick = next; }
+      refreshCols(dmBody, c, `[data-act="cv-col-org"][data-v="${code}"]`);
+      return;
+    }
     if (act === 'cv-copy-journey') { e.stopPropagation(); copyJourney(); return; }
     if (act === 'cv-copy-caution') { e.stopPropagation(); copyCaution(); return; }
     if (act === 'cv-copy-table') { e.stopPropagation(); copyTable(); return; }
@@ -3016,4 +3108,4 @@ App.cover = {
   switchStep: switchCoverStep,
 };
 
-App.registerTab({ id: 'cover', layout: 'band', kicker: '상세 비교, 담보', renderStage, conclusion, pick, actions, copySummary: copyTable, focus, enter });
+App.registerTab({ id: 'cover', layout: 'band', kicker: '상세 비교, 담보', renderStage, conclusion, pick, actions, copySummary: copyTable, focus, enter, printClone });

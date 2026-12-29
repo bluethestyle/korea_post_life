@@ -233,6 +233,14 @@
 :is(.cv-modal-root,#print-root) .cv-cnt{margin-left:auto;font:400 13px/1.4 var(--f-body);color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cv-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:0 20px 10px;font:400 13px/1.5 var(--f-body);color:var(--ink-1)}
 :is(.cv-modal-root,#print-root) .cv-sum b{font:600 14px/1 var(--f-num);color:var(--ink-0);margin-right:8px}
+:is(.cv-modal-root,#print-root) .cv-cols{display:flex;flex-direction:column;gap:6px;padding:0 20px 10px}
+:is(.cv-modal-root,#print-root) .cv-cols[hidden],:is(.cv-modal-root,#print-root) .cv-cols [hidden]{display:none}
+.cv-modal-root .cv-cols .cv-seg{align-items:center}
+.cv-modal-root .cv-cols .cv-sb[aria-expanded="true"]{background:var(--hover)}
+.cv-modal-root .cv-cols .cv-sb:disabled{cursor:default}
+.cv-modal-root .cv-cols-l{min-width:58px;margin-right:6px;font:600 13px/1.3 var(--f-ko);color:var(--ink-1)}
+.cv-modal-root .cv-cols-list{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+:is(.cv-modal-root,#print-root) .cv-cols-note{margin:0;font:400 13px/1.5 var(--f-body);color:var(--ink-1);word-break:keep-all}
 #data-modal .cv-tw-bar{position:sticky;top:-18px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;
   padding:6px 16px;background:var(--cv-sticky-bg);border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2);font:600 13px/1.3 var(--f-ko);color:var(--ink-0)}
 #data-modal .cv-tw-bar[hidden]{display:none!important}
@@ -280,6 +288,12 @@
 #data-modal .cv-t :is(th,td).cv-c + :is(th,td).cv-vd{border-left:2px solid var(--ink-3)}
 #data-modal .cv-t :is(th,td).cv-vd + :is(th,td).cv-vd{border-left:1px solid var(--line-2)}
 #data-modal .cv-t thead tr.cv-h2 th{border-bottom:2px solid var(--line-2)}
+/* 우체국 열 고정: 담보 열 바로 오른쪽. 테두리가 합쳐진 표라 고정 셀의 테두리는 따라오지 않아 오른쪽 선을 배경으로 그린다. 폭 1280px 미만과 터치 기기에서는 고정 열이 화면을 다 차지하지 않게 고정하지 않는다 */
+@media (min-width:1280px) and (hover:hover) and (pointer:fine){
+  #data-modal .cv-t.is-many-orgs :is(th,td).cv-c.k0{position:sticky;left:calc(var(--cv-n-w,178px) - 1px);z-index:2;max-width:250px;background:linear-gradient(var(--ink-3),var(--ink-3)) right/2px 100% no-repeat,linear-gradient(var(--hover),var(--hover)),var(--cv-sticky-bg)}
+  #data-modal .cv-t.is-many-orgs thead th.cv-c.k0{z-index:3}
+  #data-modal .cv-t.is-many-orgs tr.pick:hover td.cv-c.k0{background:linear-gradient(var(--ink-3),var(--ink-3)) right/2px 100% no-repeat,var(--cv-sticky-hover)}
+}
 @media (max-width:1279px){
   #data-modal .cv-t.is-compact-orgs :is(th.cv-n,td.cv-n){position:sticky;left:0;z-index:3;background:var(--cv-sticky-bg);min-width:140px;max-width:180px}
   #data-modal .cv-t.is-compact-orgs thead th.cv-n{z-index:4}
@@ -486,6 +500,9 @@
 :is(#z-right,.ev) .rl-lb.rep{border-width:2px;border-color:var(--ink-0)}
 
 @media print{
+  /* 담보 비교표는 A4 가로로 인쇄한다. 머리글(.ph)과 같은 쪽에서 시작하게 #print-root 전체에 적용한다 */
+  @page cover-table{size:A4 landscape;margin:14mm}
+  #print-root:has(> #cover-table){page:cover-table}
   #print-root .cvj-w,#print-root .cv-tw,#print-root .cv-pd-t{overflow:visible;margin:0;padding:0}
   #print-root .cvj,#print-root .cvj-zero-grid{min-width:0;grid-template-columns:110px repeat(calc(var(--cvj-n,5) + 1),minmax(0,1fr))}
   #print-root .cvj.is-wide-jr,#print-root .cvj.is-wide-jr .cvj-zero-grid{grid-template-columns:102px repeat(var(--cvj-n,5),minmax(0,1fr)) 74px;gap:2px}
@@ -502,8 +519,22 @@
   #print-root .cvj.is-wide-jr .cvj-all .cvj-l2{line-height:1.25;word-break:keep-all}
   #print-root .cvj.is-wide-jr .cvj-all .cvj-b b{text-align:right}
   #print-root .cvj-ch,#print-root .cv-ch,#print-root .lrow-chev,#print-root .cv-tools{display:none!important}
-  #print-root .cv-t{min-width:0;font-size:10.5px}
+  #print-root .cv-t{width:100%;min-width:0;table-layout:fixed;font-size:10.5px}
   #print-root .cv-t th,#print-root .cv-t td{padding:3px 5px}
+  #print-root .cv-t thead th{white-space:normal;word-break:keep-all}
+  #print-root .cv-t :is(th,td).cv-n{width:16%;min-width:0}
+  #print-root .cv-t :is(th,td).cv-c{width:auto;min-width:0}
+  #print-root .cv-t :is(th,td).cv-vd{width:12%;min-width:0}
+  #print-root .cv-t :is(th,td).cv-vd-sticky{width:23%}
+  #print-root .cv-t .rchev{display:none}
+  #print-root .cv-t td.cv-n .nm,#print-root .cv-t td.cv-n .sub,#print-root .cv-t thead .sub,#print-root .cv-v,#print-root .cv-v.hd span,
+  #print-root .cv-x,#print-root .cv-both,#print-root .cv-vds-it,#print-root .cv-vds-o,#print-root .cv-t .vd,#print-root .cv-t .tag{font-size:10.5px}
+  #print-root .cv-v{grid-template-columns:minmax(min-content,1.1fr) auto minmax(min-content,.9fr);gap:1px 6px}
+  #print-root .cv-t :is(.vd,.tag){max-width:100%;height:auto;min-height:0;padding:1px 4px;white-space:normal;line-height:1.3}
+  #print-root .cv-t tr.cv-gh :is(th,.num){color:var(--ink-0)}
+  #print-root :is(.cv-t,.cv-sum) .vd-worse{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print-root .cv-pt + .cv-pt{break-before:page}
+  #print-root .cv-pt-h{margin:0 0 4px;font:600 12px/1.5 var(--f-body)}
   #print-root .lrow-hit{display:none}
   #print-root tr,#print-root li{break-inside:avoid}
 }

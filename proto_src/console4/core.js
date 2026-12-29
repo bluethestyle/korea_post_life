@@ -99,6 +99,8 @@
     peerLifeGroup: '생명보험',
     peerNonLifeGroup: '손해보험',
     peerCustomShortTpl: '선택 {n}개사',
+    peerGrpAll: '모두 선택',
+    peerGrpNone: '모두 해제',
     peerEmptyHint: '선택한 비교 범위에 해당하는 타사가 없습니다.',
     peerRestTpl: '{first} 외 {rest}개사',
     peerEtcTpl: '{names} 등 {total}개사',
@@ -769,6 +771,12 @@
     cvSumCellsTpl: '비교 결과 셀 {tot}개(담보 {rows}행, 타사 {peers}개사)',
     cvSumRestSuffixTpl: '셀은 {bothNone}',
     cvColSelectSr: '선택',
+    cvColsLabel: '표시할 회사 열',
+    cvColsSum: `${TERM.talk} 타사`,
+    cvColsPick: '회사별 선택',
+    cvColsNoteTpl: '비교 타사 {n}개사 가운데 {m}개사의 열을 표시합니다. 비교 결과 열, 집계, 차이 항목만 보기 필터는 {n}개사 전체 기준입니다.',
+    cvColsPrintTpl: '회사 열 {i}/{k}: {names}',
+    cvTwHintPin: '담보, 우체국, 비교 결과 열은 고정되고, 가운데 타사 열을 좌우로 스크롤해 확인합니다.',
     cvTblFoot: '같은 담보를 둘 다 가지면 대표 급부끼리 면책, 감액, 지급 형태로 비교하고, 한쪽에만 있으면 누구에게 없는지 적습니다. 대표 급부는 같은 담보의 급부 가운데 주급부, 금액이 큰 급부, 조건이 엄격한 급부 차례로 선택합니다. 담보 비교는 나이 조건 없이 대표 급부끼리 비교한 값이고, 기준 종형을 변경할 때만 다시 집계합니다. 지급액은 기준 가입금액에서의 금액이라 회사끼리 바로 비교하지 않습니다.',
 
     cvCopyJourneyTitle: '급부유형별 담보 현황(표준담보 수)',
@@ -4991,7 +4999,8 @@
     if (!el) return;
     const root = $('#print-root');
     root.innerHTML = `<div class="ph">${esc(S['고지'])}${o.card ? `<span class="mk">${esc(cp('printMark'))}</span>` : ''}<span class="sc">${esc(o.title ? o.title + ' / ' : '')}${esc(scopeLine({ card: !!o.card }))}</span></div>`;
-    root.appendChild(el.cloneNode(true));
+    const node = el.cloneNode(true);
+    root.appendChild((curT && typeof curT.printClone === 'function' && curT.printClone(node, el, o)) || node);
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); root.innerHTML = ''; window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -5218,12 +5227,19 @@
       { k: 'life', t: cp('peerLifeGroup'), list: peerPool().filter(o => orgSector(o) === 'life') },
       { k: 'nonlife', t: cp('peerNonLifeGroup'), list: peerPool().filter(o => orgSector(o) === 'nonlife') },
     ].filter(g => g.list.length > 0);
+    // 업권별 모두 선택과 모두 해제. 회사 직접 선택 상태에서만 표시한다
+    const grpBtns = g => {
+      if (st.peerScope !== 'custom') return '';
+      const nOn = g.list.filter(o => picked.has(o)).length;
+      return `<span class="peer-gb">${[['all', cp('peerGrpAll'), nOn === g.list.length], ['none', cp('peerGrpNone'), nOn === 0]].map(([v, tx, off]) =>
+        `<button type="button" class="peer-ga" data-peer-grp="${g.k}" data-v="${v}" aria-label="${esc(`${g.t} ${tx}`)}"${off ? ' disabled' : ''}>${esc(tx)}</button>`).join('')}</span>`;
+    };
     return `<div class="help-h"><span>${esc(cp('peerTitle'))}</span><button type="button" class="help-x" data-help-close="1" aria-label="${esc(cp('legendCloseAria'))}"><svg width="11" height="11" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
       <div class="peer-modes" role="radiogroup" aria-label="${esc(cp('peerTitle'))}">
         ${modes.map(m => `<button type="button" class="peer-m${st.peerScope === m.v ? ' is-on' : ''}" role="radio" aria-checked="${st.peerScope === m.v}" data-peer-mode="${m.v}">${esc(m.t)}</button>`).join('')}
       </div>
       <div class="peer-orgs${st.peerScope === 'custom' ? ' is-custom' : ''}">
-        ${groups.map(g => `<div class="peer-grp"><div class="peer-gh">${esc(g.t)} (${g.list.length})</div><div class="peer-gl">${g.list.map(code => {
+        ${groups.map(g => `<div class="peer-grp"><div class="peer-gh"><span>${esc(g.t)} (${g.list.length})</span>${grpBtns(g)}</div><div class="peer-gl">${g.list.map(code => {
           const on = st.peerScope === 'custom' ? picked.has(code) : activePeerOrgs().includes(code);
           return `<button type="button" class="peer-chk${on ? ' is-on' : ''}" data-peer-org="${esc(code)}" aria-pressed="${on}"><i></i><span>${esc(orgShort(code))}</span></button>`;
         }).join('')}</div></div>`).join('')}
@@ -5760,6 +5776,21 @@
       set(patch, { keepPop: true });
       const pop = $('#help-pop');
       if (pop && !pop.hidden) { pop.innerHTML = renderPeerPopBody(); positionPop(pop, helpAnchor || pb || $('#peer-tgl')); }
+      return;
+    }
+    const pg = e.target.closest('[data-peer-grp]');
+    if (pg) {
+      e.stopPropagation();
+      const sec = pg.dataset.peerGrp, v = pg.dataset.v;
+      const grpSet = new Set(peerPool().filter(o => orgSector(o) === sec));
+      const cur = new Set(st.peerPick || []);
+      set({ peerScope: 'custom', peerPick: PEER_ORGS.filter(o => (grpSet.has(o) ? v === 'all' : cur.has(o))) }, { keepPop: true });
+      const pop = $('#help-pop');
+      if (pop && !pop.hidden) {
+        pop.innerHTML = renderPeerPopBody();
+        const nb = $(`[data-peer-grp="${sec}"]:not(:disabled)`, pop);   // 클릭한 버튼은 비활성이 되므로 같은 업권의 다른 버튼에 포커스를 둔다
+        if (nb) nb.focus({ preventScroll: true });
+      }
       return;
     }
     const po = e.target.closest('[data-peer-org]');
