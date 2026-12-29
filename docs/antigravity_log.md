@@ -3993,3 +3993,20 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - M1~M5 직접 브라우저 확인(8개사·20개 기관 양쪽): 모두 **PASS**(20개 기관 인쇄 `all` 5표 `[4,4,4,4,3]` 및 `"회사 열 1/5~5/5"` 안내, `sum` A6 안내 인쇄, 팝업 비활성·포커스 이동 확인).
 - 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
 - 커밋 뒤 `gen_cover.py --assemble`·`build.py` 재실행: `site/proto/console4.html` 동일(`7385a1b25d833231`), 내용 diff `0`(Windows `tab4.js` CRLF만 발생, 원복 후 `git status --short` 깨끗함). 독립 QA 검수(`pro`): **PASS**.
+
+## 2026-12-29 요청 69: 담보 비교표 후속 보완(인쇄 열 분배, 열 선택 상태, 열 이동 버튼)
+
+- 출발·시작 조건(`origin/main` `118b580`): 4건(`2, 1, 1, 1`) 일치 확인. 커밋된 화면은 8개사(`sales.json` `2026-12-27T09:18:17+09:00`), 20개 기관 빌드는 `--orgs all`(`2026-12-29T12:52:45+09:00`)로 생성.
+- 고친 파일(허용 파일 4개 한정): `proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (`docs/gemini_requests/69_...md` 미커밋).
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, `proto_src/console4/shoot.py` 전체, `graph_check.py` 전체, 가이드 그림 캡처, `config.SCREEN_ORGS` 변경, 화면 자료 재생성은 Claude 검수 단계로 생략).
+- 고친 방법(`proto_src/console4/tab4.src.js`):
+  - 인쇄 열 분배(A1~A4): `splitEven(xs, PRINT_ORGS)`로 표 수는 올림 유지하되 표마다 열 수 차이를 1 이하로 앞에서부터 균등 분배(`5->3+2`, `6->3+3`, `9->3+3+3`, `10->4+3+3`, `13->4+3+3+3`, `19->4+4+4+4+3`), 비교 결과 열은 마지막 표에만 배치.
+  - 열 선택 상태(B1~B3): `cv-col-org` 클릭 시 선택 가능한 회사를 모두 켠 경우에만 `colMode = 'all'`로 전환(`colState`는 그대로 두어 일부 선택 후 범위 축소·재확장 시 기존 선택 유지).
+  - 열 이동 버튼(C1~C7): `scrollCoverCols(tw, dir)` 추가(실제 `position: sticky` 열을 측정해 고정 열 오른쪽 끝에 열 경계 정렬, 보이는 열 수만큼(1열 이상) 이동, 이전 이동 시 바로 앞 열 가려짐 방지, `tw._go`로 부드러운 이동 중 연속 클릭 누적, 끝 8px 미만 스냅, `refreshCols`에서 `tw._go` 초기화).
+- `check69.py` 4회 실행 결과:
+  - 고치기 전 기본 8개사(`--is-before`, `7385a1b25d833231`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 8, T10 249, P1 0, P2 0, P3 2, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (463초)` / `고치기 전 빌드의 기대와 다른 항목: 없음` / `실패 259`
+  - 고치기 전 20개 기관(`--is-before`, `811a8a0ba05da063`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 8, T10 519, P1 0, P2 0, P3 9, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (586초)` / `고치기 전 빌드의 기대와 다른 항목: 없음` / `실패 536`
+  - 고친 기본 8개사(`--before`, `site/proto/console4.html` `31,033,880`바이트 `66fe96f17ecb3d4e`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 0, T10 0, P1 0, P2 0, P3 0, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (512초)` / `실패 0` (`열 경계 차이 최댓값 1.5px`)
+  - 고친 20개 기관(`--before --shots out/c69_shots`, `out/after_all/console4.html` `55,966,520`바이트 `e06d5d23c35a12c4`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 0, T10 0, P1 0, P2 0, P3 0, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (648초)` / `실패 0` (`열 이동 버튼 클릭 468, 열 경계 차이 최댓값 1.5px`)
+- 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
+- 커밋 뒤 재조립(`gen_cover.py --assemble`)·재빌드(`build.py`) 후 `git status --short`: 출력 없음(`site/proto/console4.html` SHA-256 `66fe96f17ecb3d4e` 동일). 독립 QA 검수(`pro`): **PASS**.
