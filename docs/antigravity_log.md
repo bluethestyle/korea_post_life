@@ -3976,3 +3976,20 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - 바뀐 그림 13장(`1520x950` webp 전부 갱신, 육안 확인 이상 없음, `guide_05_cover_detail` 급부유형 요약 바 **2행**): `guide_01_home_overview`, `guide_02_cond_outpatient`, `guide_03_gate_breakthrough`, `guide_03b_gate_table`, `guide_04_market_matrix`(`입원 3개월~1년 전, 30~80세` / `우체국 간편만 가입 가능`), `guide_05_cover_detail`, `guide_05b_cover_table`, `guide_06_insight_talk`, `guide_06b_insight_missing`, `guide_07_graph_cover`, `guide_08a_graph_variant`, `guide_08b_graph_news`(이번 주차 통과 `9`, 배타적사용권 `4건`), `guide_09_dark_mode`.
 - 2-2절 예상과 다른 점: 없음(핀 상자 변화 2개도 `guide_05_cover_detail` 1·2번으로 2-2절 수치와 소수점 둘째 자리까지 일치).
 - `git diff origin/main --stat`(로그 커밋 전): `docs/guide_assets/*.webp` 13장 + `site/guide/index.html`(`14 files changed, 1 insertion(+), 1 deletion(-)`), `out/` 미포함. 독립 QA 검수(`pro`): **PASS**(`guide-json` 밖 HTML 및 `data` 바이트 동일, `images` 13장 webp 바이트 일치).
+
+## 2026-12-29 요청 67: 담보 비교표의 회사 열과 인쇄, 비교 타사 선택 팝업
+
+- 출발·시작 조건(`origin/main` `00fbd98`): 4건(`2, 1, 0, 0`) 일치 확인. 커밋된 화면은 8개사(우체국 포함, `sales.json` `2026-12-27T09:18:17+09:00`), 20개 기관 빌드는 `--orgs all`(`2026-12-29T12:52:45+09:00`)로 생성.
+- 고친 파일(허용 파일 7개 한정): `proto_src/console4/core.js`, `style.css`, `tab4.css`, `tab4.src.js`, `tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md` (`docs/gemini_requests/67_...md` 미커밋).
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, `proto_src/console4/shoot.py` 전체, `graph_check.py` 전체, 가이드 그림 캡처, `config.SCREEN_ORGS` 변경, 화면 자료 재생성은 Claude 검수 단계로 생략).
+- 고친 방법:
+  - `tab4.src.js`·`tab4.css`: 폭 1280px 이상 비터치에서 `--cv-n-w`로 우체국 열(`k0`) 고정, 표 위 `#cv-cols` 회사 열 선택(`sum`/`all`/`life`/`nonlife`/회사별 선택, 마지막 1개사 해제 방지, `pIdxs.length <= 2` 숨김, 비교 결과·집계·필터·`copyTable`은 전체 비교 타사 유지), `printClone`으로 타사 열 4곳씩 분할 반복(`@page cover-table` A4 가로, 표마다 담보·우체국 열 반복, 마지막 표에 비교 결과 열, 대분류 제목·열위 배지 인쇄 보정).
+  - `core.js`·`style.css`: 문구 키 8개 추가(`cvColsSum`은 `TERM.talk` 참조), `print`의 `curT.printClone` 훅 추가, 비교 타사 선택 팝업 직접 선택 시 업권별 `모두 선택`/`모두 해제` 버튼(`peerPool()` 범위만 반영, 클릭 후 같은 업권의 활성 버튼으로 포커스 이동).
+- `check67.py` 확인 결과:
+  - 고치기 전 기본 8개사(`--is-before`, 종료 코드 `0`): `항목별 실패: T1 5, T2 40, T3 0, T4 0, T5 2, T6 0, T7 0, T8 0, P1 7, P2 15, S1 18, S2 0, V1 0, R1 0, R2 0, K 0 (159초)` / `고치기 전 빌드의 기대와 다른 항목: 없음` / `실패 87`
+  - 고치기 전 20개 기관(`--is-before`, 종료 코드 `0`): `항목별 실패: T1 5, T2 40, T3 0, T4 0, T5 2, T6 0, T7 0, T8 0, P1 7, P2 15, S1 18, S2 0, V1 0, R1 0, R2 0, K 0 (172초)` / `고치기 전 빌드의 기대와 다른 항목: 없음` / `실패 87`
+  - 고친 기본 8개사(`--before`, `site/proto/console4.html` `31,031,310`바이트 `7385a1b25d833231`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, P1 0, P2 0, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (270초)` / `실패 0`
+  - 고친 20개 기관(`--before --shots out/c67_shots`, `out/after_all/console4.html` `55,963,950`바이트 `811a8a0ba05da063`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, P1 0, P2 0, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (302초)` / `실패 0`
+- M1~M5 직접 브라우저 확인(8개사·20개 기관 양쪽): 모두 **PASS**(20개 기관 인쇄 `all` 5표 `[4,4,4,4,3]` 및 `"회사 열 1/5~5/5"` 안내, `sum` A6 안내 인쇄, 팝업 비활성·포커스 이동 확인).
+- 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
+- 커밋 뒤 `gen_cover.py --assemble`·`build.py` 재실행: `site/proto/console4.html` 동일(`7385a1b25d833231`), 내용 diff `0`(Windows `tab4.js` CRLF만 발생, 원복 후 `git status --short` 깨끗함). 독립 QA 검수(`pro`): **PASS**.
