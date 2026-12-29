@@ -317,6 +317,8 @@ button.gr-lg-it.is-on{background:var(--slate);color:var(--on-slate)}
 .gr-mk-o .gr-v-c{fill:var(--slate-solid);stroke:var(--ink-0);stroke-width:1}
 .gr-mk-o.is-cmp .gr-v-c{fill:var(--panel-t);stroke-width:4}
 .gr-mk-o.is-ours .gr-v-c{stroke:var(--gold-line)}
+.gr-mk-p-in{fill:none;stroke:var(--ink-0);stroke-width:1.5;pointer-events:none}
+.gr-mk-p.is-sel .gr-mk-p-in{stroke:var(--panel-t)}
 .gr-mk-c .gr-v-c{fill:var(--panel-t);stroke:var(--ink-0);stroke-width:2}
 .gr-alt-svg .gr-mk-c{cursor:pointer}
 .gr-mk-svg .gr-tx[data-gr-lb="cat"]{cursor:pointer;pointer-events:auto}
