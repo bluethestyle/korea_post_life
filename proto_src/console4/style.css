@@ -1052,7 +1052,11 @@ body.ev-open .toast{bottom:calc(var(--sheet-h) + 24px)}
 .peer-m.is-on{background:var(--slate);color:var(--on-slate);border-color:transparent}
 /* 380px 에서도 업권 2열 격자로 19곳이 한 화면에 모두 보이게 유지한다 */
 .peer-orgs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:8px;border-top:1px solid var(--line)}
-.peer-gh{font:600 13px/1.2 var(--f-ko);color:var(--ink-2);margin-bottom:5px}
+.peer-gh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;font:600 13px/1.2 var(--f-ko);color:var(--ink-2);margin-bottom:5px}
+.peer-gb{display:inline-flex;gap:4px}
+.peer-ga{height:24px;padding:0 7px;border:1px solid var(--line-2);background:var(--white);color:var(--ink-0);font:600 13px/1 var(--f-ko);white-space:nowrap}
+.peer-ga:hover:not(:disabled){background:var(--hover)}
+.peer-ga:disabled{opacity:.45;cursor:default}
 .peer-gl{display:flex;flex-direction:column;gap:3px}
 .peer-chk{display:flex;align-items:center;gap:6px;min-height:28px;padding:3px 8px;border:1px solid var(--line-2);
   background:var(--white);color:var(--ink-1);font:400 13px/1.2 var(--f-ko);text-align:left}
