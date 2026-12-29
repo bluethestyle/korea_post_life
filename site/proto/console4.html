@@ -14566,7 +14566,7 @@ function stickyVerdictCellHTML(r, m, pIdxs) {
 let colMode = 'sum';      // sum(비교 요약지 타사), all, life, nonlife, pick(회사별 선택)
 let colPick = [];         // colMode 가 pick 일 때 표시할 기관코드
 let colOpen = false;      // 회사별 선택 목록을 펼쳤는지
-const PRINT_ORGS = 4;     // 인쇄할 때 표 하나에 넣는 타사 열 수(A4 가로)
+const PRINT_ORGS = 4;     // 인쇄할 때 표 하나에 넣는 타사 열 수의 상한(A4 가로)
 function colState(m, c) {
   const pIdxs = peerIdxOf(m, c);
   const by = fn => pIdxs.filter(i => fn(orgOf(m.cols[i + 1])));
@@ -14699,27 +14699,65 @@ function refreshCols(body, c, focusSel) {
   const key = App.state.sel.cover;
   tbl.querySelectorAll('[data-pick]').forEach(el => el.classList.toggle('is-sel', el.dataset.pick === key));
   const tw = body.querySelector('#cover-tw');
-  if (tw) tw.scrollLeft = 0;
+  if (tw) { tw._go = null; tw.scrollLeft = 0; }
   syncCoverTwScroll(body);
   buildCoverHead(body);
   body.scrollTop = top;
   const f = focusSel && body.querySelector(focusSel);
   if (f) f.focus({ preventScroll: true });
 }
-/* 담보 비교표 인쇄: 표시한 회사 열을 PRINT_ORGS 개씩 나눠 표를 반복한다. 담보 열과 우체국 열은 표마다, 비교 결과 열은 마지막 표에 넣는다 */
+/* 표 수는 xs.length / max 를 올림한 수로 두고, 표마다 열 수의 차이가 1 이하가 되게 앞에서부터 나눈다(9개는 3, 3, 3. 10개는 4, 3, 3) */
+function splitEven(xs, max) {
+  const k = Math.max(1, Math.ceil(xs.length / max)), q = Math.floor(xs.length / k), r = xs.length % k;
+  return Array.from({ length: k }, (_, i) => xs.slice(i * q + Math.min(i, r), (i + 1) * q + Math.min(i + 1, r)));
+}
+/* 담보 비교표 인쇄: 표시한 회사 열을 PRINT_ORGS 개 이하로 고르게 나눠 표를 반복한다. 담보 열과 우체국 열은 표마다, 비교 결과 열은 마지막 표에 넣는다 */
 function printClone(node, el) {
   if (!el || el.id !== 'cover-table') return node;
   const c = App.ctx(), m = model(c.baseId), box = node.querySelector('.cv-tbox');
   if (!m || !box) return node;
   const cs = colState(m, c);
-  const parts = [];
-  for (let i = 0; i < Math.max(1, cs.idxs.length); i += PRINT_ORGS) parts.push(cs.idxs.slice(i, i + PRINT_ORGS));
+  const parts = splitEven(cs.idxs, PRINT_ORGS);
   box.innerHTML = parts.map((p, i) => {
     const isLast = i === parts.length - 1;
     const h = parts.length > 1 ? `<p class="cv-pt-h">${esc(t('cvColsPrintTpl', { i: i + 1, k: parts.length, names: p.map(x => orgN(m.cols[x + 1])).join(', ') }))}</p>` : '';
     return `<div class="cv-pt">${h}<table class="tbl cv-t ${cs.many ? 'is-many-orgs' : 'is-compact-orgs'}">${tableHead(m, cs, p, isLast)}<tbody>${tableRows(c, m, cs, p, isLast).html}</tbody></table></div>`;
   }).join('');
   return node;
+}
+/* "이전 회사 열", "다음 회사 열" 버튼: 고정 열의 오른쪽 끝에 열 경계를 맞춰, 지금 잘림 없이 보이는 열 수만큼(1열 이상) 넘긴다.
+   고정하지 않는 화면에서는 우체국 열도 넘기는 열에 들어간다. dir: 1 은 다음, -1 은 이전 */
+function scrollCoverCols(tw, dir) {
+  const tbl = tw.querySelector('#cover-tbl');
+  if (!tbl || !tbl.tHead) return;
+  const smooth = App.motionOn(), now = performance.now();
+  // 부드러운 이동이 끝나기 전에 다시 클릭하면 이동 중인 위치가 아니라 앞서 정한 위치에서 이어 계산한다
+  const cur = tw._go && now - tw._go.at < 600 ? tw._go.x : tw.scrollLeft;
+  const maxL = Math.max(0, tw.scrollWidth - tw.clientWidth);
+  const x0 = tw.getBoundingClientRect().left - tw.scrollLeft;
+  let lo = 0, hi = tw.clientWidth;
+  const cols = [];
+  [...tbl.tHead.rows[0].cells].forEach(th => {
+    const r = th.getBoundingClientRect(), st = getComputedStyle(th);
+    if (st.position !== 'sticky') cols.push({ l: r.left - x0, r: r.right - x0 });
+    else if (th.classList.contains('cv-vd')) hi -= r.width;
+    else lo = Math.max(lo, (parseFloat(st.left) || 0) + r.width);
+  });
+  if (!cols.length) return;
+  const at = i => (i <= 0 ? 0 : i >= cols.length ? maxL : Math.min(maxL, cols[i].l - lo));   // i 번째 열을 고정 열 바로 오른쪽에 두는 위치
+  let first = cols.findIndex(c => c.l - cur >= lo - 2);
+  if (first < 0) first = cols.length;
+  let n = 0;
+  while (first + n < cols.length && cols[first + n].r - cur <= hi + 2) n++;
+  n = Math.max(1, n);
+  let to = first + n;
+  if (dir < 0) {                                  // 바로 앞의 열까지 빠짐없이 보이는 만큼만 되돌린다
+    to = first - 1;
+    while (to > 0 && first - to < n && cols[first - 1].r - cols[to - 1].l <= hi - lo + 2) to--;
+  }
+  const x = dir > 0 && maxL - at(to) < 8 ? maxL : at(to);   // 다음으로 넘겨 끝까지 몇 px 만 남으면 끝으로 맞춘다
+  tw._go = smooth ? { x, at: now } : null;
+  tw.scrollTo({ left: x, behavior: smooth ? 'smooth' : 'auto' });
 }
 function syncCoverTwScroll(root) {
   const scope = root || document;
@@ -15115,8 +15153,7 @@ document.addEventListener('click', e => {
     if ((act === 'cv-scroll-l' || act === 'cv-scroll-r') && dmBody) {
       e.stopPropagation();
       const tw = dmBody.querySelector('#cover-tw');
-      const stepX = innerWidth <= 640 ? 200 : 440;
-      if (tw) tw.scrollBy({ left: act === 'cv-scroll-l' ? -stepX : stepX, behavior: App.motionOn() ? 'smooth' : 'auto' });
+      if (tw) scrollCoverCols(tw, act === 'cv-scroll-l' ? -1 : 1);
       return;
     }
     if (act === 'cv-mob-nav') {
@@ -15144,9 +15181,10 @@ document.addEventListener('click', e => {
       e.stopPropagation();
       const c = App.ctx(), m = model(c.baseId), code = a.dataset.v;
       if (!m) return;
-      const cur = colState(m, c).idxs.map(i => orgOf(m.cols[i + 1]));
+      const cs = colState(m, c), cur = cs.idxs.map(i => orgOf(m.cols[i + 1]));
       const next = cur.includes(code) ? cur.filter(o => o !== code) : cur.concat([code]);
-      if (next.length) { colMode = 'pick'; colPick = next; }
+      // 선택할 수 있는 회사를 모두 켜면 "전체"와 같은 상태로 둔다(비교 타사 범위를 넓혀도 전체 열을 표시)
+      if (next.length) { colMode = next.length === cs.pIdxs.length ? 'all' : 'pick'; colPick = next; }
       refreshCols(dmBody, c, `[data-act="cv-col-org"][data-v="${code}"]`);
       return;
     }
