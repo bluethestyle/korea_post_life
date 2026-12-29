@@ -209,7 +209,7 @@
     fountain: { stageSpan: 17, domSpan: 9.2, pinDrop: 26, prismFloor: 250 },
     growth: { constBase: 85, constSpan: 90, specBase: 80, specSpan: 95, extraRef: 155, extraCap: 1.15 },
     hub: { baseHalfY: 170, extraPerDom: 12, maxHalfY: 282, baseZ: 336, zOutGap: 58 },
-    label: { maxL1Gap: 23.6, nearMargin: 0.62, l1H1: 19, l1H2: 35, hudReserveShort: 30, hudReserveTall: 10 },
+    label: { maxL1Gap: 23.6, nearMargin: 0.62, l1H1: 19, l1H2: 35, denseCrown: 5, crownGap: 10, crownEdge: 18, crownR: 7.2, freeSlack: 12, crownPull: 26, hudReserveShort: 30, hudReserveTall: 10 },
   };
   const usePrevalenceBins = nPeer => nPeer > LAYOUT_CFG.vennComboPeerMax;
   const REL_TARGET_IS_WIDE = true;
@@ -898,10 +898,11 @@
     }
     if (state.preset === 'news') {
       const lay = alt.lay && alt.lay.kind === 'mk' ? alt.lay : null;
-      const out = { cmp: false, other: false, cat: false, passed: false, below: false, pub: false, catEdge: false };
-      if (!lay) return Object.assign(out, { cmp: true, other: true, cat: true, passed: true, below: true, pub: true, catEdge: true });
+      const out = { cmp: false, other: false, pack: false, cat: false, passed: false, below: false, pub: false, catEdge: false };
+      if (!lay) return Object.assign(out, { cmp: true, other: true, pack: true, cat: true, passed: true, below: true, pub: true, catEdge: true });
       lay.nodes.forEach(nd => {
         if (nd.kind === 'o') out[nd.cmp ? 'cmp' : 'other'] = true;
+        else if (nd.kind === 'p') out.pack = true;
         else if (nd.kind === 'c') out.cat = true;
         else out[g.N[nd.ni].p['선별상태'] === 'below' ? 'below' : 'passed'] = true;
       });
@@ -1575,12 +1576,57 @@
     const l1Shift = isObj ? rigOrFrontness.l1Shift : 0;
     const sideBloom = isObj ? (rigOrFrontness.sideBloom || 0) : 0;
     const bx = nd.x3 + l1Shift + (nd.sideDx || 0) * sideBloom * (1 - frontness);
-    if (!frontness || frontness <= 0.0005 || nd.fx3 == null) return [bx, nd.y3, nd.z3];
+    const [mx, my, mz] = (isObj && rigOrFrontness.l1Shifts && rigOrFrontness.l1Shifts.get(nd.slot)) || [0, 0, 0];
+    if (!frontness || frontness <= 0.0005 || nd.fx3 == null) return [bx + mx, nd.y3 + my, nd.z3 + mz];
     return [
-      lerp(bx, nd.fx3, frontness),
-      lerp(nd.y3, nd.fy3, frontness),
-      lerp(nd.z3, nd.fz3, frontness),
+      lerp(bx, nd.fx3, frontness) + mx,
+      lerp(nd.y3, nd.fy3, frontness) + my,
+      lerp(nd.z3, nd.fz3, frontness) + mz,
     ];
+  }
+
+  // 회사 궤도(북측, 남측) 하나에 회사가 많으면 아이콘 간격을 이름표 폭에 맞춰 화면 가로 방향으로 넓히고,
+  // 담보 영역과 조작 바가 이름표를 가리지 않게 궤도 전체를 위아래로 옮긴다. 이름표를 위아래로 번갈아 배치하므로
+  // 하나 건너 이웃한 두 이름표가 겹치지 않는 간격이면 된다. 회사가 적은 궤도는 바꾸지 않는다
+  const crownSideOf = nd => (nd.y3 < 0 ? 'n' : 's');
+  const isDenseCrown = (lay, nd) => nd.slot > 0 && ((lay.crownCnt || {})[crownSideOf(nd)] || 0) >= LAYOUT_CFG.label.denseCrown - (lay.l1.length > 8 ? 1 : 0);
+  function crownShiftOf(lay, W, H, at, hubLeft, stdPts, hud, view) {
+    const LB = LAYOUT_CFG.label, out = new Map(), slack = {};
+    ['n', 's'].forEach(side => {
+      const arr = lay.l1.filter(n => isDenseCrown(lay, n) && crownSideOf(n) === side).sort((a, b) => a.z3 - b.z3);
+      if (!arr.length) return;
+      const ws = arr.map(n => textW(n.org, 600) + 8);
+      let gap = 0;
+      ws.forEach((w, i) => { if (i + 2 < ws.length) gap = Math.max(gap, ((w + ws[i + 2]) * 0.5 + LB.crownGap) * 0.5); });
+      const pts = arr.map(at);
+      const lo = LB.crownEdge, hiW = W - LB.crownEdge;
+      // 궤도 오른쪽 끝이 L3 허브와 겹치지 않게 한다. 그러면 간격이 너무 좁아지는 폭에서는 화면 오른쪽 끝까지 쓴다
+      const hi = hubLeft - lo >= gap * (arr.length - 1) * 0.8 ? Math.min(hiW, hubLeft) : hiW;
+      const [xs] = pavaSpread(pts.map(q => q[0]), lo, hi, gap);
+      const sg = side === 'n' ? -1 : 1, reach = LB.crownR + LB.l1H1 + 2;
+      // 원근 투영으로 기울어진 궤도를 바깥쪽 끝 높이에 맞춰 수평으로 배치한다(담보 영역과 L3 허브에서 멀어지는 방향)
+      const e = arr.length - 1 - ((arr.length - 1) % 2), slope = (pts[e][1] - pts[0][1]) / Math.max(1, xs[e] - xs[0]);
+      const lineY = xs.map(x => pts[0][1] + slope * (x - xs[0]));
+      const outerY = sg < 0 ? Math.min(...lineY) : Math.max(...lineY);
+      const lv = lineY.map(y => outerY - y);
+      // 담보 영역 쪽에는 이름표 한 행, 생손보 비교 배치에서는 보장 대분류 머리 두 행의 높이까지 비운다
+      const inner = reach + 5 + (lay.layoutMode === 'spectrum' ? 2 * (LB.l1H1 + 4) : 0);
+      // 이름표와 조작 바는 확대해도 크기가 그대로라, 빈 공간은 확대와 이동을 적용한 화면 좌표로 계산한다
+      let need = 0, room = Infinity;
+      arr.forEach((n, i) => {
+        const [x, y] = view([xs[i], pts[i][1] + lv[i]]), x0 = x - ws[i] * 0.5, x1 = x + ws[i] * 0.5;
+        if (n.trackIdx === 0) {
+          stdPts.forEach(q => { const [qx, qy] = view(q); if (qx > x0 - 5 && qx < x1 + 5) need = Math.max(need, sg * (qy - y) + inner); });
+        } else {
+          const lim = sg < 0 ? 4 : (hud && x1 > hud[0] && x0 < hud[2] ? hud[1] : H - 4);
+          room = Math.min(room, sg * (lim - y) - reach);
+        }
+      });
+      slack[side] = room - need;
+      const dy = sg * Math.max(-LB.crownPull, Math.min(need, room)) / view.z;
+      arr.forEach((n, i) => out.set(n.slot, [xs[i] - pts[i][0], lv[i] + dy]));
+    });
+    return { shifts: out, slack };
   }
 
   // 3계층 비평면 곡면 궤도 및 다중 스케일 성좌 월드 좌표 계산(완전 결정론)
@@ -3059,6 +3105,7 @@
       sc, jd, doms, colNames, layoutMode, specBandY, specColZ, specZRange,
       clusters, clusterByKey, domRimHeaders, specAxisHeaders, sectorWedges,
       l1, l1BySlot, l2, l2BySi, l3, l3Mode, activeStd,
+      crownCnt: { n: l1.filter(n => n.slot > 0 && n.y3 < 0).length, s: l1.filter(n => n.slot > 0 && n.y3 >= 0).length },
       trunksL12, fibersL12, fibersL23, l3Intra, allRelEdges, ms,
     };
   }
@@ -3116,7 +3163,7 @@
       return [rx * k, ry * k, rz, k];
     };
 
-    let minX = -380, maxX = 390, minY = -260, maxY = 260;
+    let minX = -380, maxX = 390, minY = -260, maxY = 260, hubMinX = Infinity;
     if (lay) {
       minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       const acc = (x, y, z, pad) => {
@@ -3154,6 +3201,7 @@
         const hx = (244 - drop * 0.5) + rig.l3Shift;
         const hz = (hubBaseZProj - 18) - drop;
         acc(hx, hy, hz, 22);
+        hubMinX = Math.min(hubMinX, rawUnit(hx, hy, hz)[0] - 22);
         if (W >= 560) acc((266 - drop * 0.5) + rig.l3Shift, hy, (hubBaseZProj + 28) - drop, 26);
       });
       acc(36 * rig.l2Mul, -244, -20, 16);
@@ -3176,12 +3224,33 @@
     const availH = Math.max(160, H - padT - padB);
     const spanX = Math.max(360, maxX - minX);
     const spanY = Math.max(280, maxY - minY);
-    const fitScale = Math.min(availW / spanX, availH / spanY);
-    const baseScale = fitScale * cam.zoom;
+    let fitScale = Math.min(availW / spanX, availH / spanY);
     const midUnitX = (minX + maxX) * 0.5;
     const midUnitY = (minY + maxY) * 0.5;
     const cx0 = padL + availW * 0.5;
-    const cy0 = padT + availH * 0.5;
+    let cy0 = padT + availH * 0.5;
+    if (lay && lay.l1.some(n => isDenseCrown(lay, n))) {
+      const toPx = u => [cx0 + (u[0] - midUnitX) * fitScale, cy0 + (u[1] - midUnitY) * fitScale];
+      const unitOf = n => { const w = l1WorldAt(n, rig); return rawUnit(w[0], w[1], w[2]); };
+      const shiftsAt = view => crownShiftOf(lay, W, H, n => toPx(unitOf(n)), toPx([hubMinX, 0])[0] - 12, lay.l2.map(n => toPx(rawUnit(n.x3 * rig.l2Mul, n.y3, n.z3))), hudBox, view);
+      const fitView = Object.assign(q => q, { z: 1 });
+      // 이름표 공간이 부족하면 그림 전체를 여유가 있는 쪽으로 옮기고, 그래도 부족하면 배율을 조금 줄인다
+      for (let pass = 0; pass < 3; pass++) {
+        const { slack } = shiftsAt(fitView);
+        const sN = slack.n ?? LAYOUT_CFG.label.freeSlack, sS = slack.s ?? LAYOUT_CFG.label.freeSlack;
+        if (Math.min(sN, sS) >= 0) break;
+        cy0 += (sS - sN) * 0.5;
+        if (sN + sS < 0) fitScale *= Math.max(0.94, 1 + (sN + sS) / (H * 0.3));
+      }
+      const { shifts } = shiftsAt(Object.assign(q => [cx0 + (q[0] - cx0) * cam.zoom + cam.panX, cy0 + (q[1] - cy0) * cam.zoom + cam.panY], { z: cam.zoom }));
+      // 화면 가로 방향의 월드 벡터는 (-sin yaw, 0, cos yaw)라 깊이와 높이가 바뀌지 않고, 세로는 y 만 옮긴다
+      rig.l1Shifts = new Map();
+      shifts.forEach(([dx, dy], slot) => {
+        const k = fitScale * unitOf(lay.l1BySlot.get(slot))[3];
+        rig.l1Shifts.set(slot, [-sy * dx / k, dy / (k * Math.max(0.5, cp)), cy * dx / k]);
+      });
+    }
+    const baseScale = fitScale * cam.zoom;
     const cx = cx0 - midUnitX * baseScale + cam.panX;
     const cyScreen = cy0 - midUnitY * baseScale + cam.panY;
     tensor.lastScale = baseScale;
@@ -4797,7 +4866,9 @@
         }
         const yUp = nd.sy - nd.sr - dr - h;
         const yDn = nd.sy + nd.sr + dr;
-        const firstY = nd.y3 < 0 ? [yUp, yDn] : [yDn, yUp];
+        // 회사가 많은 궤도는 바깥 아이콘의 이름표를 바깥쪽, 안쪽 아이콘의 이름표를 안쪽에 먼저 배치한다
+        const inward = isDenseCrown(lay, nd) && nd.trackIdx === 0;
+        const firstY = (nd.y3 < 0) !== inward ? [yUp, yDn] : [yDn, yUp];
         firstY.forEach((by0, yi) => {
           slides.forEach(sf => {
             const cx = nd.sx + sf * w;
@@ -4827,7 +4898,7 @@
       return out.filter(b => gapToL1Node(b, nd) <= LAYOUT_CFG.label.maxL1Gap && isNearestOwnL1(b, nd));
     };
 
-    const placeSingleL1Label = (nd, isSelChip) => {
+    const placeSingleL1Label = (nd, isSelChip, straightOnly) => {
       if (!isNodeOnScreen(nd.sx, nd.sy, W, H)) return null;
       const isL1Hov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
       const useCompactPeer = usePrevalenceBins(lay.sc.nPeer) || lay.l1.length > 3 || narrowOverview;
@@ -4965,6 +5036,17 @@
         return null;
       };
 
+      if (straightOnly) {
+        const w = textW(baseName, 600) + 8, h = LAYOUT_CFG.label.l1H1;
+        const isOuter = nd.trackIdx === 1, up = (nd.y3 < 0) === isOuter;
+        const cands = [];
+        [0.5, 1.6, 3.2].forEach(dr => [0, 0.08, -0.08, 0.16, -0.16, 0.26, -0.26, 0.38, -0.38, 0.48, -0.48].forEach(sf => {
+          const bx0 = Math.max(3.2, Math.min(W - 3.2 - w, nd.sx + (sf - 0.5) * w));
+          const by0 = up ? nd.sy - nd.sr - dr - h : nd.sy + nd.sr + dr;
+          cands.push([bx0, by0, bx0 + w, by0 + h]);
+        }));
+        return pushLabel('l1', nd.id, shortLines, cands.filter(b => isNearestOwnL1(b, nd)), ownKey, styleOpts, null, 2.0, 0.8);
+      }
       const hitFullNear = tryNearLines(fullLines);
       if (hitFullNear) return hitFullNear;
       if (!narrowOverview && fullLines.length > 1) {
@@ -4982,6 +5064,14 @@
       const fallbackLns = nd.slot === 0 ? [nd.org] : shortLines;
       return tryLeaderLines(fallbackLns);
     };
+
+    // 6.0 회사가 많은 궤도: 이름표를 모두 아이콘 바로 위아래에 번갈아 먼저 배치한다. 배치하지 못한 것만 6.1b 의 일반 규칙으로 다시 찾는다
+    const crownDone = new Set();
+    const edgeGap = nd => Math.min(nd.sx, W - nd.sx) - textW(nd.org, 600) * 0.5;
+    lay.l1.slice().sort((a, b) => Math.min(0, edgeGap(a)) - Math.min(0, edgeGap(b)) || a.slot - b.slot).forEach(nd => {
+      const isHov = tensor.hover && tensor.hover.kind === 'l1' && tensor.hover.slot === nd.slot;
+      if (isDenseCrown(lay, nd) && !isHov && state.selNode !== nd.vi && placeSingleL1Label(nd, false, true)) crownDone.add(nd.slot);
+    });
 
     // 6.1 선택 항목 글래스 리드아웃 칩 최우선 배치(조작 바와 타 노드 원과 무겹침)
     if (lay.activeStd != null) {
@@ -5025,6 +5115,7 @@
         const edgeB = Math.min(b.sx, W - b.sx, b.sy, (hudGuardBox && b.sx > hudGuardBox[0] - 80 ? hudGuardBox[1] : H) - b.sy);
         return edgeA - edgeB || a.slot - b.slot;
       })
+      .filter(nd => !crownDone.has(nd.slot))
       .forEach(nd => placeSingleL1Label(nd, false));
 
     // 6.2a 생손보 비교 모드: 실제 투영된 열 담보의 가로와 세로 범위 안에서 열 머리 배치(out_x = 0, v_gap <= 50 우선)
@@ -7417,7 +7508,21 @@
     };
   }
 
+  function buildMkPackEv(g) {
+    const pack = mkData(g, App.ctx()).pack;
+    const bySec = new Map();
+    pack.forEach(oi => { const k = g.N[oi].p['업권'] || ''; if (!bySec.has(k)) bySec.set(k, []); bySec.get(k).push(oi); });
+    const secs = Array.from(bySec, ([k, list]) => `<div class="ev-sec"><h3>${esc(k ? App.label(k) : MK_PACK_TX.other)} (${fmt(list.length)})</h3><ul class="evl gr-glist">${list.map(oi => `<li><button type="button" class="cv-lk" data-gr-sel-idx="${oi}">${esc(orgLabel(g.N[oi].o))}</button></li>`).join('')}</ul></div>`).join('');
+    return {
+      kicker: t('grNodeKickerTpl', { kind: g.kindLabels[NK['회사']] }),
+      title: MK_PACK_KEY,
+      badges: [ui.tag(`${fmt(pack.length)}개사`), ui.tag(t(MK_NONE[state.nf] || MK_NONE.week))],
+      body: `<div class="ev-sec"><p class="note">${esc(pack.length ? MK_PACK_TX.note : MK_PACK_TX.empty)}</p></div>${secs}`,
+    };
+  }
+
   function buildMkCatEv(g, cat) {
+    if (cat === MK_PACK_KEY) return buildMkPackEv(g);
     const c = App.ctx();
     const d = mkData(g, c);
     const items = d.news.filter(ni => d.catOf(ni) === cat)
@@ -7701,9 +7806,17 @@
   const VT_MARGIN = 14, VT_RHO = { r: 0.42, b: 0.67, s: 0.90 }, VT_R = { r: 5, b: 4.5, s: 6 };
   const VT_GAP = 14, VT_STD_GAP = 16, VT_STD_PAD = 12, VT_BOX = [188, 46], VT_GO = 22, VT_LB_PAD = 2, VT_LBL_MAX = 16, VT_LBL_H = 16;
   const VT_SECTOR_MIN = 10, VT_SECTOR_PAD = 1;
-  const MK_RO = 14, MK_RN = 7, MK_RC = 11, MK_MX = 96, MK_MY = 24, MK_CAT_RHO = 0.36, MK_CAT_GAP = 96, MK_U = 0.5;
+  const MK_RO = 14, MK_RN = 7, MK_RC = 11, MK_MX = 96, MK_MY = 24, MK_CAT_RHO = 0.36, MK_CAT_GAP = 96, MK_U = 0.5, MK_FAR = 44;
   const MK_TITLE_N = 12, MK_TITLE_LEN = [16, 10];
   const MK_NONE = { week: 'grNewsNoneWeek', allweek: 'grNewsNoneAllWeek', all: 'grNewsNoneAll' };
+  // 표시할 동향이 없는 비교 타사를 모은 회사 그룹 노드. 동향 분류와 같은 선택 경로(state.selCat, 'mkc:')를 쓰고 자료에는 없는 키다
+  const MK_PACK_KEY = '동향 없는 비교 타사', MK_PACK_I = -1;
+  const MK_PACK_TX = {
+    name: n => `${MK_PACK_KEY} ${fmt(n)}개사`,
+    note: '비교 타사로 선택했지만 현재 필터 조건에 해당하는 시장 동향이 없는 회사입니다.',
+    empty: '현재 필터 조건에서는 해당하는 회사가 없습니다.',
+    other: '그 밖의 회사',
+  };
   const alt = {
     lay: null,
     bloomT: 0,
@@ -8797,12 +8910,15 @@
     const cmp = mkCmpOrgs(g, c);
     const rank = n => { const k = n.p['기관구분']; if (k === '보험회사') return n.p['업권'] === '생명보험' ? 0 : n.p['업권'] === '손해보험' ? 1 : 2; return k === '감독기관' ? 3 : k === '협회' ? 4 : k === '업계 공통' ? 5 : 6; };
     const rest = g.N.filter(n => n.k === NK['회사'] && !cmp.includes(n.i) && byOrg.has(n.i)).sort((a, b) => rank(a) - rank(b) || String(a.o).localeCompare(String(b.o)));
-    const orgs = cmp.concat(rest.map(n => n.i));
+    // 표시할 동향이 없는 비교 타사가 둘 이상이면 노드 하나로 모은다(우체국은 동향이 없어도 따로 둔다)
+    const none = cmp.filter(oi => g.N[oi].o !== 'EPOST' && !byOrg.has(oi));
+    const pack = none.length > 1 ? none : [];
+    const orgs = cmp.filter(oi => !pack.includes(oi)).concat(rest.map(n => n.i));
     const catOf = ni => String(g.N[ni].p['분류유형'] || '');
     const catCnt = new Map();
     news.forEach(ni => catCnt.set(catOf(ni), (catCnt.get(catOf(ni)) || 0) + 1));
     const cats = Array.from(catCnt.keys()).sort((a, b) => catCnt.get(b) - catCnt.get(a) || a.localeCompare(b));
-    return { news, byOrg, cmp, orgs, cats, catCnt, catOf };
+    return { news, byOrg, cmp, orgs, pack, cats, catCnt, catOf };
   }
 
   function norm2(dx, dy) {
@@ -8810,10 +8926,13 @@
     return [dx / L, dy / L, L];
   }
 
-  function mkLayout(g, c, W, H) {
+  function mkLayout(g, c, W, H, shrunk) {
     const t0 = performance.now();
-    const d = mkData(g, c);
+    const d0 = mkData(g, c);
+    const d = d0.pack.length ? Object.assign({}, d0, { orgs: d0.orgs.concat(MK_PACK_I) }) : d0;
     const LH = VT_LBL_H;
+    // 폭이 좁아 그림을 줄여 그리면 글자가 배율보다 조금 넓게 그려진다(Chromium 측정 최대 6%). Windows 등에서는 SVG getBBox 가 Canvas 측정 폭보다 약 1.7px 넓어 여유 2px 을 더한다
+    const tw = (tx, wt) => textW(tx, wt) * (shrunk ? 1.07 : 1) + 2;
     const cx = W / 2, cy = (MK_MY + (H - MK_MY - LH)) / 2;
     const rx = Math.max(80, W / 2 - MK_MX), ry = Math.max(80, (H - 2 * MK_MY - LH) / 2);
     const crx = rx * MK_CAT_RHO, cry = ry * MK_CAT_RHO;
@@ -8836,8 +8955,11 @@
       placeCats();
     }
     const ord = d.orgs.slice().sort((a, b) => tO.get(a) - tO.get(b) || a - b);
-    const base = circMean(ord.map((oi, k) => tO.get(oi) - k / Math.max(1, nO)));
-    ord.forEach((oi, k) => tO.set(oi, (base + k / Math.max(1, nO)) % 1));
+    // 둘레를 균등하게 나누되 이름이 긴 회사 그룹에는 두 배의 간격을 준다
+    const slots = Math.max(1, nO + (d.pack.length ? 1 : 0)), iPack = ord.indexOf(MK_PACK_I);
+    const slotOf = k => (iPack < 0 || k < iPack ? k : k === iPack ? k + 0.5 : k + 1) / slots;
+    const base = circMean(ord.map((oi, k) => tO.get(oi) - slotOf(k)));
+    ord.forEach((oi, k) => tO.set(oi, (base + slotOf(k)) % 1));
     placeCats();
 
     const nodes = [], edges = [], cedges = [], labels = [];
@@ -8845,7 +8967,9 @@
     d.orgs.forEach(oi => {
       const [x, y] = at(tO.get(oi), rx, ry);
       const th = 2 * Math.PI * tO.get(oi) - Math.PI / 2;
-      const nd = { ni: oi, kind: 'o', x, y, r: MK_RO, cnt: (d.byOrg.get(oi) || []).length, cmp: d.cmp.includes(oi), nx: Math.cos(th), ny: Math.sin(th) };
+      const nd = oi === MK_PACK_I
+        ? { ni: oi, key: 'MKC:' + MK_PACK_KEY, kind: 'p', x, y, r: MK_RO, cnt: d.pack.length, cmp: true, nx: Math.cos(th), ny: Math.sin(th) }
+        : { ni: oi, kind: 'o', x, y, r: MK_RO, cnt: (d.byOrg.get(oi) || []).length, cmp: d.cmp.includes(oi), nx: Math.cos(th), ny: Math.sin(th) };
       nodes.push(nd);
       pos.set('o' + oi, nd);
     });
@@ -8873,7 +8997,48 @@
     });
 
     const fixed = nodes.slice();
-    for (let it = 0; it < 80; it++) {
+    const placed = [];
+    let nodeBox = nodes.map(n => [n.kind === 'c' ? n.key : n.ni, cbox(n.x, n.y, n.r + 1)]), eb = [];
+    const free = (b, own) => b[0] >= 1 && b[1] >= 1 && b[2] <= W - 1 && b[3] <= H - 1 && !placed.some(q => boxOv(b, q)) && !nodeBox.some(([k, q]) => k !== own && boxOv(b, q));
+    // 이름은 자기 노드 둘레에 배치하고, 공간이 없으면 조금 떨어진 위치까지 본다. 다른 회사나 동향 분류가 더 가까운 위치는 쓰지 않는다
+    const gapTo = (b, n) => Math.hypot(Math.max(b[0] - n.x, 0, n.x - b[2]), Math.max(b[1] - n.y, 0, n.y - b[3])) - n.r;
+    const isOwn = (b, nd) => { const g0 = gapTo(b, nd); return g0 <= MK_FAR && fixed.every(n => n === nd || gapTo(b, n) > g0 + 1); };
+    const block = (nd, own, w, h) => {
+      const pick1 = cands => bestCand(cands.filter(b => isOwn(b, nd)), b => free(b, own), eb, own);
+      return pick1(labelCands(nd.x, nd.y, nd.r, w, h, nd.nx, nd.ny).concat(labelCands(nd.x, nd.y, nd.r + 18, w, h, nd.nx, nd.ny)))
+        || pick1(farCands(nd.x, nd.y, nd.r, w, h));
+    };
+    // 회사 이름과 동향 분류 이름을 시장 동향 점보다 먼저 배치하고(점은 아래에서 이름을 피해 옮긴다), 업권과 건수를 적는 둘째 행은 공간이 있을 때만 이름 아래에 표시한다(없으면 호버로 본다)
+    const orgLbs = d.orgs.map(oi => {
+      const nd = pos.get('o' + oi), n = nd.kind === 'p' ? null : g.N[oi];
+      const none = t(MK_NONE[state.nf] || MK_NONE.week);
+      if (!n) return { oi, nd, nm: MK_PACK_TX.name(nd.cnt), tx2: none };
+      const sub = [];
+      if (n.p['기관구분'] && n.p['기관구분'] !== '보험회사') sub.push(App.label(n.p['기관구분']));
+      if (n.p['업권'] === '생명보험' || n.p['업권'] === '손해보험') sub.push(App.label(n.p['업권']));
+      if (nd.cmp && n.o !== 'EPOST') sub.push(t('grCmpPeer'));
+      sub.push(nd.cnt ? t('grNewsCntTpl', { n: fmt(nd.cnt) }) : none);
+      return { oi, nd, nm: orgLabel(n.o), tx2: sub.join(', ') };
+    });
+    // 이름이 긴 것부터 배치한다(회사 그룹의 이름이 가장 길다)
+    orgLbs.slice().sort((a, b) => tw(b.nm, 600) - tw(a.nm, 600) || a.oi - b.oi).forEach(o => {
+      const w = tw(o.nm, 600);
+      const b = block(o.nd, o.oi, w, LH);
+      if (!b) return;
+      placed.push(b);
+      o.box = b;
+      labels.push({ kind: o.nd.kind === 'p' ? 'cat' : 'org', ni: o.oi, id: o.nd.key, tx: o.nm, box: b, strong: true });
+    });
+    d.cats.forEach(k => {
+      const nd = pos.get('c' + k);
+      const tx = `${App.label(k)} ${t('grNewsCntTpl', { n: fmt(nd.cnt) })}`, w = tw(tx, 600);
+      const b = block(nd, nd.key, w, LH);
+      if (!b) return;
+      placed.push(b);
+      labels.push({ kind: 'cat', id: nd.key, tx, box: b, strong: true });
+    });
+    const nameBox = placed.slice();
+    for (let it = 0; it < 120; it++) {
       let moved = false;
       dots.forEach((a, i) => {
         const push = (b, both) => {
@@ -8886,10 +9051,31 @@
         };
         for (let j = i + 1; j < dots.length; j++) push(dots[j], true);
         fixed.forEach(b => push(b, false));
+        nameBox.forEach(b => {
+          const need = a.r + 2, px = Math.min(Math.max(a.x, b[0]), b[2]), py = Math.min(Math.max(a.y, b[1]), b[3]);
+          const dx = a.x - px, dy = a.y - py, dist = Math.hypot(dx, dy);
+          if (dist >= need) return;
+          if (dist > 0) { a.x += dx / dist * (need - dist); a.y += dy / dist * (need - dist); }
+          else a.y = a.y < (b[1] + b[3]) / 2 ? b[1] - need : b[3] + need;
+          moved = true;
+        });
       });
       dots.forEach(a => { a.x = Math.min(Math.max(a.x, a.r + 1), W - a.r - 1); a.y = Math.min(Math.max(a.y, a.r + 1), H - a.r - 1); });
       if (!moved) break;
     }
+    // 반복 계산으로도 이름이나 다른 노드와 겹치는 점은 가장 가까운 빈 위치로 옮긴다
+    const dotFree = (a, x, y) => x > a.r + 1 && y > a.r + 1 && x < W - a.r - 1 && y < H - a.r - 1
+      && fixed.every(b => Math.hypot(b.x - x, b.y - y) >= a.r + b.r + 2) && dots.every(b => b === a || Math.hypot(b.x - x, b.y - y) >= a.r + b.r + 1)
+      && nameBox.every(b => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) >= a.r + 1);
+    dots.forEach(a => {
+      if (dotFree(a, a.x, a.y)) return;
+      for (let d = 3; d <= 120; d += 3) {
+        for (let k = 0; k < 24; k++) {
+          const x = a.x + d * Math.cos(k * Math.PI / 12), y = a.y + d * Math.sin(k * Math.PI / 12);
+          if (dotFree(a, x, y)) { a.x = x; a.y = y; return; }
+        }
+      }
+    });
 
     // 동향 분류 허브별 중력장 수렴 스파인 계산(beta = 0.68)
     const BETA_MK = 0.68;
@@ -8940,38 +9126,27 @@
       cedges.push({ s: nd.ni, t: 'MKC:' + nd.cat, p0: p0c, c1: c1c, c2: c2c, p3: p3c, pts: cubicPts(p0c, c1c, c2c, p3c, 14) });
     });
 
-    const nodeBox = nodes.map(n => [n.kind === 'c' ? n.key : n.ni, cbox(n.x, n.y, n.r + 1)]);
-    const placed = [];
-    const free = (b, own) => b[0] >= 1 && b[1] >= 1 && b[2] <= W - 1 && b[3] <= H - 1 && !placed.some(q => boxOv(b, q)) && !nodeBox.some(([k, q]) => k !== own && boxOv(b, q));
-    const eb = edges.concat(cedges).map(e => [e, ptsBox(e.pts)]);
-    const block = (nd, own, w, h) => {
-      const cands = labelCands(nd.x, nd.y, nd.r, w, h, nd.nx, nd.ny).concat(labelCands(nd.x, nd.y, nd.r + 18, w, h, nd.nx, nd.ny));
-      return bestCand(cands, b => free(b, own), eb, own);
-    };
-    d.orgs.forEach(oi => {
-      const nd = pos.get('o' + oi), n = g.N[oi];
-      const nm = orgLabel(n.o), w1 = textW(nm, 600);
-      const sub = [];
-      if (n.p['기관구분'] && n.p['기관구분'] !== '보험회사') sub.push(App.label(n.p['기관구분']));
-      if (n.p['업권'] === '생명보험' || n.p['업권'] === '손해보험') sub.push(App.label(n.p['업권']));
-      if (nd.cmp && n.o !== 'EPOST') sub.push(t('grCmpPeer'));
-      sub.push(nd.cnt ? t('grNewsCntTpl', { n: fmt(nd.cnt) }) : t(MK_NONE[state.nf] || MK_NONE.week));
-      const tx2 = sub.join(', '), w2 = textW(tx2), w = Math.max(w1, w2);
-      const b = block(nd, oi, w, 2 * LH);
-      if (!b) return;
-      placed.push(b);
-      const al = b[0] >= nd.x ? 0 : b[2] <= nd.x ? 1 : 0.5;
-      const lx = wi => b[0] + (w - wi) * al;
-      labels.push({ kind: 'org', ni: oi, tx: nm, box: [lx(w1), b[1], lx(w1) + w1, b[1] + LH], strong: true },
-        { kind: 'orgb', ni: oi, tx: tx2, box: [lx(w2), b[1] + LH, lx(w2) + w2, b[3]] });
-    });
-    d.cats.forEach(k => {
-      const nd = pos.get('c' + k);
-      const tx = `${App.label(k)} ${t('grNewsCntTpl', { n: fmt(nd.cnt) })}`, w = textW(tx, 600);
-      const b = block(nd, nd.key, w, LH);
-      if (!b) return;
-      placed.push(b);
-      labels.push({ kind: 'cat', id: nd.key, tx, box: b, strong: true });
+    nodeBox = nodes.map(n => [n.kind === 'c' ? n.key : n.ni, cbox(n.x, n.y, n.r + 1)]);
+    eb = edges.concat(cedges).map(e => [e, ptsBox(e.pts)]);
+    orgLbs.forEach(o => {
+      if (!o.box) return;
+      const b = o.box, w = tw(o.tx2), mid = (b[0] + b[2]) / 2;
+      const lefts = b[0] >= o.nd.x ? [b[0], b[2] - w, mid - w / 2] : b[2] <= o.nd.x ? [b[2] - w, b[0], mid - w / 2] : [mid - w / 2, b[0], b[2] - w];
+      const at2 = y => bestCand(lefts.map(x => [x, y, x + w, y + LH]), x => free(x, null), eb, o.oi);
+      let hit = at2(b[3]);
+      // 이름이 노드 위에 있으면 이름을 한 행 올리고 그 아래에 둘째 행을 표시한다(이름을 늘 첫 행에 둔다)
+      if (!hit && b[3] <= o.nd.y) {
+        const up = [b[0], b[1] - LH, b[2], b[1]];
+        if (free(up, null) && isOwn(up, o.nd)) {
+          const old = b.slice();
+          b.splice(0, 4, ...up);
+          hit = at2(old[1]);
+          if (!hit) b.splice(0, 4, ...old);
+        }
+      }
+      if (!hit) return;
+      placed.push(hit);
+      labels.push({ kind: 'orgb', ni: o.oi, id: o.nd.key, tx: o.tx2, box: hit });
     });
     const withTitle = dots.length <= MK_TITLE_N;
     dots.forEach(nd => {
@@ -8979,7 +9154,7 @@
       const vars = (withTitle && title ? MK_TITLE_LEN.map(k => `${date} ${title.length > k ? title.slice(0, k).trim() + '…' : title}`) : []).concat([date]);
       for (let i = 0; i < vars.length; i++) {
         if (i && vars[i] === vars[i - 1]) continue;
-        const tx = vars[i], w = textW(tx);
+        const tx = vars[i], w = tw(tx);
         const b = bestCand(labelCands(nd.x, nd.y, nd.r, w, LH, nd.nx, nd.ny), x => free(x, nd.ni), eb, nd.ni);
         if (!b || (i < vars.length - 1 && lineHits(b, eb, nd.ni))) continue;
         placed.push(b);
@@ -8987,7 +9162,7 @@
         break;
       }
     });
-    return { kind: 'mk', W, H, Hs: H, scroll: false, nodes, edges, cedges, labels, orgs: d.orgs, news: dots.map(x => x.ni), cats: d.cats, ctr: [cx, cy], rad: [rx, ry], catPos: new Map(d.cats.map(k => [k, [pos.get('c' + k).x, pos.get('c' + k).y]])), ms: performance.now() - t0 };
+    return { kind: 'mk', W, H, Hs: H, scroll: false, nodes, edges, cedges, labels, orgs: d0.orgs, pack: d0.pack, news: dots.map(x => x.ni), cats: d.cats, ctr: [cx, cy], rad: [rx, ry], catPos: new Map(d.cats.map(k => [k, [pos.get('c' + k).x, pos.get('c' + k).y]])), ms: performance.now() - t0 };
   }
 
   function mkNewsTip(g, ni) {
@@ -9013,6 +9188,11 @@
         parts.push(`<g class="gr-v gr-mk-c" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(App.label(nd.cat))}" data-gr-fk="mkc:${esc(nd.cat)}" data-gr-mkc="${esc(nd.cat)}" data-gr-id="${esc(nd.key)}" data-gr-kind="동향 분류" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(t('grMkCatTipTpl', { cat: App.label(nd.cat), n: fmt(nd.cnt) }))}" data-tip-sub="${esc(t('grMkCatNode'))}"><g class="gr-v-in" style="${pullTo(nd, mcx, mcy, 0.62)}"><rect class="gr-v-c" x="${f1(-s2)}" y="${f1(-s2)}" width="${f1(2 * s2)}" height="${f1(2 * s2)}" transform="rotate(45)"/></g></g>`);
         return;
       }
+      if (nd.kind === 'p') {
+        const names = lay.pack.map(oi => orgLabel(g.N[oi].o)).join(', ');
+        parts.push(`<g class="gr-v gr-mk-o gr-mk-p is-cmp" transform="translate(${f1(nd.x)} ${f1(nd.y)})" tabindex="-1" role="button" aria-label="${esc(MK_PACK_TX.name(nd.cnt))}" data-gr-fk="mkc:${esc(MK_PACK_KEY)}" data-gr-mkc="${esc(MK_PACK_KEY)}" data-gr-id="${esc(nd.key)}" data-gr-kind="회사 그룹" data-gr-r="${nd.r}" data-gr-count="${nd.cnt}" data-aim="circle" data-tip-title="${esc(MK_PACK_TX.name(nd.cnt))}" data-tip-sub="${esc(names)}"><g class="gr-v-in" style="${pullTo(nd, mcx, mcy, 0.24)}"><circle class="gr-v-c" r="${nd.r}"/><circle class="gr-mk-p-in" r="${f1(nd.r * 0.46)}"/></g></g>`);
+        return;
+      }
       const n = g.N[nd.ni];
       if (nd.kind === 'o') {
         const sub = [n.p['기관구분'] ? App.label(n.p['기관구분']) : '', n.p['업권'] ? App.label(n.p['업권']) : '', nd.cmp && n.o !== 'EPOST' ? t('grCmpPeer') : '', t('grNewsCntTpl', { n: fmt(nd.cnt) })].filter(Boolean).join(' / ');
@@ -9028,7 +9208,7 @@
     parts.push('</g><g class="gr-l-labels">');
     lay.labels.forEach(lb => {
       const b = lb.box;
-      const forId = lb.kind === 'cat' ? lb.id : g.N[lb.ni].id;
+      const forId = lb.id || g.N[lb.ni].id;
       const mkcAttr = lb.kind === 'cat' ? ` data-gr-mkc="${esc(lb.id.slice(4))}"` : '';
       parts.push(`<text class="gr-tx gr-mlb${lb.strong ? ' gl-1' : ''}" data-gr-lb="${lb.kind}" data-gr-for="${esc(forId)}"${mkcAttr} data-gr-lbox="${b.map(f1).join(',')}" x="${f1(b[0])}" y="${f1(b[1] + 1 + asc)}">${esc(lb.tx)}</text>`);
     });
@@ -9253,7 +9433,7 @@
     tensor.hover = null;
     const layW = W < 680 ? 780 : W;
     const layH = W < 680 ? 680 : H;
-    const lay = state.preset === 'variant' ? vtLayout(g, state.varIdx, layW, layH) : mkLayout(g, c, layW, layH);
+    const lay = state.preset === 'variant' ? vtLayout(g, state.varIdx, layW, layH) : mkLayout(g, c, layW, layH, W < 680);
     alt.lay = lay;
     host.classList.toggle('is-scroll', !!lay.scroll && W >= 680);
     host.style.height = H + 'px';
@@ -9362,6 +9542,11 @@
       }
     }
     const selId = state.selNode != null && g.N[state.selNode] ? g.N[state.selNode].id : null;
+    const packHas = selId && state.preset === 'news' && alt.lay && (alt.lay.pack || []).includes(state.selNode);
+    if (packHas) {
+      dim = true;
+      svg.querySelectorAll(`[data-gr-id="${CSS.escape('MKC:' + MK_PACK_KEY)}"], [data-gr-for="${CSS.escape('MKC:' + MK_PACK_KEY)}"]`).forEach(x => x.classList.add('is-keep'));
+    }
     const el = selId ? svg.querySelector(`[data-gr-id="${CSS.escape(selId)}"]`) : null;
     if (el) {
       el.classList.add('is-sel', 'is-keep');
@@ -9590,6 +9775,7 @@
         ours && row('<g class="gr-mk-o is-ours is-cmp" transform="translate(11 9)"><circle class="gr-v-c" r="6.5"/></g>', t('grLgOursOrg')),
         on('cmp') && row('<g class="gr-mk-o is-cmp" transform="translate(11 9)"><circle class="gr-v-c" r="6.5"/></g>', t('grLgCmpOrg')),
         on('other') && row('<g class="gr-mk-o" transform="translate(11 9)"><circle class="gr-v-c" r="6.5"/></g>', t('grLgOtherOrg')),
+        on('pack') && row('<g class="gr-mk-o gr-mk-p is-cmp" transform="translate(11 9)"><circle class="gr-v-c" r="6.5"/><circle class="gr-mk-p-in" r="2.4"/></g>', MK_PACK_KEY),
         on('cat') && row('<g class="gr-mk-c" transform="translate(11 9)"><rect class="gr-v-c" x="-5" y="-5" width="10" height="10" transform="rotate(45)"/></g>', t('grMkCatNode')),
         on('passed') && row('<g class="gr-mk-n" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', g.kindLabels[NK['시장 동향']]),
         on('below') && row('<g class="gr-mk-n is-below" transform="translate(11 9)"><circle class="gr-v-c" r="5"/></g>', App.label('below')),
@@ -9640,8 +9826,9 @@
 
   function mkNarrowHTML(g, c) {
     const d = mkData(g, c);
+    const packHTML = d.pack.length ? `<div class="gr-nl-step"><div class="gr-nl-hd"><span>${esc(MK_PACK_TX.name(d.pack.length))}</span></div><p class="note">${esc(d.pack.map(oi => orgLabel(g.N[oi].o)).join(', '))}</p></div>` : '';
     return d.orgs.map(oi => { const list = d.byOrg.get(oi) || []; return `<div class="gr-nl-step"><div class="gr-nl-hd"><span>${esc(orgLabel(g.N[oi].o))}</span><span>${esc(t('grNewsCntTpl', { n: fmt(list.length) }))}</span></div>
-      <div class="gr-nl-items">${list.map(([ni]) => { const p = g.N[ni].p; return `<button type="button" class="gr-nl-it${state.selNode === ni ? ' is-sel' : ''}" data-gr-node="${esc(g.N[ni].id)}" data-gr-idx="${ni}">${esc([p['발표일자'], p['분류유형'] ? App.label(p['분류유형']) : ''].filter(Boolean).join(', '))} ${esc(String(p['핵심요약'] || g.N[ni].l))}</button>`; }).join('')}</div></div>`; }).join('');
+      <div class="gr-nl-items">${list.map(([ni]) => { const p = g.N[ni].p; return `<button type="button" class="gr-nl-it${state.selNode === ni ? ' is-sel' : ''}" data-gr-node="${esc(g.N[ni].id)}" data-gr-idx="${ni}">${esc([p['발표일자'], p['분류유형'] ? App.label(p['분류유형']) : ''].filter(Boolean).join(', '))} ${esc(String(p['핵심요약'] || g.N[ni].l))}</button>`; }).join('')}</div></div>`; }).join('') + packHTML;
   }
 
   function altCopy(g) {

@@ -3993,3 +3993,20 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - M1~M5 직접 브라우저 확인(8개사·20개 기관 양쪽): 모두 **PASS**(20개 기관 인쇄 `all` 5표 `[4,4,4,4,3]` 및 `"회사 열 1/5~5/5"` 안내, `sum` A6 안내 인쇄, 팝업 비활성·포커스 이동 확인).
 - 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
 - 커밋 뒤 `gen_cover.py --assemble`·`build.py` 재실행: `site/proto/console4.html` 동일(`7385a1b25d833231`), 내용 diff `0`(Windows `tab4.js` CRLF만 발생, 원복 후 `git status --short` 깨끗함). 독립 QA 검수(`pro`): **PASS**.
+
+## 2026-12-29 요청 68: 관계 그래프의 시장 동향 배치와 회사 이름표
+
+- 출발·시작 조건(`origin/main` `118b580`): 3건(`1, 1, 0`) 일치 확인. 커밋된 화면은 8개사(`2026-12-27T09:18:17+09:00`), 20개 기관 빌드는 `--orgs all`(`2026-12-29T12:52:45+09:00`)로 생성.
+- 고친 파일(허용 파일 4개 한정): `proto_src/console4/tab6.css`, `proto_src/console4/tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md`.
+- 부록 A 참고 수정안과 다른 점: `tab6.js` `mkLayout`의 `tw` 계산을 `textW(tx, wt) * (shrunk ? 1.07 : 1) + 2`로 `2px` 여유를 더함. 이유: Windows DirectWrite Chromium에서 SVG `<text>`의 `getBBox()` 폭이 Canvas `measureText` 폭보다 최대 `1.65px` 넓어 `check68.py` `A3` 기준(`1.5px`)을 `0.15px` 초과(`실패 45`)했기 때문이며, `+ 2` 반영 후 8개사·20개 기관 양쪽 모두 `A3 실패 0` 달성. (지시대로 `pytest` 전체, 분석 화면 `proto_src/console4/shoot.py` 전체, `graph_check.py` 전체, 가이드 그림 캡처, `config.SCREEN_ORGS` 변경은 Claude 검수 단계로 생략).
+- 고친 방법:
+  - 시장 동향 보기(R1~R4): `mkData`에서 동향 없는 비교 타사가 2곳 이상이면 `MK_PACK_KEY` 그룹 노드로 묶고(우체국 제외), `mkLayout`에서 회사·그룹·분류 이름을 점보다 먼저 배치해 점이 이름을 피하게 하며 둘째 행은 공간이 있을 때만 표시. `buildMkPackEv`로 업권별 목록·회사 선택·빈 상태 안내를 제공하고 `legendDrawn`/`altLegendHTML`/`mkNarrowHTML`에 그룹 기호와 380px 목록 끝 표시를 추가. `tab6.css`에 `.gr-mk-p-in` 2줄 추가.
+  - 담보별 연결 보기(R5~R7): `isDenseCrown`·`crownShiftOf`·`makeProjector`(`rig.l1Shifts`)로 회사가 많은 궤도의 아이콘 간격을 화면 가로 방향으로 넓히고, `buildNearL1Cands` 및 6.0 패스(`straightOnly`)에서 위아래 번갈아 이름표를 1:1 대응 배치.
+- `check68.py` 확인 결과:
+  - 고치기 전 기본 8개사(`--before`, 종료 코드 `0`): `빌드 out/before/console4.html: 자료 시각 2026-12-27T09:18, 화면 회사 8개사, 기준 종형 32개, 비교 상대 3~7개사, 시장 동향 이번 주차 18건, 전체 95건` → `고치기 전 빌드: 점검이 문제를 잡음` / `실패 109`
+  - 고치기 전 20개 기관(`--before`, 종료 코드 `0`): `빌드 out/before20/console4.html: 자료 시각 2026-12-29T12:52, 화면 회사 20개사, 기준 종형 32개, 비교 상대 3~19개사, 시장 동향 이번 주차 6건, 전체 101건` → `고치기 전 빌드: 점검이 문제를 잡음` / `실패 900`
+  - 고친 기본 8개사(`--base`, `site/proto/console4.html` `31,045,795`바이트 `3a82a6b6f19e14f5`, 종료 코드 `0`): `빌드 site/proto/console4.html: 자료 시각 2026-12-27T09:18, 화면 회사 8개사, 기준 종형 32개, 비교 상대 3~7개사, 시장 동향 이번 주차 18건, 전체 95건` → `실패 0`
+  - 고친 20개 기관(`--base --shots out/shots68`, `out/after20/console4.html` `55,978,435`바이트 `1c1369c4872794bc`, 종료 코드 `0`): `빌드 out/after20/console4.html: 자료 시각 2026-12-29T12:52, 화면 회사 20개사, 기준 종형 32개, 비교 상대 3~19개사, 시장 동향 이번 주차 6건, 전체 101건` → `실패 0` (`D4`: `1280x720 16→9`, `1280x600 16→9`, `1366x650 4→0`, `1280x680t 16→9`, `1180x820t 8→0`)
+- M1~M5 직접 브라우저 확인(8개사·20개 기관 양쪽): 모두 **PASS**.
+- 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
+- 끝내는 기준 4: 허용 파일 4개만 변경, `*.js`/`*.css` 추가 행 색상·글자 크기 regex `0건`, 커밋 뒤 `build.py` 재실행 후 `git status --short` 출력 없음. 독립 QA 검수(`pro`): **PASS**.
