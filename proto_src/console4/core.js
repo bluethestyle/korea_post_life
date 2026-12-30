@@ -195,7 +195,7 @@
     termJourneyTitle: '급부유형별 담보 현황',
     termJourneyBody: '암, 뇌혈관, 심장 등 보장 대분류와 급부유형이 만나는 셀마다 회사별 표준담보 수를 비교한 표입니다. 보장 공백이나 담보 수 차이를 한눈에 확인하는 용도이며, 구체적인 조건 우열은 아래 담보 비교표에서 확인합니다.',
     termCautionTitle: `${TERM.noCompare}와 검수 대기`,
-    termCautionBody: `${TERM.noCompare}는 타사가 조건이 다른 특약을 동시 판매하거나 지급 형태가 달라 우열을 판단하지 않고 사실만 기재한 담보입니다. 검수 대기는 급부의 표준담보 매핑(매핑 검수 대기)이나 추출한 급부 행(추출 검수 대기)을 아직 담당자가 확인하지 않아 비교 집계에서 제외한 건입니다.`,
+    termCautionBody: `${TERM.noCompare}는 타사가 조건이 다른 특약을 동시 판매하거나 지급 형태가 달라 우열을 판단하지 않고 사실만 기재한 담보입니다. 검수 대기는 급부의 표준담보 매핑(매핑 검수 대기)이나 추출한 급부 행(추출 검수 대기)을 아직 담당자가 확인하지 않았거나, 타사에 적재하지 않은 급부가 있거나, 타사의 보장 여부를 공시 문서로 확인하지 못해 비교 집계에서 제외한 건입니다. 적재하지 않은 급부는 공시 문서만으로 값을 정하지 못하는 등의 사유로 자료에 넣지 않은 급부입니다. 이처럼 담보를 보유했는지 확인하지 못한 타사는 "보유 여부 미확인"으로 표시합니다.`,
 
     noteHeadMap: `${TERM.seg}의 범위`,
     noteHeadSimp: '간편심사의 대상',
@@ -644,7 +644,7 @@
     gtCbGrpStdNoteTpl: '표준담보 {name}({meta}).',
     gtCbGrpKickerTpl: '구성 예시 담보, 목적 {purpose}',
     // 담보 비교(tab4) 문구
-    cvLgIntro: '우체국과 타사가 같은 담보를 모두 보유한 경우 대표 급부끼리 면책, 감액, 지급 형태를 비교하며, 한쪽에만 있는 담보는 보유 여부를 표시합니다. 막대 높이는 같은 담보나 관련 담보를 보유한 타사 비율이며, 나이 조건 없이 기준 종형을 변경할 때만 다시 집계합니다.',
+    cvLgIntro: '우체국과 타사가 같은 담보를 모두 보유한 경우 대표 급부끼리 면책, 감액, 지급 형태를 비교하며, 한쪽에만 있는 담보는 보유 여부를 표시합니다. 막대 높이는 같은 담보나 관련 담보를 보유했거나 보유 여부를 확인하지 못한 타사 비율이며, 나이 조건 없이 기준 종형을 변경할 때만 다시 집계합니다.',
     cvLgBetter: '금색 구간(이중 상단선): 같은 담보를 비교해 우체국 조건이 우위인 타사',
     cvLgOnly: '축 위 금색 마름모: 같은 담보를 가졌거나 관련 담보로 보장하는 타사가 없고 우체국만 보유한 담보',
     cvLgNeutral: `중립 구간: 조건이 동일하거나 우열 혼재, ${TERM.noCompare}, 지급 형태 상이, 관련 담보로 보장해 우열을 판단하지 않은 타사`,
@@ -672,6 +672,7 @@
     cvSubSameTpl: '우체국 보유, 같은 담보 보유 타사 {n}/{tot}개사',
     cvSubMissTpl: '우체국 미보유, 타사 {n}/{tot}개사',
     cvSubWaitTpl: '검수 대기, 타사 {n}/{tot}개사',
+    cvSubUnsureTpl: ', 보유 여부 미확인 {n}개사',
 
     cvPagerAria: '보장 대분류 페이지 이동',
     cvPagerPrev: '이전',
@@ -692,6 +693,10 @@
     cvVerdictCntTpl: '{nm} {n}개사',
     cvCellWaitTpl: '검수 대기 {w}건',
     cvCellCoverTpl: '없음({kind} 보장)',
+    cvUnsure: '보유 여부 미확인',
+    cvUnsureCntTpl: '보유 여부 미확인(적재하지 않은 급부 {m}건)',
+    cvUnsureRelTpl: ', {kind} 보장',
+    cvUnsurePeer: '타사 보유 여부 미확인',
     cvColPeer: '타사',
     cvFoldPeerHeadTpl: '비교 결과별로 그룹으로 나눈 타사 ({n}개 종형)',
     cvFoldNoPeer: '보유 타사 없음',
@@ -717,6 +722,8 @@
     cvJourneyColGrp: '담보와 비교 결과 그룹',
     cvJourneyColPeersTpl: '타사 보유 현황 ({n}개 종형)',
     cvJourneyFoldNote: '비교 대상 타사가 4개사 이상이어서 비교 결과 그룹과 보유 수로 요약했습니다. 타사 보유 현황을 클릭하면 회사별 보유 여부 전체 목록이 펼쳐집니다.',
+    cvJourneyMapWaitTpl: '매핑 검수 대기({n})',
+    cvJourneyUnsureTpl: '보유 여부 미확인({n})',
     cvJourneyGotoNote: '담보 이름을 클릭하면 해당 막대와 상세로 이동합니다.',
     cvJourneyKicker: '급부유형별 담보 현황, 기준 종형',
     cvJourneyScopeNote: '보장 대분류와 급부유형마다 표준담보를 집계합니다',
@@ -931,7 +938,7 @@
     grFilterSubS: '양쪽이 함께 보유한 담보만 대상',
     grFilterStHead: '보유 차이와 검수 상태',
     grFilterStSubS: '한쪽만 보유한 담보도 포함',
-    grFilterStSub: '관련 담보로 보장: 한 회사에 없는 담보를 다른 넓은 담보나 부분 담보로 보장하는 경우입니다. 검수 대기: 우체국이나 타사에 담당자 검수가 필요한 급부가 있는 담보입니다.',
+    grFilterStSub: '관련 담보로 보장: 한 회사에 없는 담보를 다른 넓은 담보나 부분 담보로 보장하는 경우입니다. 검수 대기: 우체국이나 타사에 담당자 검수가 필요한 급부가 있거나, 타사에 적재하지 않은 급부가 있거나 보장 여부를 확인하지 못한 담보입니다.',
     grRelDiffChip: `관련 담보와 ${TERM.noCompare}`,
     grLgTgTip: '오른쪽 위 범례 버튼과 같은 동작',
     grLgAnchor: '회사 종형',
@@ -1046,6 +1053,7 @@
     grRepBenTpl: '대표 급부 {nm}',
     grWaitMapTpl: '매핑 검수 대기 급부 {n}',
     grWaitExtTpl: '추출 검수 대기 급부 {n}',
+    grWaitUnsureTpl: '보유 여부 미확인: {orgs}',
     grIdHead: 'ID',
     grGroupKicker: `${TERM.graph} 그룹`,
     grDomCntHead: '보장 대분류별 수',
@@ -2715,7 +2723,7 @@
       market: {
         id: 'market', name: TAB_NAME.market,
         val: gaOpen, denom: gaTotal, revCnt,
-        numHTML: `${esc(fmt(gaOpen))}<small>/${esc(fmt(gaTotal))}</small>`,
+        numHTML: ringRatioHTML(gaOpen, gaTotal),
         subText: cp('homeRevBadgeTpl', { n: fmt(revCnt) }),
         max: Math.max(1, gaTotal), segs: [{ v: gaOnly, cls: 'gold' }, { v: gaBoth, cls: '' }],
         fullBadge: false,
@@ -2731,7 +2739,7 @@
       cover: {
         id: 'cover', name: TAB_NAME.cover,
         val: raCmp, denom: raTot,
-        numHTML: `${esc(fmt(raCmp))}<small>/${esc(fmt(raTot))}</small>`,
+        numHTML: ringRatioHTML(raCmp, raTot),
         subText: '',
         max: Math.max(1, raTot || 1), segs: [{ v: raCmp, cls: '' }],
         fullBadge: false,
@@ -2770,6 +2778,12 @@
       });
     }
     return out;
+  }
+
+  /* 링 차트 가운데의 "가/나". 두 수를 합쳐 다섯 자리 이상이면(is-long) 링 안쪽 폭에 들어가게 두 행으로 나누고 사이에 가는 선을 긋는다(style.css 의 .rn-ratio) */
+  function ringRatioHTML(a, b) {
+    const x = fmt(a), y = fmt(b);
+    return `<span class="rn-ratio${x.length + y.length > 4 ? ' is-long' : ''}"><span>${esc(x)}</span><small><span class="rn-sl">/</span>${esc(y)}</small></span>`;
   }
 
   function graphGlyphSVG() {
