@@ -364,12 +364,13 @@ def test_check_catches_broken_rows():
 
 @pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="주간 마감 자료가 없음")
 def test_real_snapshot_listed_variant_is_never_shown_as_only_ours():
-    """실제 자료(모든 기관)에서 메트라이프생명 간편가입 종형에 목록을 붙이면 쌍판정, 칸, 강점 포인트가 함께 바뀐다. 목록이 비면 그대로다."""
+    """실제 자료(모든 기관)에서 메트라이프생명 간편가입 종형에 목록을 붙이면 쌍판정, 칸, 강점 포인트가 함께 바뀐다. 목록이 비면 그대로다.
+    담보는 그 종형에 아직 적재하지 않은 요양병원 암입원 급부의 것이다(뇌혈관질환 진단 급부는 2026-12-30 에 적재됐다)."""
     vid, plain = "METLIFE_857_00c863", U.attach(load(SNAPSHOT, "all"), [])
     if vid not in plain.variants:
         pytest.skip("메트라이프생명이 없는 자료")
-    sid = next(s for s, r in plain.std.items() if r["표준담보명"] == "뇌혈관질환 진단비")
-    row = {**item(1, [vid], [sid], rider="무배당 간편뇌혈관질환진단특약(시험)"), "기관코드": "METLIFE"}
+    sid = next(s for s, r in plain.std.items() if r["표준담보명"] == "암 요양병원 입원일당")
+    row = {**item(1, [vid], [sid], rider="무배당 간편요양병원암입원특약(시험)"), "기관코드": "METLIFE"}
     if sid in I.Holding(plain, vid).has:
         pytest.skip("그 급부를 적재한 자료")
     base = next(b for b in I.base_variants(plain)[1] if vid in C.peers(plain, b, I.base_variants(plain)[0])
