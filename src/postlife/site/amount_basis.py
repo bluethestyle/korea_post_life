@@ -7,6 +7,9 @@
 한 종형, 한 표준담보의 계산(compute)
 1. 대표 급부: same_benefit.choose 를 그대로 쓴다(담보 비교표의 대표 급부. 금액 하나로 적을 수 없는 급부면 같은 담보의 확정 금액 급부로
    다시 고른다). 매핑 검수 대기 급부가 있어도 확정된 급부가 있으면 그것으로 계산하고 알림에 "매핑 검수 대기 N건"을 적는다.
+   적재하지 않은 급부가 있어 대표 급부를 확정하지 못한 담보는 계산하지 않는다(사유 same_benefit.REASON_UNFIXED). 보장 범위 한정이 당사와 달라
+   조건을 비교하지 않는 타사 칸도 비교 결과가 판정 보류이든 검수 대기이든 계산하지 않는다(사유 same_benefit.REASON_SCOPE. 2026-12-29 권고로
+   정함, 실무자 미확인).
 2. 형식(KIND_*). 표준담보 이름이 "일당"으로 끝나면(입원일당, 통원일당) 지급 단위가 1일당인 급부다(is_daily).
    - 금액(KIND_AMOUNT): 일당이 아닌 급부(진단비, 수술비, 치료비 따위). 가입금액 1,000만 원일 때의 지급액 = 기준지급금액 x 1,000 ÷
      기준가입금액. 가입금액 대비 비율로 적힌 급부(가입금액의 N%)는 기준가입금액 100, 기준지급금액 N 이라 같은 식이다.
@@ -119,10 +122,11 @@ def range_of(lo: float | None, hi: float | None, amount: float = BASE_AMOUNT) ->
     return RANGE_NO_DATA if lo is None and hi is None else RANGE_PARTIAL
 
 
-def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
-    """한 종형(h.vid), 한 표준담보의 가입금액 기준 보장금액(화면 자료의 한 칸). 열쇠는 proto_src/console4/API.md."""
+def compute(data: Data, h: I.Holding, sid: str, cond: Cond, scoped: bool = False) -> dict[str, Any]:
+    """한 종형(h.vid), 한 표준담보의 가입금액 기준 보장금액(화면 자료의 한 칸). 열쇠는 proto_src/console4/API.md. scoped 는 same_benefit.choose
+    의 설명과 같다(보장 범위 한정이 달라 계산하지 않는 타사 칸)."""
     num = SB.num
-    view, reasons, notes = SB.choose(data, h, sid)
+    view, reasons, notes = SB.choose(data, h, sid, scoped)
     notes = notes + SC.benefit_notes(data, h.vid, sid)       # 상품과 담보로 정한 알림(screen.BENEFIT_NOTES)
     out: dict[str, Any] = {"계산": False, "사유": reasons, "형식": None, "급부명": None, "특약명": None, "비율": False,
                            "기준가입": None, "기준지급": None, "지급률": None, "곧지급액": False, "기준금액": None,
@@ -170,7 +174,8 @@ def pair(home: dict[str, Any], peer: dict[str, Any], home_org: str, peer_org: st
     """당사 칸과 타사 칸의 비교. {배수, 방향, 사유, 구조다름, 알림}. 배수는 타사 ÷ 당사(당사 대비 배수)."""
     out: dict[str, Any] = {"배수": None, "방향": None, "사유": None, "구조다름": False, "알림": []}
     if not home["계산"] or not peer["계산"]:
-        out["사유"] = NO_DIR_SKIPPED
+        reasons = [why for c in (home, peer) for why in c.get("사유") or []]
+        out["사유"] = next((why for why in SB.GROUPED_REASONS if why in reasons), NO_DIR_SKIPPED)
         return out
     if KIND_DAILY_UNIT in (home["형식"], peer["형식"]):
         out["사유"] = NO_DIR_UNIT
@@ -246,9 +251,7 @@ def sentence(std_name: str, daily: bool, parts: list[tuple[str, dict[str, Any]]]
             which = "최고" if c["범위"] == RANGE_OVER else "최저"
             out.append(f"{josa(o, '은')} {SB.money(BASE_AMOUNT)}으로 가입할 수 없습니다({which} 가입금액 {SB.money(c['가능가입'])}, "
                        f"그때 {SB.money(c['가능지급액'])}).")
-    for o, c in parts:
-        if not c["계산"]:
-            out.append(_skip(o, c))
+    out += SB.skip_lines([(o, c) for o, c in parts if not c["계산"]], _skip)
     return " ".join(out)
 
 
@@ -259,13 +262,13 @@ class Pool:
     def __init__(self, data: Data, cond: Cond):
         self.data, self.cond = data, cond
         self.items: list[dict[str, Any]] = []
-        self.index: dict[tuple[str, str], int] = {}
+        self.index: dict[tuple[str, str, bool], int] = {}
 
-    def get(self, h: I.Holding, sid: str) -> int:
-        key = (h.vid, sid)
+    def get(self, h: I.Holding, sid: str, scoped: bool = False) -> int:
+        key = (h.vid, sid, scoped and not SB.choose(self.data, h, sid)[1])
         if key not in self.index:
             self.index[key] = len(self.items)
-            self.items.append(compute(self.data, h, sid, self.cond))
+            self.items.append(compute(self.data, h, sid, self.cond, key[2]))
         return self.index[key]
 
 
@@ -275,11 +278,11 @@ def org_label(data: Data, vid: str) -> str:
 
 
 def for_base(data: Data, vids: list[str], sids: Iterable[str], pairs: Iterable[tuple[str, str]],
-             hold: dict[str, I.Holding], pool: Pool) -> dict[str, dict[str, Any]]:
-    """기준 종형(vids[0])의 공통 담보 비교 건마다의 결과. {표준담보ID: {일당, 칸, 비교, 문장}}.
+             hold: dict[str, I.Holding], pool: Pool, scoped: Iterable[tuple[str, str]] = ()) -> dict[str, dict[str, Any]]:
+    """기준 종형(vids[0])의 공통 담보 비교 건마다의 결과. {표준담보ID: {일당, 칸, 비교, 문장}}. scoped 는 same_benefit.for_base 와 같다.
     칸은 vids 차례로 Pool 번호이고 그 담보에 비교 건이 없는 타사 칸은 null 이다. 비교는 vids[1:] 차례로 당사 칸과의 비교(pair)이고,
     비교 건이 없는 타사는 null 이다. 비교 건이 하나도 없는 담보는 싣지 않는다(same_benefit.for_base 와 같은 담보)."""
-    paired = set(pairs)
+    paired, limited = set(pairs), set(scoped)
     out: dict[str, dict[str, Any]] = {}
     for sid in sids:
         peers = [p for p in vids[1:] if (sid, p) in paired]
@@ -287,7 +290,7 @@ def for_base(data: Data, vids: list[str], sids: Iterable[str], pairs: Iterable[t
             continue
         cells: list[int | None] = []
         for v in vids:
-            cells.append(pool.get(hold[v], sid) if v == vids[0] or v in peers else None)
+            cells.append(pool.get(hold[v], sid, (sid, v) in limited) if v == vids[0] or v in peers else None)
         home = pool.items[cells[0]]
         home_org = org_label(data, vids[0])
         comps = [None if k is None else pair(home, pool.items[k], home_org, org_label(data, v))

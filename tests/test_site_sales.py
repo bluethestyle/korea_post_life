@@ -667,6 +667,37 @@ def test_condition_gap_and_pay_form_on_the_same_pair_do_not_contradict():
     assert pay[0]["같은상대조건포인트"] == [q3["포인트ID"]]
 
 
+@pytest.mark.parametrize("direction", ["A2", "Q3"])
+def test_pay_form_ranked_for_one_peer_only_is_not_written_for_the_other(direction):
+    """같은 담보에서 지급 형태로 우열이 난 상대(삼성화재: 최초 1회)와 지급 형태의 우열을 매기지 않은 상대(한화생명: 연간 1회)가 한 포인트에 함께
+    있으면 지급 형태는 앞의 상대에만 적는다. 단정 주의 문장은 한화생명의 지급 형태를 우열로 적었다고 하지 않는다(2026-12-29)."""
+    b = Book()
+    fill(b)
+    b.t["hum_표준담보사전"].append(std("STD_HT_OP", "심장보장", "시험 수술비", "수술"))
+    cut = {"red": (12, 0.5)}
+    if direction == "A2":
+        b.ben(E1, "STD_HT_OP", limit="수술 1회당")
+        b.ben(H1, "STD_HT_OP", limit="연간 1회한", **cut)
+        b.ben(S1, "STD_HT_OP", limit="최초 1회한", **cut)
+    else:
+        b.ben(E1, "STD_HT_OP", limit="최초 1회한", **cut)
+        b.ben(H1, "STD_HT_OP", limit="1일당 120일 한도")
+        b.ben(S1, "STD_HT_OP", limit="수술 1회당")
+    data = Data(b.t)
+    r = S.points(data, E1, P(age=30), None, REL)
+    x = by_sid(r, "STD_HT_OP")
+    assert x["세부"] == direction and x["비교종형ID"] == [H1, S1]
+    assert S.PAY_ITEM not in x["견준항목"] and x["일부상대항목"] == {S.PAY_ITEM: [S1]}
+    for text in (x["문장"], x["카드답"]):
+        assert text.count("지급 형태가") == 2                     # 우체국과 삼성화재
+        hanwha = text[text.index("한화생명"):text.index("삼성화재")]
+        assert "지급 형태" not in hanwha and ("보험금의 50%" in hanwha) == (direction == "A2")
+    pay = [c for c in S.caution(data, E1, None, REL, pts=r) if c["종류"] == S.CAUTION_PAY and c["표준담보ID"] == "STD_HT_OP"]
+    assert len(pay) == 1 and pay[0]["상대종형ID"] == [H1] and pay[0]["같은상대조건포인트"] == [x["포인트ID"]]
+    tail = pay[0]["문장"].split("한화생명 간편가입형(1년)과 비교한 ")[1]
+    assert tail == f"{S.and_join(x['견준항목'])} 조건은 {S.terms.name(x['분류'])}에 따로 적었습니다." and "지급 형태" not in tail
+
+
 def test_benefit_without_amount_gets_a_caution_sentence_and_no_condition_point():
     """상대가 금액 하나로 담기지 않는 급부(차등지급)로만 가진 담보. 우리 쪽은 감액이 있고 면책이 짧다.
 
@@ -1356,6 +1387,56 @@ def test_briefing_first_line_without_our_only_open_cells(gated):
     assert line["틀"] == ["가_우리만_없음", "가_함께", "가_닫힘_일부", "가_관문만", "가_나이자료없음"]
 
 
+@pytest.mark.parametrize("ages, count", [
+    ([(15, 65)], 2),       # 15~65세 칸에는 담보를 수집한 삼성화재 종형도 가입 가능하다. 66~80세 두 칸만 남는다
+    ([(15, 70)], 0),       # 66~80세 칸은 삼성화재가 일부 나이만 가입 가능하므로 세지 않는다
+    ([(15, 80)], 0),
+])
+def test_briefing_counts_only_cells_where_every_open_peer_is_gate_only(ages, count):
+    """문장 "N개 고객군에서 가입 가능한 타사 상품은 담보를 수집하지 않은 종형뿐"은 다른 타사가 담보를 수집한 종형으로 가입 가능한 칸을 세지
+    않는다. 칸의 관문만수집은 회사마다의 값이라 그대로 남는다(2026-12-29)."""
+    other = ("SAMSUNGFIRE_S0_cccccc", "SAMSUNGFIRE", "10종(간편305)", "간편심사", "3.0.5", (3, 0, 5, True, 5), "비갱신", UNPAID,
+             "2026-07-01", ages)
+    b = Book(extra=[ZERO_YEAR, other])
+    next(v for v in b.t["sys_상품종형"] if v["종형ID"] == HZ)["비교역할구분"] = S.GATE_ROLE
+    b.t["sys_특약"] = [r for r in b.t["sys_특약"] if r["특약ID"] != f"{HZ}_T"]
+    fill(b)
+    d = Data(b.t)
+    seg = S.segment_map(d, "M", None, None, REL)
+    assert sum(1 for line in seg["칸"] for x in line if x["관문만수집"]) == 6
+    line = S.briefing(d, E1, P(age=30), None, REL, seg=seg)[0]
+    assert line["값"]["관문만칸수"] == count
+    assert line["값"]["관문만종형"] == (["한화생명 간편가입형(0년)"] if count else [])
+    assert (f"{count}개 고객군에서 가입 가능한 타사 상품은" in line["문장"]) == bool(count) == ("가_관문만" in line["틀"])
+    if not count:
+        assert "가입 가능한 타사 상품은" not in line["문장"] and "가_관문만_같은유형" not in line["틀"]
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+@pytest.mark.parametrize("renewal", [None, "갱신", "비갱신"])
+def test_real_snapshot_gate_only_sentence_matches_the_map(renewal):
+    """20개 기관 자료에서 문장의 칸 수와 종형 목록이 지도 칸에서 직접 센 것과 같고, 센 칸은 그 열의 모든 나이에서 가입 가능한 타사 종형이 모두
+    담보를 수집하지 않은 종형이다."""
+    data = load(SNAPSHOT, "all")
+    seg = S.segment_map(data, "M", renewal, None)
+    spots = [(r, c, x) for r, line in zip(seg["행"], seg["칸"]) for c, x in zip(seg["열"], line)
+             if x["관문만수집"] and {y["기관코드"] for y in x["관문만수집"]} == {
+                 o for o, s in x["회사"].items() if o != "EPOST" and s in (S.OPEN, S.PARTIAL)}]
+    line = S._line_landscape(data, seg)
+    kinds = {y["종형ID"]: y["이름"] for _, _, x in spots for y in x["관문만수집"]}
+    assert line["값"]["관문만칸수"] == len(spots) and sorted(line["값"]["관문만종형"]) == sorted(kinds.values())
+    if spots:
+        assert f"{len(spots)}개 고객군에서 가입 가능한 타사 상품은" in line["문장"]
+        assert len(kinds) < S.MANY or f"모두 {len(kinds)}개)뿐" in line["문장"]
+    else:
+        assert "가입 가능한 타사 상품은" not in line["문장"]
+    for r, c, _ in spots:
+        for age in range(c["lo"], c["hi"] + 1):
+            opened = [y["종형ID"] for o, g in S.gate(data, S._row_profile(r, age, "M", renewal))["회사"].items() if o != "EPOST"
+                      for y in g["종형"] if y["상태"] == S.OPEN]
+            assert opened and all(S.gate_only(data, v) for v in opened), (r["이름"], age)
+
+
 # ---------- 고지 질문 범위 열(질병 목록, 소견 범위)과 일반심사 규칙 ----------
 # 질병 이름은 지어낸 것이다(공시 원문을 옮기지 않는다)
 OURS = "가병, 나병, 다병, 라병, 마병, 바병"
@@ -1406,6 +1487,46 @@ def test_g3_names_the_diseases_only_one_side_asks(data):
     assert both[S1]["문장"] == ("5년 이내 중대질병 고지항목의 질병 수는 우체국 1종(간편가입315) 6개, 삼성화재 7종(간편315) 6개입니다"
                                "(우체국만 고지 대상으로 하는 질병: 마병; 삼성화재만 고지 대상으로 하는 질병: 아병).")
     assert both[S1]["틀"] == "G3_질병수_목록" and half[S1]["틀"] == "G3_목록"
+
+
+def test_g3_counts_the_same_disease_written_differently_once(data):
+    """표기만 다른 같은 질병(간경화와 간경화증, 뇌졸중과 뇌졸중증)은 한쪽만 고지 대상으로 하는 질병이 아니다."""
+    ours = "암, 협심증, 심근경색, 심장판막증, 간경화증, 뇌졸중증"
+    like_us = {"고지수술포함여부": False, "고지중대질병수": 6}
+    # 표기만 다르면 중대질병 고지항목의 차이가 없어 G3이 없다
+    same = scoped(lists={E1: ours, S1: "암, 협심증, 심근경색, 뇌졸중, 간경화, 심장판막증"}, **{S1: like_us})
+    assert S1 not in g3_of(same) and S.scope_diff(same, E1, S1) is None
+    # 다른 질병이 있으면 그 질병만 적고, 적는 이름은 그 회사의 표기 그대로다. 질병 수는 정규화한 수와 같다
+    out = g3_of(scoped(lists={E1: ours, S1: "암, 간경화, 협심증, 심근경색, 뇌졸중"}, **{S1: {**like_us, "고지중대질병수": 5}}))
+    assert out[S1]["문장"].endswith("6개, 삼성화재 7종(간편315) 5개입니다(우체국만 고지 대상으로 하는 질병: 심장판막증).")
+    assert out[S1]["값"]["상대질병목록"] == "암, 간경화, 협심증, 심근경색, 뇌졸중" and "상대만질병" not in out[S1]["값"]
+    raw = g3_of(scoped(lists={E1: "암, 협심증, 심근경색, 심장판막증, 가병, 뇌졸중증", S1: "암, 협심증, 심근경색, 심장판막증, 간경화, 뇌졸중"},
+                       **{S1: like_us}))
+    assert raw[S1]["문장"].endswith("(우체국만 고지 대상으로 하는 질병: 가병; 삼성화재만 고지 대상으로 하는 질병: 간경화).")
+    # 고지중대질병수가 비면 이름을 센다. 표기만 다른 이름이 한 목록에 함께 있으면 하나로 센다
+    assert S.disease_count({"고지중대질병수": None, "고지중대질병목록": "간경화, 간경화증, 암"}) == 2
+    assert S.disease_count({"고지중대질병수": None, "고지중대질병목록": None}) is None
+
+
+def test_g3_wider_disease_name_covers_the_narrow_one(data):
+    """타사의 특정뇌혈관질환은 뇌졸중을 포함하므로 뇌졸중증을 우체국만 고지 대상으로 하는 질병으로 적지 않는다(반대쪽도 같다). 특정뇌혈관질환도
+    타사만의 질병으로 적지 않고 더 넓게 고지 대상으로 하는 질병으로 따로 적는다. 질병 수는 그 회사 고지항목의 수 그대로다."""
+    ours = "암, 협심증, 심근경색, 심장판막증, 간경화증, 뇌졸중증"
+    wide = "암, 협심증, 심근경색, 간경화증, 심장판막증, 특정뇌혈관질환"
+    like_us = {"고지수술포함여부": False, "고지중대질병수": 6}
+    out = g3_of(scoped(lists={E1: ours, S1: wide}, **{S1: like_us}))[S1]
+    assert out["문장"] == ("5년 이내 중대질병 고지항목의 질병 수는 우체국 1종(간편가입315) 6개, 삼성화재 7종(간편315) 6개입니다"
+                         "(삼성화재가 뇌졸중증을 포함해 더 넓게 고지 대상으로 하는 질병: 특정뇌혈관질환).")
+    assert out["값"]["상대넓은질병"] == "특정뇌혈관질환" and not {"우리만질병", "상대만질병", "우리넓은질병"} & set(out["값"])
+    assert out["차이항목"] == ["중대질병 고지항목"]
+    more = g3_of(scoped(lists={E1: ours, S1: wide + ", 투석중인 만성신장질환"}, **{S1: {**like_us, "고지중대질병수": 7}}))[S1]
+    assert more["문장"].endswith("7개입니다(삼성화재만 고지 대상으로 하는 질병: 투석중인 만성신장질환; 삼성화재가 뇌졸중증을 포함해 더 넓게 "
+                               "고지 대상으로 하는 질병: 특정뇌혈관질환).")
+    back = g3_of(scoped(lists={E1: wide, S1: ours}, **{S1: like_us}))[S1]
+    assert back["문장"].endswith("(우체국이 뇌졸중증을 포함해 더 넓게 고지 대상으로 하는 질병: 특정뇌혈관질환).")
+    # 다른 쪽이 뇌졸중을 고지 대상으로 하지 않으면 그 회사만의 질병이다
+    alone = g3_of(scoped(lists={E1: "암, 협심증, 심근경색, 심장판막증, 간경화증, 가병", S1: wide}, **{S1: like_us}))[S1]
+    assert alone["문장"].endswith("(우체국만 고지 대상으로 하는 질병: 가병; 삼성화재만 고지 대상으로 하는 질병: 특정뇌혈관질환).")
 
 
 def test_g3_adds_the_recent_opinion_scope(data):

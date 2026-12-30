@@ -22,7 +22,9 @@
   확신 값(판독 안 함)은 data/proposals/표준담보_관계_사전보완_20261215.jsonl 에서, 2026-12-23 공시 문서를 확인하고 더한 1행(항암방사선치료비 ⊃
   항암 정위적방사선치료비)의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_정위적방사선_20261223.jsonl 에서, 2026-12-24 에 더한 2행(일반사망보험금 ⊃
   상해사망보험금, 질병사망보험금. 사용자 결정)의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_일반사망_20261224.jsonl 에서, 2026-12-28 사전
-  보완(사용자 승인)으로 더한 12행의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_사전보완_20261228.jsonl 에서 붙인다
+  보완(사용자 승인)으로 더한 12행의 확신 값(판독 안 함)은 data/proposals/표준담보_관계_사전보완_20261228.jsonl 에서, 2026-12-29 20개 기관 전환의
+  관계 보완 6행(추가 4행, 포함을 통합으로 바꾼 종별 수술비 2행. 권고로 정함, 실무자 미확인)의 확신 값(판독 안 함)은
+  data/proposals/표준담보_관계_20개기관_20261229.jsonl 에서 붙인다
 싣는 종형: 화면에 올린 회사의 종형 전부(2026-11-23까지는 세 회사의 간편 종형 하나와 일반 종형 하나씩, 여섯만 실었다).
 차례는 화면의 종형 차례(site/model.py 의 Data.variant_order)다. 급부가 없는 관문전용 종형은 종형 노드와 판매 엣지만 싣는다.
 요약(summary): 종형마다 가진 표준담보와 보장분야별 수, 표준담보마다 가진 종형, 표준담보로 이어지지 못한 급부 수, 기준 종형과
@@ -76,7 +78,8 @@ REL_1215 = ROOT / 'data/proposals/표준담보_관계_사전보완_20261215.json
 REL_1223 = ROOT / 'data/proposals/표준담보_관계_정위적방사선_20261223.jsonl'
 REL_1224 = ROOT / 'data/proposals/표준담보_관계_일반사망_20261224.jsonl'
 REL_1228 = ROOT / 'data/proposals/표준담보_관계_사전보완_20261228.jsonl'
-REL_SOURCES = (REL, REL_MOVED, REL_1215, REL_1223, REL_1224, REL_1228)
+REL_1229 = ROOT / 'data/proposals/표준담보_관계_20개기관_20261229.jsonl'
+REL_SOURCES = (REL, REL_MOVED, REL_1215, REL_1223, REL_1224, REL_1228, REL_1229)
 OUT_DEFAULT = HERE / 'graph.json'
 
 # 노드 종류와 엣지 종류의 안쪽 이름. 이 파일 안에서는 이 이름을 키로 쓰고, graph.json 의 kinds, ekinds 에는 자료 이름
@@ -247,6 +250,7 @@ def summarize(nl: list[dict], edges: list[dict], idx: dict[str, int], types: lis
               bases: list[str], peers: dict[str, list[str]]) -> dict:
     """graph.json 의 요약. 수는 모두 엣지를 따라 센다(종형 -포함-> 특약 -포함-> 급부 -해당-> 표준담보 -속함-> 보장분야)."""
     kind = {n['i']: n['k'] for n in nl}
+    ended_on = {n['i']: n['q'].get('판매종료일') for n in nl if n['k'] == '종형'}     # 자료 기준일에 판매가 끝난 종형만 값이 있다
     out_of: dict[tuple[str, str], list[str]] = {}
     for e in edges:
         out_of.setdefault((e['s'], e['k']), []).append(e['t'])
@@ -272,7 +276,7 @@ def summarize(nl: list[dict], edges: list[dict], idx: dict[str, int], types: lis
             holders[s].append(idx[tid])
         extra = sorted(k for k in reasons if k not in UNLINKED_ORDER)
         row = {'노드': idx[tid], '심사유형': v.get('심사유형'), '비교역할': v.get('비교역할구분'),
-               '판매종료일': v.get('판매종료일') or None, '특약수': len(riders), '급부수': len(bens),
+               '판매종료일': ended_on[tid], '특약수': len(riders), '급부수': len(bens),
                '표준담보': sorted(idx[s] for s in stds),
                '보장분야별': {c: by_cat[c] for c in cat_order if by_cat[c]},
                '미연결급부': sum(reasons.values()),
@@ -360,7 +364,7 @@ def build(snap_dir: Path = SNAP, orgs=None, scope=None, injury=None) -> tuple[di
              간편고지=v.get('간편고지약칭'), 갱신유형=v.get('갱신유형'), 갱신주기년=v.get('갱신주기년'),
              심사유형=v.get('심사유형'), 환급유형=v.get('환급유형'), 적용시작일=v.get('적용시작일'))
         more(v['종형ID'], 개정판ID=v.get('개정판ID'), 모상품ID=v.get('모상품ID'), 종형계보키=v.get('종형계보키'),
-             비교역할=v.get('비교역할구분'), 판매종료일=v.get('판매종료일') or None)
+             비교역할=v.get('비교역할구분'), 판매종료일=data.ended_on(v['종형ID']))
         edge(o, v['종형ID'], '판매')
         if v['종형ID'] not in bare:
             type_ids.add(v['종형ID'])

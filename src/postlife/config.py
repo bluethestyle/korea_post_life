@@ -74,12 +74,21 @@ ALL_ORGS = {**INSTITUTIONS, **COMMON}
 # 차례는 분석 화면의 회사 차례(d.json 의 orgs, 비교 요약지에 담는 타사를 고르는 차례)다. 우체국이 처음이다.
 # 화면이 새 회사를 받을 준비가 되면 여기에 더한다. 시험용으로 다른 회사를 실어 보려면 화면 자료를 만드는 명령에 --orgs 를 준다.
 # 2026-12-02: 8개사 화면 보완(PR 18)을 머지한 뒤 초기 적재 다섯 회사(메리츠화재, 삼성생명, KB라이프생명, 교보생명, 현대해상)를 더했다.
-SCREEN_ORGS = ("EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "SAMSUNGLIFE", "KBLIFE", "KYOBO", "HYUNDAI")
+# 2026-12-29: 비교 대상 타사 19곳이 모두 적재되어 나머지 12곳을 한 번에 더했다(사용자 결정). 새 12곳은 기존 8개사 뒤에 생명보험사,
+# 손해보험사 순으로 두고 그 안에서는 적재한 순서를 따른다. 뒤에 두면 비교 요약지의 기본 타사(앞에서부터 세 곳)가 그대로다
+# (차례는 권고로 정함, 실무자 미확인).
+SCREEN_ORGS = (
+    "EPOST", "HANWHALIFE", "SAMSUNGFIRE", "MERITZ", "SAMSUNGLIFE", "KBLIFE", "KYOBO", "HYUNDAI",
+    "NHLIFE", "SHINHANLIFE", "TONGYANG", "MIRAEASSET", "METLIFE", "HEUNGKUKLIFE",      # 생명보험사
+    "KB", "DB", "NHFIRE", "HEUNGKUKFIRE", "LOTTE", "HANWHAFIRE",                       # 손해보험사
+)
 
 # 발표 사실 자료(presentation_animation/facts.json, scripts/export_presentation_facts.py)가 "화면에 올린 회사"로 세는 회사.
 # 2026-12-07 사용자 결정으로 분석 화면과 같은 회사(SCREEN_ORGS), 최신 주간 마감 자료 기준으로 다시 생성한다(발표 영상을 다시 만들기
 # 위해서다). 그 전에는 2026-11-26 기준의 세 회사(우체국, 한화생명, 삼성화재)로 고정했다. 덱(proto_src/deck)과 작품설명서
 # (proto_src/form)는 다시 만들지 않고 2026-11-26 사실 자료의 고정 사본(proto_src/facts_frozen_20261126.json)을 읽는다.
+# 2026-12-29 에 이 목록도 20개 기관이 됐지만 사실 자료는 8개사로 생성한 값 그대로 고정돼 있다(scripts/export_presentation_facts.py 의
+# HELD). 고정을 풀고 다시 생성할 때 8개사로 낼지 20개 기관으로 낼지 사용자에게 확인한다.
 SITE_ORGS = SCREEN_ORGS
 
 # 화면에 싣는 표준담보의 범위: 보장대분류(SCREEN_GROUPS)와 급부유형(SCREEN_TYPES)에 모두 드는 표준담보만 화면 자료에 싣는다.

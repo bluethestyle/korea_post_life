@@ -123,7 +123,11 @@ def test_small_cancer_scope_names():
     assert "범위" in REP.flags("제자리암, 경계성종양, 대장점막내암 직접치료통원", "암직접치료통원특약", None, s)[0]
     assert "범위" not in REP.flags("암직접치료통원(기타피부암, 대장점막내암 제외)", "암통원특약", None, s)[0]
     # 담보 자체가 소액암 범위이면 보지 않는다
-    assert REP.flags("갑상선암 수술", "암수술특약", None, std("STD_CA_SURG_SMALL", "소액암·유사암 수술비", "수술"))[0] == []
+    assert REP.flags("갑상선암 수술", "암수술특약", None, std("STD_CA_DX_THYROID", "갑상선암 수술비", "수술"))[0] == []
+    # 소액암, 유사암을 한데 묶은 담보에서는 그 일부만 주는 행이 범위 한정이다(2026-12-29 2차 보완 H4)
+    small = std("STD_CA_SURG_SMALL", "소액암·유사암 수술비", "수술")
+    assert REP.flags("갑상선암 수술", "암수술특약", None, small)[0] == ["범위"]
+    assert REP.flags("기타피부암 및 갑상선암 수술", "암수술특약", None, small)[0] == []
 
 
 def test_top_grade_row_even_when_amounts_are_equal():
@@ -261,7 +265,9 @@ def test_narrower_disease_name_is_a_scope_limit():
     assert REP.flags("뇌졸중 통원", "특약", None, s)[0] == ["범위"]
     # 뇌와 심장을 함께 다루는 담보, 다른 병명 안의 '심장질환'은 보지 않는다
     assert REP.flags("급성심근경색 혈전제거술", "특약", None, std("STD_CV_TX_THROMBECTOMY", "뇌·심장질환 혈전제거술 치료비", "치료"))[0] == []
-    assert REP.flags("특정심장질환수술", "특약", None, std("STD_HT_SURG", "심장질환 수술비", "수술"))[0] == []
+    # ('특정심장질환'은 2026-12-29 보완 G2 부터 담보 병명의 일부로 보고, 그 규칙을 끄면 병명으로 세지 않는다)
+    with REP.before_revision_1229():
+        assert REP.flags("특정심장질환수술", "특약", None, std("STD_HT_SURG", "심장질환 수술비", "수술"))[0] == []
 
 
 def test_treatment_method_only_row_is_a_scope_limit():
@@ -290,7 +296,8 @@ def test_non_covered_only_row_is_a_scope_limit():
     # 급여와 비급여를 모두 주는 표현은 한정이 아니다
     for text in ("암수술(비급여포함)", "급여·비급여 암수술", "급여/비급여 암수술", "급여 및 비급여 암수술"):
         assert REP.flags(text, "암특약", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == [], text
-    assert REP.flags("수술자금", "전액본인부담(비급여포함)암통합보장", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == []
+    # '전액본인부담(비급여포함)'은 비용의 일부만 본인이 부담하는 일반 급여 치료를 뺀 표현이라 비급여 전용과 같다(2026-12-29 2차 보완 H1)
+    assert REP.flags("수술자금", "전액본인부담(비급여포함)암통합보장", None, std("STD_CA_SURG", "암 수술비", "수술"))[0] == ["범위"]
     # '비급여' 뒤 몇 글자 안에 '포함'이 오는 형태도 급여와 비급여를 모두 주는 표현이다
     multi = std("STD_CA_TX_MULTI", "암 복합치료비(연간 횟수 조건)", "치료")
     assert REP.flags("암주요치료(비급여1회이상포함)", "암주요치료특약", None, multi)[0] == []
@@ -903,7 +910,7 @@ def test_real_snapshot_examples():
         assert rep is not None and "뇌출혈" not in rep["name"] and rep["name"].replace(" ", "").startswith("뇌혈관질환통원보험금")
     # 3차 보완: 암 종류 한정(메리츠화재 6AFLT 항암약물치료비는 간담췌암 행이 아니라 암(유사암제외) 일반 행, 삼성화재 항암방사선·약물치료비
     # (통합)는 10대 주요암 행이 아님. KB라이프 통합암 진단비는 림프종 행으로 가지 않음), 병원 등급(삼성화재 뇌혈관질환 주요치료비는 종합병원 행)
-    data = load(SNAPSHOT, site_orgs.parse("all"))       # 8개사
+    data = load(SNAPSHOT, site_orgs.parse("all"))       # 사본의 모든 회사
     rep = I.Holding(data, "MERITZ_6AFLT_64162a").rep("STD_CA_TX_CHEMO")
     assert rep is not None and rep["name"].replace(" ", "") == "항암약물치료비(암(유사암제외))"
     for vid in ("SAMSUNGFIRE_ZPB357050_a9cfb1", "SAMSUNGFIRE_ZPB358050_863d5a"):
@@ -1028,7 +1035,7 @@ def test_real_snapshot_before_revision5_keeps_the_old_representatives():
     data = load(SNAPSHOT, site_orgs.parse("all"))
     holdings: dict[str, I.Holding] = {}
     same = []
-    with REP.before_revision5():
+    with REP.before_revision_1229_2(), REP.before_revision5():
         for vid, sid, bid, _rules in REV5_CASES:
             h = holdings.setdefault(vid, I.Holding(data, vid))
             rep = h.rep(sid)
@@ -1324,3 +1331,420 @@ def test_revision_1222_rule_can_be_switched_off_for_comparison():
             assert REP.OFF == set(REP.REVISION_1222)
             raise RuntimeError
     assert REP.OFF == set()
+
+
+# ---------- 2026-12-29 보완(G1~G18. 화면을 20개 기관으로 넓히기 전. 권고로 정함, 실무자 미확인) ----------
+def major_std(sid, name, kind, major):
+    return {**std(sid, name, kind), "보장대분류": major}
+
+
+# (규칙, 담보, 좁은 급부, 넓은 급부). 급부는 (급부명, 면책기간) 또는 (급부명, 면책기간, 특약명, 기준지급금액). 규칙을 끄면 좁은 급부가 대표다
+REV1229_RULE_CASES = [
+    ("G1", major_std("STD_IJ_DX_BURN", "화상 진단비", "진단", "상해보장"), ("특정기간화상진단비", 0), ("화상진단비", 0)),
+    ("G2", major_std(*CEREBRO, "뇌혈관보장"), ("뇌관련질환진단비(협착증)", 0), ("뇌혈관질환진단비Ⅲ", 0)),
+    ("G2", major_std(*CEREBRO, "뇌혈관보장"), ("20대 뇌질환 진단보험금", 0), ("뇌혈관질환 진단보험금", 0)),
+    ("G2", major_std(*IHD, "심장보장"), ("주요허혈심장질환진단비Ⅱ", 0), ("허혈심장질환진단비Ⅱ", 0)),
+    ("G2", major_std("STD_HT_SURG", "심장질환 수술비", "수술", "심장보장"), ("주요심장질환 수술급여금", 90), ("심장질환수술급여금", 0)),
+    ("G3", major_std("STD_HT_HOSP", "심장질환 입원일당", "입원", "심장보장"), ("허혈심장질환입원일당", 90), ("심장질환입원일당", 0)),
+    ("G3", major_std("STD_HT_HOSP", "심장질환 입원일당", "입원", "심장보장"), ("허혈성심질환입원비", 90), ("심장질환입원비", 0)),
+    ("G4", std("STD_CM_HOSP_ICU", "중환자실 입원일당", "입원"), ("암 중환자실 입원급여금", 90), ("중환자실 입원급여금", 0)),
+    ("G4", std("STD_CM_TX_REHAB", "재활치료비", "치료"), ("골절특정재활치료(연간10회한,급여)", 0), ("상해재활치료(연간15회한,급여)", 0)),
+    ("G4", major_std("STD_DS_DISEASE", "질병 후유장해 보험금(지급률형)", "장해", "장해보장"), ("2대질병후유장해(3~100%)", 0), ("질병후유장해(3~100%)", 0)),
+    ("G5", major_std("STD_CA_DX_METASTATIC", "전이암 진단비", "진단", "암보장"), ("11대특정전이암진단비(간편가입) 보장", 0), ("전이암진단비(간편가입)", 0)),
+    ("G5", major_std("STD_CA_TX_HORMONE", "항암호르몬약물허가치료비", "치료", "암보장"),
+     ("갑상선항암호르몬약물허가치료보험금", 0), ("암 항암호르몬주요약물치료보험금", 0)),
+    ("G5", major_std("STD_CA_TX_RADIATION", "항암방사선치료비", "치료", "암보장"),
+     ("항암방사선치료비(남성생식기관련(전립선,음경,고환)암)", 90), ("항암방사선치료비(급여, 암(기타피부암 및 갑상선암 제외))", 0)),
+    ("G6", major_std("STD_SD_DX_TB", "결핵 진단비", "진단", "특정질병보장"), ("결핵질환자산정특례대상", 90), ("결핵진단", 0)),
+    ("G6", major_std("STD_SD_DX_RARE_SEVERE", "희귀질환, 중증난치질환 산정특례 진단비", "진단", "특정질병보장"),
+     ("중증치매산정특례대상진단비", 365), ("중증난치질환자산정특례대상진단비", 0)),
+    ("G7", std("STD_CM_HOSP_DISEASE", "질병 입원일당", "입원"), ("입원생활비(요양병원제외,연간181일이상)", 90), ("입원생활비(연간180일한도)", 0)),
+    ("G8", major_std("STD_IJ_DX_FRACTURE", "골절 진단비", "진단", "상해보장"), ("골절진단비(치아제외)", 90), ("골절진단비(치아포함)", 0)),
+    ("G8", std("STD_CM_TX_SUTURE", "창상봉합술 치료비", "치료"), ("창상봉합술치료비(급여,안면부,연간3회한)", 0), ("창상봉합술치료비(급여,연간3회한)", 0)),
+    ("G9", major_std("STD_HT_DX_SPECIFIC", "특정심장질환 진단비(통합)", "진단", "심장보장"),
+     ("심혈관특정질환Ⅰ(기타심장부정맥제외)진단비", 0), ("심혈관특정질환Ⅰ진단비", 0)),
+    ("G9", std("STD_CM_LIVING", "통합생활지원비(월간 한도)", "생활자금"), ("주요산정특례(암제외)치료소득지원수당", 0), ("주요산정특례치료소득지원수당", 0)),
+    ("G11", std("STD_CM_SURG_TRANSPLANT_ORGAN", "5대 장기이식 수술비", "수술"), ("3대(간,폐,신장) 장기이식수술비", 0), ("5대장기이식수술비", 0)),
+    ("G12", major_std("STD_CV_EXAM_IMAGING", "뇌·심장질환 영상 검사비(CT, MRI, PET, 초음파)", "검사", "뇌심장보장"),
+     ("급여6대질병 진단검사지원급여금", 90), ("급여 뇌심장질환 검사급여금", 0)),
+    ("G13", std("STD_CM_DX_MAJOR3", "3대질병 진단비(암, 뇌, 심장 통합)", "진단"),
+     ("당뇨병 진단 후 4대질병진단보험금", 0, "특약", 200), ("당뇨병 진단 전 4대질병진단보험금", 0, "특약", 100)),
+    ("G14", major_std("STD_HT_DX_SPECIFIC", "특정심장질환 진단비(통합)", "진단", "심장보장"), ("순환계질환진단비Ⅱ(3종)", 0), ("심장질환(특정Ⅰ)진단비Ⅱ", 0)),
+    ("G15", std("STD_CM_TX_REHAB", "재활치료비", "치료"), ("급여 전문재활치료 보험금", 365, "치매통합치료특약"), ("급여 재활치료보험금", 0, "통합치료특약")),
+    ("G16", major_std("STD_CA_DX_SEVERE", "암 산정특례 진단비", "진단", "암보장"),
+     ("중증질환자(중복암 및 재등록암) 산정특례대상보장(재등록암)", 1825), ("중증질환자(신규암(유사암제외)) 산정특례대상보장", 90)),
+    ("G17", major_std("STD_DS_INJURY", "상해 후유장해 보험금(지급률형)", "장해", "장해보장"), ("일반상해후유장해(20~100%)", 0), ("일반상해후유장해(3~100%)", 0)),
+    ("G18", major_std("STD_CA_HOSP", "암 입원일당", "입원", "암보장"), ("암수술입원비(1일이상20일한도)", 90), ("암직접치료입원일당(1일이상180일한도)", 0)),
+]
+
+
+def rev1229_cands(*rows):
+    return [cand(i, r[0], r[2] if len(r) > 2 else "특약", r[3] if len(r) > 3 else 100, 100, wait=r[1]) for i, r in enumerate(rows)]
+
+
+@pytest.mark.parametrize("rule, s, narrow, wide", REV1229_RULE_CASES, ids=[f"{c[0]}-{i}" for i, c in enumerate(REV1229_RULE_CASES)])
+def test_rev1229_narrow_row_goes_after_the_wide_row(rule, s, narrow, wide):
+    """규칙마다: 범위가 좁은 급부가 뒤로 가고, 그 규칙만 끄면 좁은 급부가 대표로 돌아간다. 좁은 급부뿐이면 그대로 대표다."""
+    c = rev1229_cands(narrow, wide)
+    assert C.pick_rep(c, s) == 1
+    assert C.pick_rep(c[:1], s) == 0
+    with REP.before_revision_1229_2():          # 남성생식기 표현은 2차 보완 H3 도 본다
+        REP.OFF.add(rule)
+        assert C.pick_rep(c, s) == 0
+    assert REP.OFF == set()
+    with REP.before_revision_1229_2(), REP.before_revision_1229():
+        assert C.pick_rep(c, s) == 0
+
+
+def test_rev1229_every_rule_has_a_case():
+    assert {c[0] for c in REV1229_RULE_CASES} == set(REP.REVISION_1229)
+
+
+@pytest.mark.parametrize("s, name", [
+    # G2: 담보 이름이 일부 질병이거나, 뒤에 제외나 포함이 오거나, 다른 질병의 협착증
+    (major_std("STD_HT_DX_SPECIFIC", "특정심장질환 진단비(통합)", "진단", "심장보장"), "특정심장질환진단비"),
+    (major_std(*CEREBRO, "뇌혈관보장"), "뇌혈관질환진단비(특정뇌혈관질환 포함)"),
+    (major_std("STD_HT_SURG", "심장질환 수술비", "수술", "심장보장"), "심장질환(심장판막협착증 포함)수술비"),
+    # G8: 안면부를 뺀 행
+    (std("STD_CM_TX_SUTURE", "창상봉합술 치료비", "치료"), "창상봉합술치료비(안면부제외,연간3회한)"),
+    # G12, G14: 담보의 병명을 함께 적은 행은 그 병명의 행이다(우체국 3대질병진단보험금, 교보생명 순환계질환 주요치료)
+    (major_std("STD_BR_DX_HEMO", "뇌출혈 진단비", "진단", "뇌혈관보장"), "3대질병진단보험금(뇌출혈)"),
+    (major_std("STD_HT_DX_AMI", "급성심근경색증 진단비", "진단", "심장보장"), "3대질병진단보험금(급성심근경색증)"),
+    (major_std("STD_BR_SURG", "뇌혈관질환 수술비", "수술", "뇌혈관보장"), "순환계질환(뇌)주요치료(수술)보험금"),
+    (major_std("STD_HT_SURG", "심장질환 수술비", "수술", "심장보장"), "순환계질환(심)주요치료(수술)보험금"),
+    # G6: 산정특례 담보의 산정특례 행, 중증치매를 뺀 행
+    (major_std("STD_BR_DX_SEVERE", "뇌혈관질환 산정특례 진단비", "진단", "뇌혈관보장"), "뇌혈관질환산정특례대상진단비"),
+    (major_std("STD_SD_DX_RARE_SEVERE", "희귀질환, 중증난치질환 산정특례 진단비", "진단", "특정질병보장"), "난치질환자(중증치매제외) 산정특례대상진단비"),
+    # G16: 신규암과 함께 주는 행. G17: 하한 3%. G18: 암 입원일당 밖의 담보
+    (major_std("STD_CA_DX_SEVERE", "암 산정특례 진단비", "진단", "암보장"), "중증질환자(신규암, 중복암) 산정특례대상보장"),
+    (major_std("STD_DS_INJURY", "상해 후유장해 보험금(지급률형)", "장해", "장해보장"), "상해후유장해(3~100%)"),
+    (std("STD_CM_HOSP_CAREGIVER", "간병인 사용 입원일당", "입원"), "간병인사용질병수술입원일당(1-180일)"),
+])
+def test_rev1229_rows_that_are_not_limited(s, name):
+    assert [f for f in REP.flags(name, "특약", None, s)[0] if f != "정도"] == []
+    if "3~100%" in name:
+        assert REP.flags(name, "특약", None, s) == ([], 0, 0.0)
+
+
+def test_rev1229_group_rows_stay_before_rows_with_more_limits():
+    """G4, G5, G15 는 한정 수가 같은 행끼리만 본다: 병원 등급으로 한정된 일반 급부가 질병군 급부보다 앞서지 않는다(흥국생명 전신마취 수술비).
+    담보 이름에 질병군이 있거나 생활자금, 비용 담보이면 보지 않고, 병원 이름 안의 병명과 116대질병의 끝 숫자도 질병군으로 보지 않는다."""
+    s = std("STD_CM_SURG_ANESTHESIA", "전신마취 수술비", "수술")
+    c = rev1229_cands(("종합병원급여 전신마취치료수술급여금", 0), ("급여 전신마취6시간 이상 동반암수술급여금", 90))
+    assert C.pick_rep(c, s) == 1
+    assert REP._behind(c[1], s) and not REP._behind(c[0], s)
+    assert not REP._behind(cand(0, "뇌혈관질환생활자금"), std("X", "통합생활지원비(월간 한도)", "생활자금"))
+    assert not REP._behind(cand(0, "3대질병진단비"), std("STD_CM_DX_MAJOR3", "3대질병 진단비(암, 뇌, 심장 통합)", "진단"))
+    assert not REP._behind(cand(0, "116대질병수술비Ⅴ"), std("STD_CM_SURG_CATARACT", "백내장 수술비", "수술"))
+    assert not REP._behind(cand(0, "중환자실치료비(권역심뇌혈관질환센터포함)"), std("STD_CM_TX_ICU", "중환자실 치료비", "치료"))
+    assert not REP._behind(cand(0, "질병입원일당(암제외)"), std("STD_CM_HOSP_DISEASE", "질병 입원일당", "입원"))
+
+
+def test_revision_1229_rules_can_be_switched_off_for_comparison():
+    """before_revision_1229 는 블록 안에서 G 규칙을 모두 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1229) == {f"G{n}" for n in range(1, 19) if n != 10}
+    assert not set(REP.REVISION_1229) & {*REP.REVISION5, *REP.REVISION_1214, *REP.REVISION_1215, *REP.REVISION_1222, *REP.REVISION_1224}
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1229():
+            assert REP.OFF == set(REP.REVISION_1229)
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+# (종형, 담보, 보완 뒤 대표, 보완 앞 대표, 규칙). 2026-12-29 09:23 자료에서 대표가 바뀌는 54항목 가운데 규칙과 회사를 섞어 고른 것(2026-12-29 10:50 자료에서도 같다)
+REV1229_CASES = (
+    ("DB_31267_24d218", "STD_CM_TX_CAREGIVER_COST", "DB_31267_24d218_T91ac134a2926_B1b895c09",
+     "DB_31267_24d218_Tf8cd02a22919_Bacff2205", "G4"),
+    ("DB_31267_24d218", "STD_IJ_DX_FRACTURE", "DB_31267_24d218_T261a7cae3d2e_B0e8683e1",
+     "DB_31267_24d218_T37cdf19fa0b0_B43f152e8", "G8"),
+    ("DB_31267_24d218", "STD_DS_INJURY", "DB_31267_24d218_T7178be27530f_B969d08a8",
+     "DB_31267_24d218_T6bd13eb66ae8_B6228e61e", "G17"),
+    ("DB_30633_dbb8ee", "STD_SD_DX_RARE_SEVERE", "DB_30633_dbb8ee_T2a84ad3a0449_Bfd0c6b97",
+     "DB_30633_dbb8ee_Tcb6ca9163402_B05f35c07", "G6"),
+    ("DB_30633_dbb8ee", "STD_CA_DX_SEVERE", "DB_30633_dbb8ee_T6090b93731d7_Beecb92d9",
+     "DB_30633_dbb8ee_Ta4e21755ffab_Bb32d3ce3", "G16"),
+    ("HANWHAFIRE_HWTHEHAN_03c1dd", "STD_CM_HOSP_NURSING_SVC", "HANWHAFIRE_HWTHEHAN_03c1dd_T0b872b244a1f_B734c965c",
+     "HANWHAFIRE_HWTHEHAN_03c1dd_T6e3881b5c7d4_B8dd0fd37", "G7"),
+    ("HANWHAFIRE_HWTHEHAN_03c1dd", "STD_CM_TX_SUTURE", "HANWHAFIRE_HWTHEHAN_03c1dd_Tadafa27d2565_Bc27aeeab",
+     "HANWHAFIRE_HWTHEHAN_03c1dd_T98a17dad5ea1_B9caf2a9d", "G8"),
+    ("HANWHAFIRE_HWTHEHAN_03c1dd", "STD_HT_DX_SPECIFIC", "HANWHAFIRE_HWTHEHAN_03c1dd_Td83ab651160b_Bd83ab651",
+     "HANWHAFIRE_HWTHEHAN_03c1dd_Tc55cd702d2cb_Be66b4d04", "G9"),
+    ("HEUNGKUKFIRE_HK4565_d1e423", "STD_DS_INJURY", "HEUNGKUKFIRE_HK4565_d1e423_T46a8be086c6f_B3e8f1cb2",
+     "HEUNGKUKFIRE_HK4565_d1e423_T943bf46b4a98_Bc64f152d", "G17"),
+    ("HEUNGKUKFIRE_HK4565_d1e423", "STD_CM_TX_SUTURE", "HEUNGKUKFIRE_HK4565_d1e423_Tb6a0b2759247_B3b0e919c",
+     "HEUNGKUKFIRE_HK4565_d1e423_Td140da13d20e_B119b6c4f", "G8"),
+    ("HEUNGKUKLIFE_P0001901_e47a6c", "STD_CA_TX_HORMONE", "HEUNGKUKLIFE_P0001901_e47a6c_T935e24904ccf_Bbb8f3b86",
+     "HEUNGKUKLIFE_P0001901_e47a6c_T63d2ef1b456e_Bfa1dc48c", "G5"),
+    ("HEUNGKUKLIFE_P0001901_e47a6c", "STD_HT_SURG", "HEUNGKUKLIFE_P0001901_e47a6c_T11a14c814ff4_Bc9a16d36",
+     "HEUNGKUKLIFE_P0001901_e47a6c_Ta87d2455bdac_B99bf4432", "G2"),
+    ("HYUNDAI_131A_4be193", "STD_SD_DX_TB", "HYUNDAI_131A_4be193_Td4282125e2d5_Bd4282125",
+     "HYUNDAI_131A_4be193_Tf0a168fd237e_Bf0a168fd", "G6"),
+    ("HYUNDAI_131A_4be193", "STD_CM_TX_REHAB", "HYUNDAI_131A_4be193_Ta81d2c3af6ff_B4e37a6ad",
+     "HYUNDAI_131A_4be193_Tc1e86e6fd058_B3ef7f5dd", "G4"),
+    ("KB_25422_b8e712", "STD_DS_DISEASE", "KB_25422_b8e712_T3d47ec61ff90_B3dd48195",
+     "KB_25422_b8e712_Ta3aa5a18fad0_Bf4135962", "G17"),
+    ("KB_25422_b8e712", "STD_CA_DX_METASTATIC", "KB_25422_b8e712_T1498e0e41672_Be3ea8100",
+     "KB_25422_b8e712_Tf658cf14b018_B8c1d529d", "G5"),
+    ("KB_25442_802f4a", "STD_SD_DX_TB", "KB_25442_802f4a_T4aeb1ded4714_B4aeb1ded",
+     "KB_25442_802f4a_Tae64fd416b6e_B7544a902", "G6"),
+    ("KBLIFE_331000106_2c721d", "STD_CV_EXAM_IMAGING", "KBLIFE_331000106_2c721d_T74524f6ec1fc_B5b0b26e8",
+     "KBLIFE_331000106_2c721d_T7912a2cc0e8e_B7559dcc9", "G12"),
+    ("MERITZ_6AFMG_dd5aa0", "STD_CM_TX_INTEGRATED", "MERITZ_6AFMG_dd5aa0_T9bd49cac5fbe_B6e5f369e",
+     "MERITZ_6AFMG_dd5aa0_Tda259ab88146_B21156894", "G4"),
+    ("MERITZ_6AFLT_64162a", "STD_SD_DX_RARE_SEVERE", "MERITZ_6AFLT_64162a_T19f414ec6a25_Ba20c57c0",
+     "MERITZ_6AFLT_64162a_T19f414ec6a25_Bf36871db", "G6"),
+    ("MERITZ_6AFLT_64162a", "STD_DS_INJURY", "MERITZ_6AFLT_64162a_Tedd412a174d1_B39efa3d1",
+     "MERITZ_6AFLT_64162a_T7f9fda9d71be_B5a7a5e8d", "G17"),
+    ("NHFIRE_D31185A_23fec0", "STD_HT_DX_SPECIFIC", "NHFIRE_D31185A_23fec0_Td83ab651160b_Bd83ab651",
+     "NHFIRE_D31185A_23fec0_Tc55cd702d2cb_Be66b4d04", "G9"),
+    ("NHFIRE_D31185A_23fec0", "STD_CA_HOSP", "NHFIRE_D31185A_23fec0_Tf79a45ad62e2_Bcb11068e",
+     "NHFIRE_D31185A_23fec0_Tb0543a634263_B30b4ff24", "G18"),
+    ("SAMSUNGFIRE_ZPB446030_d5f352", "STD_CM_TX_SUTURE", "SAMSUNGFIRE_ZPB446030_d5f352_T319641261b9e_Bb69fcf78",
+     "SAMSUNGFIRE_ZPB446030_d5f352_T319641261b9e_B97d5b8c0", "G8"),
+    ("TONGYANG_DYSIMPLEBOJANG_330373", "STD_CM_HOSP_CAREGIVER", "TONGYANG_DYSIMPLEBOJANG_330373_T5e4c5af7420f_Ba396ace8",
+     "TONGYANG_DYSIMPLEBOJANG_330373_T2116ff313413_Bca657ade", "G4"),
+)
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1229_cases():
+    """실제 건: 보완 뒤 대표가 범위가 넓은 급부이고, 보완을 끄면 전의 대표로 돌아간다. 주간 마감 자료가 바뀌어 급부가 없어지면 실패한다."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    wrong = []
+    for vid, sid, after, before, rule in REV1229_CASES:
+        holding = I.Holding(data, vid)
+        if holding.rep(sid)["id"] != after:
+            wrong.append((vid, sid, "켬"))
+        REP.OFF.add(rule)
+        try:
+            if I.Holding(data, vid).rep(sid)["id"] != before:
+                wrong.append((vid, sid, "끔"))
+        finally:
+            REP.OFF.discard(rule)
+    assert wrong == []
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1229_recurrent_cancer_row_is_not_the_representative():
+    """흥국화재 암 산정특례 진단비의 대표는 신규암 급부(면책 90일)다. G16 을 끄면 중복암 급부나, 2026-12-29 10:50 자료부터는 면책기간이 1,825일인
+    재등록암 급부가 대표가 된다(자료마다 달라 앞의 대표는 급부ID 로 보지 않는다)."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    vid, sid = "HEUNGKUKFIRE_HK4565_d1e423", "STD_CA_DX_SEVERE"
+    rep = I.Holding(data, vid).rep(sid)
+    assert rep["id"] == "HEUNGKUKFIRE_HK4565_d1e423_Tc95d40c95d10_B5cceaa4f" and rep["wait"] == 90
+    REP.OFF.add("G16")
+    try:
+        assert "신규암" not in I.Holding(data, vid).rep(sid)["name"]
+    finally:
+        REP.OFF.discard("G16")
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1229_keeps_our_representatives():
+    """우체국 급부의 대표는 2026-12-29 보완으로 바뀌지 않는다."""
+    data = load(SNAPSHOT, site_orgs.parse("EPOST"))
+
+    def reps():
+        out = {}
+        for vid in data.variant_order:
+            holding = I.Holding(data, vid)
+            for sid in holding.confirmed:
+                rep = holding.rep(sid)
+                out[(vid, sid)] = rep and rep["id"]
+        return out
+    after = reps()
+    with REP.before_revision_1229():
+        assert after and reps() == after
+
+
+# ---------- 2026-12-29 2차 보완(H1~H9. 화면 자료를 공시 문서와 표본 대조한 뒤. 권고로 정함, 실무자 미확인) ----------
+CHEMO = major_std("STD_CA_TX_CHEMO", "항암약물치료비", "치료", "암보장")
+CA_MAJOR = major_std("STD_CA_TX_MAJOR", "암 주요치료비", "치료", "암보장")
+CA_ROBOT = major_std("STD_CA_SURG_ROBOT", "암 로봇수술비", "수술", "암보장")
+CA_SMALL_SURG = major_std("STD_CA_SURG_SMALL", "소액암·유사암 수술비", "수술", "암보장")
+CA_META = major_std("STD_CA_DX_METASTATIC", "전이암 진단비", "진단", "암보장")
+CA_RADCHEMO = major_std("STD_CA_TX_RADCHEMO", "항암방사선·약물치료비(통합)", "치료", "암보장")
+CA_HORMONE = major_std("STD_CA_TX_HORMONE", "항암호르몬약물허가치료비", "치료", "암보장")
+JOINT = std("STD_CM_SURG_JOINT_REPLACE", "인공관절치환 수술비", "수술")
+HT_SURG = major_std("STD_HT_SURG", "심장질환 수술비", "수술", "심장보장")
+HT_HOSP = major_std("STD_HT_HOSP", "심장질환 입원일당", "입원", "심장보장")
+LKL = major_std("STD_SD_SURG_LKL", "간, 폐, 신장질환 수술비", "수술", "특정질병보장")
+TOP, HOSP, SELF = (REP.LIMIT_TOP_HOSPITAL, ""), (REP.LIMIT_HOSPITAL, ""), (REP.LIMIT_NON_COVERED, "")
+
+# (규칙, 담보, 좁은 급부, 넓은 급부). 꼴은 REV1229_RULE_CASES 와 같다
+REV1229_2_RULE_CASES = [
+    ("H1", CHEMO, ("하이클래스 항암약물치료비(연간1회한)", 90), ("항암약물치료비(최초1회한)", 0)),
+    ("H1", CHEMO, ("항암약물치료", 90, "하이클래스 암치료비특약"), ("항암약물치료", 0, "암치료비특약")),
+    ("H1", CA_MAJOR, ("암 전액본인부담(비급여포함) 특정치료비", 90), ("암 특정치료비", 0)),
+    ("H2", CA_MAJOR, ("상급종합병원(국립암센터 포함) 암, 대장점막내암 주요치료급여금", 90), ("종합병원암, 대장점막내암 주요치료급여금", 0)),
+    ("H3", major_std("STD_CA_DX_GENERAL", "일반암 진단비", "진단", "암보장"), ("암진단비(골,피부등전신부위암)", 90), ("암진단비(유사암제외)", 0)),
+    ("H3", CA_RADCHEMO, ("통합 항암치료비(뇌,중추신경계통암)", 90), ("항암치료비(유사암포함)", 0)),
+    ("H9", CA_RADCHEMO, ("통합 항암치료비(남성생식기암)", 90), ("통합 항암치료비(위,식도암)", 0)),
+    ("H4", CA_SMALL_SURG, ("갑상선암 수술비", 90), ("소액암 수술비", 0)),
+    ("H4", CA_SMALL_SURG, ("암수술급여금(제자리암 또는 경계성종양)", 90), ("암수술급여금(기타피부암 또는 갑상선암)", 0)),
+    ("H5", JOINT, ("고관절인공관절수술비", 90), ("인공관절수술비", 0)),
+    ("H6", HT_SURG, ("경피적 심장판막 성형 수술보험금", 90), ("심장질환 수술보험금", 0)),
+    ("H7", LKL, ("간질환 수술비", 90), ("간·폐·신장질환 수술비", 0)),
+    ("H8", CA_MAJOR, ("암 치료비 지원(기가입자용)", 90), ("종합병원 암 특정치료비", 0)),
+    ("H9", CA_ROBOT, ("1형(갑상선암 또는 전립선암)", 90, "비급여 암특정치료비"), ("1형(암(갑상선암, 전립선암 제외))", 0, "비급여 암특정치료비")),
+    ("H9", CA_RADCHEMO, ("소액암 항암치료비", 90), ("통합 항암치료비(혈액암)", 0)),
+]
+
+
+@pytest.mark.parametrize("rule, s, narrow, wide", REV1229_2_RULE_CASES, ids=[f"{c[0]}-{i}" for i, c in enumerate(REV1229_2_RULE_CASES)])
+def test_rev1229_2_narrow_row_goes_after_the_wide_row(rule, s, narrow, wide):
+    """규칙마다: 범위가 좁은 급부가 뒤로 가고, 그 규칙만 끄면 좁은 급부가 대표로 돌아간다. 좁은 급부뿐이면 그대로 대표다."""
+    c = rev1229_cands(narrow, wide)
+    assert C.pick_rep(c, s) == 1
+    assert C.pick_rep(c[:1], s) == 0
+    REP.OFF.add(rule)
+    try:
+        assert C.pick_rep(c, s) == 0
+    finally:
+        REP.OFF.discard(rule)
+    with REP.before_revision_1229_2():
+        assert C.pick_rep(c, s) == 0
+
+
+def test_rev1229_2_rules_can_be_switched_off_and_every_rule_has_a_case():
+    assert {c[0] for c in REV1229_2_RULE_CASES} == set(REP.REVISION_1229_2) == {f"H{n}" for n in range(1, 10)}
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1229_2():
+            assert REP.OFF == set(REP.REVISION_1229_2)
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+@pytest.mark.parametrize("s, name", [
+    (CHEMO, "항암약물치료비(급여, 비급여)"),
+    (JOINT, "인공관절치환수술비(견관절,고관절,슬관절)"),
+    (CA_SMALL_SURG, "암수술보험금(갑상선암, 기타피부암, 제자리암 또는 경계성종양)"),
+    (CA_SMALL_SURG, "소액암(중증 갑상선암 제외) 수술비"),
+    (HT_SURG, "심장질환(심장판막 포함) 수술비"),
+    (LKL, "주요간폐신장질환수술보험금(간질환, 폐질환 또는 신장질환)"),
+    (major_std("STD_CA_DX_TYPE", "N대 특정암 진단비", "진단", "암보장"), "남성생식기암진단비"),
+])
+def test_rev1229_2_rows_that_are_not_limited(s, name):
+    assert [f for f in REP.flags(name, "특약", None, s)[0] if f != "정도"] == [] and REP.limits(name, "특약", None, s) == frozenset()
+
+
+@pytest.mark.parametrize("s, name, rider, expected", [
+    (CHEMO, "하이클래스항암약물치료비", "특약", {SELF}),
+    (CHEMO, "항암약물치료비", "종합병원 비급여 암통합치료특약", {SELF, HOSP}),
+    (CA_MAJOR, "상급종합병원 암주요치료비", "특약", {TOP}),
+    (CA_HORMONE, "갑상선암호르몬약물치료비", "특약", {(REP.LIMIT_CANCER, "갑상선암")}),
+    (CA_ROBOT, "유방암통합치료비(비급여 암로봇수술)", "특약", {(REP.LIMIT_CANCER, "유방암"), SELF}),
+    (CA_META, "림프절전이암 진단비", "특약", {(REP.LIMIT_CANCER, "림프절전이암")}),
+    (CA_META, "통합전이암진단비(간편)", "특약", set()),
+    (CA_META, "[갱신형]전이암 및 특정암 진단비", "특약", set()),
+    (HT_HOSP, "허혈심장질환 입원비", "특약", {(REP.LIMIT_DISEASE, "허혈성심장질환")}),
+    (JOINT, "고관절인공관절수술비", "특약", {(REP.LIMIT_PART, "고관절")}),
+    (LKL, "췌장 절제 수술비", "특약", {(REP.LIMIT_PART, "췌장")}),
+    (std("STD_CM_SURG_INJURY", "상해 수술비", "수술"), "특정재해급여수술보험금", "특약", {(REP.LIMIT_OTHER, "")}),
+    # 범위 한정으로 세지 않는 것: 치아만 뺀 행, 고액암의 다른 이름, 담보보다 넓게 묶은 행
+    (major_std("STD_IJ_DX_FRACTURE", "골절 진단비", "진단", "상해보장"), "재해골절(치아파절제외)보험금", "특약", set()),
+    (major_std("STD_CA_DX_HIGH", "고액암 진단비", "진단", "암보장"), "10대고액치료비암진단비", "특약", set()),
+])
+def test_limits_tell_what_part_of_the_coverage_a_row_pays(s, name, rider, expected):
+    assert REP.limits(name, rider, None, s) == frozenset(expected)
+
+
+def test_limit_text_lists_the_kinds_once():
+    kinds = {(REP.LIMIT_CANCER, "갑상선암"), (REP.LIMIT_CANCER, "유방암"), SELF, HOSP}
+    assert REP.limit_text(kinds) == "일부 암, 비급여 치료, 종합병원 이상"
+
+
+# ---------- 2026-12-29 3차 보완(J1. 권고로 정함, 실무자 미확인) ----------
+ARTHRITIS = std("STD_CM_SURG_ARTHRITIS", "관절염 수술비", "수술")
+
+
+@pytest.mark.parametrize("name, words", [
+    ("관절증(엉덩,무릎)수술비(수술1회당)", {"엉덩", "무릎"}),
+    ("관절증(엉덩, 무릎)수술비(이차성 및 상세불명제외)", {"엉덩", "무릎"}),
+    ("관절염(고관절·슬관절) 수술보험금", {"고관절", "슬관절"}),
+])
+def test_rev1229_3_arthritis_rows_for_some_joints_are_limited(name, words):
+    """J1: 관절염 담보에서 관절증, 관절염 뒤 괄호에 관절 부위만 적힌 급부는 일부 부위 한정이고 한정 없는 급부 뒤로 간다. 끄면 앞의 결과다."""
+    assert REP.flags(name, "특약", None, ARTHRITIS)[0] == ["범위"]
+    assert REP.limits(name, "특약", None, ARTHRITIS) == {(REP.LIMIT_PART, w) for w in words}
+    c = rev1229_cands((name, 90), ("관절염수술보험금", 0))
+    assert C.pick_rep(c, ARTHRITIS) == 1 and C.pick_rep(c[:1], ARTHRITIS) == 0
+    with REP.before_revision_1229_3():
+        assert REP.limits(name, "특약", None, ARTHRITIS) == frozenset() and C.pick_rep(c, ARTHRITIS) == 0
+
+
+@pytest.mark.parametrize("s, name", [
+    (ARTHRITIS, "관절염수술보험금(관절염)"),
+    (ARTHRITIS, "관절염 수술자금(관절염Ⅱ)"),
+    (ARTHRITIS, "관절증(무릎 제외)수술비"),
+    (ARTHRITIS, "관절증수술비(수술1회당)"),
+    # 담보 자체가 부위별 손상을 다루거나 관절염이 아닌 담보는 보지 않는다
+    (std("STD_IJ_SURG_SITE", "특정부위 손상 수술비(관절, 척추, 힘줄)", "수술"), "상해 관절(무릎·고관절) 손상 수술비"),
+    (std("STD_CM_SURG_DISEASE", "질병 수술비", "수술"), "관절증(엉덩,무릎)수술비"),
+])
+def test_rev1229_3_rows_that_are_not_limited(s, name):
+    assert REP.flags(name, "특약", None, s)[0] == [] and REP.limits(name, "특약", None, s) == frozenset()
+
+
+def test_rev1229_3_can_be_switched_off():
+    assert set(REP.REVISION_1229_3) == {"J1"}
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1229_3():
+            assert REP.OFF == {"J1"}
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1229_3_only_touches_the_arthritis_rows():
+    """20개 기관의 대표 급부는 3차 보완으로 바뀌지 않고, 보장 범위 한정이 새로 생긴 대표 급부는 관절증(엉덩,무릎) 수술비뿐이다."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+
+    def reps():
+        out = {}
+        for vid in data.variant_order:
+            h = I.Holding(data, vid)
+            for sid in h.confirmed:
+                rep = h.rep(sid)
+                if rep:
+                    out[vid, sid] = (rep["id"], rep["name"], I.coverage_limits(data, rep))
+        return out
+    after = reps()
+    with REP.before_revision_1229_3():
+        before = reps()
+    changed = {k for k in after if after[k] != before[k]}
+    assert changed and {k[1] for k in changed} == {"STD_CM_SURG_ARTHRITIS"}
+    for k in changed:
+        assert after[k][0] == before[k][0] and after[k][1].startswith("관절증(엉덩,무릎)수술비")
+        assert before[k][2] == frozenset() and {x for x, _ in after[k][2]} == {REP.LIMIT_PART}
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1229_2_keeps_our_representatives_and_limits():
+    """우체국 급부의 대표는 2차 보완으로 바뀌지 않는다."""
+    data = load(SNAPSHOT, site_orgs.parse("EPOST"))
+
+    def reps():
+        return {(vid, sid): (I.Holding(data, vid).rep(sid) or {}).get("id") for vid in data.variant_order
+                for sid in I.Holding(data, vid).confirmed}
+    after = reps()
+    with REP.before_revision_1229_2():
+        assert after and reps() == after
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_non_covered_rows_are_not_the_representative_when_a_wider_row_exists():
+    """항암약물치료비의 대표가 비급여 전용 급부이면, 그 종형에는 한정이 없는 항암약물치료비 급부가 없다(20개 기관)."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    s = data.std["STD_CA_TX_CHEMO"]
+    checked, wrong = 0, []
+    for vid in data.variant_order:
+        holding = I.Holding(data, vid)
+        rep = holding.rep("STD_CA_TX_CHEMO")
+        if rep is None:
+            continue
+        checked += 1
+        if I.coverage_limits(data, rep) and any(not REP.flags(v["name"], data.riders[v["tid"]]["원시특약명"], v["limit"], s)[0]
+                                                for v in holding.confirmed["STD_CA_TX_CHEMO"]):
+            wrong.append((vid, rep["name"]))
+    assert checked > 20 and wrong == []

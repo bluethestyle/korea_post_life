@@ -6,7 +6,7 @@
    수집주차는 "YYYY-Www" 꼴로 맞춰 주차 순서로 견주고, 꼴이 다르거나 비어 있는 소식은 주차를 정할 수 없어 싣지 않는다.
 3. 대표 조건에서 우열 표시가 바뀐 표준담보. 지난주 사본이 있을 때만 견준다. 기획 8장대로 보험사의 실제 개정만 화면 1에 싣는다.
    - 개정: 개정판ID가 바뀐 쪽에서 그 담보의 판정 값(지급액, 면책, 감액, 지급 한도 문구)이 실제로 달라졌다.
-   - 검토가 끝나 판정이 생김: 지난주에는 검토 대기(p)나 매핑 검토 대기(q)라 판정하지 않았다. 개정도 정정도 아니어서 건수만 센다.
+   - 검토가 끝나 판정이 생김: 지난주에는 검토 대기(p)나 매핑 검토 대기(q)이거나 적재하지 않은 급부가 있어(r) 판정하지 않았다. 개정도 정정도 아니어서 건수만 센다.
    - 그 밖에는 자료 정정이다. 여기 싣지 않고 건수만 화면 6으로 넘긴다.
 
 "이번 주"는 자료 기준 시각(meta.snapshot_at)을 서울 시간으로 본 ISO 주다. 수집주차와 같은 "YYYY-Www" 꼴이다.
@@ -18,13 +18,13 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from . import compare
+from . import compare, extra_cover, unloaded
 from .model import Cond, Data, HOME_ORG, _blank
 
 KST = timezone(timedelta(hours=9))
 PASS_KEY = "기사선별_통과"
 _WEEK = re.compile(r"(\d{4})-W(\d{1,2})")
-REVIEW_CODES = {"p", "q"}       # compare.verdict에서 검토 대기라 판정하지 않은 칸
+REVIEW_CODES = {"p", "q", "r", "h"}  # compare.verdict에서 검토 대기이거나 급부를 적재하지 않아 판정하지 않은 칸
 
 
 # ---------- 이번 주 ----------
@@ -201,11 +201,15 @@ def rep_verdicts(data: Data, rep: dict[str, Any]) -> dict[tuple, dict[str, Any]]
             for peer in peers:
                 for vid in (base, peer):
                     if vid not in parts:
-                        parts[vid] = compare.collect(data, vid)
+                        confirmed, waiting, _ = compare.collect(data, vid)
+                        parts[vid] = (confirmed, waiting, unloaded.unsure_stds(data, vid, confirmed, waiting),
+                                      unloaded.unfixed_stds(data, vid, confirmed), extra_cover.of(data, vid))
                 for sex in rep["sexes"]:
                     cond = Cond(age=rep["age"], sex=sex)
                     for sid in stds:
-                        cores = {vid: compare.cell_core(data, parts[vid][0].get(sid, []), cond, bool(parts[vid][1].get(sid)))
+                        cores = {vid: compare.cell_core(data, parts[vid][0].get(sid, []), cond,
+                                                        bool(parts[vid][1].get(sid)), sid in parts[vid][2], sid in parts[vid][3],
+                                                        sid in parts[vid][4])
                                  for vid in (base, peer)}
                         code = compare.verdict(cores[peer], cores[base])
                         key = (uw["label"], _line(data.variants[base]), _line(data.variants[peer]), sid, sex)
@@ -265,7 +269,7 @@ def shifts(data: Data, previous: Data | None) -> dict[str, Any]:
         if kind == "change":
             out["changes"].append(group)
         elif kind == "resolved":
-            out["resolved"] += 1                         # 지난주에는 검토 대기라 판정하지 않았음
+            out["resolved"] += 1                         # 지난주에는 검토 대기이거나 급부를 적재하지 않아 판정하지 않았음
         else:
             out["corrections"] += 1                      # 개정이 아닌데 판정이 바뀜: 자료 정정(화면 6)
     out.update(pairs=len(now_pairs & before_pairs), newPairs=len(now_pairs - before_pairs),

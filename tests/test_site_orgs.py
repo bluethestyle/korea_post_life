@@ -115,7 +115,8 @@ def test_parse():
 def test_fact_orgs_follow_the_screen_orgs():
     """발표 사실 자료가 세는 회사(config.SITE_ORGS)는 분석 화면에 올린 회사(config.SCREEN_ORGS)와 같다(2026-12-07 사용자 결정:
     사실 자료를 분석 화면과 같은 회사, 최신 주간 마감 자료 기준으로 다시 생성한다. 그 전에는 2026-11-26 기준의 세 회사로 고정했다).
-    덱과 작품설명서는 다시 만들지 않고 2026-11-26 사실 자료의 고정 사본을 읽는다."""
+    덱과 작품설명서는 다시 만들지 않고 2026-11-26 사실 자료의 고정 사본을 읽는다. 두 목록은 2026-12-29에 20개 기관이 됐지만, 사실 자료는
+    8개사로 생성한 2026-12-07 값에 고정돼 있다(export_presentation_facts.HELD)."""
     assert config.SITE_ORGS == config.SCREEN_ORGS and config.SITE_ORGS[0] == "EPOST"
     frozen = json.loads((ROOT / "proto_src" / "facts_frozen_20261126.json").read_text(encoding="utf-8"))
     assert frozen["snapshot_at"].startswith("2026-11-26")

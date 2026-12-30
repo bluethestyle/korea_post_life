@@ -96,6 +96,51 @@ def test_pair_direction_multiple_and_structure_note(book):
     assert q["방향"] is None and q["배수"] is None and q["사유"] == AB.NO_DIR_UNIT
     skipped = AB.pair(home, {"계산": False}, "우체국", "현대해상")
     assert skipped["방향"] is None and skipped["사유"] == AB.NO_DIR_SKIPPED
+    # 대표 급부를 확정하지 못한 쪽이 있으면 비교하지 않는 사유에도 그 글을 적는다
+    unfixed = AB.pair(home, {"계산": False, "사유": [SB.REASON_UNFIXED]}, "우체국", "동양생명")
+    assert unfixed["방향"] is None and unfixed["배수"] is None and unfixed["사유"] == SB.REASON_UNFIXED
+
+
+def test_scope_held_pair_has_no_amount_and_no_direction(book):
+    """보장 범위 한정이 달라 판정 보류로 둔 비교 건은 보장금액 비교 두 가지 모두에서 타사의 금액과 방향을 내지 않는다(2026-12-29 권고로 정함,
+    실무자 미확인). 같은 타사 급부라도 보류하지 않은 기준 종형과의 비교에는 금액이 그대로 있다."""
+    a = book.rider(V, "A", "암보장특약", lo=500, hi=4000)
+    book.ben(a, SID, 1000, 50)
+    book.ben(a, SID2, 1000, 300, role="부수급부")
+    p = book.rider(P, "A", "진단비")
+    book.ben(p, SID, 100, 100, basis="가입금액비율")
+    q = book.rider(P, "B", "수술비")
+    book.ben(q, SID2, None, None, basis="차등지급")
+    data = Data(book.t)
+    hold = {v: I.Holding(data, v) for v in (V, P)}
+    why = "보장 범위 한정이 우체국과 다른 급부"
+    assert SB.REASON_SCOPE == why
+    pairs = [(SID, P), (SID2, P)]
+    for calc, amounts in ((AB, ("지급액", "기준지급", "1일당", "가능지급액")), (SB, ("필요", "가입", "지급액"))):
+        pool = calc.Pool(data, AGE50)
+        plain = calc.for_base(data, [V, P], [SID, SID2], pairs, hold, pool)
+        held = calc.for_base(data, [V, P], [SID, SID2], pairs, hold, pool, scoped=pairs)
+        assert pool.items[plain[SID]["칸"][1]]["계산"] and "1,000만 원" in plain[SID]["문장"]
+        assert held[SID]["칸"][0] == plain[SID]["칸"][0]                    # 우체국 칸은 그대로다
+        cell = pool.items[held[SID]["칸"][1]]
+        assert not cell["계산"] and cell["사유"] == [why] and all(cell[k] is None for k in amounts)
+        assert held[SID]["문장"].endswith(f"삼성화재는 {why}라 계산하지 않았습니다.")
+        # 다른 사유로 계산하지 못하는 칸은 그 사유 그대로이고 번호도 같다
+        assert held[SID2]["칸"] == plain[SID2]["칸"]
+        # 보류한 뒤에 다시 계산해도 보류하지 않은 비교 건의 번호와 금액은 바뀌지 않는다
+        assert calc.for_base(data, [V, P], [SID, SID2], pairs, hold, pool) == plain
+        if calc is AB:
+            assert plain[SID]["비교"][0]["방향"] == AB.DIR_PEER and plain[SID]["비교"][0]["배수"] == 20.0
+            assert held[SID]["비교"][0] == {"배수": None, "방향": None, "사유": why, "구조다름": False, "알림": []}
+
+
+def test_sentence_groups_orgs_by_the_shared_reason():
+    home = {"계산": True, "형식": AB.KIND_AMOUNT, "지급액": 300, "곧지급액": False, "범위": AB.RANGE_IN, "알림": []}
+    skip = [("한화생명", SB.REASON_SCOPE), ("동양생명", SB.REASON_UNFIXED), ("삼성화재", "기준 금액 자료 없음"), ("현대해상", SB.REASON_SCOPE)]
+    text = AB.sentence("암 수술비", False, [("우체국", home)] + [(o, {"계산": False, "사유": [why]}) for o, why in skip])
+    assert text.endswith("삼성화재는 기준 금액 자료 없음이라 계산하지 않았습니다. "
+                         "한화생명, 현대해상은 보장 범위 한정이 우체국과 다른 급부라 계산하지 않았습니다. "
+                         "동양생명은 적재하지 않은 급부가 있어 대표 급부 미확정이라 계산하지 않았습니다.")
 
 
 def test_mapping_waiting_is_computed_with_note_and_rule_is_shared(book):
@@ -138,6 +183,11 @@ def test_sentence_lists_orgs_and_notes(book):
     assert text == ("암 수술비는 가입금액 1,000만 원 기준으로 우체국 300만 원, 한화생명 250만 원, 삼성화재 1,000만 원입니다. "
                     "삼성화재는 가입금액이 곧 지급액인 특약입니다. 삼성화재는 1,000만 원으로 가입할 수 없습니다(최고 가입금액 500만 원, "
                     "그때 500만 원). 현대해상은 금액 하나로 맞출 수 없는 급부(차등지급)라 계산하지 않았습니다.")
+    # 대표 급부를 확정하지 못한 회사는 한 문장으로 모아 맨 뒤에 적는다
+    unfixed = {"계산": False, "사유": [SB.REASON_UNFIXED]}
+    grouped = AB.sentence("암 수술비", False, [("우체국", home), ("동양생명", unfixed), ("현대해상", skip), ("미래에셋생명", unfixed)])
+    assert grouped == ("암 수술비는 가입금액 1,000만 원 기준으로 우체국 300만 원입니다. 현대해상은 금액 하나로 맞출 수 없는 급부(차등지급)라 계산하지 "
+                       "않았습니다. 동양생명, 미래에셋생명은 적재하지 않은 급부가 있어 대표 급부 미확정이라 계산하지 않았습니다.")
     day = {"계산": True, "형식": AB.KIND_DAILY_SCALED, "지급액": 2, "범위": AB.RANGE_IN, "비율": False}
     unit = {"계산": True, "형식": AB.KIND_DAILY_UNIT, "지급액": None, "범위": None, "비율": False, "1일당": 1, "기준가입": 1}
     rate = {**unit, "비율": True, "기준지급": 100}

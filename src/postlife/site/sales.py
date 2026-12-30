@@ -227,9 +227,10 @@ SIMPLE_RULE_KEY = "간편청약제한"
 # - 우체국 9~10쪽, 한화생명 8~9쪽, 삼성화재 97~98쪽(2026-11-20)
 # - 현대해상 59쪽(직전 3개월 안의 일반심사 가입이면 유병력자 여부를 추가로 심사하고 확인할 수 없으면 청약 거절),
 #   메리츠화재 52쪽(같은 규정), KB라이프생명 12쪽(일반심사 가입 뒤 3개월 안에는 간편심사에 가입할 수 없음)(2026-12-02)
-# 확인하지 못한 회사: 교보생명(교보간편마이플랜건강보험Ⅱ 14쪽은 일반심사 가입 뒤 6개월 안의 간편 가입 희망자에게 일반심사를
-# 안내하는 규정), 삼성생명(삼성The라이트간편건강보험 34쪽, 삼성New플러스원건강보험 39쪽은 일반고지형 청약을 안내하는 규정).
-# 같은 규정이 아니어서 넣지 않았다(2026-12-02)
+# - DB손해보험 62쪽, NH농협손해보험 29쪽, 흥국화재 127쪽(직전 3개월 안의 일반심사 가입이면 추가로 심사하고 유병력자임을 알 수 없으면
+#   청약 거절), KB손해보험 48쪽(재심사해 일반심사형으로 안내하고 유병력자임을 알 수 없으면 청약 거절), NH농협생명 7쪽과 미래에셋생명
+#   14쪽(일반심사 가입 뒤 3개월 안에는 간편심사 가입을 제한. 미래에셋생명은 보험료 할증이나 보장 제한 특약으로 인수된 유병력자는 예외)
+#   (2026-12-29. NH농협생명과 미래에셋생명을 넣은 것은 권고로 정함, 실무자 미확인)
 SIMPLE_RULE_SOURCES = {
     "EPOST": "무배당 우체국간편한건강보험(20년갱신형) 2606 사업방법서",
     "HANWHALIFE": "한화생명 시그니처 H통합보험 무배당 사업방법서",
@@ -237,15 +238,40 @@ SIMPLE_RULE_SOURCES = {
     "MERITZ": "무배당 메리츠 통합간편건강보험(세만기형)2610(통합간편심사형) 사업방법서",
     "KBLIFE": "KB 딱좋은 요즘 건강보험 무배당 사업방법서",
     "HYUNDAI": "무배당 현대해상 내삶엔(3N)맞춤간편건강보험(세만기형)(Hi2607) 사업방법서",
+    "KB": "KB 3.N.5 슬기로운 간편건강보험Plus(세만기)(무배당)(26.09) 사업방법서",
+    "DB": "DB손해보험 무배당 프로미라이프 나에게 맞춘 간편건강보험2611 사업방법서",
+    "NHLIFE": "NH농협생명 건강플러스NH통합보험(무배당)_2609 사업방법서",
+    "NHFIRE": "무배당 NH하나로간편한건강보험2601 사업방법서",
+    "MIRAEASSET": "미래에셋생명 M-케어 건강보험(간편고지) 무배당 사업방법서",
+    "HEUNGKUKFIRE": "흥국화재 무배당 흥Good 든든한 3N5 간편종합보험(26.11) 사업방법서",
 }
+# 거절하거나 가입을 제한하는 규정 대신, 일반심사 상품에 가입한 뒤 간편심사 상품을 추가로 청약하는 고객을 재심사하거나 일반심사 상품으로
+# 안내하는 규정을 사업방법서에서 확인한 회사와 그 쪽. 같은 규정이 아니어서 SIMPLE_RULE_SOURCES 에 넣지 않는다(2026-12-02 의 교보생명,
+# 삼성생명과 같은 처리. 권고로 정함, 실무자 미확인).
+# - 교보생명: 교보간편마이플랜건강보험Ⅱ 14쪽(일반심사 가입 뒤 6개월 안이면 일반심사를 안내)(2026-12-02)
+# - 삼성생명: 삼성The라이트간편건강보험 34쪽, 삼성New플러스원건강보험 39쪽(일반고지형 청약을 안내)(2026-12-02)
+# - 메트라이프생명 6쪽(3개월, 재심사해 일반가입형으로 안내), 신한라이프 6쪽(3개월, 일반심사형을 안내), 동양생명 6쪽(3개월, 일반심사보험을
+#   안내), 롯데손해보험 39쪽(기간은 "일정기간", 재심사 결과에 따라 일반심사나 간편심사로 안내), 한화손해보험 31쪽(3개월, 재심사해
+#   일반고지형으로 가입할 수 있으면 일반고지형으로 체결)(2026-12-29)
+# - 흥국생명 7~8쪽(일반심사 가입 이력을 확인해 일반심사 청약 기회를 주고, 일반심사로 승낙할 수 있으면 간편심사 청약을 승낙하지 않음.
+#   기간의 글이 "청약일부터 3개월 이전"이라 직전 3개월을 뜻하는지 분명하지 않아 이쪽에 둔다)(2026-12-29)
+SIMPLE_RULE_GUIDED = ("KYOBO", "SAMSUNGLIFE", "METLIFE", "SHINHANLIFE", "TONGYANG", "LOTTE", "HANWHAFIRE", "HEUNGKUKLIFE")
 SIMPLE_RULE_TAIL = "의 간편고지 운영 규정"
 SIMPLE_RULE_SCOPE = "사업방법서에서 이 규정을 확인한 회사는 {확인회사}이고, {미확인회사}의 사업방법서에서는 같은 규정을 확인하지 못했습니다."
+# 규정을 확인한 회사가 아닌 회사가 넷(MANY) 이상이면 회사 이름 대신 수를 적고, 재심사나 안내 규정을 확인한 회사(SIMPLE_RULE_GUIDED)와
+# 관련 규정을 확인하지 못한 회사를 나눠 적는다(render_scope)
+SIMPLE_RULE_KNOWN = "사업방법서에서 이 규정을 확인한 회사는 {확인회사}입니다."
+SIMPLE_RULE_GUIDE_TEXT = "일반심사 상품에 가입한 뒤 간편심사 상품을 추가로 청약하는 고객을 재심사하거나 일반심사 상품으로 안내하는 규정"
+SIMPLE_RULE_REST_GUIDED = "그 밖의 {나머지수}개사의 사업방법서에는 " + SIMPLE_RULE_GUIDE_TEXT + "이 있습니다."
+SIMPLE_RULE_REST_NONE = "그 밖의 {나머지수}개사의 사업방법서에서는 같은 규정을 확인하지 못했습니다."
+SIMPLE_RULE_REST_BOTH = ("그 밖의 {나머지수}개사 가운데 {안내수}개사의 사업방법서에는 " + SIMPLE_RULE_GUIDE_TEXT + "이 있고, "
+                         "{없음수}개사의 사업방법서에서는 관련 규정을 확인하지 못했습니다.")
 
 
 def notes(data: Data) -> list[dict[str, Any]]:
     """지도와 관문 탭에 붙이는 주석(NOTES). 간편 청약 제한 주석의 출처는 화면에 올린 회사 가운데 규정을 확인한 회사의 사업방법서
     (SIMPLE_RULE_SOURCES, 화면의 회사 차례)이고, 규정을 확인하지 못한 회사가 화면에 있으면 확인한 회사와 확인하지 못한 회사를
-    글 끝에 밝힌다(SIMPLE_RULE_SCOPE). 화면의 회사가 모두 확인한 회사면 글은 NOTES 그대로다."""
+    글 끝에 밝힌다(render_scope). 화면의 회사가 모두 확인한 회사면 글은 NOTES 그대로다."""
     from .lineup import company_codes
     codes = company_codes(data)
     known = [c for c in codes if c in SIMPLE_RULE_SOURCES]
@@ -261,6 +287,14 @@ def notes(data: Data) -> list[dict[str, Any]]:
 
 
 def render_scope(data: Data, known: list[str], unknown: list[str]) -> str:
+    """간편 청약 제한 규정을 확인한 회사와 그 밖의 회사. 그 밖의 회사가 MANY 개보다 적으면 이름을 적고(SIMPLE_RULE_SCOPE), 많으면 이름 대신
+    수를 적는다. 확인한 회사는 어느 회사의 고객이 제한되는지 알려 주는 정보라 줄이지 않는다."""
+    if len(unknown) >= MANY:
+        guided = sum(1 for c in unknown if c in SIMPLE_RULE_GUIDED)
+        rest = (SIMPLE_RULE_REST_NONE if not guided else SIMPLE_RULE_REST_GUIDED if guided == len(unknown)
+                else SIMPLE_RULE_REST_BOTH)
+        return " ".join((SIMPLE_RULE_KNOWN.format(확인회사=and_join(data.org_name(c) for c in known)),
+                         rest.format(나머지수=len(unknown), 안내수=guided, 없음수=len(unknown) - guided)))
     return SIMPLE_RULE_SCOPE.format(확인회사=", ".join(data.org_name(c) for c in known),
                                     미확인회사=and_join(data.org_name(c) for c in unknown))
 
@@ -302,13 +336,15 @@ TEMPLATES = {
     "G3_범위": "최근 {기간}년 이내 입원·수술 고지항목에서 우체국 {우리종형:은} {우리범위:을}, {상대:은} {상대범위:을} 고지 "
               "대상으로 합니다.",
     "G3_질병수": "{중대년수}년 이내 중대질병 고지항목의 질병 수는 우체국 {우리종형} {우리수}개, {상대} {상대수}개입니다.",
-    # 양쪽에 고지중대질병목록이 있으면 한쪽만 고지 대상으로 하는 질병을 괄호로 적는다(질병차이는 G3_한쪽질병을 이은 것)
+    # 양쪽에 고지중대질병목록이 있으면 한쪽만 고지 대상으로 하는 질병을 괄호로 적는다(질병차이는 G3_한쪽질병과 G3_넓은질병을 이은 것)
     "G3_목록": "최근 {기간}년 이내 입원·수술 고지항목에서 우체국 {우리종형:은} {우리범위:을}, {상대:은} {상대범위:을} 고지 "
               "대상으로 합니다. {중대년수}년 이내 중대질병 고지항목의 질병 수는 우체국 {우리수}개, {상대회사} {상대수}개입니다"
               "({질병차이}).",
     "G3_질병수_목록": "{중대년수}년 이내 중대질병 고지항목의 질병 수는 우체국 {우리종형} {우리수}개, {상대} {상대수}개입니다"
                    "({질병차이}).",
     "G3_한쪽질병": "{상대회사}만 고지 대상으로 하는 질병: {질병}",
+    # 한쪽이 다른 쪽의 질병을 포함하는 넓은 이름으로 고지 대상을 적는다(notice.DISEASE_PARTS)
+    "G3_넓은질병": "{상대회사:이} {좁은질병:을} 포함해 더 넓게 고지 대상으로 하는 질병: {질병}",
     # 필요소견 항목의 "필요 소견" 범위가 다르다(우리소견, 상대소견은 OPINION_TEXT의 말)
     "G3_소견": "최근 {소견개월}개월 이내 필요소견 항목에서 우체국은 {우리소견}, {상대회사:은} {상대소견} 고지 대상으로 합니다.",
     # 상대 회사가 우리 간편 종형 어느 것보다 입원·수술 고지기간이 짧거나 고지항목이 없는 종형을 판다
@@ -529,7 +565,7 @@ TEMPLATES = {
 # 공시 자료에서 온 이름과 조건 값, 이미 render를 거친 문장. 금지어 검사에서 뺀다.
 DATA_KEYS = {"담보", "우리종형", "대기종형", "대기급부", "상대", "상대회사", "상대종형", "상대회사목록", "덮는담보", "우리조건", "상대조건", "상대문장",
              "상품", "우리구조", "상대구조", "머리말", "좁은담보", "우리지급형태", "상대지급형태", "대표강점요약",
-             "절1", "절2", "절3", "절목록", "질병", "질병차이", "관문만종형", "나이자료없음회사", "개정상품", "개정전상품",
+             "절1", "절2", "절3", "절목록", "질병", "좁은질병", "질병차이", "관문만종형", "나이자료없음회사", "개정상품", "개정전상품",
              "상대보유나눔", "우리질문", "일반종형", "조건문", "상대절", "지급형태", "상품목록", "범위", "가까운종형"}
 
 _SLOT = re.compile(r"\{([^{}:]+)(?::([^{}]+))?\}")
@@ -776,8 +812,8 @@ def gate_targets(data: Data, renewal: str | None = None) -> list[str]:
 def _selling(data: Data, roles: tuple[str, ...], renewal: str | None) -> list[str]:
     """판매 중인 종형 가운데 비교역할구분이 roles 인 것. 화면 비교에서 빼는 종형(screen.excluded: 빼는 상품의 종형과 빼는 종형, 대표 종형만
     쓰는 상품의 관문전용 종형)은 뺀다. 고객군 지도와 인수기준 비교(관문)는 간편심사 유형별 비교라 건강보험 종형만 쓴다
-    (screen.line_of. 2026-12-14 에 화면에 올린 상해보험 종형은 넣지 않는다)."""
-    return [v for v in data.variant_order
+    (screen.line_of. 2026-12-14 에 화면에 올린 상해보험 종형은 넣지 않는다). 차례는 화면의 회사 차례(Data.screen_order)다."""
+    return [v for v in data.screen_order
             if data.variants[v].get("비교역할구분") in roles and not data.ended(v)
             and (renewal is None or data.variants[v].get("갱신유형") == renewal) and not SC.excluded(data, v)
             and SC.line_of(data, v) == SC.LINE_HEALTH]
@@ -1367,8 +1403,12 @@ def disease_count(v: dict[str, Any]) -> int | None:
     """중대질병 질문의 질병 수: 고지중대질병수, 비었으면 고지중대질병목록의 이름 수, 둘 다 없으면 None(scope_diff와 같은 값)."""
     if v.get("고지중대질병수") is not None:
         return v["고지중대질병수"]
-    names = disease_names(v)
-    return len(names) if names else None
+    return _name_count(disease_names(v))
+
+
+def _name_count(names: list[str] | None) -> int | None:
+    """질병 이름의 수. 표기만 다른 같은 질병(notice.disease_key)은 하나로 센다. 이름이 없으면 None."""
+    return len({NT.disease_key(n) for n in names}) if names else None
 
 
 def _value_order(value: Any) -> tuple:
@@ -2108,6 +2148,9 @@ def scope_diff(data: Data, base: str, pv: str) -> tuple[str, dict, list, list[st
     - 입원·수술 고지 범위(기간 질문 범위): 고지수술포함여부가 양쪽에 있고 다르다.
     - 중대질병 고지항목: 고지중대질병년수가 같고, 고지중대질병수가 다르거나 고지중대질병목록이 양쪽에 있고 이름이 다르다. 목록이
       양쪽에 있으면 한쪽만 묻는 질병을 괄호로 적고(G3_목록, G3_질병수_목록), 한쪽이라도 비면 지금 문장 그대로다(G3, G3_질병수).
+      이름은 표기만 다른 같은 질병을 하나로 보고 비교하고(notice.disease_key. "간경화"와 "간경화증"), 문장에 적는 이름은 그 회사의
+      표기(고지중대질병목록의 글자) 그대로다. 한쪽의 넓은 질병이 다른 쪽의 질병을 포함하면(notice.DISEASE_PARTS. 특정뇌혈관질환과 뇌졸중)
+      어느 쪽만의 질병으로도 적지 않고 더 넓게 고지 대상으로 하는 질병으로 따로 적는다(G3_넓은질병). 질병 수는 그 회사 고지항목의 수 그대로다.
     - 필요소견 항목: 고지최근소견개월이 같고 고지소견범위가 양쪽에 있고 다르다(G3_소견. 앞의 차이가 있으면 꼬리로 붙인다).
     차이항목의 이름은 SCOPE_ITEMS 다.
     """
@@ -2117,13 +2160,13 @@ def scope_diff(data: Data, base: str, pv: str) -> tuple[str, dict, list, list[st
 
     same_years = bv.get("고지중대질병년수") == v.get("고지중대질병년수")
     lb, lp = disease_names(bv), disease_names(v)
-    nb = bv.get("고지중대질병수") if bv.get("고지중대질병수") is not None else (len(lb) if lb else None)
-    np_ = v.get("고지중대질병수") if v.get("고지중대질병수") is not None else (len(lp) if lp else None)
+    nb = bv.get("고지중대질병수") if bv.get("고지중대질병수") is not None else _name_count(lb)
+    np_ = v.get("고지중대질병수") if v.get("고지중대질병수") is not None else _name_count(lp)
     count_diff = same_years and nb is not None and np_ is not None and nb != np_
     listed = bool(same_years and lb and lp)
-    ours_only = [n for n in lb if n not in lp] if listed else []
-    theirs_only = [n for n in lp if n not in lb] if listed else []
-    disease_diff = count_diff or bool(ours_only or theirs_only)
+    ours_only, ours_wider = NT.disease_split(lb, lp) if listed else ([], [])
+    theirs_only, theirs_wider = NT.disease_split(lp, lb) if listed else ([], [])
+    disease_diff = count_diff or bool(ours_only or theirs_only or ours_wider or theirs_wider)
 
     ob, op = bv.get("고지소견범위"), v.get("고지소견범위")
     months = bv.get("고지최근소견개월")
@@ -2139,7 +2182,10 @@ def scope_diff(data: Data, base: str, pv: str) -> tuple[str, dict, list, list[st
     if listed:
         parts = [render("G3_한쪽질병", {"상대회사": who, "질병": names})
                  for who, names in (("우체국", ours_only), (company, theirs_only)) if names]
+        parts += [render("G3_넓은질병", {"상대회사": who, "질병": wide, "좁은질병": narrow})
+                  for who, pairs in (("우체국", ours_wider), (company, theirs_wider)) for wide, narrow in pairs]
         values.update({"우리질병목록": lb, "상대질병목록": lp, "우리만질병": ours_only, "상대만질병": theirs_only,
+                       "우리넓은질병": [w for w, _ in ours_wider], "상대넓은질병": [w for w, _ in theirs_wider],
                        "질병차이": "; ".join(parts)})
     opinion = None
     if opinion_diff:
@@ -2315,19 +2361,24 @@ _COUNT_WORD = {2: "두", 3: "세", 4: "네", 5: "다섯"}
 _COUNT_MANY = "비교한"           # 여섯 상품 이상이면 "비교한 상품 모두"
 
 
-def condition_values(data: Data, base_view: dict[str, Any], peer_views: dict[str, dict], items: list[str]) -> dict[str, Any]:
+def condition_values(data: Data, base_view: dict[str, Any], peer_views: dict[str, dict], items: list[str],
+                     items_of: dict[str, list[str]] | None = None) -> dict[str, Any]:
     """조건 나음(A2)과 조건 못함(Q3) 문장의 값. 조건문은 우리 쪽 절과 상대마다의 절(조건절_상대)을 이은 것이다.
 
     - 견준 급부 모두(우리 대표와 상대 대표)에서 값이 같은 항목은 절에서 뺀다(A2가 늘 싣는 면책과 감액이 같은 경우). 다 빠지면 모두 적는다.
     - 절이 같은 상대끼리는 묶어 한 번만 적는다("한화생명 …과 삼성화재 …은 감액 기간이 없습니다").
     - 면책 기간이 모두 같고 0보다 크면 면책일과 상품수(두, 세 …)를 담는다. 틀이 "{담보}의 면책 기간은 두 상품 모두 90일입니다."를
       앞에 적는다(_면책같음 틀). 값이 다르면 면책은 위의 절에 차이로 적힌다.
+    - items_of 는 상대마다 적을 항목(items 의 부분. ranked_items)이다. 지급 형태의 우열을 매기지 않은 상대의 절에는 지급 형태를 적지
+      않는다. 없으면 모든 상대에 items 를 적는다.
     """
+    items_of = items_of or {}
     views = [base_view, *peer_views.values()]
     shown = [i for i in items if len({_item_key(v, i) for v in views}) > 1] or items
     groups: dict[str, list[str]] = {}
     for p, view in peer_views.items():
-        groups.setdefault(_cond_clause(view, shown), []).append(p)
+        mine = items_of.get(p, items)
+        groups.setdefault(_cond_clause(view, [i for i in shown if i in mine] or mine), []).append(p)
     sides = [_cond_clause(base_view, shown)]
     sides += [render("조건절_상대", {"상대": and_join((_peer_name(data, p) for p in group), UNIT_KIND), "상대절": clause})
               for clause, group in groups.items()]
@@ -2336,6 +2387,16 @@ def condition_values(data: Data, base_view: dict[str, Any], peer_views: dict[str
     if len(waits) == 1 and next(iter(waits)) > 0:
         out.update({"면책일": I._num_text(next(iter(waits))), "상품수": _COUNT_WORD.get(len(views), _COUNT_MANY)})
     return out
+
+
+def ranked_items(ins: dict[str, Any], peers: list[str], items: list[str]) -> dict[str, list[str]]:
+    """조건 우열 문장에 적을 항목을 상대마다 정한다: items(그 포인트의 항목)에서, 그 상대와 우열을 매기지 않은 항목(지급 형태가 "다름")을 뺀다.
+
+    한 포인트에 지급 형태로 우열이 난 상대와 지급 형태의 우열을 매기지 않은 상대가 함께 있으면, 항목을 합쳐 적을 때 뒤의 상대에도 지급 형태의
+    우열을 판단한 것처럼 읽히고 단정 주의 목록의 문장("지급 형태는 서로 달라 우열을 판단하지 않았습니다")과 어긋난다(2026-12-29. 20개 기관
+    자료의 심장질환 수술비)."""
+    unranked = {(i.get("종형ID"), i["항목"]) for i in ins["항목"] if i.get("판정") == I.DIFF}
+    return {p: [i for i in items if (p, i) not in unranked] for p in peers}
 
 
 SOURCE_CODE = {(I.GAP, None): "Q2", (I.UNIQUE, None): "A1", (I.SCOPE, I.MISSING_SIDE): "Q1",
@@ -2427,17 +2488,23 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
             # 우열을 정한 항목만 적는다. 지급 형태가 "다름"(우열을 매기지 않음)이면 단정 주의 목록(caution)이 따로 적는다
             differ = {i["항목"] for i in ins["항목"] if i.get("종형ID") in kept_peers and i.get("판정") != I.DIFF}
             items = [i for i in _ITEM_ORDER if i in differ or (code == "A2" and i in (_WAIT, _RED))]
-            parts = ", ".join(render("조건_상대", {"상대": _peer_name(data, p), "상대조건": _cond_text(peer_views[p], items)})
+            items_of = ranked_items(ins, kept_peers, items)
+            # 견준항목은 이 포인트의 모든 상대에 적은 항목이다. 일부 상대에만 적은 항목은 일부상대항목에 그 상대와 함께 남긴다
+            common_items = [i for i in items if all(i in items_of[p] for p in kept_peers)]
+            partial = {i: [p for p in kept_peers if i in items_of[p]] for i in items if i not in common_items}
+            if partial:
+                common["일부상대항목"] = partial
+            parts = ", ".join(render("조건_상대", {"상대": _peer_name(data, p), "상대조건": _cond_text(peer_views[p], items_of[p])})
                               for p in kept_peers)
             # 우리조건과 상대문장(명사 꼴)은 값에 남기고, 문장은 동사 꼴의 조건문으로 쓴다(condition_values)
             values = {"담보": v["담보"], "우리종형": mine, "우리조건": _cond_text(base_view, items), "상대문장": parts,
-                      **condition_values(data, base_view, peer_views, items)}
+                      **condition_values(data, base_view, peer_views, items, items_of)}
             same_wait = "면책일" in values
             if code == "A2":
                 # 갱신유형이 다른 짝과 견준 조건 나음은 영업 포인트 탭 본문에만 두고 브리핑과 카드에서는 뺀다(빼는 조건 4)
                 brief = all(data.variants[p].get("갱신유형") == base_renewal for p in kept_peers)
                 out.add(code, sid, "A2_면책같음" if same_wait else "A2", values, kept_peers, evidence, brief=brief,
-                        견준항목=items, **common)
+                        견준항목=common_items, **common)
             else:
                 tail = None
                 if differ & set(_ITEM_ORDER) == {_RED}:
@@ -2447,7 +2514,8 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
                                             "모두": "둘 다" if len(kept_peers) == 1 else "모두"})]
                 q = ("Q3_질문", {"담보": v["담보"], "상대회사": or_join((_org_name(data, p) for p in kept_peers), UNIT_ORG)})
                 out.add(code, sid, "Q3_분석_면책같음" if same_wait else "Q3_분석", values, kept_peers, evidence, question=q,
-                        tail=tail, card=("Q3_면책같음" if same_wait else "Q3", values), card_tail=tail, 견준항목=items,
+                        tail=tail, card=("Q3_면책같음" if same_wait else "Q3", values), card_tail=tail,
+                        견준항목=common_items,
                         **common)
 
     # 빼는 조건 1: analyze()가 이미 뺀 시사점(매핑 검수 대기, 추출 검수 대기)
@@ -2774,8 +2842,9 @@ def limit_steps(data: Data) -> list[dict[str, Any]]:
 
 
 # ---------- 보류 요약 ----------
-# 검수 대기 사유의 두 종류. insights.Holding.blockers 의 사유 글에 든 말이다(용어 대조표 111, 112)
+# 검수 대기 사유의 기본 두 종류. insights.Holding.blockers 의 사유 글에 든 말이다(용어 대조표 111, 112)
 PENDING_KINDS = (I.PENDING_MAPPING, I.PENDING_EXTRACT)
+UNFIXED_TAIL = I.UNFIXED_TEXT.format(종형="")       # 적재하지 않은 급부 때문에 대표 급부를 확정하지 못한 사유 글에서 종형 이름을 뺀 것
 
 
 def pending_summary(data: Data, base: str, analysis: dict | None, relations: Relations | None = None,
@@ -2784,6 +2853,8 @@ def pending_summary(data: Data, base: str, analysis: dict | None, relations: Rel
 
     분모는 insights 결과의 비교쌍목록(공통 담보 쌍 전체)이고, 뺀 쌍은 그 가운데 뺌이 참인 쌍(insights의 뺀비교)이다.
     사유별은 뺀 쌍의 사유(PENDING_KINDS: 매핑 검수 대기, 추출 검수 대기)마다 그 사유가 든 쌍의 수다. 한 쌍에 두 사유가 함께 들 수 있다.
+    적재하지 않은 급부 때문에 대표 급부를 확정하지 못한 쌍이 하나라도 있는 기준 종형에는 세 번째 사유(insights.PENDING_REP)가 있다
+    (2026-12-29). 없는 기준 종형에는 그 열쇠를 넣지 않는다.
 
     기관별(2026-11-23 추가): 같은 수를 상대 회사(맞붙는 종형의 기관코드)마다 나눈 것이다. 화면이 고른 비교 범위의 회사 값만 더하면
     범위의 수가 되게 한다. 열쇠는 맞붙는 상대의 기관코드 전부(쌍이 없는 회사도 0으로)이고 글자 순이다. 모든 회사를 더하면
@@ -2813,11 +2884,17 @@ def pending_summary(data: Data, base: str, analysis: dict | None, relations: Rel
         rows.append({"대분류": m, "공통담보쌍": len(mine), "뺀쌍": len(dropped), "견준쌍": len(mine) - len(dropped),
                      "상대별": {p: sum(1 for x in dropped if x["비교종형ID"] == p) for p in peer_ids},
                      "기관별": by_org(mine)})
-    reasons = {k: sum(1 for x in result["뺀비교"] if any(k in r for r in x["사유"])) for k in PENDING_KINDS}
+    find = {k: k for k in PENDING_KINDS}
+    if any(r.endswith(UNFIXED_TAIL) for x in result["뺀비교"] for r in x["사유"]):
+        find[I.PENDING_REP] = UNFIXED_TAIL
+
+    def by_reason(xs: list[dict]) -> dict[str, int]:
+        return {k: sum(1 for x in xs if any(word in r for r in x["사유"])) for k, word in find.items()}
+
+    reasons = by_reason(result["뺀비교"])
     orgs = by_org(pairs)
     for o in codes:
-        orgs[o]["사유별"] = {k: sum(1 for x in result["뺀비교"] if org_of[x["비교종형ID"]] == o and any(k in r for r in x["사유"]))
-                           for k in PENDING_KINDS}
+        orgs[o]["사유별"] = by_reason([x for x in result["뺀비교"] if org_of[x["비교종형ID"]] == o])
     return {"맞붙는종형": peer_ids, "공통담보쌍": result["비교쌍"], "뺀쌍": result["뺀비교쌍"],
             "견준쌍": result["비교쌍"] - result["뺀비교쌍"], "대분류": rows, "사유별": reasons, "기관별": orgs}
 
@@ -3004,9 +3081,17 @@ def spread(values: list[float]) -> dict[str, float] | None:
     return {"최소": min(values), "중앙": int(mid) if float(mid).is_integer() else mid, "최대": max(values)}
 
 
+def only_gate_only(x: dict[str, Any]) -> bool:
+    """지도 칸에서 가입 가능한 타사 종형이 모두 관문전용(담보를 수집하지 않은 종형)인지: 열린 상대가 하나 이상이고 모두 관문전용 종형으로만
+    열렸으며, 일부 나이만 열린 상대도 없다."""
+    return 0 < x["관문만열린상대수"] == x["열린상대수"] and not x["일부열린상대수"]
+
+
 def _gate_only_cells(data: Data, seg: dict[str, Any]) -> tuple[int, list[tuple[str, str]], bool]:
-    """(열린 상대 종형이 관문전용뿐인 칸의 수, 그 종형의 (종형ID, 이름), 그 종형이 모두 우리 간편 종형에 없는 기간 질문인지)."""
-    cells = [x for line in seg["칸"] for x in line if x.get("관문만수집")]
+    """(열린 상대 종형이 관문전용뿐인 칸의 수, 그 종형의 (종형ID, 이름), 그 종형이 모두 우리 간편 종형에 없는 기간 질문인지).
+    칸은 only_gate_only 로 고른다. 칸의 관문만수집은 회사마다의 값이라, 그 값이 있다고 다른 회사가 담보를 수집한 종형으로 열려 있지 않다는
+    뜻이 아니다(2026-12-29 까지는 관문만수집이 있는 칸을 모두 세어 문장이 사실과 달랐다. 권고로 정함, 실무자 미확인)."""
+    cells = [x for line in seg["칸"] for x in line if only_gate_only(x)]
     found = list(dict.fromkeys((y["종형ID"], y["이름"]) for x in cells for y in x["관문만수집"]))
     ours = {_period(data.variants[v]) for v in gate_targets(data, seg["갱신유형"])
             if _org(data, v) == HOME_ORG and _is_simple(data, v)}
@@ -3028,10 +3113,23 @@ def kinds_by_org(data: Data, vids: list[str]) -> str:
     return ", ".join([f"{data.org_name(o)} {per[o]}{UNIT_KIND}" for o in orgs] + [f"모두 {len(vids)}{UNIT_KIND}"])
 
 
+def kinds_by_type(data: Data, vids: list[str]) -> str:
+    """담보를 비교한 타사 종형(회사마다 하나)을 문장에 적는 말. MANY 개보다 적으면 이름을 잇고(and_join), 많으면 이름 대신 간편심사 유형별
+    수를 적는다("3.2.5 유형 13개, 3.5.5 유형 3개"). 유형은 notice.grade(네 자리 유형은 대응하는 세 자리 유형)이고 고지 기간이 짧은 순이다."""
+    if len(vids) < MANY:
+        return and_join(_peer_name(data, v) for v in vids)
+    per: dict[str, int] = {}
+    for v in vids:
+        grade = str(NT.grade(data.variants[v]) or NOTICE_UNKNOWN)
+        per[grade] = per.get(grade, 0) + 1
+    order = sorted(per, key=lambda g: ([int(n) for n in re.findall(r"\d+", g)] or [99], g))
+    return ", ".join(f"{g} 유형 {per[g]}{UNIT_KIND}" for g in order)
+
+
 def _line_landscape(data: Data, seg: dict[str, Any]) -> dict[str, Any]:
     """(가) 고객군 지형. 라벨 다섯의 칸 수(라벨별. 합이 전체칸수)를 값에 담고 0칸이 아닌 라벨은 모두 문장에 적는다.
     우리간편닫힘칸수는 우리 간편 닫힘 칸 가운데 보조가 일반심사 확인인 칸이다(모두 그렇지 않으면 가_닫힘_일부 틀).
-    관문만칸수와 관문만종형은 열린 상대 종형이 관문전용뿐인 칸(칸의 관문만수집)과 그 종형 이름이고, 나이자료없음회사는
+    관문만칸수와 관문만종형은 열린 상대 종형이 관문전용뿐인 칸(only_gate_only)과 그 종형 이름이고, 나이자료없음회사는
     no_age_companies다(나이자료없음회사코드는 그 기관코드. 정렬). 일부열림칸수는 일부 나이만 열린 상대가 있는 칸,
     일부나이로만열림칸수는 열린 상대가 그 상대뿐인 칸이다(span_cell. 0칸이 아니면 둘째 문장의 끝 절로 적는다)."""
     cells = [x for line in seg["칸"] for x in line]
@@ -3355,7 +3453,9 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
       맞붙는 종형이 가진 담보 가운데 범위 밖 담보가 있으면 "라_범위밖"(그 수와 보장대분류별 수)이다. 담보 비교 표(console4.build_cover)가
       범위 밖 행을 빼는 것과 같은 담보 집합(기준 종형과 맞붙는 종형의 Holding.possible)을 센다.
     - 기준 종형이 간편심사이고, 같은 간편고지약칭의 타사 종형이 관문전용(인수기준만 수집)뿐이라 맞붙는 종형이 다른 간편고지약칭이면
-      "라_가까운유형"이다(compare.peers 가 같은 심사유형 가운데 고른 종형).
+      "라_가까운유형"이다(compare.peers 가 같은 심사유형 가운데 고른 종형). 다른 간편고지약칭의 종형과 비교한 회사의 종형만 적고,
+      인수기준만 수집한 종형이 있어도 같은 유형의 정밀비교 종형과 비교한 회사의 종형은 적지 않는다. 종형이 넷 이상이면 이름 대신 인수기준만 수집한 종형은 회사별
+      수(kinds_by_org), 비교한 종형은 간편심사 유형별 수(kinds_by_type)를 적는다.
     - 기준 종형에 추천 담보 없는 매핑 대기 급부가 있으면 "라_추천없는대기"(그 급부가 해당될 수 있는 담보의 분류. 그 담보는 미보유로
       보지 않았다)나, 분류를 정하지 못하면 "라_추천없는대기_모름"이다(loose_note, insights.loose_groups).
     - 보종에 비교 범위를 정한 종형(상해보험)은 "라_범위한정" 대신 "라_보종범위"다(line_scope_text).
@@ -3408,10 +3508,13 @@ def scope_note(ctx: _Ctx, base: str) -> tuple[list[str], dict[str, Any]] | None:
                  and NT.grade(data.variants[v]) == grade]
         gated_orgs = {_org(data, v) for v in gated}
         near = [p for p in peers if _org(data, p) in gated_orgs and NT.grade(data.variants[p]) != grade]
-        if gated and near:
+        # 같은 유형의 정밀비교 종형과 비교하는 회사와 비교 종형이 없는 회사의 종형은 문장에 넣지 않는다(다른 유형과 비교한 회사만)
+        near_orgs = {_org(data, p) for p in near}
+        gated = [v for v in gated if _org(data, v) in near_orgs]
+        if near:
             ids.append("라_가까운유형")
-            values.update({"간편고지약칭": grade, "관문만종형": and_join(_peer_name(data, v) for v in gated),
-                           "가까운종형": and_join(_peer_name(data, p) for p in near)})
+            values.update({"간편고지약칭": grade, "관문만종형": kinds_by_org(data, gated),
+                           "가까운종형": kinds_by_type(data, near)})
     return (ids, values) if ids else None
 
 
@@ -3526,7 +3629,7 @@ def _export_point(data: Data, x: dict[str, Any], texts: _Texts) -> dict[str, Any
            "근거": _export_evidence(data, x["근거"]), "점수": x["점수"], "목적": x["목적"], "구조다름": x["구조다름"],
            "원문대조": x["원문대조"], "원문대조글": x["원문대조글"], "브리핑": x["브리핑"],
            "관련기관코드": compared_orgs(data, x["비교종형ID"])}
-    for key in ("주의", "좁은담보", "견준항목", "관문만수집", "차이항목"):
+    for key in ("주의", "좁은담보", "견준항목", "일부상대항목", "관문만수집", "차이항목"):
         if x.get(key):
             out[key] = x[key]
     return out
@@ -3537,7 +3640,7 @@ def _variant_info(data: Data, vid: str) -> dict[str, Any]:
     return {"회사": _org_name(data, vid), "기관코드": _org(data, vid), "종형명": _kind_name(data, vid), "이름": _peer_name(data, vid),
             "전체이름": full_name(data, vid), "심사": v.get("심사유형"), "간편고지약칭": v.get("간편고지약칭"),
             "갱신": v.get("갱신유형"), "환급": v.get("환급유형"), "적용시작일": v.get("적용시작일"),
-            "판매종료일": v.get("판매종료일"), "비교역할": v.get("비교역할구분")}
+            "판매종료일": data.ended_on(vid), "비교역할": v.get("비교역할구분")}
 
 
 def _export_cell(ctx: _Ctx, seg: dict[str, Any], r: dict[str, Any], x: dict[str, Any], pool: dict[str, dict],
@@ -3653,7 +3756,9 @@ def export(data: Data, analysis: dict | None = None, relations: Relations | None
         "기준종형": [{"종형ID": b, "이름": N.kind_name(data, b), "심사": data.variants[b].get("심사유형"),
                    "간편고지약칭": data.variants[b].get("간편고지약칭"), "갱신": data.variants[b].get("갱신유형"),
                    "환급": data.variants[b].get("환급유형"), **_base_extra(data, ctx, b)} for b in ctx.bases],
-        "종형": {v: _variant_info(data, v) for v in data.variant_order if v in used},
+        # 화면 코드(core.js 의 ORG_ORDER)는 이 목록에 회사가 처음 나오는 차례를 타사 차례로 쓴다(상단 문구, 비교 타사 선택 팝업).
+        # 그래서 config.SCREEN_ORGS 차례(Data.screen_order)로 싣는다
+        "종형": {v: _variant_info(data, v) for v in data.screen_order if v in used},
         "표준담보": {sid: {"이름": s["표준담보명"], "대분류": s["보장대분류"], "중분류": s["보장중분류"], "급부유형": s.get("급부유형")}
                  for sid, s in sorted(data.std.items(), key=lambda kv: ctx.order.get(kv[0], len(ctx.order)))},
         "기준별": by_base,

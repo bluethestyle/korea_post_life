@@ -14,10 +14,21 @@ ADDED_1215 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_202
 ADDED_1223 = ROOT / "data" / "proposals" / "표준담보_관계_정위적방사선_20261223.jsonl"
 ADDED_1224 = ROOT / "data" / "proposals" / "표준담보_관계_일반사망_20261224.jsonl"
 ADDED_1228 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261228.jsonl"
+ADDED_1229 = ROOT / "data" / "proposals" / "표준담보_관계_20개기관_20261229.jsonl"
 
 
 def read(path):
     return [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def before_1229(seed):
+    """2026-12-29 보완 6행(권고로 정함, 실무자 미확인) 앞의 관계 자료: 추가한 4행을 빼고, 포함에서 통합으로 바꾼 종별 수술비 2행을 되돌린 것."""
+    fixes = read(ADDED_1229)
+    added = [{k: r[k] for k in R.FIELDS} for r in fixes if r["변경"] == "추가"]
+    changed = {(r["넓은담보ID"], r["좁은담보ID"]) for r in fixes if r["변경"] == "종류 변경"}
+    assert (len(added), len(changed)) == (4, 2) and seed[-4:] == added
+    assert {r["관계"] for r in seed if (r["넓은담보ID"], r["좁은담보ID"]) in changed} == {R.UNION}
+    return [{**r, "관계": R.INCLUDE} if (r["넓은담보ID"], r["좁은담보ID"]) in changed else r for r in seed[:-4]]
 
 
 def rel(kind, wide, narrow):
@@ -33,17 +44,18 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     # 사전 보완(사용자 승인)의 관계 14행(포함 6, 통합 8. 표준담보_관계_사전보완_20261215.jsonl)을, 2026-12-23 에
     # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을, 2026-12-24 에
     # 사용자 결정으로 2행(일반사망보험금 ⊃ 상해사망보험금, 질병사망보험금. 표준담보_관계_일반사망_20261224.jsonl)을, 2026-12-28
-    # 사전 보완(사용자 승인)의 12행(모두 포함. 표준담보_관계_사전보완_20261228.jsonl)을 붙였다
-    assert seed == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
+    # 사전 보완(사용자 승인)의 12행(모두 포함. 표준담보_관계_사전보완_20261228.jsonl)을 붙였다. 2026-12-29 에는 4행을 더하고 2행의 관계를
+    # 포함에서 통합으로 바꿨다(권고로 정함, 실무자 미확인. 표준담보_관계_20개기관_20261229.jsonl)
+    assert before_1229(seed) == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
                     + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary)
                     + R.rows_from_names(read(ADDED_1224), dictionary) + R.rows_from_names(read(ADDED_1228), dictionary))
     # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행,
-    # 2026-12-24 의 2행, 2026-12-28 의 12행을 더했다
-    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2 + 12
+    # 2026-12-24 의 2행, 2026-12-28 의 12행, 2026-12-29 의 4행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2 + 12 + 4
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 146
+    assert len(relations) == 150
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -62,7 +74,8 @@ def test_relations_after_the_move_are_in_the_seed():
                                                                 ("STD_CM_SURG_GRADE", "STD_CM_SURG_INJURY")]
     assert [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in later] == \
         [{k: r[k] for k in ("관계", "넓은담보", "좁은담보")} for r in R.rows_from_names(later, dictionary)]
-    seed = read(R.RELATIONS_PATH)
+    # 2026-12-29 에 이 두 행의 관계를 통합으로 바꿨다. 바꾸기 전 행과 비교한다
+    seed = before_1229(read(R.RELATIONS_PATH))
     tail = len(read(ADDED_1215)) + len(read(ADDED_1223)) + len(read(ADDED_1224)) + len(read(ADDED_1228))
     assert seed[-2 - tail:len(seed) - tail] == [{k: r[k] for k in R.FIELDS} for r in later]
     # 두 판독 의견의 행과 겹치지 않는다(고리와 겹침은 Relations 가 막는다)
@@ -115,6 +128,34 @@ def test_dictionary_supplement_1228_relations():
     assert major3 not in r.up and major3 not in r.down
     parts = {"STD_CA_DX_GENERAL", "STD_BR_DX_CEREBRO", "STD_HT_DX_IHD"}
     assert r.cover(major3, parts).kind == R.NONE and all(r.cover(s, {major3}).kind == R.NONE for s in parts)
+
+
+def test_relations_1229_hospital_and_graded_surgery_are_covered_by_their_parts():
+    """2026-12-29 보완(권고로 정함, 실무자 미확인): 뇌·심장질환 입원일당은 뇌혈관질환, 심장질환 입원일당의 통합 담보이고, 종별 수술비는 질병,
+    상해 수술비의 통합 담보다. 둘을 모두 가지면 덮고, 하나만 가지면 일부만 덮은 것으로 적는다. 거꾸로는 통합 담보가 부분 담보를 덮는다."""
+    r = R.load_relations()
+    for whole, parts in (("STD_CV_HOSP", ("STD_BR_HOSP", "STD_HT_HOSP")),
+                         ("STD_CM_SURG_GRADE", ("STD_CM_SURG_DISEASE", "STD_CM_SURG_INJURY"))):
+        c = r.cover(whole, parts)
+        assert (c.kind, set(c.via), c.partial) == (R.PARTS, set(parts), False), whole
+        half = r.cover(whole, parts[:1])
+        assert (half.kind, half.partial, half.missing) == (R.PARTS, True, parts[1:]), whole
+        assert all(r.cover(p, {whole}) == R.Cover(R.BROADER, (whole,)) for p in parts)
+    # 2대질병 입원일당(뇌출혈, 급성심근경색증)은 뇌혈관질환과 심장질환 입원일당을 모두 가지면 부분 담보로 덮인다
+    c = r.cover("STD_CV_HOSP_2DX", {"STD_BR_HOSP", "STD_HT_HOSP"})
+    assert (c.kind, c.partial) == (R.PARTS, False)
+
+
+def test_relations_1229_arrhythmia_and_tiered_burn():
+    """2026-12-29 보완(권고로 정함, 실무자 미확인): 특정심장질환 진단비(통합)는 부정맥 진단비를, 화상 진단비(정도와 부위별 차등)는 화상 진단비를
+    덮는다. 거꾸로는 덮지 않고 좁은 담보로 적는다. 심장질환 수술비는 허혈성심장질환 수술비로 덮이지 않는다(범위가 넓다)."""
+    r = R.load_relations()
+    for wide, narrow in (("STD_HT_DX_SPECIFIC", "STD_HT_DX_ARRHYTHMIA"), ("STD_IJ_DX_BURN_TIER", "STD_IJ_DX_BURN")):
+        assert r.cover(narrow, {wide}) == R.Cover(R.BROADER, (wide,))
+        back = r.cover(wide, {narrow})
+        assert (back.kind, back.narrower) == (R.NONE, (narrow,))
+    back = r.cover("STD_HT_SURG", {"STD_HT_SURG_IHD"})
+    assert (back.kind, back.narrower) == (R.NONE, ("STD_HT_SURG_IHD",))
 
 
 def test_relations_within_the_data_dictionary():

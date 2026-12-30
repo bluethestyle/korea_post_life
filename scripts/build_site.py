@@ -10,7 +10,7 @@
     python scripts/build_site.py --scope all --out out/site_scope_all.html   # 사전의 모든 표준담보를 실은 시험용 화면
 
 만든 파일은 하나뿐이고, 인터넷 없이 파일을 바로 열어도 동작한다.
-화면에는 config.SITE_ORGS의 회사만 싣는다(src/postlife/site/orgs.py가 사본을 읽는 자리에서 거른다). --orgs로 바꿀 수 있지만
+화면에는 config.SCREEN_ORGS의 회사만 싣는다(src/postlife/site/orgs.py가 사본을 읽는 자리에서 거른다). --orgs로 바꿀 수 있지만
 (all 또는 EPOST,HANWHALIFE,SAMSUNGFIRE,MERITZ처럼 쉼표로 잇는다) 기본과 다른 묶음은 site/ 아래에 쓰지 않는다(공개 배포되고
 커밋되는 화면이다). 시험용 화면은 out/ 처럼 저장소에 올리지 않는 곳에 쓴다.
 표준담보도 화면에 싣는 범위(config.SCREEN_GROUPS, config.SCREEN_TYPES) 안의 것만 싣는다(src/postlife/site/scope.py). --scope all 은

@@ -229,6 +229,30 @@ def _display_strings(name: str, obj) -> list[tuple[str, str]]:
     return out
 
 
+def _official_names() -> list[str]:
+    """바꾼 말과 글자가 겹치는 공시 상품명과 종형명(예: 동양생명의 "우리WON하는…"). 공시 이름은 바꾸지 않으므로 이 이름 전체만 검사에서 뺀다.
+    긴 이름부터 지운다."""
+    path = ROOT / "data" / "snapshot" / "sys_상품종형.jsonl"
+    if not path.exists():
+        return []
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    names = {str(r[k]) for r in rows for k in ("공시상품명", "종형명") if r.get(k)}
+    return sorted((n for n in names if OLD.search(n)), key=lambda n: (-len(n), n))
+
+
+OFFICIAL_NAMES = _official_names()
+
+
+def _has_old_term(value: str) -> bool:
+    for name in OFFICIAL_NAMES:
+        value = value.replace(name, "")
+    return bool(OLD.search(value))
+
+
+def _old_hits(name: str, obj) -> list[tuple[str, str]]:
+    return [(p, v) for p, v in _display_strings(name, obj) if _has_old_term(v) and not _allowed(p, v)]
+
+
 def _allowed(path: str, value: str) -> bool:
     if value in ALLOWED_VALUES:
         return True
@@ -240,7 +264,7 @@ def _allowed(path: str, value: str) -> bool:
 
 @pytest.mark.parametrize("name", ["sales.json", "gate.json", "combo.json", "cover.json", "d.json", "graph.json"])
 def test_replaced_terms_do_not_come_back_in_regenerated_data(committed, name):
-    hits = [(p, v) for p, v in _display_strings(name, committed[name]) if OLD.search(v) and not _allowed(p, v)]
+    hits = _old_hits(name, committed[name])
     assert not hits, f"{name}: 대조표에서 바꾼 말이 남았다 {len(hits)}곳, 처음 {hits[:5]}"
 
 
@@ -249,7 +273,19 @@ def test_old_term_check_catches_a_reintroduced_word(committed):
     s = json.loads(json.dumps(committed["sales.json"]))
     first = next(iter(s["기준별"].values()))["브리핑"][0]
     first["문장"] = "고객군 18칸 가운데 우리 간편만 열리는 곳은 없습니다."
-    hits = [(p, v) for p, v in _display_strings("sales.json", s) if OLD.search(v) and not _allowed(p, v)]
+    hits = _old_hits("sales.json", s)
     assert [v for _, v in hits] == [first["문장"]]
     assert _allowed("$.지도.전체.행[6].이름", "수술만 1~2년 전") and not _allowed("$.지도.전체.행[6].이름", "수술만 1~2년 안")
     assert _allowed("$.x", "우리 간편만 열림") and not _allowed("$.x", "우리 간편만 열림 2칸")
+
+
+def test_official_product_names_are_the_only_exception():
+    """공시 상품명 전체만 예외다. 그 이름이 든 문장의 다른 자리에 바꾼 말이 있거나 이름의 일부만 있으면 걸린다."""
+    assert all(len(n) >= 8 for n in OFFICIAL_NAMES), OFFICIAL_NAMES          # 짧은 이름이 예외가 되면 검사가 느슨해진다
+    if not OFFICIAL_NAMES:
+        pytest.skip("바꾼 말과 글자가 겹치는 공시 이름이 없는 자료다")
+    name = OFFICIAL_NAMES[0]
+    assert _old_hits("x", {"문장": f"비교한 상품은 {name}입니다."}) == []
+    assert len(_old_hits("x", {"문장": f"우리 종형과 {name}을 비교했습니다."})) == 1
+    assert len(_old_hits("x", {"문장": f"{name}과 맞붙는 종형"})) == 1
+    assert len(_old_hits("x", {"문장": "우리WON"})) == 1

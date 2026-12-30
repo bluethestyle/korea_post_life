@@ -20,11 +20,13 @@ import pytest
 
 from postlife import config
 from postlife.site import console4 as C4
+from postlife.site import insights as INS
 from postlife.site import lineup
 from postlife.site import notice as NT
 from postlife.site import sales as SA
 from postlife.site import scope as SCOPE
 from postlife.site import screen as SCR
+from postlife.site import unconfirmed as UC
 from postlife.site.model import load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -495,6 +497,18 @@ def test_sales_ids(files):
     assert S["고지"].strip()
 
 
+def test_company_order_is_the_same_everywhere(files):
+    """회사 차례: S.종형에 회사가 처음 나오는 차례(core.js 의 ORG_ORDER 가 읽는다), 맞붙는종형과 담보 비교표의 열(CV.b[ID].cols)이
+    D.orgs 의 차례(config.SCREEN_ORGS)와 같다."""
+    S, D = files["S"], files["D"]
+    order = [o["code"] for o in D["orgs"]]
+    assert list(dict.fromkeys(v["기관코드"] for v in S["종형"].values())) == order
+    for bid, b in S["기준별"].items():
+        orgs = [S["종형"][v]["기관코드"] for v in b["맞붙는종형"]]
+        assert orgs == [o for o in order if o in orgs], bid
+        assert b["요약지타사"] == [o for o in order if o in b["요약지타사"]], bid
+
+
 def test_tab3_shape_and_ids(files):
     T, S = files["T3"], files["S"]
     assert check(T, T3) == []
@@ -699,6 +713,52 @@ def test_amount_basis_entries_follow_pairs(made):
     assert "같은보장금액보험료" not in cv, "보험료 비교는 화면 자료에 싣지 않는다(config.SCREEN_PREMIUM)"
 
 
+def test_scope_held_pairs_have_no_amount_comparison(made):
+    """두 대표 급부의 보장 범위 한정이 서로 다른 비교 건은 비교 결과가 판정 보류이든 검수 대기가 먼저 정해졌든 보장금액 비교 두 가지 모두에서 그
+    타사의 칸을 계산하지 않아 금액과 방향이 없다. 그 사유는 그런 비교 건에만 나온다."""
+    from postlife.site import insights as I
+    from postlife.site import same_benefit as SB
+    cv, data, held, pending, wrong, reps = made["CV"], made["data"], 0, 0, [], {}
+
+    def rep(vid, sid):
+        if (vid, sid) not in reps:
+            reps[vid, sid] = reps.setdefault(vid, I.Holding(data, vid)).rep(sid)
+        return reps[vid, sid]
+    for vid, b in cv["b"].items():
+        for sid, x in b["가입금액기준보장"].items():
+            for k, verdict in enumerate(b["쌍판정"][sid]):
+                on_hold = bool(verdict) and verdict[0] == "판정 보류" and any(I.HOLD_SCOPE in why for why in verdict[1])
+                if x["비교"][k] is None:
+                    assert not on_hold, (vid, sid, k)
+                    continue
+                ours, theirs = rep(vid, sid), rep(b["cols"][k + 1], sid)
+                scoped = bool(ours and theirs and I.scope_reason(data, ours, theirs))
+                assert scoped or not on_hold
+                pending += scoped and verdict[0] == "검토 대기"
+                cells = [cv["가입금액기준보장칸"][x["칸"][k + 1]], cv["같은보장금액칸"][b["같은보장금액"][sid]["칸"][k + 1]]]
+                held += scoped
+                if scoped and (x["비교"][k]["방향"] is not None or any(c["계산"] or c["지급액"] is not None for c in cells)):
+                    wrong.append((vid, sid, b["cols"][k + 1]))
+                if not scoped and any(SB.REASON_SCOPE in c["사유"] for c in cells):
+                    wrong.append((vid, sid, b["cols"][k + 1]))
+    assert held > pending > 0 and wrong == []
+
+
+def test_thyroid_only_benefit_is_not_compared_by_amount(made):
+    """원문 대조에서 짚은 예: KB손해보험의 갑상선암 전용 항암호르몬 급부는 우체국 급부가 갑상선암을 빼고 보장하므로 금액의 많고 적음을 적지 않는다."""
+    from postlife.site import same_benefit as SB
+    sid, seen = "STD_CA_TX_HORMONE", 0
+    for b in made["CV"]["b"].values():
+        x = b["가입금액기준보장"].get(sid)
+        for k, vid in enumerate(b["cols"][1:]):
+            if x and vid.startswith("KB_25442_") and x["비교"][k] is not None:
+                seen += 1
+                assert (x["비교"][k]["방향"], x["비교"][k]["사유"]) == (None, SB.REASON_SCOPE)
+                assert "KB손해보험 1,000만 원" not in x["문장"]
+    if not seen:
+        pytest.skip("그 상품과 비교하는 기준 종형이 없는 자료")
+
+
 def test_amount_basis_checker_catches_mismatch(made):
     f = {"CV": copy.deepcopy(made["CV"]), "data": made["data"]}
     pool = f["CV"]["가입금액기준보장칸"]
@@ -782,7 +842,7 @@ def test_d_shape_and_ids(files):
     want = {f"{g}|{i}|{s}" for g in d["lineup"] for i in range(len(d["bands"])) for s in ("M", "F")}
     assert set(d["conds"]) == want and all(0 <= i < len(d["payloads"]) for i in d["conds"].values())
     for p in d["payloads"]:
-        assert all(len(x) == len(d["stds"]) and set(x) <= set("nwuo") for x in p["pres"].values())
+        assert all(len(x) == len(d["stds"]) and set(x) <= set("nwuorc") for x in p["pres"].values())
         assert all(r[0] in d["benefits"] and sid in d["pool"] for reps in p["rep"].values() for sid, r in reps.items())
         assert set(p["verd"]) == set(d["pool"])
     assert all(set(c["ids"]) <= set(d["benefits"]) for cs in d["cells"].values() for c in cs.values())
@@ -1087,6 +1147,11 @@ def _has_cell(c) -> bool:
     return isinstance(c, dict) and bool(c.get("i"))
 
 
+UNLOADED_TAIL = INS.UNLOADED_TEXT.format(종형="")          # 적재하지 않은 급부의 사유 글에서 종형 이름을 뺀 것
+# 타사가 보장하는지 확인하지 못한 조합(data/seed/미확인_보장담보.jsonl)과 그 사유 글의 끝: {(종형ID, 표준담보ID): 글}. 칸에는 드러나지 않는다
+UNCONFIRMED = {(r["종형ID"], r["표준담보ID"]): INS.UNSURE_TEXT[r["사유구분"]].format(종형="") for r in UC.read_rows()}
+
+
 def _waits(c) -> bool:
     return isinstance(c, dict) and bool(c.get("w"))
 
@@ -1105,8 +1170,8 @@ def expected_pair(sid: str, cols: list, cells: list, prs: dict, notes: list, cau
         return q["v"]
     if _has_cell(cell):                       # 상대에게만 있다: 우리 쪽 매핑 대기만 검토 대기로 본다(뺀 시사점은 보지 않는다)
         return "검토 대기" if _waits(base) else "우체국에 없음"
-    if _has_cell(base):                       # 우리에게만 있다
-        if _waits(cell) or any(x.get("drop") and peer in (x.get("p") or []) for x in notes):
+    if _has_cell(base):                       # 우리에게만 있다. m 은 적재하지 않은 급부 수이고, 이때만 비교 결과를 바꾼다
+        if _waits(cell) or (isinstance(cell, dict) and cell.get("m")) or any(x.get("drop") and peer in (x.get("p") or []) for x in notes):
             return "검토 대기"
         return "관계 담보로 덮음" if isinstance(cell, dict) and cell.get("c") else PAIR_ONLY
     return "검토 대기" if _waits(base) or _waits(cell) else None
@@ -1135,13 +1200,24 @@ def _cover_pair_errors(CV: dict, S: dict) -> list[str]:
             if len(got) != len(peers):
                 errs.append(f"cover {bid} {sid}: 쌍판정 {len(got)}개, 상대 {len(peers)}곳")
                 continue
+            if isinstance(cells[0], dict) and "m" in cells[0]:
+                errs.append(f"cover {bid} {sid}: 우체국 셀에 적재하지 않은 급부 수 {cells[0]}")
             per: dict[str, list[str]] = {}
             for k, (peer, v) in enumerate(zip(peers, got), start=1):
                 want = expected_pair(sid, b["cols"], cells, prs, notes, cautious, k)
                 key = v[0] if v else None
+                if key == "검토 대기" and want in (PAIR_ONLY, "관계 담보로 덮음") and _has_cell(cells[0]) and any(UNLOADED_TAIL in x for x in v[1]):
+                    want = key            # 적재하지 않은 급부가 이 담보를 덮는 관계 담보로 추정된 건(칸에는 드러나지 않는다. test_site_unloaded.py)
+                elif want == PAIR_ONLY and (peer, sid) in UNCONFIRMED:
+                    want = "검토 대기"    # 목록의 조합은 단독 보유로 내지 않고 그 사유만 적는다(test_site_unconfirmed.py)
+                    if not v or len(v[1]) != 1 or not v[1][0].endswith(UNCONFIRMED[(peer, sid)]):
+                        errs.append(f"cover {bid} {sid} {peer}: 보장하는지 확인하지 못한 조합의 사유 {v}")
                 if key != want or (v is not None and (key not in PAIR_TABLE or not all(isinstance(x, str) for x in v[1]))):
                     errs.append(f"cover {bid} {sid} {peer}: 쌍판정 {v}, 규칙으로는 {want}")
                     continue
+                cell = cells[k] if isinstance(cells[k], dict) else {}
+                if "m" in cell and (not isinstance(cell["m"], int) or cell["m"] < 1 or _has_cell(cell)):
+                    errs.append(f"cover {bid} {sid} {peer}: m 은 확정 급부가 없는 타사 셀의 1 이상인 수다 {cell}")
                 if key == "검토 대기" and not v[1]:
                     errs.append(f"cover {bid} {sid} {peer}: 검토 대기의 사유가 비었다")
                 if key == "검토 대기" and prs.get(peer, {}).get("x") and v[1] != prs[peer]["x"]:
@@ -1387,6 +1463,15 @@ def test_pair_verdict_rules_on_hand_made_cells():
     # 둘 다 확정 급부가 없으면 매핑 대기가 있을 때만 검토 대기
     assert C4.pair_verdict(sid, vids[:2], [0, {"w": 1}], 1, {}, {}, []) == ["검토 대기", ["P1 매핑 검수 대기 1건"]]
     assert C4.pair_verdict(sid, vids[:2], [0, 0], 1, {}, {}, []) is None
+    # 적재하지 않은 급부(m, unloaded)는 우리에게만 있는 담보에만 쓴다. 우리도 갖지 않은 담보와 상대가 가진 담보의 비교 결과는 그대로다
+    why = {"P1": "P1 사유"}
+    assert C4.pair_verdict(sid, vids[:2], [mine, {"m": 2}], 1, {}, {}, [], None, why) == ["검토 대기", ["P1 사유"]]
+    assert C4.pair_verdict(sid, vids[:2], [mine, {"w": 1, "m": 2}], 1, {}, {}, [], None, why) == ["검토 대기", ["P1 매핑 검수 대기 1건", "P1 사유"]]
+    assert C4.pair_verdict(sid, vids[:2], [0, {"m": 2}], 1, {}, {}, [], None, why) is None
+    assert C4.pair_verdict(sid, vids[:2], [0, {"w": 1, "m": 2}], 1, {}, {}, [], None, why) == ["검토 대기", ["P1 매핑 검수 대기 1건"]]
+    assert C4.pair_verdict(sid, vids[:2], [0, theirs[1]], 1, {}, {}, [], None, why) == ["우체국에 없음", []]
+    assert expected_pair(sid, vids[:2], [mine, {"m": 2}], {}, [], set(), 1) == "검토 대기"
+    assert expected_pair(sid, vids[:2], [0, {"m": 2}], {}, [], set(), 1) is None
     # 테스트 쪽 규칙(expected_pair)과 같다
     for k in range(1, 5):
         assert expected_pair(sid, vids, cells, {"P1": pair[(sid, "P1")]}, [], set(), k) == got[k - 1][0]
@@ -1409,13 +1494,14 @@ def test_added_pair_values_catch_mismatch(made):
 
 
 @pytest.fixture(scope="module")
-def made_all():
-    """사본의 모든 회사(--orgs all)로 만든 자료. 화면에 올린 회사 밖의 회사가 사본에 없으면 건너뛴다."""
+def made_all(request):
+    """사본의 모든 회사(--orgs all)로 만든 자료. 사본의 회사가 모두 화면에 올린 회사이면(2026-12-29부터 20개 기관) 기본 자료(made)가 곧 모든
+    회사의 자료라 그것을 쓴다."""
     from postlife import config
     data = load(SNAPSHOT, "all")
     extra = {v.get("기관코드") for v in data.variants.values()} - set(config.SCREEN_ORGS)
     if not extra:
-        pytest.skip("사본에 화면에 올린 회사 밖의 회사가 없다")
+        return {**request.getfixturevalue("made"), "extra": extra}
     out = unpack(C4.export_texts(data, SRC))
     out["data"] = data
     out["extra"] = extra

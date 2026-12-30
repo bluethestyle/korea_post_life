@@ -380,7 +380,8 @@ def test_dictionary_rows_without_benefits_are_not_in_the_screen_data(now):
     every = load(SNAPSHOT, scope="all")
     assert bare <= set(every.std)
     used = {s for s in bare if every.std[s].get("사용여부")}
-    assert used and used <= set(lineup.export(every)["stds"])
+    # 사용하는 담보가 모두 급부를 가지면 빈 집합이다(20개 기관 자료)
+    assert used <= set(lineup.export(every)["stds"])
     assert used <= set(graph_ids(G.dumps(G.build(SNAPSHOT, None, "all")[0]), "STD_"))
 
 

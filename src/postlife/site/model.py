@@ -137,6 +137,7 @@ class Data:
         self.today = snapshot_day(self.meta)
         self.variants = {r["종형ID"]: r for r in t("sys_상품종형")}
         self.variant_order = sorted(self.variants, key=self._variant_sort_key)
+        self.screen_order = sorted(self.variant_order, key=self._org_rank)
         self.riders = {r["특약ID"]: r for r in t("sys_특약")}
         self.benefits = {r["급부ID"]: r for r in t("sys_급부")}
         self.mapping = {r["급부ID"]: r for r in t("hum_담보매핑")}
@@ -181,6 +182,16 @@ class Data:
         return (v.get("기관코드") != HOME_ORG, str(v.get("기관코드")), self.ended(vid),
                 -started, str(v.get("공시상품명")), str(v.get("종형명")))
 
+    def _org_rank(self, vid: str) -> int:
+        """분석 화면의 회사 차례(screen_order)에서 이 종형의 회사 자리. 우리 기관이 처음이고 config.SCREEN_ORGS 의 차례를 따른다. 그 밖의
+        회사(--orgs 로 더한 회사, 가상 사본의 회사)는 뒤에 두고 variant_order 의 차례(기관코드 차례)를 남긴다(lineup.company_codes 와 같은
+        규칙). variant_order 는 기관코드 차례라, 그것으로 화면 자료를 내면 화면의 타사 목록과 담보 비교표의 열이 정한 차례와 달라진다
+        (2026-12-29 권고로 정함, 실무자 미확인). 회사 안의 종형 차례는 variant_order 와 같다."""
+        code = self.variants[vid].get("기관코드")
+        if code == HOME_ORG:
+            return -1
+        return config.SCREEN_ORGS.index(code) if code in config.SCREEN_ORGS else len(config.SCREEN_ORGS)
+
     def ended(self, vid: str) -> bool:
         """판매가 끝난 종형인지. 판매종료일은 판매하는 마지막 날이라, 자료 기준일(today)과 같거나 그 뒤이면 아직 판매 중이다
         (공시실이 판매기간의 끝을 미리 적어 둔 상품. weekly.on_sale 과 같은 기준). 판매종료일이 적혀 있는데 날짜로 읽을 수 없거나
@@ -194,6 +205,11 @@ class Data:
         except ValueError:
             return True
         return self.today is None or text < self.today
+
+    def ended_on(self, vid: str) -> Any:
+        """화면 자료에 싣는 종형의 판매종료일: 자료 기준일에 판매가 끝난 종형(ended)의 값이고, 아직 판매 중이면 None 이다. 화면 코드는
+        판매종료일이 있는 종형을 판매가 끝난 종형으로 표시하므로, 끝을 미리 적어 둔 판매 중 종형의 날짜는 싣지 않는다(2026-12-29)."""
+        return self.variants[vid].get("판매종료일") if self.ended(vid) else None
 
     def org_name(self, code: str) -> str:
         """기관 이름. 사본의 meta.json 에 이름 표(기관이름)가 있으면 먼저 읽고(가상 사본. scripts/dev/make_synthetic_snapshot.py),

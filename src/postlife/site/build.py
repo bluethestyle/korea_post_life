@@ -7,7 +7,7 @@ from typing import Any, Iterable
 
 from .. import ids
 from . import card, combo, commentary, compare, eligibility, overview, pack, revision, worklog
-from .model import Data, FORM_TEXT, HOME_ORG, MAIN_KIND, MAX_AGE, _blank, load
+from .model import Data, FORM_TEXT, HOME_ORG, MAIN_KIND, MAX_AGE, load
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -28,7 +28,7 @@ def variant_view(data: Data, vid: str) -> dict[str, Any]:
         "uw": v.get("심사유형"), "simple": v.get("간편고지약칭"), "gate": eligibility.gate(v),
         "renew": v.get("갱신유형"), "renewYears": v.get("갱신주기년"),
         "refund": v.get("환급유형"), "waiver": v.get("납입면제적용"),
-        "start": v.get("적용시작일"), "end": v.get("판매종료일") if not _blank(v.get("판매종료일")) else None,
+        "start": v.get("적용시작일"), "end": data.ended_on(vid),
         "url": v.get("공시목록URL"), "summaryHash": v.get("요약서해시"),
         "gap": data.limit_gap(vid),
     }

@@ -15,6 +15,10 @@
 (2026-12-14 상해보험 기준 종형을 올리며 더함. 우체국 에버리치상해보험, 안전벨트보험과 교보생명, 메리츠화재 상해 상품이 "단일"이다).
 종형명이 고른 보장종목 이름뿐인 상품(우체국 내가만든희망보험 2504의 "질병·생활·상해")도 종형명만 적으면 담보의 원인처럼 읽히므로 상품
 이름 뒤 괄호에 종형명을 적는다("내가만든희망보험 2504(질병·생활·상해)". 2026-12-24).
+
+종형명이 대괄호로 적은 선택 사항뿐인 종형(미래에셋생명 M-케어 건강보험 일반심사의 "[기본형] [특약유형S]")은 심사 유형이 드러나지 않아
+앞에 심사 유형을 적는다("일반심사형 [기본형] [특약유형S]". option_only). 같은 회사의 간편심사 종형은 공시 종형명이
+"간편고지형(2) [기본형] [특약유형S]"처럼 심사 유형을 앞에 적으므로 같은 형식이 된다(2026-12-29 권고로 정함, 실무자 미확인).
 """
 from __future__ import annotations
 
@@ -76,6 +80,12 @@ def short_kind(name: str) -> str | None:
     return last
 
 
+def option_only(name: str) -> bool:
+    """종형명이 대괄호로 적은 선택 사항뿐인지("[기본형] [특약유형S]"). 대괄호 밖에 글자가 있으면("1종(일반가입)[순수형]") 거짓이다."""
+    ws = words(str(name or ""))
+    return bool(ws) and all(re.fullmatch(r"(?:\[[^\[\]]*\])+", w) for w in ws)
+
+
 SINGLE_KIND = "단일"
 EPOST_HEAD = "우체국"                 # 우체국 상품명 앞의 회사명 머리("우체국안전벨트보험")
 
@@ -120,13 +130,13 @@ def phrase_kind(data: Data, vid: str) -> str:
 
 
 def kind_name(data: Data, vid: str) -> str:
-    """화면과 문장에 적는 종형 이름. 반복이 없으면 공시 종형명 그대로다. 줄인 이름이 같은 회사의 다른 종형의 이름(줄인 것이든
-    아니든)과 같으면 줄이지 않는다."""
+    """화면과 문장에 적는 종형 이름. 반복이 없으면 공시 종형명 그대로다(대괄호로 적은 선택 사항뿐이면 앞에 심사 유형을 적는다.
+    option_only). 줄인 이름이 같은 회사의 다른 종형의 이름(줄인 것이든 아니든)과 같으면 줄이지 않는다."""
     v = data.variants.get(vid) or {}
     raw = str(v.get("종형명") or vid)
     short = short_kind(raw)
     if short is None:
-        return raw
+        return f"{v['심사유형']}형 {raw}" if v.get("심사유형") and option_only(raw) else raw
     org = v.get("기관코드")
     for other, x in data.variants.items():
         if other == vid or x.get("기관코드") != org:

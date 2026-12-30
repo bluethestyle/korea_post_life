@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from postlife import config, roles, schema  # noqa: E402
 from postlife.site import orgs as site_orgs  # noqa: E402
-from postlife.site.sales import FORBIDDEN  # noqa: E402
+from postlife.site.sales import FORBIDDEN, only_gate_only  # noqa: E402
 from postlife.snapshot import read_snapshot  # noqa: E402
 from postlife.validate import NO_AMOUNT_BASES  # noqa: E402
 
@@ -881,7 +881,7 @@ def screen_facts(sales: dict[str, Any], as_of: str) -> dict[str, dict[str, Any]]
     out["segment_map_grid"] = fact(segment_grid(m), "고객군 지도의 칸마다의 값(행은 segment_map_rows, 칸은 segment_map_columns 차례). "
                                    "label 은 칸의 라벨, sub 는 칸의 보조 줄, gate_only 는 그 칸의 상대가 우리에게 없는 고지 유형"
                                    "(관문만 수집한 종형)으로만 열렸는지", as_of,
-                                   screen_source("지도.전체.칸[행][열].라벨, 보조, 관문만수집(비지 않으면 gate_only 참)"))
+                                   screen_source("지도.전체.칸[행][열].라벨, 보조, 열린상대수와 관문만열린상대수, 일부열린상대수(gate_only)"))
     news = sales["시장소식"]
     out["screen_market_news"] = fact({"week": news["주차"], "count": news["건수"]}, "화면 1이 싣는 이번 주차와 그 주차의 시장 소식 건수", as_of,
                                      screen_source("시장소식.주차, 건수"))
@@ -891,12 +891,12 @@ def screen_facts(sales: dict[str, Any], as_of: str) -> dict[str, dict[str, Any]]
 
 
 def segment_grid(m: dict[str, Any]) -> list[dict[str, Any]]:
-    """고객군 지도(sales.json 의 지도.전체)의 칸을 행마다 옮긴다. 라벨과 보조 줄은 그대로, gate_only 는 칸의 관문만수집이 비었는지다
-    (브리핑 (가)의 관문만칸수가 세는 칸과 같다). 다시 판정하지 않는다."""
+    """고객군 지도(sales.json 의 지도.전체)의 칸을 행마다 옮긴다. 라벨과 보조 줄은 그대로, gate_only 는 가입 가능한 상대 종형이 모두
+    관문만 수집한 종형인 칸인지다(sales.only_gate_only. 브리핑 (가)의 관문만칸수가 세는 칸과 같다). 다시 판정하지 않는다."""
     cols = [f"{c['lo']}~{c['hi']}세" for c in m["열"]]
     if any(len(line) != len(cols) for line in m["칸"]) or len(m["칸"]) != len(m["행"]):
         raise FactsError("고객군 지도의 칸이 행과 열의 수와 맞지 않는다")
-    return [{"row": r["이름"], "cells": [{"column": col, "label": x["라벨"], "sub": x.get("보조"), "gate_only": bool(x.get("관문만수집"))}
+    return [{"row": r["이름"], "cells": [{"column": col, "label": x["라벨"], "sub": x.get("보조"), "gate_only": only_gate_only(x)}
                                        for col, x in zip(cols, line)]}
             for r, line in zip(m["행"], m["칸"])]
 

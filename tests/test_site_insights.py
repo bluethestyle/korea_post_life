@@ -55,6 +55,55 @@ def test_pay_tags(text, expected):
     assert labels(text) == expected
 
 
+@pytest.mark.parametrize("text", ["1회한", "각 1회한", "각각1회한", "각각 1 회한", "세부보장별 1회한"])
+def test_once_without_a_leading_word_is_first_once(text):
+    """2026-12-29 보완 T1: 문구 전체가 앞말 없는 1회한이면 최초 1회. 끄면 읽지 못함이다."""
+    assert I.pay_tags(text) == I.pay_tags("최초 1회한")
+    assert I.compare_pay("최초 1회한", text)["판정"] == I.SAME
+    I.OFF.add("T1")
+    try:
+        assert labels(text) == ["읽지 못함"] and I.compare_pay("최초 1회한", text)["사유"] == I.HOLD_UNREAD
+    finally:
+        I.OFF.discard("T1")
+    with I.before_revision_1229():
+        assert labels(text) == ["읽지 못함"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("월간 1회한", ["읽지 못함"]),                                     # 다른 기간의 횟수
+    ("5회한", ["읽지 못함"]),
+    ("하나의 보복운전당 1회에 한하여", ["읽지 못함"]),
+    ("연간 1회한", ["연간 1회"]),
+    ("1일 1회한", ["1일당"]),
+    ("1회한 / 해당 장해지급률", ["읽지 못함"]),                          # 다른 말이 함께 있음
+])
+def test_once_with_other_words_is_not_first_once(text, expected):
+    assert labels(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "1사고당", "사고당", "1사고당 / × 지급률", "동일한 질병당 1회한", "동일 질병당 1회에 한함", "동일한 질병당 1회를 한도로 함", "수술당 1회"])
+def test_once_per_accident_or_disease_is_held(text):
+    """1사고당과 질병당은 같은 사고나 질병으로 여러 번 수술해도 1회라 수술 1회당과 같은 지급 형태로 읽지 않는다(2026-12-29). 판정 보류로 둔다."""
+    assert labels(text) == ["읽지 못함"]
+    out = I.compare_pay("수술 1회당", text)
+    assert out["판정"] == I.HOLD and out["사유"] == I.HOLD_UNREAD
+
+
+def test_once_per_accident_wording_read_before_1229_is_unchanged():
+    """2026-12-29 전부터 회당으로 읽던 표기는 그대로다(지급 사건의 단위를 구분할지는 후속 확인 항목)."""
+    assert I.compare_pay("수술 1회당", "동일한 재해사고당 1회")["판정"] == I.SAME
+
+
+def test_revision_1229_rules_can_be_switched_off_for_comparison():
+    assert set(I.REVISION_1229) == {"T1", "T3"} and not set(I.REVISION_1229) & {*I.REVISION_1223, *I.REVISION_1224}
+    with pytest.raises(RuntimeError):
+        with I.before_revision_1229():
+            assert I.OFF == set(I.REVISION_1229)
+            raise RuntimeError
+    assert I.OFF == set()
+
+
 def test_same_kind_with_different_event_word_is_the_same_form():
     assert {t.key for t in I.pay_tags("수술 1회당")} == {t.key for t in I.pay_tags("1회당 지급")}
     assert {t.key for t in I.pay_tags("4일 이상 입원일수 1일당, 120일한도")} == {t.key for t in I.pay_tags("3일 초과 1일당, 120일 한도")}
@@ -225,6 +274,35 @@ def test_revision_1223_rule_can_be_switched_off_for_comparison():
             assert (out["판정"], out["보류밖판정"]) == (I.HOLD, I.SAME)
             raise RuntimeError
     assert I.OFF == set() and I.compare_conditions(ours, view())["판정"] == I.WORSE
+
+
+# ---------- 2026-12-29 보완(T3. 갱신계약에는 감액 없이 지급한다고 적은 감액예외. 권고로 정함, 실무자 미확인) ----------
+FULL_PAY = "갱신계약에는 감액하지 않고 해당 보험금을 지급함"          # 지어낸 글(아래 글도 형식만 같다)
+
+
+@pytest.mark.parametrize("text", [
+    FULL_PAY,
+    "갱신계약의 경우에는 감액 없이 해당 보험금을 지급합니다.",
+    "7. 상기 지급기준표의 내용 중 최초계약의 계약일부터 2년 미만의 감액(삭감)과 관련된 사항은 갱신계약은 적용하지 않고, 감액 (삭감) 없이 해당 보험금을 지급함",
+])
+def test_full_pay_renewal_texts_are_renewal_only(text):
+    half = [[12, 0.5]]
+    assert I.renewal_only(text) and not I.cut_exception(view(red=half, exc=text))
+    assert I.cut_exception(view(exc=text))                                  # 감액 값이 비어 있으면 판정 보류 그대로다
+    with I.before_revision_1229():
+        assert not I.renewal_only(text) and I.cut_exception(view(red=half, exc=text))
+        assert I.renewal_only(RENEWAL)                                      # R1 은 그대로다
+
+
+@pytest.mark.parametrize("text", [
+    f"재해 이외의 원인이면 50% 지급 / {FULL_PAY}",                    # 다른 예외가 함께 있음
+    "최초계약과 갱신계약은 감액 없이 해당 보험금을 지급함",             # 최초계약에도 걸림
+    "감액하지 않고 해당 보험금을 지급함",                             # 갱신계약이라는 말이 없음
+    "갱신계약에서 재해로 수술하면 감액 없이 해당 보험금을 지급함",
+    "갱신계약의 경우에는 50%를 감액하고 해당 보험금을 지급함",          # 반대의 뜻
+])
+def test_other_full_pay_texts_are_not_renewal_only(text):
+    assert not I.renewal_only(text)
 
 
 @pytest.mark.parametrize("results, verdict", [
@@ -425,6 +503,67 @@ def test_held_verdict_is_not_an_insight(result):
     held = [x for x in base["보류비교"] if x["표준담보ID"] == "STD_CA_C4"]
     assert len(held) == 2 and all(x["사유"] == [f"감액: {I.HOLD_EXCEPTION}"] for x in held)
     assert base["조건우열분포"][HW][I.HOLD] == 1
+
+
+def test_different_coverage_limits_hold_the_whole_comparison(book):
+    """2026-12-29 2차 보완 S1: 두 대표 급부의 보장 범위 한정이 다르면 면책, 감액, 지급 형태를 모두 비교하지 않고 판정 보류로 둔다. 조건 격차와
+    설계 차이도 나오지 않는다. 한정이 같으면 비교하고, 끄면 앞의 결과로 돌아간다."""
+    by_std = {m["급부ID"]: m["확정표준담보ID"] for m in book.t["hum_담보매핑"]}
+    std_of = {s["표준담보ID"]: s for s in book.t["hum_표준담보사전"]}
+    for sid in ("STD_CM_C1", "STD_CA_C3"):
+        std_of[sid]["급부유형"] = "치료"
+
+    def rename(sid, owner, text):
+        for b in book.t["sys_급부"]:
+            if by_std[b["급부ID"]] == sid and b["특약ID"] == f"{owner}_T":
+                b["원시급부명"] = text
+    rename("STD_CM_C1", HW, "비급여 시험치료비")
+    rename("STD_CA_C3", HW, "상급종합병원 시험치료비")
+    base = I.analyze(Data(book.t), REL)["기준"][0]
+    assert find(base, I.CONDITION, "STD_CM_C1", I.WORSE)["비교종형ID"] == [SS]
+    assert kinds(base, "STD_CA_C3") == []
+    held = {(x["표준담보ID"], x["비교종형ID"]): x for x in base["보류비교"]}
+    one = held[("STD_CM_C1", HW)]
+    assert one["사유"] == [f"대표 급부: {I.HOLD_SCOPE}(타사: 비급여 치료 한정)"] and one["보류밖판정"] is None
+    assert [(i["항목"], i["기준"], i["상대"], i["판정"], i["사유"]) for i in one["항목"]] == [
+        ("면책", "90일", "0일", I.HOLD, I.HOLD_SCOPE), ("감액", "감액 없음", "감액 없음", I.HOLD, I.HOLD_SCOPE),
+        ("지급 형태", "최초 1회", "최초 1회", I.HOLD, I.HOLD_SCOPE)]
+    assert held[("STD_CA_C3", HW)]["사유"] == [f"대표 급부: {I.HOLD_SCOPE}(타사: 상급종합병원 한정)"]
+    # 양쪽이 같은 한정이면 비교하고, 우체국만 한정이면 보류한다
+    rename("STD_CM_C1", BASE, "비급여 시험치료비")
+    base = I.analyze(Data(book.t), REL)["기준"][0]
+    assert find(base, I.CONDITION, "STD_CM_C1", I.WORSE)["비교종형ID"] == [HW]
+    held = {(x["표준담보ID"], x["비교종형ID"]): x["사유"] for x in base["보류비교"]}
+    assert held[("STD_CM_C1", SS)] == [f"대표 급부: {I.HOLD_SCOPE}(우체국: 비급여 치료 한정)"]
+    with I.before_revision_1229_2():
+        old = I.analyze(Data(book.t), REL)["기준"][0]
+    assert find(old, I.CONDITION, "STD_CM_C1", I.WORSE)["비교종형ID"] == [HW, SS] and kinds(old, "STD_CA_C3") == [(I.DESIGN, "")]
+
+
+def test_revision_1229_2_can_be_switched_off_for_comparison():
+    assert set(I.REVISION_1229_2) == {"S1"}
+    with pytest.raises(RuntimeError):
+        with I.before_revision_1229_2():
+            assert I.OFF == {"S1"}
+            raise RuntimeError
+    assert I.OFF == set()
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_ranked_pairs_have_the_same_coverage_limits():
+    """우위, 열위, 우열 혼재, 같음인 비교 건은 두 대표 급부의 보장 범위 한정이 같다(20개 기관)."""
+    data = load(SNAPSHOT, "all")
+    ranked = 0
+    for base in I.analyze(data)["기준"]:
+        ours = I.Holding(data, base["종형ID"])
+        theirs = {p["종형ID"]: I.Holding(data, p["종형ID"]) for p in base["맞붙는종형"]}
+        for p in base["비교쌍목록"]:
+            if p["판정"] == I.HOLD:
+                continue
+            ranked += 1
+            sid = p["표준담보ID"]
+            assert I.scope_reason(data, ours.rep(sid), theirs[p["비교종형ID"]].rep(sid)) is None, (base["종형ID"], p)
+    assert ranked > 0
 
 
 def test_renewal_only_exception_becomes_a_condition_gap(book):

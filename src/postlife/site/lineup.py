@@ -28,18 +28,26 @@ from typing import Any
 
 from .. import config
 from . import compare as C
+from . import extra_cover as XC
 from . import names as N
 from . import notice as NT
 from . import screen as SC
+from . import unloaded as U
 from .model import HOME_ORG, MAX_AGE, Cond, Data
 
 STATE = "자동확정"
 
 # 화면의 회사 짧은 이름(d.json orgs[].short, 화면 코드의 orgShort). 규칙은 처음 세 회사와 같다: 회사 이름에 업권을 붙인 통용 이름
 # (한화생명, 삼성화재처럼 같은 그룹의 생명보험사와 손해보험사가 구분되게 업권 말을 남긴다). 우체국보험은 우체국, KB라이프생명은
-# 이름에 이미 생명보험사임이 드러나 KB라이프로 줄인다. 없는 회사는 기관 이름 그대로다
+# 이름에 이미 생명보험사임이 드러나 KB라이프로 줄인다. 없는 회사는 기관 이름 그대로다.
+# 2026-12-29 에 나머지 12곳을 정했다(권고로 정함, 실무자 미확인). 메트라이프생명은 KB라이프생명과 같은 까닭으로 메트라이프로 줄이고,
+# 나머지는 통용 이름이라 줄이지 않는다(NH농협생명과 NH농협손해보험, 흥국생명과 흥국화재, KB라이프와 KB손해보험, 한화생명과
+# 한화손해보험은 업권 말이 있어야 구분된다). 줄이지 않는 회사도 정했다는 기록으로 적는다
 SHORT = {"EPOST": "우체국", "HANWHALIFE": "한화생명", "SAMSUNGFIRE": "삼성화재",
-         "MERITZ": "메리츠화재", "SAMSUNGLIFE": "삼성생명", "KBLIFE": "KB라이프", "KYOBO": "교보생명", "HYUNDAI": "현대해상"}
+         "MERITZ": "메리츠화재", "SAMSUNGLIFE": "삼성생명", "KBLIFE": "KB라이프", "KYOBO": "교보생명", "HYUNDAI": "현대해상",
+         "KB": "KB손해보험", "DB": "DB손해보험", "NHLIFE": "NH농협생명", "NHFIRE": "NH농협손해보험",
+         "SHINHANLIFE": "신한라이프", "TONGYANG": "동양생명", "MIRAEASSET": "미래에셋생명", "METLIFE": "메트라이프",
+         "HEUNGKUKLIFE": "흥국생명", "HEUNGKUKFIRE": "흥국화재", "LOTTE": "롯데손해보험", "HANWHAFIRE": "한화손해보험"}
 GRADES = ["3.1.5", "3.2.5", "3.5.5"]     # 심사 등급(간편고지 약칭)
 DEFAULT_GRADE = "3.2.5"
 # 비교 화면에 싣는 표준담보 16개. 3.2.5 세 종형 가운데 둘 이상이 자동확정 급부를 가진 것에서 암, 뇌혈관, 심장, 공통이 섞이게 골랐다.
@@ -65,10 +73,12 @@ def terms(other: dict, base: dict) -> str:
     """우체국(base) 대비 경쟁사(other)의 면책, 감액. 첫 글자 종합(b 경쟁사 나음, w 경쟁사 못함, s 같음, m 엇갈림),
     이어 면책, 감액 부호(+ 경쟁사 나음, - 경쟁사 못함, = 같음, ~ 엇갈림). 판정 대기 값이 있으면 p."""
     # 부호는 compare.verdict와 같다: n 경쟁사에 없음, q 검토 대기 급부만 있음, u 경쟁사가 이 나이에 받지 않음,
-    # o 우체국에 없음, v 우체국이 이 나이에 받지 않음, "" 둘 다 없음
-    if other["p"] in "nw":
-        if other["p"] == "w":
-            return "q"
+    # r 우체국은 가졌고 경쟁사는 적재하지 않은 급부나 미확인 조합 때문에 가졌는지 확인하지 못함, o 우체국에 없음, v 우체국이 이 나이에 받지 않음, "" 둘 다 없음,
+    # c 우체국은 가졌고 경쟁사는 다른 담보로 매핑한 급부가 이 담보도 함께 보장함(extra_cover.py),
+    # h 둘 다 가졌지만 경쟁사에 이 담보로 추정되는 적재하지 않은 급부가 있어 대표 급부를 확정하지 못함
+    if other["p"] in "nwrc":
+        if other["p"] in "wrc":
+            return "q" if other["p"] == "w" else other["p"]
         return "" if base["p"] == "n" else "n"
     if other["p"] == "u":
         return "u"
@@ -76,6 +86,8 @@ def terms(other: dict, base: dict) -> str:
         return "q" if base["p"] == "w" else "o"
     if base["p"] == "u":
         return "v"
+    if other.get("unfixed"):
+        return "h"
     if other["pend"] or base["pend"]:
         return "p"
     parts = [C._sign(base["wait"], other["wait"]), C.compare_reduction(other["red"], base["red"])]
@@ -131,13 +143,16 @@ def _insights(cells: dict[str, dict[str, dict]], row: list[str | None], stds: li
                 skip["gap"] += 1
             else:
                 gap.append(sid)
-        if others and a == "o" and all(p in "nw" for p in ps):
-            if "w" in ps:
+        if others and a == "o" and all(p in "nwrc" for p in ps):
+            if "w" in ps or "r" in ps:
                 skip["uniq"] += 1
-            else:
+            elif "c" not in ps:             # 함께 보장하는 경쟁사가 있으면 우체국 단독 보유로 적지 않는다
                 uniq.append(sid)
         if others and a == "o" and all(p == "o" for p in ps):
             ts = [terms(cells[o][sid], cells[e][sid]) for o in others]
+            if "h" in ts:                   # 대표 급부를 확정하지 못한 경쟁사가 있으면 조건 차이를 적지 않는다
+                skip["diff"] += 1
+                continue
             if "p" in ts:
                 if any(cells[x][sid]["wait"] != cells[e][sid]["wait"] or cells[x][sid]["red"] != cells[e][sid]["red"] for x in others):
                     skip["diff"] += 1
@@ -179,17 +194,28 @@ def export(d: Data) -> dict[str, Any]:
     # ---------- 종형마다 표준담보별 급부(자동확정만) ----------
     views: dict[str, dict[str, list[dict]]] = {}
     waiting: dict[str, set[str]] = {}
+    held: dict[str, set[str]] = {}
+    unsure: dict[str, set[str]] = {}
+    unfixed: dict[str, set[str]] = {}
     for v in vids:
         confirmed, wait, _ = C.collect(d, v)
         views[v] = {s: [x for x in xs if x["state"] == STATE] for s, xs in confirmed.items()}
         views[v] = {s: xs for s, xs in views[v].items() if xs}
         waiting[v] = set(wait)
+        held[v] = set(confirmed)
+        # 적재하지 않은 급부(unloaded.py)나 미확인 조합(unconfirmed.py) 때문에 가졌는지 확인하지 못하는 담보
+        unsure[v] = U.unsure_stds(d, v, confirmed, wait)
+        # 가졌지만 적재하지 않은 급부 때문에 대표 급부를 확정하지 못하는 담보
+        unfixed[v] = U.unfixed_stds(d, v, confirmed)
 
-    def cell(v: str, s: str, cond: Cond) -> dict:
+    def cell(v: str, s: str, cond: Cond, home: str) -> dict:
+        """home 은 그 등급의 우체국 종형. 우체국이 가진 담보만 경쟁사 칸을 없음(n)이 아니라 확인하지 못함(r)이나
+        다른 담보로 매핑한 급부가 함께 보장함(c)으로 적는다."""
         xs = views[v].get(s, [])
-        core = C.cell_core(d, xs, cond, waiting=s in waiting[v])
+        core = C.cell_core(d, xs, cond, waiting=s in waiting[v], unloaded=s in unsure[v] and s in held[home],
+                           covered=s in XC.of(d, v) and s in held[home])
         if core["kind"] == "none":
-            return {"p": "w" if core.get("waiting") else "n"}
+            return {"p": "w" if core.get("waiting") else "r" if core.get("unloaded") else "c" if core.get("covered") else "n"}
         if core["kind"] == "unavail":
             return {"p": "u"}
         rep = xs[core["rep"]]
@@ -200,6 +226,8 @@ def export(d: Data) -> dict[str, Any]:
                   for i, x in enumerate(xs))
         out = {"p": "o", "rep": rep["id"], "val": core["val"], "capPend": bool(core.get("capPend")),
                "pend": d.verdict_pending(rep), "wait": rep["wait"], "red": rep["red"], "alt": alt}
+        if s in unfixed[v]:
+            out["unfixed"] = True
         if core.get("grade"):
             # 수술 담보의 종별 표시(rep.GRADED, rep.TOP_UNKNOWN. 2026-12-02 추가). 최고 종 금액을 알 수 없으면 val 이 null 이다
             out["g"] = core["grade"]
@@ -214,7 +242,7 @@ def export(d: Data) -> dict[str, Any]:
         for bi, (lo, hi) in enumerate(bands):
             for sex in ("M", "F"):
                 cond = Cond(age=lo, sex=sex, lo=lo, hi=hi)
-                cells = {v: {sid: cell(v, sid, cond) for sid in stds} for v in lineup if v}
+                cells = {v: {sid: cell(v, sid, cond, lineup[0]) for sid in stds} for v in lineup if v}
                 ins = _insights(cells, lineup, stds)
                 pool |= set(ins["gap"][:TOP]) | set(ins["uniq"][:TOP]) | {x["sid"] for x in ins["diff"][:TOP]}
                 raw[f"{grade}|{bi}|{sex}"] = (grade, cells, ins)

@@ -546,7 +546,7 @@
       out.push(h('p', {class: 'note', text: '개정이 아닌데 값이 달라져 우열 표시가 바뀐 ' + sh.corrections + '건은 자료 정정이라 여기 싣지 않고 AI 작업 내역에 건수만 적었습니다. 개정판이 바뀌었어도 그 담보의 값이 그대로면 개정으로 보지 않습니다.'}));
     }
     if (sh.resolved) {
-      out.push(h('p', {class: 'note', text: '지난주에는 검토 대기라 비교하지 않았다가 검토가 끝나 비교 결과가 생긴 ' + sh.resolved + '건은 개정도 정정도 아니어서 여기 싣지 않았습니다.'}));
+      out.push(h('p', {class: 'note', text: '지난주에는 검토 대기이거나 급부를 적재하지 않아 비교하지 않았다가 검토가 끝나 비교 결과가 생긴 ' + sh.resolved + '건은 개정도 정정도 아니어서 여기 싣지 않았습니다.'}));
     }
     if (sh.newPairs || sh.gonePairs) {
       out.push(h('p', {class: 'note', text: '이번 주에 새로 생긴 짝 ' + sh.newPairs + '개와 없어진 짝 ' + sh.gonePairs + '개는 견줄 지난주 비교 결과가 없어 뺐습니다.'}));
@@ -779,7 +779,10 @@
   const VERDICT = {
     b: ['b', '▲', '나음'], w: ['w', '▼', '못함'], s: ['s', '＝', '같음'], m: ['m', '◆', '엇갈림'],
     o: ['plain', '＋', '기준 종형에 없음'], u: ['n', '', '이 나이 가입 불가'], v: ['plain', '', '기준 종형이 이 나이 가입 불가'],
-    p: ['p', '!', '판정 보류(검토 대기)'], q: ['p', '!', '매핑 검토 대기로 비교 제외'], x: ['plain', '', '금액 자료 없음']
+    p: ['p', '!', '판정 보류(검토 대기)'], q: ['p', '!', '매핑 검토 대기로 비교 제외'],
+    r: ['p', '!', '적재하지 않은 급부나 약관 미확보 등으로 보유 여부 미확인'],
+    h: ['p', '!', '적재하지 않은 급부가 있어 대표 급부 미확정'],
+    c: ['plain', '', '다른 담보의 급부가 함께 보장'], x: ['plain', '', '금액 자료 없음']
   };
   const PART_WORDS = [null, {'+': '지급액 많음', '-': '지급액 적음'}, {'+': '면책 짧음', '-': '면책 김'},
     {'+': '감액 유리', '-': '감액 불리', '~': '감액 조건 엇갈림'}];
@@ -832,7 +835,7 @@
   /* 기준 대비 판정의 분포. none은 두 종형 모두 확정 급부가 없는 담보, noCap은 x(판정하지 않음) 가운데
      이 종형이나 기준 종형의 가입 한도 자료가 없어 최대 가입 기준 금액을 내지 못한 담보다 */
   function tally(rows, vid, k, bi) {
-    const sum = {b: 0, w: 0, s: 0, m: 0, n: 0, o: 0, p: 0, q: 0, x: 0, u: 0, v: 0, none: 0, noCap: 0, form: 0};
+    const sum = {b: 0, w: 0, s: 0, m: 0, n: 0, o: 0, p: 0, q: 0, r: 0, h: 0, c: 0, x: 0, u: 0, v: 0, none: 0, noCap: 0, form: 0};
     rows.forEach(function (r) {
       const head = headOf(r, vid, k, bi);
       if (head === '') sum.none++;
@@ -875,6 +878,15 @@
         val: st.vals ? st.vals[i] : null, valLabel: '최대로 가입했을 때 지급액'
       }));
     });
+    if (code === 'r') {
+      body.push(h('p', {class: 'notice', text: '이 종형에 공시 문서만으로 값이나 갱신 주기를 정하지 못해 적재하지 않은 급부가 있거나, 분류표가 든 약관을 확보하지 못했거나, 이 담보를 보장하는 급부의 표준담보 매핑이 정해지지 않아, 이 담보를 가졌는지 확인하지 못했습니다. 그래서 없음(빈자리)으로 보지 않고 비교에서 뺐습니다.'}));
+    }
+    if (code === 'c') {
+      body.push(h('p', {class: 'notice', text: '이 종형에는 이 담보로 매핑한 급부가 없지만, 다른 담보로 매핑한 급부가 이 담보도 함께 보장하는 것을 공시 문서로 확인했습니다. 그래서 없음(빈자리)으로 보지 않고, 조건의 우열은 비교하지 않았습니다.'}));
+    }
+    if (code === 'h') {
+      body.push(h('p', {class: 'notice', text: '이 종형에는 이 담보로 추정되는데 공시 문서만으로 값이나 갱신 주기를 정하지 못해 적재하지 않은 급부가 있어, 대표 급부를 확정하지 못했습니다. 그래서 우열을 판단하지 않았습니다.'}));
+    }
     if (cell.wait.length) {
       body.push(h('p', {class: 'note', text: '아래 급부 ' + cell.wait.length + '줄은 표준담보 매핑이 검토 대기여서 비교 계산에서 뺐습니다.'}));
       cell.wait.forEach(function (bid) { body.push(evidence(bid, {})); });
@@ -891,7 +903,7 @@
     const st = cell.st[cell.by[k]];
     const code = st.vs[bi];
     const head = code.charAt(0);
-    const cls = code === 'B' ? 'base' : (head === 'b' || head === 'w' || head === 'm' ? head : (head === 'p' || head === 'q' ? 'p' : ''));
+    const cls = code === 'B' ? 'base' : (head === 'b' || head === 'w' || head === 'm' ? head : (head === 'p' || head === 'q' || head === 'r' || head === 'h' ? 'p' : ''));
     const btn = h('button', {type: 'button', class: 'cellbtn ' + cls, 'data-key': 'c-' + row.id + '-' + vid,
       onclick: function () { cmpDetail(row, vid, k, bi); }});
     const tags = [cellVerdictTag(code, st, stAt(row, state.s3.base, k), pairForm(row, vid, k))];
@@ -1067,6 +1079,9 @@
         const held = [];
         if (s.p) held.push('판정 보류(검토 대기) ' + s.p);
         if (s.q) held.push('매핑 검토 대기 ' + s.q);
+        if (s.r) held.push('적재하지 않은 급부나 약관 미확보 등으로 보유 여부 미확인 ' + s.r);
+        if (s.h) held.push('적재하지 않은 급부가 있어 대표 급부 미확정 ' + s.h);
+        if (s.c) held.push('다른 담보의 급부가 함께 보장 ' + s.c);
         if (s.noCap) held.push('가입 한도 자료 없음 ' + s.noCap);
         if (s.form) held.push('지급 형태가 달라 금액 비교 안 함 ' + s.form);
         if (s.x - s.noCap - s.form) held.push('금액 자료 없음 ' + (s.x - s.noCap - s.form));
@@ -1103,7 +1118,7 @@
       const has = function (set) { return heads.some(function (x) { return x && set.indexOf(x) >= 0; }); };
       if (st.diff === 'diff') return has('bwmno');
       if (st.diff === 'gap') return has('n');
-      return has('pqxuv') || cols.some(function (v) { return r.cells[v] && r.cells[v].wait.length > 0; });
+      return has('pqrhcxuv') || cols.some(function (v) { return r.cells[v] && r.cells[v].wait.length > 0; });
     };
     const tableBox = h('div', {class: 'list-body'});
     const drawTable = function () {
@@ -1173,7 +1188,7 @@
           '확정된 급부가 어느 종형에도 없는 표준담보 ' + hidden + '개도 보기' + (waitOnly ? '(매핑 검토 대기 급부만 있는 ' + waitOnly + '개 포함)' : '')) : null),
       h('div', {class: 'legend', 'aria-label': '표시 읽는 법'},
         tag('b', '▲', '나음'), tag('s', '＝', '같음'), tag('w', '▼', '못함'), tag('m', '◆', '엇갈림'),
-        tag('n', '', '없음(빈자리)'), tag('p', '!', '검토 대기'), gaps.length ? tag('plain', '', '가입 한도 자료 없음') : null,
+        tag('n', '', '없음(빈자리)'), tag('p', '!', '검토 대기나 보유 여부 미확인'), gaps.length ? tag('plain', '', '가입 한도 자료 없음') : null,
         h('span', {text: '칸을 누르면 근거가 열립니다.'})),
       tableBox,
       h('p', {class: 'note', text: '비교 결과는 지급액(최대 가입 기준), 면책기간, 감액 조건만 봅니다. 셋이 서로 다른 방향이면 "엇갈림"입니다. 입원 며칠째부터 주는지 같은 지급 한도 문구는 글자로만 보여 주고, 기준과 다르면 "지급 한도 문구 다름"을 붙입니다. 사람 검토를 기다리는 값이 대표 급부에 있으면 비교 결과를 보류합니다.'}));
@@ -1347,6 +1362,8 @@
       gaps.push((held ? '검토 대기라 비교에서 뺀 담보 ' + held + '개' : '') + (held && noMoney ? ', ' : '')
         + (noMoney ? '금액 자료가 없어 비교하지 않은 담보 ' + noMoney + '개' : '') + '가 있습니다.');
     }
+    if (sum.r) gaps.push('비교 종형에 적재하지 않은 급부가 있거나 약관을 확보하지 못한 등의 까닭으로 보유 여부를 확인하지 못한 담보 ' + sum.r + '개가 있습니다.');
+    if (sum.h) gaps.push('비교 종형에 적재하지 않은 급부가 있어 대표 급부를 확정하지 못한 담보 ' + sum.h + '개가 있습니다.');
     gaps.push('근거: 각 회사 상품요약서와 사업방법서, 개정판ID ' + D.variants[base].rev + ', ' + D.variants[peer].rev);
     const side = function (who, vid) {
       return h('div', null, h('span', {class: 'who', text: who + ' 종형: ' + D.variants[vid].orgName}),
@@ -1356,7 +1373,8 @@
     /* 판정 집계는 표준담보를 하나도 빼지 않고 센다(합이 앞의 표준담보 수와 같다). 0건이 흔한 항목은 있을 때만 적는다 */
     const tallyParts = ['기준 우위 ' + sum.w, '비교 우위 ' + sum.b, '같음 ' + sum.s, '엇갈림 ' + sum.m, '빈자리 ' + sum.n];
     if (sum.o) tallyParts.push('비교 종형에만 있음 ' + sum.o);
-    tallyParts.push('판정 보류 ' + (sum.p + sum.q + sum.x));
+    tallyParts.push('판정 보류 ' + (sum.p + sum.q + sum.r + sum.h + sum.x));
+    if (sum.c) tallyParts.push('비교 종형은 다른 담보의 급부가 함께 보장 ' + sum.c);
     if (sum.u + sum.v) tallyParts.push('이 나이 가입 불가 ' + (sum.u + sum.v));
     if (sum.none) tallyParts.push('두 종형 모두 없음 ' + sum.none);
     return h('div', {class: 'sheet', 'data-rows': String(limit)},
@@ -1963,7 +1981,7 @@
           tile('재추출한 값으로 바꾼 건', sum.retry.adopted + '건', '앞선 값 유지 ' + sum.retry.kept + '건 · 호출 실패 등 ' + sum.retry.failed + '건'),
           tile('사람 검토로 넘긴 건', C.comma(sum.review.count) + '건', '대상 ' + C.comma(sum.review.targets) + '개(같은 대상을 다시 넘긴 기록 포함)'),
           shifts.available ? tile('지난주 사본과 다른 자료 정정', C.comma(shifts.corrections) + '건', '개정이 아닌데 대표 조건의 우열 표시가 바뀐 표준담보') : null,
-          shifts.available ? tile('검토가 끝나 비교 결과가 생김', C.comma(shifts.resolved) + '건', '지난주에는 검토 대기라 대표 조건에서 비교하지 않았던 표준담보') : null)),
+          shifts.available ? tile('검토가 끝나 비교 결과가 생김', C.comma(shifts.resolved) + '건', '지난주에는 검토 대기이거나 급부를 적재하지 않아 대표 조건에서 비교하지 않았던 표준담보') : null)),
       block('단계별 통과·반려·보류', scrollBox(stepTable, '단계별 결과 건수', 330)),
       block('모델별 호출 기록 수', scrollBox(modelTable, '모델별 기록 수', 300)),
       block('사람 검토로 넘긴 목록 ' + C.comma(sum.review.count) + '건',

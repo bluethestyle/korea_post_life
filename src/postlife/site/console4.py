@@ -352,6 +352,14 @@ def inject_tab3(tab3_text: str, blob: str) -> str:
 #   검토 대기로 뺀 것)이 있으면 검토 대기, 상대가 관계 담보(넓은 담보, 부분 담보)로 덮으면 관계 담보로 덮음(insights 의 범위 차이.
 #   온톨로지 설계안 9절의 "우체국에만"은 담보관계로도 덮이지 않는 것이다), 아니면 상대에 없음
 # - 둘 다 확정 급부가 없으면: 어느 쪽에 매핑 대기 급부가 있으면 검토 대기, 아니면 판정 없음(null, 둘 다 없음)
+# - 우리에게만 확정 급부가 있을 때, 값이나 갱신 주기를 확인하지 못해 적재하지 않은 상대의 급부(unloaded.py)가 그 담보나 그 담보를 덮는 관계
+#   담보로 추정되면 상대에 없음이나 관계 담보로 덮음이 아니라 검토 대기다(insights.cover_unloaded). 우리도 확정 급부가 없는 담보(둘 다 없음)는
+#   그 급부가 있어도 그대로다. 우체국 단독 보유를 잘못 표시하지 않는 것이 목적이고, 둘 다 없음까지 바꾸면 매핑 검수 대기가 가려진다
+#   (2026-12-29 권고로 정함, 실무자 미확인)
+# - 관계 담보로 덮음에는 상대의 급부 하나가 매핑한 담보와 함께 그 담보도 보장하는 것을 공시 문서로 확인한 경우(extra_cover.py)도 든다. 칸의 c 는
+#   넓은 담보의 형식이고, 덮는 담보 자리에 그 급부를 매핑한 담보를 적는다(2026-12-29 권고로 정함, 실무자 미확인)
+# - 상대가 그 담보를 보장하는지 확인하지 못한 조합(unconfirmed.py. 분류표가 든 약관을 확보하지 못함, 보장하는 급부의 매핑이 정해지지 않음)은
+#   상대에 없음이 아니라 검토 대기다. 칸은 그대로이고 사유 글로만 나타낸다(2026-12-30 권고로 정함, 실무자 미확인)
 PAIR_KEYS = ['나음', '같음', '못함', '엇갈림', '판정 보류', '단정 주의', '지급 형태 다름', '관계 담보로 덮음', '검토 대기',
              '우체국에 없음', '상대에 없음']
 CAUTION_KEY, PENDING_KEY, NONE_KEY = '단정 주의', '검토 대기', '우체국에 없음'
@@ -386,11 +394,13 @@ def _waiting(label: str, cell, loose: bool = True) -> list[str]:
 
 
 def pair_verdict(sid: str, vids: list[str], cells: list, k: int, pair: dict, cautious: dict,
-                 notes: list[dict], labels: dict[str, str] | None = None) -> list | None:
+                 notes: list[dict], labels: dict[str, str] | None = None,
+                 unsure: dict[str, str] | None = None) -> list | None:
     """담보 sid 의 기준 종형(vids[0])과 상대 vids[k] 쌍의 판정: [까닭, 사유 목록] 또는 None(둘 다 없음). 규칙은 위 주석이다.
     사유 목록은 검토 대기와 판정 보류의 사유 글(insights 의 뺀 비교쌍 사유, 보류비교 사유, 뺀 시사점 사유, 매핑 검수 대기 급부 수)과
     단정 주의의 종류이고, 나머지 까닭은 빈 목록이다. 자료 쪽에 이미 있는 값만 쓴다(판정을 새로 만들지 않는다).
-    labels 는 종형ID → 사유 글에 적을 종형 이름이다(없으면 종형ID 를 적는다)."""
+    labels 는 종형ID → 사유 글에 적을 종형 이름이다(없으면 종형ID 를 적는다). unsure 는 이 담보의 보유 여부를 확인하지 못한(insights.unsure_kind)
+    상대 종형ID → 사유 글이다. 기준 종형에 확정 급부가 있고 상대에 없을 때만 쓴다."""
     name = (labels or {}).get
     base, cell, peer = cells[0], cells[k], vids[k]
     if _has(cell):
@@ -410,7 +420,8 @@ def pair_verdict(sid: str, vids: list[str], cells: list, k: int, pair: dict, cau
             raise ValueError(f'모르는 판정: {q["v"]} ({sid}, {peer})')
         return [q['v'], list(q.get('hs') or []) if q['v'] == I.HOLD else []]
     if _has(base):
-        waits = _waiting(name(peer, peer), cell)
+        why = (unsure or {}).get(peer)
+        waits = _waiting(name(peer, peer), cell) + ([why] if why else [])
         if waits:
             return [PENDING_KEY, waits]
         drops = list(dict.fromkeys(r for x in notes if x.get('drop') and peer in (x.get('p') or []) for r in x['drop']))
@@ -536,6 +547,10 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
             pair[(p['표준담보ID'], p['비교종형ID'])]['x'] = p['사유']
         for p in r['보류비교']:
             pair[(p['표준담보ID'], p['비교종형ID'])]['hs'] = p['사유']
+        # 두 대표 급부의 보장 범위 한정이 서로 다른 비교 건. 비교 결과가 판정 보류이든 검수 대기나 단정 주의가 먼저 정해졌든 보장금액 비교 두 가지를
+        # 하지 않는다(2026-12-29 권고로 정함, 2026-12-30 판정 보류 밖의 건까지 보완, 실무자 미확인)
+        scoped = {(sid, p) for sid, p in pair
+                  if (rb := H[bid0].rep(sid)) and (ro := H[p].rep(sid)) and I.scope_reason(data, rb, ro)}
         # 시사점과 뺀 시사점(담보마다)
         ins: dict[str, list] = {}
         for x in r['시사점']:
@@ -562,9 +577,13 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                 conf = h.confirmed.get(sid, [])
                 waiting = h.waiting.get(sid, [])
                 extra = loose.get(sid, 0) if v == bid0 and not conf else 0
+                gone = len(h.unloaded.get(sid, []))       # 적재하지 않은 급부(확정 급부가 없는 타사 칸에만 있다. unloaded.py)
                 if not conf and not waiting and not extra:
-                    cov = rel.cover(sid, h.has)
-                    cells.append(0 if cov.kind == I.COVER_NONE else {'c': [cov.kind, list(cov.via), bool(cov.partial)]})
+                    cov = h.cover(rel, sid)
+                    cell = {} if cov.kind == I.COVER_NONE else {'c': [cov.kind, list(cov.via), bool(cov.partial)]}
+                    if gone:
+                        cell['m'] = gone
+                    cells.append(cell or 0)
                     continue
                 rep = h.rep(sid)
                 # 대표 급부와, 대표와 조건(면책, 감액, 지급 형태)이 다른 줄 두 개까지만 싣는다. 나머지는 수(n)만 적는다
@@ -585,11 +604,13 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                     cell['w'] = len(waiting) + extra
                 if extra:
                     cell['u'] = extra
+                if gone:
+                    cell['m'] = gone          # 매핑 검수 대기가 아니므로 w 에 더하지 않는다
                 logs = [x['id'] for x in conf if x['id'] in data.pending_benefit]
                 if logs:
                     cell['l'] = len(logs)
                 if not conf:
-                    cov = rel.cover(sid, h.has)
+                    cov = h.cover(rel, sid)
                     if cov.kind != I.COVER_NONE:
                         cell['c'] = [cov.kind, list(cov.via), bool(cov.partial)]
                 cells.append(cell)
@@ -600,12 +621,14 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                     continue
                 rb, ro = H[bid0].rep(sid), H[p].rep(sid)
                 if rb is not None and ro is not None:
-                    q['it'] = [[i['항목'], i['기준'], i['상대'], i['판정'], i['사유']] for i in I.compare_conditions(rb, ro)['항목']]
+                    q['it'] = [[i['항목'], i['기준'], i['상대'], i['판정'], i['사유']]
+                               for i in I.compare_conditions(rb, ro, I.scope_reason(data, rb, ro))['항목']]
                 prs[p] = q
             # 이 담보를 가진 상대 회사: 확정 급부가 있는 칸(화면의 has, 칸의 i 가 비지 않음)의 회사. 우리 기관은 뺀다
             owners[sid] = sorted({data.variants[v].get('기관코드') for v, c in zip(vids[1:], cells[1:])
                                   if isinstance(c, dict) and c.get('i')} - {SA.HOME_ORG, None})
-            by_pair[sid] = [pair_verdict(sid, vids, cells, k, pair, cautious, ins.get(sid, []), labels)
+            unsure = {p: I.unsure_text(data, p, why) for p in peers if (why := I.unsure_kind(rel, H[p], sid))}
+            by_pair[sid] = [pair_verdict(sid, vids, cells, k, pair, cautious, ins.get(sid, []), labels, unsure)
                             for k in range(1, len(vids))]
             verdicts[sid] = verdict_codes(data, by_pair[sid], peers)
             row = [sid, cells, prs]
@@ -616,8 +639,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                        '판정기관코드': verdicts,
                        '판정상대수': {sid: {k: len(v) for k, v in per.items()} for sid, per in verdicts.items()},
                        '쌍판정': by_pair, '판정요약': verdict_summary(data, by_pair, peers),
-                       '같은보장금액': SB.for_base(data, vids, sids, pair, H, same),
-                       '가입금액기준보장': AB.for_base(data, vids, sids, pair, H, by_amount)}
+                       '같은보장금액': SB.for_base(data, vids, sids, pair, H, same, scoped),
+                       '가입금액기준보장': AB.for_base(data, vids, sids, pair, H, by_amount, scoped)}
 
     # 급부와 특약은 번호로 가리킨다(줄마다 긴 ID를 되풀이하지 않게)
     # 판정표의 판정(이름)은 화면 코드가 글자로 분기해 그대로 두고, 화면에 보일 이름은 표시명에 따로 싣는다(용어 대조표 1-1)

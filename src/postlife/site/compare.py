@@ -12,6 +12,8 @@ from typing import Any
 from . import notice as NT
 from . import rep as REP
 from . import screen as SC
+from . import extra_cover as XC
+from . import unloaded as U
 from ..validate import DICTIONARY_GROUPS
 from .model import Cond, Data, HOME_ORG, Limit, WAITING_STATE, _blank
 
@@ -94,12 +96,20 @@ def verdict(other: dict[str, Any], base: dict[str, Any]) -> str:
 
     "" 둘 다 없음 / n 이 종형에 없음(빈자리) / o 기준 종형에 없음 / q 매핑 검토 대기 급부만 있어 비교에서 뺌 /
     u 이 나이에 가입할 수 없음 / v 기준 종형이 이 나이에 가입할 수 없음 /
+    r 기준 종형은 가졌고 이 종형은 적재하지 않은 급부(unloaded.py)가 있거나 분류표가 든 약관을 확보하지 못한 등의 까닭(unconfirmed.py)으로
+      가졌는지 확인하지 못함(비교에서 뺌) /
+    c 기준 종형은 가졌고 이 종형은 이 담보로 매핑한 급부가 없지만 다른 담보로 매핑한 급부가 함께 보장함(extra_cover.py. 우열을 비교하지 않음) /
+    h 둘 다 가졌지만 이 종형에 이 담보로 추정되는 적재하지 않은 급부가 있어 대표 급부를 확정하지 못함(비교에서 뺌) /
     p 검토 대기 값이 있어 판정을 미룸 / x 금액 자료 없음(금액 하나로 담기지 않는 급부도 금액이 없어 x다) /
     그 밖에는 compare_terms의 부호
     """
     if other["kind"] == "none":
         if other.get("waiting"):
             return "q"
+        if other.get("unloaded") and base["kind"] != "none":
+            return "r"
+        if other.get("covered") and base["kind"] != "none":
+            return "c"
         return "" if base["kind"] == "none" and not base.get("waiting") else "n"
     if other["kind"] == "unavail":
         return "u"
@@ -107,6 +117,8 @@ def verdict(other: dict[str, Any], base: dict[str, Any]) -> str:
         return "q" if base.get("waiting") else "o"
     if base["kind"] == "unavail":
         return "v"
+    if other.get("unfixed"):
+        return "h"
     if other["pend"] or base["pend"]:
         return "p"
     if other["val"] is None or base["val"] is None:
@@ -138,10 +150,14 @@ def collect(data: Data, vid: str) -> tuple[dict[str, list[dict]], dict[str, list
     return confirmed, waiting, loose
 
 
-def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) -> dict[str, Any]:
+def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False,
+              unloaded: bool = False, unfixed: bool = False, covered: bool = False) -> dict[str, Any]:
     """한 조건에서 칸의 값. kind: none(확정 급부 없음) / unavail(이 나이에 가입할 수 없음) / ok.
 
     waiting은 이 칸에 매핑 검토 대기 급부가 있는지. 확정 급부가 없을 때 빈자리와 구분하는 데 쓴다.
+    unloaded는 이 담보를 가졌는지 적재하지 않은 급부나 미확인 조합 때문에 확인하지 못하는지(unloaded.unsure_stds). 확정 급부가 없을 때만 쓰고, 참일 때만
+    열쇠가 있다. unfixed는 확정 급부가 있지만 적재하지 않은 급부 때문에 대표 급부를 확정하지 못하는지(unloaded.unfixed_stds)이고, 이것도 참일
+    때만 열쇠가 있다. covered 는 다른 담보로 매핑한 급부가 이 담보도 함께 보장하는지(extra_cover.of)이고, 확정 급부가 없고 참일 때만 열쇠가 있다.
     caps의 None은 두 가지다: 이 나이에 가입할 수 없는 줄(no에 번호를 적음)이거나, 가입은 되는데 가입 한도 자료가 없는 줄.
     grade 는 수술 담보의 종별 표시(rep.GRADED: 대표가 종별 급부이고 최고 종 금액을 앎, rep.TOP_UNKNOWN: 최고 종 금액을 알 수 없어 val 을
     비움)이고 없으면 열쇠가 없다. factor 는 대표 금액에 곱한 최고 종 배율(1이 아닐 때만)이다. vals 는 줄마다 환산한 값 그대로다.
@@ -149,7 +165,8 @@ def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) 
     보완 C1)이고 참일 때만 열쇠가 있다. 화면 자료에는 넣지 않고 같은 보장금액 비교와 가입금액 기준 보장금액 비교의 알림에만 쓴다.
     """
     if not views:
-        return {"kind": "none", "waiting": waiting}
+        return {"kind": "none", "waiting": waiting, **({"unloaded": True} if unloaded else {}),
+                **({"covered": True} if covered else {})}
     std = data.std.get(views[0].get("std")) if views[0].get("std") else None
     caps: list[Limit] = [data.rider_cap(v["tid"], cond) for v in views]
     # 금액 없는 급부(form)는 환산하지 않는다. 금액 비교에서 빼는 담보의 급부도 collect 가 form 을 넣어 여기서 빈 값이 된다
@@ -179,6 +196,7 @@ def cell_core(data: Data, views: list[dict], cond: Cond, waiting: bool = False) 
         **({"grade": choice.grade} if choice.grade else {}),
         **({"factor": choice.factor} if choice.factor != 1.0 else {}),
         **({"gradeMixed": True} if choice.mixed else {}),
+        **({"unfixed": True} if unfixed else {}),
     }
 
 
@@ -195,6 +213,12 @@ def build(data: Data, conds: list[Cond]) -> dict[str, Any]:
     vids = [v for v in data.variant_order if data.variants[v].get("비교역할구분") == COMPARE_ROLE]
     bases = [v for v in vids if data.variants[v].get("기관코드") == HOME_ORG] or list(vids)
     parts = {vid: collect(data, vid) for vid in vids}
+    # 적재하지 않은 급부(unloaded.py)나 미확인 조합(unconfirmed.py) 때문에 가졌는지 확인하지 못하는 담보. 기준 종형이 가진 담보만 빈자리(n)가 아니라 r 로 낸다
+    unsure = {vid: U.unsure_stds(data, vid, parts[vid][0], parts[vid][1]) for vid in vids}
+    # 확정 급부가 있지만 적재하지 않은 급부 때문에 대표 급부를 확정하지 못하는 담보. h 로 낸다
+    unfixed = {vid: U.unfixed_stds(data, vid, parts[vid][0]) for vid in vids}
+    # 다른 담보로 매핑한 급부가 함께 보장하는 담보. 기준 종형이 가진 담보만 빈자리(n)가 아니라 c 로 낸다
+    extra = {vid: XC.of(data, vid) for vid in vids}
 
     used = [s for s in data.std.values() if s.get("사용여부", True)]
     majors = GROUP_ORDER + [m for m in dict.fromkeys(s["보장대분류"] for s in used) if m not in GROUP_ORDER]
@@ -208,7 +232,8 @@ def build(data: Data, conds: list[Cond]) -> dict[str, Any]:
         cells: dict[str, Any] = {}
         tables: dict[str, tuple[list, list]] = {vid: ([], []) for vid in vids}
         for cond in conds:
-            cores = {vid: cell_core(data, views[vid], cond, bool(waits[vid])) for vid in vids}
+            cores = {vid: cell_core(data, views[vid], cond, bool(waits[vid]), sid in unsure[vid], sid in unfixed[vid],
+                                    sid in extra[vid]) for vid in vids}
             for vid in vids:
                 core = cores[vid]
                 state = {k: core[k] for k in ("kind", "rep", "vals", "caps", "capPend", "no", "grade", "factor") if k in core}
@@ -219,9 +244,10 @@ def build(data: Data, conds: list[Cond]) -> dict[str, Any]:
                     states.append(key)
                 index.append(states.index(key))
         for vid in vids:
-            if not views[vid] and not waits[vid]:
-                continue
             states, index = tables[vid]
+            # 칸을 싣지 않으면 화면이 없음이나 빈자리로 그린다. 확인하지 못한 담보(r)와 함께 보장하는 담보(c)는 칸을 실어야 그 글이 나온다
+            if not views[vid] and not waits[vid] and not any({"r", "c"} & set(json.loads(x)["vs"]) for x in states):
+                continue
             cells[vid] = {
                 "lines": [v["id"] for v in views[vid]],
                 "wait": [v["id"] for v in waits[vid]],

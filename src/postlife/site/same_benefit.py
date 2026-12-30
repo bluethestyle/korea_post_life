@@ -11,6 +11,11 @@ local/backfill/conditions_1202/설계_특약가입조건_결합제약.md 5절.
    그런 급부가 없으면 계산하지 않고 사유를 적는다. 그 담보에 매핑 검수 대기 급부가 있어도 확정된 급부가 있으면 그것으로 계산하고
    알림에 "매핑 검수 대기 N건"을 적는다(대기 급부가 대표가 될 수 있어 알린다. 2026-12-02 실무자 답 반영. 그 전에는 계산하지 않았다).
    확정된 급부가 없으면 "매핑 검수 대기 N건"이 계산하지 못한 사유다.
+   적재하지 않은 급부가 있어 대표 급부를 확정하지 못한 담보(insights.Holding.unfixed)는 계산하지 않고 사유를 적는다(2026-12-29 권고로 정함,
+   실무자 미확인). 적재된 급부가 전용 특약보다 범위가 좁은 급부이면 금액이 실제보다 적게 나와 당사가 많다고 잘못 비교하기 때문이다.
+   대표 급부의 보장 범위 한정이 당사와 다른 타사 칸(insights.scope_reason)도 비교 결과가 판정 보류이든 검수 대기이든 계산하지 않고 사유를
+   적는다(2026-12-29 권고로 정함, 2026-12-30 판정 보류 밖의 건까지 보완, 실무자 미확인). 보장하는 대상이 다른 급부의 금액을 비교하면(KB손해보험 갑상선암 전용 급부와 갑상선암을 빼고 보장하는 우체국 급부)
+   어느 쪽이 많다는 방향이 사실과 다르게 읽히기 때문이다. 같은 타사 칸도 기준 종형에 따라 한정이 같거나 다르므로 비교 건마다 정한다(scoped).
 2. 필요 가입금액 = T x 기준가입금액 ÷ 기준지급금액(compare.scaled 의 역산). 가입금액 대비 비율로 적힌 급부(ratio)는
    기준가입금액 100, 기준지급금액이 지급률이라 같은 식이 T ÷ 지급률이 된다(지급률 100%면 가입금액 = 지급액).
 3. 가입단위가 있으면 위로 올리고, 최저 가입금액보다 작으면 최저 가입금액으로 올린다. 가입단위는 sys_특약.가입단위만원
@@ -35,7 +40,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import insights as I
 from . import rep as REP
@@ -85,6 +90,9 @@ NOTE_GRADED = REP.GRADED                   # "종별 차등(최고 종 기준)":
 NOTE_GRADE_MIXED = "같은 담보에 최고 종 금액을 알 수 없는 종별 수술 급부가 있어 정액 급부로 계산"
 
 # 계산하지 못한 사유
+REASON_UNFIXED = f"적재하지 않은 급부가 있어 {I.PENDING_REP}"      # insights.Holding.unfixed (2026-12-29 권고로 정함, 실무자 미확인)
+REASON_SCOPE = "보장 범위 한정이 우체국과 다른 급부"               # insights.scope_reason (2026-12-29 권고로 정함, 실무자 미확인)
+GROUPED_REASONS = (REASON_SCOPE, REASON_UNFIXED)               # 비교 건 단위의 사유. 여러 회사에 함께 나와 문장에서 회사를 모아 적는다(skip_lines)
 REASON_FORM = "금액 하나로 맞출 수 없는 급부({form})"
 REASON_NO_AMOUNT = "기준 금액 자료 없음"
 REASON_NO_REP = "대표 급부를 정할 수 없음"
@@ -327,19 +335,32 @@ def pending_note(h: I.Holding, sid: str) -> str | None:
     return f"{I.PENDING_MAPPING} {n}건" if n else None
 
 
-def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, list[str], list[str]]:
+def choose(data: Data, h: I.Holding, sid: str, scoped: bool = False) -> tuple[dict[str, Any] | None, list[str], list[str]]:
     """계산에 쓸 급부: (급부 view, 계산하지 못한 사유, 알림). 가입금액 기준 보장금액 비교(amount_basis.py)도 이 규칙을 쓴다.
     매핑 검수 대기 급부가 있어도 확정된 급부가 있으면 그것으로 고르고 알림에 "매핑 검수 대기 N건"을 적는다(2026-12-02 실무자 답 반영).
-    확정된 급부가 없으면 그 글이 계산하지 못한 사유다.
+    확정된 급부가 없으면 그 글이 계산하지 못한 사유다. 적재하지 않은 급부 때문에 대표 급부를 확정하지 못한 담보(insights.Holding.unfixed)는
+    비교 결과도 검수 대기라 계산하지 않는다(사유 REASON_UNFIXED. 매핑 검수 대기 급부도 있으면 그 글은 알림에 적는다).
+    scoped 는 대표 급부의 보장 범위 한정이 당사와 다른 비교 건의 타사 칸인지다. 참이면 계산할 수 있는 칸도 계산하지 않는다(사유 REASON_SCOPE. 다른
+    사유로 계산하지 못하는 칸은 그 사유 그대로다).
     금액 비교를 하지 않는 담보(표준담보_정의.jsonl 의 금액비교 거짓, rep.no_amount_form)는 계산하지 않는다(사유 REASON_EXCLUDED).
     수술 담보의 종별 급부(rep.py): 최고 종 금액을 알 수 없는 칸은 계산하지 않고(사유 "최고 종 금액을 알 수 없음". 같은 칸의 정액 급부로
     대신하지 않는다), 대표가 종별 급부이면 알림에 "종별 차등(최고 종 기준)"을 적는다. 지급횟수제한에 최고 종 배율이 적힌 급부는
     기준지급금액에 그 배율을 곱한 view 를 돌려준다(2026-12-02 사전 확장 6차 검토 중간-2). 대표가 정액 행이면 같은 항목에 최고 종 금액을
     알 수 없는 종별 묶음이 있어도 그 정액으로 계산하고 알림에 NOTE_GRADE_MIXED 를 적는다(2026-12-14 보완 C1)."""
+    view, reasons, notes = _choose(data, h, sid)
+    if scoped and not reasons:
+        wait = pending_note(h, sid)
+        return None, [REASON_SCOPE], [wait] if wait else []
+    return view, reasons, notes
+
+
+def _choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, list[str], list[str]]:
     wait = pending_note(h, sid)
     pend = [wait] if wait else []
     if wait and not h.confirmed.get(sid):
         return None, pend, []
+    if h.unfixed.get(sid) and REP.no_amount_form(data.std.get(sid)) is None:
+        return None, [REASON_UNFIXED], pend
     rep = h.rep(sid)
     if rep is None:
         mine = h.confirmed.get(sid, [])
@@ -375,17 +396,18 @@ def choose(data: Data, h: I.Holding, sid: str) -> tuple[dict[str, Any] | None, l
 
 
 # ---------- 계산 ----------
-def compute(data: Data, h: I.Holding, sid: str, cond: Cond) -> dict[str, Any]:
+def compute(data: Data, h: I.Holding, sid: str, cond: Cond, scoped: bool = False) -> dict[str, Any]:
     """한 종형(h.vid), 한 표준담보의 같은 보장금액 기준 계산 결과(화면 자료의 한 칸). 열쇠는 proto_src/console4/API.md."""
-    return compute_detail(data, h, sid, cond)[0]
+    return compute_detail(data, h, sid, cond, scoped)[0]
 
 
-def compute_detail(data: Data, h: I.Holding, sid: str, cond: Cond) -> tuple[dict[str, Any], dict[str, Any]]:
+def compute_detail(data: Data, h: I.Holding, sid: str, cond: Cond,
+                   scoped: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """compute 의 결과와, 화면 자료에 담지 않는 계산 정보 {특약ID, 함께특약ID}(보험료 환산 premium.py 가 쓴다).
     함께특약ID 는 결과의 함께와 같은 차례의 특약ID 목록이다. 계산하지 못했으면 특약ID 가 None 이다."""
     std = data.std.get(sid) or {}
     target = std.get("비교기준단위만원")
-    view, reasons, notes = choose(data, h, sid)
+    view, reasons, notes = choose(data, h, sid, scoped)
     notes = notes + SC.benefit_notes(data, h.vid, sid)       # 상품과 담보로 정한 알림(screen.BENEFIT_NOTES)
     if target is None and not reasons:
         reasons = [REASON_NO_UNIT_T]
@@ -487,6 +509,17 @@ def over_text(res: dict[str, Any]) -> str:
     return f"{x['특약명']} {josa(money(x['가입']), '이')} 가입 한도 {josa(money(x['한도']['상한']), '을')} 초과합니다"
 
 
+def skip_lines(skipped: list[tuple[str, dict[str, Any]]], line: Callable[[str, dict[str, Any]], str]) -> list[str]:
+    """계산하지 못한 회사의 문장들. 회사마다 한 문장(line)이고, 보장 범위 한정이 달라 비교하지 않는 회사와 대표 급부를 확정하지 못한
+    회사(GROUPED_REASONS)는 여럿일 수 있어 사유마다 한 문장으로 모아 맨 뒤에 적는다."""
+    out = [line(o, r) for o, r in skipped if r["사유"] not in [[why] for why in GROUPED_REASONS]]
+    for why in GROUPED_REASONS:
+        orgs = [o for o, r in skipped if r["사유"] == [why]]
+        if orgs:
+            out.append(f"{josa(', '.join(orgs), '은')} {why}{'이라' if has_final(why) else '라'} 계산하지 않았습니다.")
+    return out
+
+
 def sentence(std_name: str, T: float, parts: list[tuple[str, dict[str, Any]]], cond: Cond = Cond()) -> str:
     """담보 하나의 문장. parts 는 [(회사 이름, 칸 결과)]."""
     who = cond_text(cond)
@@ -511,8 +544,7 @@ def sentence(std_name: str, T: float, parts: list[tuple[str, dict[str, Any]]], c
     nodata = [o for o, r in done if r["종합"] == LIMIT_NO_DATA]
     if nodata:
         out.append(f"{josa(', '.join(nodata), '은')} 가입 한도 자료가 없어 한도 이내인지 확인하지 못했습니다.")
-    for o, r in skipped:
-        out.append(phrase(o, r, std_name, T) + ".")
+    out += skip_lines(skipped, lambda o, r: phrase(o, r, std_name, T) + ".")
     return " ".join(out)
 
 
@@ -524,19 +556,20 @@ def default_cond(data: Data) -> Cond:
 
 
 class Pool:
-    """칸 결과를 (종형ID, 표준담보ID)로 한 번만 계산하고 번호로 가리킨다(기준 종형이 달라도 같은 종형의 결과는 같다)."""
+    """칸 결과를 (종형ID, 표준담보ID)로 한 번만 계산하고 번호로 가리킨다(기준 종형이 달라도 같은 종형의 결과는 같다). 보장 범위 한정이 달라
+    계산하지 않는 칸(scoped)은 기준 종형에 따라 정해지므로 번호를 따로 둔다. 다른 사유로 계산하지 못하는 칸은 같은 번호다."""
 
     def __init__(self, data: Data, cond: Cond):
         self.data, self.cond = data, cond
         self.items: list[dict[str, Any]] = []
-        self.index: dict[tuple[str, str], int] = {}
+        self.index: dict[tuple[str, str, bool], int] = {}
         self.results: dict[int, dict[str, Any]] = {}
         self.details: list[dict[str, Any]] = []      # items 와 같은 차례. 화면 자료에 담지 않는 계산 정보(compute_detail)
 
-    def get(self, h: I.Holding, sid: str) -> int:
-        key = (h.vid, sid)
+    def get(self, h: I.Holding, sid: str, scoped: bool = False) -> int:
+        key = (h.vid, sid, scoped and not choose(self.data, h, sid)[1])
         if key not in self.index:
-            res, detail = compute_detail(self.data, h, sid, self.cond)
+            res, detail = compute_detail(self.data, h, sid, self.cond, key[2])
             self.index[key] = len(self.items)
             self.items.append(res)
             self.details.append({"종형ID": h.vid, "표준담보ID": sid, **detail})
@@ -544,10 +577,11 @@ class Pool:
 
 
 def for_base(data: Data, vids: list[str], sids: Iterable[str], pairs: Iterable[tuple[str, str]],
-             hold: dict[str, I.Holding], pool: Pool) -> dict[str, dict[str, Any]]:
-    """기준 종형(vids[0])의 공통 담보 비교 건마다의 결과. {표준담보ID: {기준지급액, 칸, 문장}}.
+             hold: dict[str, I.Holding], pool: Pool, scoped: Iterable[tuple[str, str]] = ()) -> dict[str, dict[str, Any]]:
+    """기준 종형(vids[0])의 공통 담보 비교 건마다의 결과. {표준담보ID: {기준지급액, 칸, 문장}}. scoped 는 대표 급부의 보장 범위 한정이
+    서로 다른 비교 건((표준담보ID, 타사 종형ID))이고, 그 타사 칸은 계산하지 않는다.
     칸은 vids 차례로 Pool 번호이고, 그 담보에 비교 건이 없는 타사 칸은 null 이다. 비교 건이 하나도 없는 담보는 싣지 않는다."""
-    paired = set(pairs)
+    paired, limited = set(pairs), set(scoped)
     out: dict[str, dict[str, Any]] = {}
     for sid in sids:
         peers = [p for p in vids[1:] if (sid, p) in paired]
@@ -561,7 +595,7 @@ def for_base(data: Data, vids: list[str], sids: Iterable[str], pairs: Iterable[t
             if v != vids[0] and v not in peers:
                 cells.append(None)
                 continue
-            k = pool.get(hold[v], sid)
+            k = pool.get(hold[v], sid, (sid, v) in limited)
             cells.append(k)
             code = data.variants[v].get("기관코드")
             parts.append((SHORT.get(code) or data.org_name(code), pool.items[k]))
