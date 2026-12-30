@@ -132,8 +132,16 @@ def test_long_named_list_is_left_out():
 
 
 def test_pay_tags_do_not_read_qualifiers():
-    """화면의 지급 형태 꼬리표(insights.pay_tags)는 한정어를 읽지 않는다. 한정어를 붙여도 판정이 바뀌지 않는다."""
-    for qualified, plain in (("동일한 가나병당 1회에 한함", "1회에 한함"),
+    """화면의 지급 형태 꼬리표(insights.pay_tags)는 한정어를 읽지 않는다. 한정어를 붙여도 판정이 바뀌지 않는다.
+
+    예외는 문구 전체가 앞말 없는 1회 한정인 표기다(2026-12-29 보완 T1 의 "1회한", 2026-12-30 보완 T4 의 "1회에 한함").
+    이 표기만 최초 1회로 읽고, 한정어가 붙은 문구는 지급 횟수를 세는 단위가 달라 전과 같이 읽지 못함으로 둔다.
+    """
+    first, unread = pay_tags("최초 1회한"), pay_tags("동일한 가나병당 1회에 한함")
+    assert [t.label for t in first] == ["최초 1회"] and [t.label for t in unread] == ["읽지 못함"]
+    for qualified, plain in (("동일한 가나병당 1회에 한함", "1회에 한함"), ("동일한 가나병당 1회한", "1회한")):
+        assert pay_tags(qualified) == unread and pay_tags(plain) == first, qualified
+    for qualified, plain in (("동일한 가나병당 2회에 한함", "2회에 한함"),
                              ("치료구분별 각각 연간 2회한", "각각 연간 2회한"),
                              ("하나의 다라코드당 보험연도 기준 연2회한", "연2회한"),
                              ("동일한 재해사고당 2회한", "사고당 2회한"),

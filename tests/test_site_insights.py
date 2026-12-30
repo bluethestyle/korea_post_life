@@ -1,5 +1,6 @@
 """시사점(site/insights.py): 지급 형태 꼬리표, 조건 우열, 시사점 네 유형과 범위 차이, 검토 대기 빼기."""
 import itertools
+import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -69,6 +70,59 @@ def test_once_without_a_leading_word_is_first_once(text):
         assert labels(text) == ["읽지 못함"]
 
 
+ONLY_ONCE = ["1회에 한하여", "1 회에 한하여", "각각 1회에 한하여", "각각1회에 한하여", "1회에 한함"]
+
+
+@pytest.mark.parametrize("text", ONLY_ONCE)
+def test_only_once_without_a_leading_word_is_first_once(text):
+    """2026-12-30 보완 T4: 문구 전체가 앞말 없는 1회에 한하여, 1회에 한함이면 최초 1회. 끄면 읽지 못함이고, T1 의 스위치와는 따로다."""
+    assert I.pay_tags(text) == I.pay_tags("최초 1회한")
+    assert I.compare_pay("최초 1회한", text)["판정"] == I.SAME
+    I.OFF.add("T4")
+    try:
+        assert labels(text) == ["읽지 못함"] and I.compare_pay("최초 1회한", text)["사유"] == I.HOLD_UNREAD
+        assert labels("각각1회한") == ["최초 1회"]
+    finally:
+        I.OFF.discard("T4")
+    with I.before_revision_1230():
+        assert labels(text) == ["읽지 못함"]
+    with I.before_revision_1229():
+        assert labels(text) == ["최초 1회"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("연간 1회에 한하여", ["연간 1회"]),
+    ("각각 연간 1회에 한하여", ["연간 1회"]),
+    ("최초 1회에 한하여", ["최초 1회"]),
+    ("1일 1회에 한함", ["1일당"]),
+    ("동일 질병당 1회에 한함", ["읽지 못함"]),
+    ("동일재해당 1회에 한함", ["읽지 못함"]),
+    ("월간 1회에 한함", ["읽지 못함"]),
+    ("3회에 한하여", ["읽지 못함"]),
+    ("11회에 한하여", ["읽지 못함"]),
+    ("1회에 한하여 / 해당 장해지급률", ["읽지 못함"]),                  # 다른 말이 함께 있음
+    ("각각 1회에 한함", ["읽지 못함"]),                                # 약관을 확인하지 않은 표기(주간 마감 자료에 없음)
+])
+def test_only_once_with_other_words_is_read_as_before(text, expected):
+    assert labels(text) == expected
+    with I.before_revision_1230():
+        assert labels(text) == expected
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_only_once_rule_changes_no_other_limit_in_the_snapshot():
+    """주간 마감 자료의 지급횟수제한 값 전체에서 T4 로 꼬리표가 달라지는 것은 대상 표기뿐이고, 모두 읽지 못함에서 최초 1회가 된다."""
+    rows = (SNAPSHOT / "sys_급부.jsonl").read_text(encoding="utf-8").splitlines()
+    limits = {json.loads(line)["지급횟수제한"] or "" for line in rows if line}
+    after = {t: labels(t) for t in limits}
+    with I.before_revision_1230():
+        before = {t: labels(t) for t in limits}
+    changed = {t for t in limits if before[t] != after[t]}
+    packed = {"".join(t.split()) for t in ONLY_ONCE}
+    assert changed == {t for t in limits if "".join(t.split()) in packed}
+    assert all((before[t], after[t]) == (["읽지 못함"], ["최초 1회"]) for t in changed)
+
+
 @pytest.mark.parametrize("text, expected", [
     ("월간 1회한", ["읽지 못함"]),                                     # 다른 기간의 횟수
     ("5회한", ["읽지 못함"]),
@@ -100,6 +154,16 @@ def test_revision_1229_rules_can_be_switched_off_for_comparison():
     with pytest.raises(RuntimeError):
         with I.before_revision_1229():
             assert I.OFF == set(I.REVISION_1229)
+            raise RuntimeError
+    assert I.OFF == set()
+
+
+def test_revision_1230_rules_can_be_switched_off_for_comparison():
+    assert set(I.REVISION_1230) == {"T4"}
+    assert not set(I.REVISION_1230) & {*I.REVISION_1223, *I.REVISION_1224, *I.REVISION_1229, *I.REVISION_1229_2}
+    with pytest.raises(RuntimeError):
+        with I.before_revision_1230():
+            assert I.OFF == set(I.REVISION_1230)
             raise RuntimeError
     assert I.OFF == set()
 
