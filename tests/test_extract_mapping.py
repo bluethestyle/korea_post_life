@@ -103,9 +103,9 @@ def test_existing_rows_are_not_asked_again_and_reviewed_rows_survive():
 
 def test_options_come_from_the_dictionary_and_thresholds_from_the_sheet():
     options = M.criteria(DICTIONARY + [{"표준담보명": "안 쓰는 담보", "보장대분류": "x", "보장중분류": "y", "급부유형": "진단", "사용여부": False}])
-    # 사전 464개(2026-12-02 사전 확장 416개, 2026-12-15 사전 보완 17개, 2026-12-22 사전 보완 2개, 2026-12-28 사전 보완 29개) 가운데
-    # 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
-    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 464
+    # 사전 486개(2026-12-02 사전 확장 416개, 2026-12-15 사전 보완 17개, 2026-12-22 사전 보완 2개, 2026-12-28 사전 보완 29개,
+    # 2026-12-30 사전 보완 19개와 2대질병 진단비, 2026-12-31 의 2개) 가운데 사용하지 않는 심혈관질환 진단비를 빼고 해당없음을 더한다
+    assert M.NONE in options and "일반암 진단비" in options and "안 쓰는 담보" not in options and len(options) == 486
     assert "소액암, 유사암 복합치료비(연간 횟수 조건)" in options and "교통재해 후유장해(50% 이상)" in options
     # 해당없음 설명은 이제 사전에 담보가 있는 사망, 장해, 골절, 검사를 들지 않는다
     assert options[M.NONE] == M.NONE_TEXT and "사망" not in M.NONE_TEXT.replace("플러스사망보험금", "")
@@ -174,13 +174,39 @@ def test_rules_1228_dictionary_supplement():
     from test_seed import ADDED_1228
     names = {r["표준담보ID"]: r["표준담보명"] for r in DICTIONARY}
     assert [names[s] for s in ADDED_1228 if f"'{names[s]}'" not in M.RULES] == []
-    # 심장병 합병증 담보는 약관 분류표를 확인한 뒤 정하기로 해 더하지 않았다
-    assert "심장병 합병증" not in M.RULES
+    # 심장병 합병증 담보는 약관 분류표를 확인해 2026-12-30 에 더했다
+    assert "'심장병 합병증, 기타 심장장애 진단비'를 고른다" in M.RULES
     assert "하나를 받아도 주는 행은 주요치료비 담보다" in M.RULES and "두 치료를 모두 받아야 주는 행은 '뇌·심장질환 혈전제거술 치료비'다" in M.RULES
     assert M.RULES.count("1인실, 2~3인실, 4~5인실 조건이") == 2 and "1인실이나 2~3인실 조건" not in M.RULES
     assert "인지지원등급만 주는 행은 치매 환자에게만 나오는 등급이라 치매 장기요양 지원금 담보를 고른다" in M.RULES
-    assert "(6대질병 등)는 구성을 확인하기 전까지 해당없음을 고른다" in M.RULES
+    # 6대질병처럼 다른 질병까지 묶은 급부는 2026-12-30 에 새 담보로 옮겼고, 뇌와 심장의 범위가 좁은 묶음만 구성을 확인하기 전까지 해당없음이다
+    assert "(5대질병, 6대질병 등) '중대질병 진단비(암, 뇌, 심장과 그 밖의 질병 통합)'다" in M.RULES
+    assert "금액이 갈리면 구성을 확인하기 전까지 해당없음을 고른다" in M.RULES
     assert "지급사유를 확인하기 전까지 해당없음을 고른다" not in M.RULES
+
+
+def test_rules_1230_dictionary_supplement():
+    """2026-12-30 사전 보완(권고로 정함, 실무자 미확인): 새 담보 19개를 고르는 문장이 모두 있고, 해당없음으로 보내던 뇌졸중 재진단과 6대질병 문장이
+    없다. 뇌혈관질환과 허혈성심장질환을 뺀 순환계질환은 급부 종류마다 담보를 고른다."""
+    from test_seed import ADDED_1230
+    names = {r["표준담보ID"]: r["표준담보명"] for r in DICTIONARY}
+    assert [names[s] for s in ADDED_1230 if f"'{names[s]}'" not in M.RULES] == []
+    assert "뇌졸중이면 해당없음" not in M.RULES and "(6대질병 등)는 구성을" not in M.RULES
+    assert "뇌졸중(뇌출혈, 뇌경색증)이면 '재진단 뇌졸중 진단비'를 고른다" in M.RULES
+    assert M.RULES.count("(뇌혈관질환, 허혈성심장질환 제외)'") == 4
+    assert "첫 암과 재진단이 행으로 나뉘면 '일반암 진단비'와 '재진단암 진단비'를 고른다" in M.RULES
+
+
+def test_rules_1230_two_disease_diagnosis():
+    """2026-12-30 2대질병 진단비(권고로 정함, 실무자 미확인): 뇌출혈과 급성심근경색증을 한 급부로 주면 진단도 2대질병 담보를 고른다."""
+    assert "주는 진단, 수술, 입원, 통원은 '2대질병 진단비(뇌출혈, 급성심근경색증)'" in M.RULES
+
+
+def test_rules_1231_heart_failure_and_urology_robot():
+    """2026-12-31 에 더한 담보 둘(권고로 정함, 실무자 미확인): 심부전만의 급여 치료와, 암을 가리지 않는 비뇨기 로봇수술을 새 담보로 고른다."""
+    assert "주는 급부는 '심부전 주요치료비(급여)'다" in M.RULES
+    assert "정한 로봇수술 급부는 '비뇨기 로봇수술비(방광, 신장, 전립선)'다" in M.RULES
+    assert M.RULES.index("'암 로봇수술비'를 고른다") < M.RULES.index("'비뇨기 로봇수술비(방광, 신장, 전립선)'")
 
 
 def test_choice_tables_split_by_major_with_definitions():
@@ -189,9 +215,9 @@ def test_choice_tables_split_by_major_with_definitions():
     tables = M.choice_tables(DICTIONARY)
     assert list(tables) == list(DICTIONARY_GROUPS)
     rows = M.choice_rows(DICTIONARY)
-    assert len(rows) == 463 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
+    assert len(rows) == 485 and "심혈관질환 진단비" not in {r["표준담보명"] for r in rows}
     body = "".join(tables.values())
-    assert body.count("\n| STD_") == 463
+    assert body.count("\n| STD_") == 485
     for r in rows:
         assert f"| {r['표준담보ID']} | {r['표준담보명']} |" in tables[r["보장대분류"]]
     # 새 담보는 정의가 있고, 정의가 없는 기존 담보는 빈칸이다
@@ -321,7 +347,7 @@ def test_plan_counts_questions_and_calls_without_asking():
     variants, riders, benefits, existing = state_world()
     p = M.plan(riders, benefits, DICTIONARY, existing, M.Remap(match="1인실|응급실"))
     assert p["처음 묻는 급부"] == 1 and p["다시 묻는 급부"] == {"대기": 2, "대상외": 1, "자동확정": 1}
-    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 464
+    assert p["문항"] == 5 and p["호출"] == math.ceil(5 / M.BATCH) and p["선택지"] == 486
     assert p["호출당 입력 글자 최대"] >= p["호출당 입력 글자 평균"] > 0
     g = FakeGemini()
     M.run(g, variants, riders, benefits, DICTIONARY, existing, NOW, remap=M.Remap(match="1인실|응급실"))

@@ -15,14 +15,24 @@ ADDED_1223 = ROOT / "data" / "proposals" / "표준담보_관계_정위적방사�
 ADDED_1224 = ROOT / "data" / "proposals" / "표준담보_관계_일반사망_20261224.jsonl"
 ADDED_1228 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261228.jsonl"
 ADDED_1229 = ROOT / "data" / "proposals" / "표준담보_관계_20개기관_20261229.jsonl"
+ADDED_1230 = ROOT / "data" / "proposals" / "표준담보_관계_사전보완_20261230.jsonl"
+ADDED_1230_2DX = ROOT / "data" / "proposals" / "표준담보_관계_2대질병진단_20261230.jsonl"
 
 
 def read(path):
     return [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
+def before_1230(seed):
+    """2026-12-30 사전 보완(권고로 정함, 실무자 미확인)과 2대질병 진단비(3행)로 끝에 더한 관계를 뺀 것."""
+    added = [{k: r[k] for k in R.FIELDS} for r in read(ADDED_1230) + read(ADDED_1230_2DX)]
+    assert len(added) == 14 + 3 and seed[-len(added):] == added
+    return seed[:-len(added)]
+
+
 def before_1229(seed):
     """2026-12-29 보완 6행(권고로 정함, 실무자 미확인) 앞의 관계 자료: 추가한 4행을 빼고, 포함에서 통합으로 바꾼 종별 수술비 2행을 되돌린 것."""
+    seed = before_1230(seed)
     fixes = read(ADDED_1229)
     added = [{k: r[k] for k in R.FIELDS} for r in fixes if r["변경"] == "추가"]
     changed = {(r["넓은담보ID"], r["좁은담보ID"]) for r in fixes if r["변경"] == "종류 변경"}
@@ -45,17 +55,19 @@ def test_seed_is_the_two_readings_with_ids_from_the_dictionary():
     # 공시 문서를 확인한 1행(항암방사선치료비 ⊃ 항암 정위적방사선치료비. 표준담보_관계_정위적방사선_20261223.jsonl)을, 2026-12-24 에
     # 사용자 결정으로 2행(일반사망보험금 ⊃ 상해사망보험금, 질병사망보험금. 표준담보_관계_일반사망_20261224.jsonl)을, 2026-12-28
     # 사전 보완(사용자 승인)의 12행(모두 포함. 표준담보_관계_사전보완_20261228.jsonl)을 붙였다. 2026-12-29 에는 4행을 더하고 2행의 관계를
-    # 포함에서 통합으로 바꿨다(권고로 정함, 실무자 미확인. 표준담보_관계_20개기관_20261229.jsonl)
+    # 포함에서 통합으로 바꿨다(권고로 정함, 실무자 미확인. 표준담보_관계_20개기관_20261229.jsonl). 2026-12-30 사전 보완의 14행(포함 9, 통합 5.
+    # 권고로 정함, 실무자 미확인. 표준담보_관계_사전보완_20261230.jsonl)과 2대질병 진단비의 3행(포함 1, 통합 2.
+    # 표준담보_관계_2대질병진단_20261230.jsonl)을 그 뒤에 붙였다
     assert before_1229(seed) == (R.rows_from_names(read(PROPOSAL), dictionary) + R.rows_from_names(read(MOVED), dictionary)
                     + R.rows_from_names(read(ADDED_1215), dictionary) + R.rows_from_names(read(ADDED_1223), dictionary)
                     + R.rows_from_names(read(ADDED_1224), dictionary) + R.rows_from_names(read(ADDED_1228), dictionary))
     # 32행에 2026-12-02 사전 확장(6차 확정안)의 83행(포함 63, 통합 20)과 2026-12-03 의 2행(포함), 2026-12-15 의 14행, 2026-12-23 의 1행,
-    # 2026-12-24 의 2행, 2026-12-28 의 12행, 2026-12-29 의 4행을 더했다
-    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2 + 12 + 4
+    # 2026-12-24 의 2행, 2026-12-28 의 12행, 2026-12-29 의 4행, 2026-12-30 의 14행과 3행을 더했다
+    assert len(seed) == 32 + 83 + 2 + 14 + 1 + 2 + 12 + 4 + 14 + 3
     assert all(tuple(r) == R.FIELDS for r in seed)
     assert {r["관계"] for r in seed} == {"포함", "통합"}
     relations = R.load_relations()
-    assert len(relations) == 150
+    assert len(relations) == 167
     assert relations.check(dictionary) == []
     # 사전에서 쓰는 담보만 잇는다
     used = {r["표준담보ID"] for r in dictionary if r["사용여부"]}
@@ -96,11 +108,12 @@ def test_stereotactic_radiation_is_covered_by_general_radiation():
 
 
 def test_general_death_covers_every_cause_of_death():
-    """원인을 가리지 않는 일반사망보험금은 상해사망과 질병사망, 그 아래 담보(교통재해, 교통재해 외 재해, 3대질병, 암 사망)를 모두 덮는다
+    """원인을 가리지 않는 일반사망보험금은 상해사망과 질병사망, 그 아래 담보(교통재해, 교통재해 외 재해, 3대질병, 2대질병, 암 사망)를 모두 덮는다
     (2026-12-24 사용자 결정). 원인별 사망 담보는 일반사망을 덮지 않는다(상해사망과 질병사망을 모두 가져도 포함 관계라 덮지 않고 좁은 담보로
     적는다)."""
     r = R.load_relations()
-    below = {"STD_DT_INJURY", "STD_DT_INJURY_TRAFFIC", "STD_DT_INJURY_NONTRAFFIC", "STD_DT_DISEASE", "STD_DT_DISEASE3", "STD_DT_CANCER"}
+    below = {"STD_DT_INJURY", "STD_DT_INJURY_TRAFFIC", "STD_DT_INJURY_NONTRAFFIC", "STD_DT_DISEASE", "STD_DT_DISEASE3", "STD_DT_CANCER",
+             "STD_DT_DISEASE2"}
     assert r.descendants("STD_DT_GENERAL") == below and r.ancestors("STD_DT_GENERAL") == set()
     for sid in below:
         assert r.cover(sid, {"STD_DT_GENERAL"}) == R.Cover(R.BROADER, ("STD_DT_GENERAL",)), sid
@@ -156,6 +169,42 @@ def test_relations_1229_arrhythmia_and_tiered_burn():
         assert (back.kind, back.narrower) == (R.NONE, (narrow,))
     back = r.cover("STD_HT_SURG", {"STD_HT_SURG_IHD"})
     assert (back.kind, back.narrower) == (R.NONE, ("STD_HT_SURG_IHD",))
+
+
+def test_dictionary_supplement_1230_relations():
+    """2026-12-30 사전 보완(권고로 정함, 실무자 미확인)의 관계: 넓은 담보가 좁은 담보를 덮고 거꾸로는 덮지 않는다. 3대질병 통원일당과 첫 암과 재진단암
+    통합형은 부분 담보를 모두 가지면 덮인다. 뇌혈관질환과 허혈성심장질환을 뺀 순환계질환 담보는 뇌·심장질환 담보와 관계를 두지 않는다."""
+    r = R.load_relations()
+    pairs = [("STD_HT_TX_CIRC_OTHER", "STD_HT_TX_THROMBOLYSIS_CIRC"), ("STD_CM_HOSP_MAJOR3", "STD_CA_HOSP"),
+             ("STD_CM_HOSP_MAJOR3", "STD_BR_HOSP"), ("STD_CM_HOSP_MAJOR3", "STD_HT_HOSP_AMI"),
+             ("STD_BR_DX_STROKE_SECOND", "STD_BR_DX_SECOND"), ("STD_DT_DISEASE3", "STD_DT_DISEASE2"),
+             ("STD_HT_TX_ARRHYTHMIA", "STD_HT_SURG_ABLATION"), ("STD_CA_DX_STAGE4_PLUS", "STD_CA_DX_STAGE4"),
+             ("STD_DM_DX_DLTC_COG", "STD_DM_DX_LTC_COG")]
+    for wide, narrow in pairs:
+        assert r.cover(narrow, {wide}) == R.Cover(R.BROADER, (wide,)), (wide, narrow)
+        assert r.cover(wide, {narrow}).kind == R.NONE, (wide, narrow)
+    for whole, parts in (("STD_CM_OUT_MAJOR3", ("STD_CA_OUT", "STD_BR_OUT_STROKE", "STD_HT_OUT_AMI")),
+                         ("STD_CA_DX_GENERAL_RECUR", ("STD_CA_DX_GENERAL", "STD_CA_DX_RECUR"))):
+        c = r.cover(whole, parts)
+        assert (c.kind, set(c.via), c.partial) == (R.PARTS, set(parts), False), whole
+        assert r.cover(whole, parts[:1]).partial is True
+        assert all(r.cover(p, {whole}) == R.Cover(R.BROADER, (whole,)) for p in parts)
+    for alone in ("STD_CM_DX_MAJOR_PLUS", "STD_HT_DX_CIRC_OTHER", "STD_HT_SURG_CIRC_OTHER"):
+        assert alone not in r.up and alone not in r.down
+    assert r.cover("STD_HT_TX_CIRC_OTHER", {"STD_CV_TX_MAJOR"}).kind == R.NONE
+
+
+def test_two_disease_diagnosis_1230_relations():
+    """2026-12-30 2대질병 진단비(권고로 정함, 실무자 미확인): 뇌·심장질환 진단비가 덮고, 뇌출혈과 급성심근경색증의 진단비를 모두 가지면 부분 담보로
+    덮인다. 2대질병 진단비만 가진 종형은 뇌·심장질환 진단비를 덮지 않는다."""
+    r = R.load_relations()
+    two, parts = "STD_CV_DX_2DX", ("STD_BR_DX_HEMORRHAGE", "STD_HT_DX_AMI")
+    assert r.cover(two, {"STD_CV_DX"}) == R.Cover(R.BROADER, ("STD_CV_DX",))
+    c = r.cover(two, parts)
+    assert (c.kind, set(c.via), c.partial) == (R.PARTS, set(parts), False)
+    assert r.cover(two, parts[:1]).partial is True
+    assert all(r.cover(p, {two}) == R.Cover(R.BROADER, (two,)) for p in parts)
+    assert r.cover("STD_CV_DX", {two}).kind == R.NONE
 
 
 def test_relations_within_the_data_dictionary():
