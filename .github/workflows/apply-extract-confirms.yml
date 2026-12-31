@@ -1,0 +1,55 @@
+name: 추출 검수 대기 확정 반영
+
+# 문서 대조로 값을 확인한 급부의 추출 검수 대기를 해제한다. 작업 로그(sys_작업로그)에 급부마다 판정 통과 한 행을 더하고(호출모델 열에
+# "문서 대조"를 적어 확률 산정 모델의 기록과 구별한다) 급부 값은 고치지 않는다. 모델을 부르지 않는다.
+# 값을 고쳐 확정하는 급부는 apply-cell-fixes.yml 을 먼저 실행한다.
+# 결정 파일에 걸리는 행이 하나라도 있으면 아무것도 쓰지 않는다. dry_run이 정확히 false일 때만 시트에 쓴다.
+on:
+  workflow_dispatch:
+    inputs:
+      decisions:
+        description: "결정 파일 경로 (예: data/decisions/extract_confirms_20261231.jsonl)"
+        type: string
+        required: true
+      dry_run:
+        description: "시트에 쓰지 않고 확정할 급부와 확인한 값만 본다. false일 때만 쓴다"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extract
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+      INPUT_DECISIONS: ${{ inputs.decisions }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 검수 대기 확정 반영
+        run: |
+          # 정확히 false일 때만 쓴다. 빈 값을 포함한 그 밖의 값은 모두 모의 실행이다
+          args=()
+          if [ "$INPUT_DRY_RUN" != "false" ]; then args+=(--dry-run); fi
+          # 값이 '-'로 시작해도 값으로 읽히게 '='로 붙여 넘긴다
+          python scripts/apply_extract_confirms.py --decisions="$INPUT_DECISIONS" \
+            --result result/extract_confirms.json "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extract-confirms-result
+          path: result
+          retention-days: 3

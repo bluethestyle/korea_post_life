@@ -21,6 +21,9 @@
   않고 몇 건인지만 알린다. 같은 (탭, 키값, 열)이 결정 파일에 두 번 나와도 오류다.
 - 바꾼 뒤의 행을 형식 검사(validate.check_row)에 넣어, 바꾸기 전에 없던 문제가 생기거나 고친 열에 문제가 있으면 오류다
   (허용 값 집합이 있는 열은 그 집합 안이어야 하고, 필수 열은 비울 수 없다). 같은 행의 여러 셀은 함께 바꾼 행으로 본다.
+- 급부의 감액 열은 형식 검사가 보지 않는 범위를 이 도구가 더 본다(reduction_problems): 감액개월은 1 이상이고, 둘째 구간은 첫
+  구간이 있을 때만 있고 개월 수가 더 크며, 감액예외는 감액 구간이 있을 때만 있다. 감액지급률(0과 1 사이), 감액개월과 감액지급률의
+  짝, 면책기간일수(0 이상), 두 금액(0보다 큼, 지급기준구분과의 관계)은 형식 검사가 본다.
 - 표준담보 사전의 비교기준단위만원은 새값이 1, 10, 100, 1000 가운데 하나이고 그 행의 급부유형 상한을 넘지 않아야 한다
   (validate.dictionary_unit_problem. 시드 테스트와 같은 정의다). 이미 새값인 셀에도 적용한다.
 오류가 하나라도 있으면 아무 셀도 쓰지 않고 종료 코드 1이다(잘못된 값이 섞여 일부만 쓰이는 일을 막는다).
@@ -41,6 +44,15 @@
 --dry-run은 시트를 읽기만 하고 셀마다 시트 행 번호, 지금 값, 바꿀 값과 주소 대조 결과를 출력한다. --snapshot은 스냅샷에
 행 번호가 없으므로 행 번호 없이 계획만 출력하고 주소 대조도 하지 않는다. --snapshot 없이 실행하는데 접속 정보
 (GOOGLE_SERVICE_ACCOUNT_JSON, SPREADSHEET_ID)가 없으면 종료 코드 1이다.
+
+급부 값을 고친 뒤
+- 급부ID와 담보 매핑은 바뀌지 않는다(ID의 재료 열을 고치지 않는다).
+- 추출 검수 대기 상태는 이 도구가 바꾸지 않는다. 값을 고친 급부가 검수 대기이면 scripts/apply_extract_confirms.py로 확정한다.
+- 그 종형의 급부를 다시 추출하거나 행 패키지로 다시 적재하면 고친 값이 덮어써지므로 이 파일을 다시 실행해야 한다. 다시 실행할 때
+  추출한 값이 기존값과도 새값과도 다르면 오류로 멈춘다.
+- 다시 추출할 때 모델이 급부 이름의 괄호 안 표기를 다르게 적으면, 이전 급부ID를 잇는 규칙(extract/rerun.py의 same_key)이 두 금액과
+  감액 두 구간이 같은 행만 같은 급부로 본다. 이 열을 고친 급부는 원래 값으로 추출된 행과 같다고 보지 않아 급부ID를 잇지 못하고
+  매핑이 끊길 수 있다. 이름이 그대로 추출되면 급부ID도 그대로다. 면책기간일수, 감액예외, 지급횟수제한은 이 비교에 들지 않는다.
 
 작업 로그(sys_작업로그)는 쓰지 않는다. 작업 로그는 모델과 배치가 한 일의 기록이고 화면의 AI 작업 내역과 통계가 이 탭을
 센다. 셀 수정의 기록은 결정 파일(git)과 결과 JSON이다. 탭 전체를 다시 쓰지 않는다(다시 쓰면 대상이 아닌 행의 셀 자료형이
@@ -75,12 +87,16 @@ CREDENTIALS = ("GOOGLE_SERVICE_ACCOUNT_JSON", "SPREADSHEET_ID")
 #   파일로 반영한다(매핑은 apply_mapping_decisions.py). 작업 로그는 배치의 기록이라 고치지 않는다.
 # - 열: 공시 문서를 다시 대조해 고칠 일이 생긴 값만 받는다. ID 열과 ID의 재료가 되는 열(ID_SOURCES)은 넣지 않는다.
 #   sys_급부 지급횟수제한: 지급 한도 문구 보완(재진단 주기, 연간 한도, 입원 4일째부터 지급 등).
+#   sys_급부 지급기준구분, 두 금액, 면책기간일수, 감액 두 구간, 감액예외(2026-12-31 추가): 검수 대기나 판정 보류인 급부를 공시
+#   문서와 대조해 찾은 오류. 지급기준구분을 금액이 없는 유형(validate.NO_AMOUNT_BASES)으로 바꿀 때는 두 금액을 비우는 셀도 같은
+#   파일에 함께 적는다(같은 행의 셀은 함께 바꾼 행으로 검사한다). 다시 추출하거나 다시 적재하면 덮어써진다(위 설명).
 #   sys_특약 최소가입금액만원, 최대가입금액만원, 가입단위만원: 가입 한도 조회 결과를 빈 셀에 채움.
 #   sys_상품종형 비교역할구분: 값 이전. 새값은 validate.ALLOWED의 허용 값 안이어야 한다.
 #   hum_표준담보사전 비교기준단위만원: 비교 단위 재계산 결과 가운데 사용자가 승인한 값. 사전 동기화(mapping.sync_dictionary)는 행
 #   추가와 사용여부 변경만 하므로 이미 있는 행의 단위는 이 도구로 고친다.
 EDITABLE: dict[str, tuple[str, ...]] = {
-    "sys_급부": ("지급횟수제한",),
+    "sys_급부": ("지급기준구분", "기준가입금액만원", "기준지급금액만원", "지급횟수제한", "면책기간일수",
+               "감액개월1", "감액지급률1", "감액개월2", "감액지급률2", "감액예외"),
     "sys_특약": ("최소가입금액만원", "최대가입금액만원", "가입단위만원"),
     "sys_상품종형": ("비교역할구분",),
     "hum_표준담보사전": ("비교기준단위만원",),
@@ -275,11 +291,32 @@ def value_rule_error(tab: str, col: str, row: dict[str, Any], new: Any) -> str |
     return dictionary_unit_problem(row.get("급부유형"), new)
 
 
+def reduction_problems(tab: str, row: dict[str, Any]) -> list[str]:
+    """급부의 감액 열 가운데 형식 검사(validate.check_row)가 보지 않는 범위와 앞뒤 관계의 문제. row는 스키마 자료형의 행이다."""
+    if tab != "sys_급부":
+        return []
+    first, second = row.get("감액개월1"), row.get("감액개월2")
+    out = [f"{name}은 1 이상이어야 함: {months}" for name, months in (("감액개월1", first), ("감액개월2", second))
+           if _is_number(months) and months < 1]
+    if second is not None and first is None:
+        out.append("감액개월2가 있는데 감액개월1이 비어 있음")
+    if _is_number(first) and _is_number(second) and second <= first:
+        out.append(f"감액개월2({second})는 감액개월1({first})보다 커야 함")
+    if row.get("감액예외") is not None and first is None:
+        out.append("감액예외가 있는데 감액개월1이 비어 있음")
+    return out
+
+
 def _equal(a: Any, b: Any) -> bool:
     """canon 값끼리 같은지. 숫자는 값만 보고(1과 1.0은 같다), 그 밖에는 자료형까지 본다."""
     if _is_number(a) and _is_number(b):
         return a == b
     return same(a, b)
+
+
+def _row_problems(tab: str, row: dict[str, Any]) -> list[str]:
+    typed = _typed(tab, row)
+    return check_row(tab, typed) + reduction_problems(tab, typed)
 
 
 def plan(fixes: list[dict[str, Any]], tables: dict[str, Table]) -> Plan:
@@ -343,9 +380,9 @@ def plan(fixes: list[dict[str, Any]], tables: dict[str, Table]) -> Plan:
     for (tab, index), cells in pending.items():
         before = tables[tab].rows[index]
         after = {**before, **{c["열"]: c["후"] for c in cells}}
-        old_problems = check_row(tab, _typed(tab, before))
+        old_problems = _row_problems(tab, before)
         names = {c["열"] for c in cells}
-        bad = [p for p in check_row(tab, _typed(tab, after))
+        bad = [p for p in _row_problems(tab, after)
                if p not in old_problems or any(n in p for n in names)]
         if bad:
             for c in cells:

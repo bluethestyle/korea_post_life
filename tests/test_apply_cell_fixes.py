@@ -21,7 +21,9 @@ sys.modules[_spec.name] = S          # 스크립트의 dataclass가 모듈을 sy
 _spec.loader.exec_module(S)
 
 # 이 경로가 쓸 수 있는 탭과 열. 구현 상수와 따로 고정한다
-EDITABLE = {"sys_급부": {"지급횟수제한"}, "sys_특약": {"최소가입금액만원", "최대가입금액만원", "가입단위만원"},
+EDITABLE = {"sys_급부": {"지급기준구분", "기준가입금액만원", "기준지급금액만원", "지급횟수제한", "면책기간일수", "감액개월1", "감액지급률1",
+                       "감액개월2", "감액지급률2", "감액예외"},
+            "sys_특약": {"최소가입금액만원", "최대가입금액만원", "가입단위만원"},
             "sys_상품종형": {"비교역할구분"}, "hum_표준담보사전": {"비교기준단위만원"}}
 HB, HT, HV = (TABS[t].header for t in ("sys_급부", "sys_특약", "sys_상품종형"))
 
@@ -212,8 +214,8 @@ def test_id_columns_and_their_sources_are_rejected(monkeypatch, tmp_path, tab, k
 
 
 @pytest.mark.parametrize("tab, key, col, old, new", [
-    ("sys_급부", "B1", "면책기간일수", 0, 90),
-    ("sys_급부", "B1", "기준지급금액만원", 500, 600),
+    ("sys_급부", "B1", "급부역할", "주급부", "부수급부"),
+    ("sys_급부", "B1", "근거문서쪽수", None, 12),
     ("sys_특약", "T1", "합산한도기준키", None, "K"),
     ("sys_상품종형", "V1", "공시상품명", "상품 가나", "상품 다라"),
 ])
@@ -395,6 +397,103 @@ def test_several_cells_of_one_row_are_checked_together(monkeypatch, tmp_path):
         fix("sys_특약", "T1", "최소가입금액만원", None, 300), fix("sys_특약", "T1", "가입단위만원", None, -1)])
     assert code == 1 and backend.updates == [] and backend.data == before
     assert [e["열"] for e in body["plan"]["errors"]] == ["최소가입금액만원", "가입단위만원"]
+
+
+# ---------- 급부의 지급 기준, 금액, 면책기간, 감액 ----------
+def bfix(col, old, new, key="B1"):
+    return fix("sys_급부", key, col, old, new)
+
+
+def benefit_cells(backend, line_no, *cols):
+    return [backend.data["sys_급부"][line_no - 1][HB.index(c)] for c in cols]
+
+
+def test_benefit_value_columns_are_written_with_the_column_type(monkeypatch, tmp_path):
+    lines = [bfix("기준가입금액만원", 1000, 2000), bfix("기준지급금액만원", 500, 0.5), bfix("면책기간일수", 0, 90.0),
+             bfix("감액개월1", None, 6), bfix("감액지급률1", None, 0.25), bfix("감액개월2", None, 12), bfix("감액지급률2", None, 0.5),
+             bfix("감액예외", None, "갱신계약은 감액 없음"), bfix("지급기준구분", None, "금액", key="B2")]
+    code, body, backend, before = run_on_grid(monkeypatch, tmp_path, lines)
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 9, "이미 반영됨": 0, "오류": 0} and body["verify"]["결과"] == "일치"
+    got = benefit_cells(backend, 2, *(x["열"] for x in lines[:8]))
+    assert got == [2000, 0.5, 90, 6, 0.25, 12, 0.5, "갱신계약은 감액 없음"] and type(got[2]) is int
+    assert changed_cells(before, backend.data) == {("sys_급부", 2 if x["키값"] == "B1" else 3, HB.index(x["열"]) + 1) for x in lines}
+    # 급부ID와 매핑, 작업 로그(검수 대기 상태의 근거)는 그대로다
+    assert [r[0] for r in backend.data["sys_급부"] if r] == [r[0] for r in before["sys_급부"] if r]
+    assert backend.data["hum_담보매핑"] == before["hum_담보매핑"] and backend.data["sys_작업로그"] == before["sys_작업로그"]
+    second = Backend(backend.data)
+    connect(monkeypatch, second)
+    code, body = run(tmp_path, lines)
+    assert code == 0 and second.updates == [] and body["plan"]["stats"] == {"바꿀 셀": 0, "이미 반영됨": 9, "오류": 0}
+
+
+@pytest.mark.parametrize("basis", ["차등지급", "분할지급"])
+def test_basis_without_an_amount_is_changed_together_with_both_amounts(monkeypatch, tmp_path, basis):
+    lines = [bfix("지급기준구분", None, basis), bfix("기준가입금액만원", 1000, None), bfix("기준지급금액만원", 500, "")]
+    code, body, backend, _ = run_on_grid(monkeypatch, tmp_path, lines)
+    assert code == 0 and body["plan"]["stats"]["바꿀 셀"] == 3
+    assert benefit_cells(backend, 2, "지급기준구분", "기준가입금액만원", "기준지급금액만원") == [basis, "", ""]
+    # 앞서 일부만 반영된 시트에서도 나머지 셀을 함께 바꾼 행으로 본다
+    grid = make_grid()
+    grid["sys_급부"][1][HB.index("기준가입금액만원")] = ""
+    second = Backend(grid)
+    connect(monkeypatch, second)
+    code, body = run(tmp_path, lines)
+    assert code == 0 and body["plan"]["stats"] == {"바꿀 셀": 2, "이미 반영됨": 1, "오류": 0}
+
+
+@pytest.mark.parametrize("lines, why", [
+    ([bfix("지급기준구분", None, "정액")], "허용값이 아님: 지급기준구분"),
+    ([bfix("지급기준구분", None, "차등지급")], "차등지급인데 기준가입금액만원이 있음"),
+    ([bfix("지급기준구분", None, "차등지급"), bfix("기준가입금액만원", 1000, None)], "차등지급인데 기준지급금액만원이 있음"),
+    ([bfix("기준지급금액만원", 500, None)], "기준지급금액만원이 비어 있음"),
+    ([bfix("기준지급금액만원", 500, 0)], "기준지급금액만원이 0 이하"),
+    ([bfix("면책기간일수", 0, -1)], "면책기간일수가 음수"),
+    ([bfix("면책기간일수", 0, None)], "필수 열이 비어 있음: 면책기간일수"),
+    ([bfix("감액개월1", None, 12)], "함께 있어야 함"),
+    ([bfix("감액개월1", None, 0), bfix("감액지급률1", None, 0.5)], "감액개월1은 1 이상이어야 함"),
+    ([bfix("감액개월1", None, 12), bfix("감액지급률1", None, 50)], "0과 1 사이"),
+    ([bfix("감액개월1", None, 12), bfix("감액지급률1", None, 1)], "0과 1 사이"),
+    ([bfix("감액개월1", None, 12), bfix("감액지급률1", None, 0)], "0과 1 사이"),
+    ([bfix("감액개월2", None, 12), bfix("감액지급률2", None, 0.5)], "감액개월1이 비어 있음"),
+    ([bfix("감액개월1", None, 12), bfix("감액지급률1", None, 0.5), bfix("감액개월2", None, 6), bfix("감액지급률2", None, 0.5)],
+     "감액개월2(6)는 감액개월1(12)보다 커야 함"),
+    ([bfix("감액예외", None, "갱신계약은 감액 없음")], "감액예외가 있는데 감액개월1이 비어 있음"),
+])
+def test_benefit_values_out_of_range_write_nothing(monkeypatch, tmp_path, lines, why):
+    code, body, backend, before = run_on_grid(monkeypatch, tmp_path, lines + [bfix("지급횟수제한", None, "1일당", key="B2")])
+    assert code == 1 and backend.updates == [] and backend.data == before
+    assert len(body["plan"]["errors"]) == len(lines)                       # 한 행의 셀은 모두 오류로 센다
+    assert all("형식 검사에 걸립니다" in e["이유"] and why in e["이유"] for e in body["plan"]["errors"])
+
+
+@pytest.mark.parametrize("line, why", [
+    (bfix("면책기간일수", 0, 90.5), "정수로 적습니다"),
+    (bfix("감액개월1", None, "12"), "JSON 숫자로 적습니다"),
+    (bfix("감액예외", None, 0), "문자열로 적습니다"),
+    (bfix("면책기간일수", 30, 90), "지금 값이 기존값과 다릅니다: 지금 값 0, 기존값 30"),
+    (bfix("지급기준구분", "가입금액비율", "금액"), "지금 값이 기존값과 다릅니다"),
+])
+def test_benefit_value_type_and_old_value_errors(monkeypatch, tmp_path, line, why):
+    assert why in only_error(monkeypatch, tmp_path, [line])
+
+
+def test_reduction_is_cleared_together_with_its_exception(monkeypatch, tmp_path):
+    grid = make_grid()
+    for col, value in (("감액개월1", 12), ("감액지급률1", 0.5), ("감액예외", "일부 암만 감액")):
+        grid["sys_급부"][1][HB.index(col)] = value
+    clear = [bfix("감액개월1", 12, None), bfix("감액지급률1", 0.5, None), bfix("감액예외", "일부 암만 감액", None)]
+    backend = Backend(copy.deepcopy(grid))
+    connect(monkeypatch, backend)
+    code, body = run(tmp_path, clear[:2])                                  # 감액예외만 남기면 멈춘다
+    assert code == 1 and backend.updates == [] and "감액예외가 있는데" in body["plan"]["errors"][0]["이유"]
+    code, body = run(tmp_path, clear)
+    assert code == 0 and benefit_cells(backend, 2, "감액개월1", "감액지급률1", "감액예외") == ["", "", ""]
+
+
+def test_repository_benefits_have_no_reduction_problem():
+    """도구가 더 보는 감액 규칙에 저장소의 주간 마감 자료가 걸리지 않는다(정상 행의 수정을 막지 않는다)."""
+    rows = [json.loads(x) for x in (ROOT / "data/snapshot/sys_급부.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    assert rows and [r["급부ID"] for r in rows if S.reduction_problems("sys_급부", r)] == []
 
 
 # ---------- 주소 대조, 다시 읽기, 쓴 뒤 확인 ----------

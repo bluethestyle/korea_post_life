@@ -173,16 +173,19 @@ gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=
 gh api -X POST .../workflows/map.yml/dispatches -f ref=main -F 'inputs[prune]=true'
 # 초기 적재 회사(meritz, samsunglife, kblife, kyobo, hyundai, kbinsure, dbins, nhlife, shinhanlife, dongyang, miraeasset, metlife, nhfire, heungkuklife, heungkukfire, lotteins, hanwhafire)는 행 패키지(data/backfill_rows/)를 커밋한 뒤 rows_in 으로 적재한다(hanwhafire 는 rows_in 을 켜야만 동작한다). 먼저 dry_run=true 로 본다
 # 행 패키지 적재(epost 의 이중 추출 상품 포함)는 그 패키지에 든 종형의 종형, 특약, 급부 행을 다시 쓰므로, 적재한 뒤 셀 수정 두 파일(data/decisions/cell_fixes_20261214_pay.jsonl, cell_fixes_20261214_role.jsonl)을 아래 apply-cell-fixes.yml 로 다시 실행한다(이미 새 값인 셀은 건너뛴다). epost 는 cell_fixes_20261223_online_pay.jsonl, cell_fixes_20261223_batch2_pay.jsonl, cell_fixes_20261224_batch3_pay.jsonl, cell_fixes_20261224_batch4_pay.jsonl, cell_fixes_20261226_online_care_pay.jsonl 까지 일곱 파일이다
-# 행 추가 결정 파일(data/decisions/row_adds_*.jsonl)로 더한 급부는 행 패키지에 없으므로, 그 회사의 행 패키지를 다시 적재한 뒤에는 그 회사의 행 추가 결정 파일도 아래 apply-row-adds.yml 로 다시 실행한다
+# 행 추가 결정 파일(data/decisions/row_adds_*.jsonl)로 더한 급부와 특약은 행 패키지에 없으므로, 그 회사의 행 패키지를 다시 적재한 뒤에는 그 회사의 행 추가 결정 파일도 아래 apply-row-adds.yml 로 다시 실행한다
+# 2026-12-31 셀 수정 세 파일(cell_fixes_20261231_extract.jsonl, _pay.jsonl, _terms.jsonl)과 추출 검수 대기 확정 파일(extract_confirms_20261231.jsonl)은 여러 회사의 급부를 담고 있다. 그 회사의 행 패키지를 다시 적재하거나 급부를 다시 추출한 뒤에는 셀 수정 세 파일, 확정 파일 차례로 다시 실행한다(우체국은 cell_fixes_20261223_batch2_pay.jsonl 을 먼저, cell_fixes_20261231_pay.jsonl 을 나중에. 차례와 겹치는 파일은 data/decisions/README.md)
 gh api -X POST .../workflows/extract.yml/dispatches -f ref=main -f 'inputs[org]=kyobo' -F 'inputs[rows_in]=true' -F 'inputs[dry_run]=true'
 # 두 모델의 매핑 의견 반영(dry_run 기본 true). hold_low_confidence 는 의견이 같아도 확신이 낮으면 대기로 둔다
 gh api -X POST .../workflows/apply-opinion.yml/dispatches -f ref=main -f 'inputs[opinion]=data/crosscheck/<회사>_mapping_opinion_2reader.jsonl' -f 'inputs[products]=<기관코드>' -f 'inputs[readers]=opus sonnet' -F 'inputs[dry_run]=true' -F 'inputs[hold_low_confidence]=true'
 # 담당자가 정한 매핑 값(승인, 수정, 대상외 확정) 반영. 결정 파일은 data/decisions/ 에 커밋해 둔다(형식과 규칙은 그 폴더의 README). 대기 행의 세 셀만 쓰고 작업 로그는 쓰지 않는다. 먼저 dry_run=true 로 대상 행과 주소 대조 결과를 본다
 gh workflow run apply-decisions.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
-# 시스템 탭(sys_급부, sys_특약, sys_상품종형)과 표준담보 사전(비교기준단위만원만. 사용자가 정한 값)에 이미 있는 행의 일부 셀 수정(허용된 열만. 결정 파일 cell_fixes_<날짜>.jsonl 의 기존값과 시트 값이 같을 때만 쓴다). 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
+# 시스템 탭(sys_급부, sys_특약, sys_상품종형)과 표준담보 사전(비교기준단위만원만. 사용자가 정한 값)에 이미 있는 행의 일부 셀 수정(허용된 열만. sys_급부 는 지급횟수제한과, 2026-12-31부터 지급기준구분, 두 금액, 면책기간일수, 감액 두 구간, 감액예외. 결정 파일 cell_fixes_<날짜>.jsonl 의 기존값과 시트 값이 같을 때만 쓴다). 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
 gh workflow run apply-cell-fixes.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
-# 추출이 빠뜨린 급부 행만 sys_급부에 추가(이미 있는 행은 고치지 않는다. 결정 파일 row_adds_<날짜>.jsonl). 그 종형의 급부를 다시 추출하거나 행 패키지로 다시 적재하면 없어질 수 있어 다시 실행한다. 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
+# 추출이 빠뜨렸거나 빼 두었던 급부 행을 sys_급부에, 그 급부의 특약 행이 시트에 없으면 특약 행도 sys_특약에 추가(이미 있는 행은 고치지 않는다. 결정 파일 row_adds_<날짜>.jsonl. 특약 행의 갱신 주기는 반영한 뒤 고칠 도구가 없으므로 문서와 대조한 값만 넣는다). 그 종형의 급부를 다시 추출하거나 행 패키지로 다시 적재하면 없어질 수 있어 다시 실행한다. 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
 gh workflow run apply-row-adds.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
+# 추출 검수 대기인 급부를 문서 대조 결과로 확정(급부 값은 고치지 않고 작업 로그에 호출모델 "문서 대조"인 판정 통과 기록만 더한다. 결정 파일 extract_confirms_<결정일>.jsonl). 값을 고쳐 확정하는 급부는 셀 수정을 먼저 반영한다. 같은 요약서를 쓰는 다른 종형의 같은 급부도 함께 해제되므로 그 급부도 파일에 있어야 한다. 형식과 규칙은 data/decisions/README.md. 먼저 dry_run=true
+gh workflow run apply-extract-confirms.yml --ref main -f decisions=data/decisions/<파일>.jsonl -f dry_run=true
 gh workflow run weekly-close.yml --ref main    # 적재 뒤 주간 마감 자료(data/snapshot)를 수동으로 갱신(봇이 main 에 커밋하므로 끝나면 git pull)
 gh run list --limit 5 ; gh run view <id> --log ; gh run download <id> -n <artifact> -D <폴더>
 ```
