@@ -419,9 +419,10 @@ def test_real_list_holds_the_confirmed_wrong_verdicts():
 
 def test_real_list_holds_benefits_missing_from_the_summary():
     """약관에만 있고 상품요약서에 빠진 급부(미래에셋생명 암통합케어특약의 암 재활치료비)는 급부ID 없이 넣고 사유구분을 따로
-    적는다. 적재하기 전에는 그 담보의 적재하지 않은 급부로 효력이 있다."""
+    적는다. 적재하기 전에는 그 담보의 적재하지 않은 급부로 효력이 있다. 그 급부 2행은 2026-12-31 에 적재해 목록에서 뺐으므로 지금은 이
+    사유구분의 줄이 없다."""
     rows = [r for r in U.read_rows() if r["사유구분"] == U.NOT_IN_SUMMARY]
-    assert {(r["기관코드"], tuple(r["추정표준담보ID"]), not r["급부ID"]) for r in rows} == {("MIRAEASSET", ("STD_CA_TX_REHAB",), True)}
+    assert {(r["기관코드"], tuple(r["추정표준담보ID"]), not r["급부ID"]) for r in rows} == set()
     if not (SNAPSHOT / "sys_급부.jsonl").exists():
         pytest.skip("주간 마감 자료가 없음")
     data = load(SNAPSHOT, "all")
