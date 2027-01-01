@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from postlife import roles
+from postlife import config, roles
 from postlife.schema import TABS
 from postlife.site import console4 as C4
 from postlife.site import compare as C
@@ -527,6 +527,52 @@ def test_reduction_wording_says_the_paid_rate(segs, text):
     assert S._cond_value({"red": segs}, I.REDUCTION) == text
 
 
+INJURY = "재해를 직접적인 원인으로 가나보험금의 지급사유가 발생한 경우에는 보험금 감액을 적용하지 않음"          # 지어낸 글
+
+
+def test_condition_sentence_tells_what_the_reduction_exception_changes(monkeypatch):
+    """2026-12-31 보완: 감액 값은 같고 재해의 감액만 다르거나 소액암만 감액하는 급부는 문장에 그 차이를 적는다. 적힌 감액만 적으면 양쪽 문장이 같다."""
+    b = Book()
+    fill(b)
+    b.t["hum_표준담보사전"] += [std("STD_CM_EX", "공통보장", "시험 진단비"), std("STD_CA_DX_GENERAL", "암보장", "시험 암 진단비"),
+                            std("STD_CM_EX2", "공통보장", "시험 검사비", "검사")]
+    cut = {"red": (12, 0.5)}
+    b.ben(E1, "STD_CM_EX", exc=INJURY, **cut)
+    listed = b.ben(H1, "STD_CM_EX", **cut)
+    b.ben(E1, "STD_CA_DX_GENERAL", **cut)
+    b.ben(H1, "STD_CA_DX_GENERAL", exc="소액암은 1년미만 50% 지급", **cut)
+    b.ben(E1, "STD_CM_EX2", exc=f"{INJURY} / 갱신계약은 감액하지 않음", **cut)
+    b.ben(H1, "STD_CM_EX2")
+    monkeypatch.setitem(I.INJURY_CUT, listed, "시험")
+    r = S.points(Data(b.t), E1, P(age=30), None, REL)
+    a2 = by_sid(r, "STD_CM_EX")
+    assert a2["세부"] == "A2" and a2["문장"] == (
+        "시험 진단비는 우체국 1종(간편가입315)이 가입 후 1년까지 보험금의 50%를 지급하고 재해는 감액하지 않고, 한화생명 간편가입형(1년)은 "
+        "가입 후 1년까지 보험금의 50%를 지급하며 재해도 감액합니다. "
+        "한화생명과 비교하면 질병이 원인일 때의 감액은 같고 재해가 원인일 때의 감액만 다릅니다.")
+    assert a2["값"]["우리조건"] == "면책 0일, 1년까지 보험금의 50% 지급(재해는 감액 없음)"
+    assert a2["값"]["상대문장"].endswith("면책 0일, 1년까지 보험금의 50% 지급(재해도 감액)")
+    assert by_sid(r, "STD_CA_DX_GENERAL")["문장"] == (
+        "시험 암 진단비는 우체국 1종(간편가입315)이 가입 후 1년까지 보험금의 50%를 지급하고, 한화생명 간편가입형(1년)은 소액암만 가입 후 "
+        "1년까지 보험금의 50%를 지급하고 나머지 암은 감액하지 않습니다. 1년이 지나면 둘 다 보험금 전액을 지급합니다.")
+    q3 = by_sid(r, "STD_CM_EX2")
+    assert q3["세부"] == "Q3" and q3["문장"].endswith("보험금 전액을 지급합니다. 우체국도 재해가 원인이거나 갱신계약이면 감액하지 않습니다.")
+    with I.before_revision_1231():
+        old = S.points(Data(b.t), E1, P(age=30), None, REL)
+    assert not {"STD_CM_EX", "STD_CA_DX_GENERAL", "STD_CM_EX2"} & {x["표준담보ID"] for x in old["포인트"]}
+
+
+def test_condition_sentence_tells_that_parts_are_counted_apart(monkeypatch):
+    """세부보장을 합치면 담보 전체가 되는 타사 특약(rep.WHOLE_PARTS)은 세부보장마다 지급 횟수를 따로 센다고 덧붙인다."""
+    b = Book()
+    fill(b)
+    monkeypatch.setitem(I.REP.WHOLE_PARTS, "STD_BR_C", {f"{H1}_T": "시험"})
+    text = by_sid(S.points(Data(b.t), E1, P(age=30), None, REL), "STD_BR_C")["문장"]
+    assert text.endswith(" 한화생명은 세부보장마다 지급 횟수를 따로 셉니다.")
+    with I.REP.before_revision_1231():
+        assert "세부보장" not in by_sid(S.points(Data(b.t), E1, P(age=30), None, REL), "STD_BR_C")["문장"]
+
+
 def test_reduction_sentence_with_low_paid_rates():
     # 지급률이 50%가 아닌 급부(10%, 25%에서 50%로 오르는 두 단계)가 조건 못함 문장에 들어가도 받는 비율로 읽힌다
     b = Book()
@@ -722,6 +768,134 @@ def test_benefit_without_amount_gets_a_caution_sentence_and_no_condition_point()
     assert pay[0]["문장"] == ("시험 수술비는 지급 형태가 달라 우열을 판단하지 않았습니다. 우체국 1종(간편가입315)은 "
                              "정액 지급(수술 1회당), 한화생명 간편가입형(1년)은 차등지급입니다.")
     assert pay[0]["우리지급형태"] == "정액 지급(수술 1회당)" and pay[0]["상대지급형태"] == {H1: "차등지급"}
+
+
+def test_different_coverage_limits_are_listed_as_not_comparable():
+    """2026-12-31 보완 S2: 두 대표 급부의 보장 범위 한정이 달라 조건을 비교하지 않은 건은 단정 주의(보장 범위 상이)로 분류한다. 한정의 글이 같은 상대는
+    한 건으로 묶고, 검수 대기로 뺀 건은 넣지 않는다. 끄면 목록에 없다."""
+    b = Book()
+    fill(b)
+    b.t["hum_표준담보사전"] += [std(f"STD_CM_T{i}", "공통보장", f"시험 치료비{i}", "치료") for i in range(1, 4)]
+    for i, (h, s) in enumerate((("비급여 시험치료비", "비급여 시험치료비"), ("비급여 시험치료비", "상급종합병원 시험치료비"), ("비급여 시험치료비", "시험치료비")), 1):
+        b.ben(E1, f"STD_CM_T{i}", name="시험치료비", red=(12, 0.5))
+        b.ben(H1, f"STD_CM_T{i}", name=h, logged=i == 3)
+        b.ben(S1, f"STD_CM_T{i}", name=s)
+    data = Data(b.t)
+
+    def listed():
+        r = S.points(data, E1, P(age=30), None, REL)
+        return r, [x for x in S.caution(data, E1, None, REL, pts=r) if x["종류"] == S.CAUTION_SCOPE]
+    r, items = listed()
+    assert [(x["표준담보ID"], x["상대종형ID"], x["한정"]) for x in items] == [
+        ("STD_CM_T1", [H1, S1], "타사: 비급여 치료 한정"), ("STD_CM_T2", [H1], "타사: 비급여 치료 한정"), ("STD_CM_T2", [S1], "타사: 상급종합병원 한정")]
+    assert items[0]["문장"] == ("시험 치료비1은 한화생명 간편가입형(1년), 삼성화재 7종(간편315)과 비교한 급부의 보장 범위가 서로 달라"
+                              "(타사: 비급여 치료 한정) 우열을 판단하지 않았습니다.")
+    assert [(e["종형ID"], e["구분"]) for e in items[0]["근거"]] == [(E1, "대표"), (H1, "대표"), (S1, "대표")]
+    assert not {"STD_CM_T1", "STD_CM_T2"} & {x["표준담보ID"] for x in r["포인트"]} and by_sid(r, "STD_CM_T3")["비교종형ID"] == [S1]
+    out = S.export(data, None, REL)
+    # 브리핑 (라)의 문장은 목록과 같은 수를 적는다. 규칙을 끄면(보장 범위 상이가 없으면) 문장과 값이 전과 같다
+    def said():
+        line = next(x for x in S.export(data, None, REL)["기준별"][E1]["브리핑"] if x["줄"] == "라")
+        return line["문장"].split("우열을 판단하지 않은 비교는 ")[1].split(". ")[0], line["값"].get("보장범위상이수"), line["틀"]
+    with I.before_revision_1231():
+        before = said()
+    assert before[1] is None and "보장 범위가" not in before[0] and "라_보류_범위" not in before[2]
+    now = said()
+    assert now[0] == before[0].removesuffix("입니다") + ", 보장 범위가 상이한 것 3건입니다" and now[1] == 3 and "라_보류_범위" in now[2]
+    CV = C4.build_cover(data, json.loads(C4.dumps(out)), REL)
+    row = CV["b"][E1]["쌍판정"]["STD_CM_T1"]
+    assert row == [["단정 주의", [S.CAUTION_SCOPE]]] * 2
+    pair = next(x for x in CV["b"][E1]["rows"] if x[0] == "STD_CM_T1")[2][H1]
+    assert (pair["v"], pair["f"], pair["h"]) == (I.HOLD, I.HOLD, None) and {i[3] for i in pair["it"]} == {I.HOLD}      # 비교 항목의 값은 그대로
+    assert CV["b"][E1]["쌍판정"]["STD_CM_T3"][0][0] == "검토 대기"
+    with I.before_revision_1231():
+        assert listed()[1] == []
+
+
+def test_top_hospital_benefits_are_compared_with_each_other(monkeypatch):
+    """2026-12-31 보완 S3(스위치 config.SCREEN_TOP_HOSPITAL_PAIRS 를 켠 상태): 정해 둔 담보에서 두 대표 급부의 한정이 다르고 양쪽에 상급종합병원 한정만 있는 급부가 있으면 그 급부끼리 비교한다. 지급 형태가
+    다르면 감액이 달라도 조건 우열을 내지 않는다. 셀의 대표와 다른 상대의 비교는 그대로이고, 비교한 두 급부의 번호를 rp 에 둔다.
+    기본인 끈 상태에서는 그 비교 건이 판정 보류로 남고 rp 도 포인트도 없다."""
+    assert config.SCREEN_TOP_HOSPITAL_PAIRS is False                                          # 화면 코드가 rp 를 읽게 된 뒤에 켠다
+    monkeypatch.setattr(config, "SCREEN_TOP_HOSPITAL_PAIRS", True)
+    tail = " 상급종합병원 이용이 지급 조건인 급부끼리 비교했습니다."
+
+    def run(limit="통원 1회당", sid="STD_CA_OUT", ours=True):
+        b = Book()
+        fill(b)
+        b.t["hum_표준담보사전"].append(std(sid, "암보장", "시험 통원일당", "통원"))
+        b.ben(E1, sid, name="시험통원보험금", limit="통원 1회당")
+        if ours:
+            b.ben(E1, sid, name="상급종합병원 시험통원보험금", limit=limit)
+        b.ben(H1, sid, name="상급종합병원 시험통원일당", limit="통원 1회당", red=(12, 0.5))
+        b.ben(S1, sid, name="시험통원일당", limit="통원 1회당", wait=90)
+        data = Data(b.t)
+        r = S.points(data, E1, P(age=30), None, REL)
+        CV = C4.build_cover(data, json.loads(C4.dumps(S.export(data, None, REL))), REL)
+        ben = {x[0]: k for k, x in enumerate(CV["ben"])}
+        row = next(x for x in CV["b"][E1]["rows"] if x[0] == sid)
+        return (CV["b"][E1]["쌍판정"][sid], row, ben, {tuple(x["비교종형ID"]): x for x in r["포인트"] if x["표준담보ID"] == sid},
+                [x for x in S.caution(data, E1, None, REL, pts=r) if x["표준담보ID"] == sid])
+    # 한도가 같으면 상급종합병원 급부끼리 감액을 비교한다. 삼성화재와는 대표 급부끼리 비교하고 포인트도 따로다
+    pairs, row, ben, points, cautions = run()
+    assert pairs == [["나음", []], ["나음", []]] and cautions == []
+    assert row[1][0]["r"] == ben["시험통원보험금"] and "rp" not in row[2][S1]
+    assert row[2][H1]["rp"] == [ben["상급종합병원 시험통원보험금"], ben["상급종합병원 시험통원일당"]]
+    assert set(points) == {(H1,), (S1,)} and len({x["포인트ID"] for x in points.values()}) == 2
+    assert points[(H1,)]["세부"] == "A2" and points[(H1,)]["문장"].endswith(tail) and tail not in points[(S1,)]["문장"]
+    # 연간 한도가 있어 지급 형태가 다르면 감액이 우위여도 단순 비교 불가이고 조건 우위 포인트를 내지 않는다
+    pairs, row, _, points, cautions = run(limit="연간 10회한")
+    assert pairs[0] == ["단정 주의", [S.CAUTION_PAY]] and not any(H1 in x for x in points)
+    assert [i[3] for i in row[2][H1]["it"]] == ["같음", "나음", "다름"]
+    text = next(x["문장"] for x in cautions if x["상대종형ID"] == [H1])
+    assert "우체국 1종(간편가입315)은 연간 10회, 한화생명 간편가입형(1년)은 통원 1회당입니다." in text and text.endswith(tail)
+    # 우체국에 상급종합병원 급부가 없거나 정해 두지 않은 담보이거나 규칙을 끄면 보장 범위 상이다
+    I.OFF.add("S3")
+    try:
+        off = run()
+    finally:
+        I.OFF.discard("S3")
+    for pairs, row, *_ in (run(ours=False), run(sid="STD_CM_OUT"), off):
+        assert pairs[0] == ["단정 주의", [S.CAUTION_SCOPE]] and not any("rp" in q for q in row[2].values())
+    # 스위치를 끄면 짝지을 급부가 있는 건은 판정 보류로 남는다. 다른 상대의 비교와, 짝지을 급부가 없거나 정해 두지 않은 담보의 건은 켰을 때와 같다
+    others = {limit: run(limit=limit)[0][1] for limit in ("통원 1회당", "연간 10회한")}
+    monkeypatch.setattr(config, "SCREEN_TOP_HOSPITAL_PAIRS", False)
+    for limit, other in others.items():
+        pairs, row, ben, points, cautions = run(limit=limit)
+        assert pairs == [["판정 보류", ["대표 급부: 보장 범위가 한정된 급부라 조건을 비교하지 않음(타사: 상급종합병원 한정)"]], other]
+        assert not any(H1 in x for x in points) and not any(H1 in x["상대종형ID"] for x in cautions)
+        assert not any("rp" in q for q in row[2].values()) and row[1][0]["r"] == ben["시험통원보험금"]
+        assert [i[3] for i in row[2][H1]["it"]] == ["판정 보류"] * 3
+    for pairs, *_ in (run(ours=False), run(sid="STD_CM_OUT")):
+        assert pairs[0] == ["단정 주의", [S.CAUTION_SCOPE]]
+
+
+def test_tuberculosis_registration_is_compared_only_when_nothing_favors_the_other_side():
+    """2026-12-31 보완 S4: 결핵 진단비에서 타사의 산정특례 등록 조건은 나머지 조건이 같거나 우체국이 우위일 때만 비교하고 문장에 등록 조건을 적는다.
+    우체국이 불리하거나 지급 형태가 다르면 보장 범위 상이다."""
+    def run(ours, theirs, name="결핵산정특례대상 진단비", sid="STD_SD_DX_TB"):
+        b = Book()
+        fill(b)
+        b.t["hum_표준담보사전"].append(std(sid, "특정질병보장", "시험 결핵 진단비"))
+        b.ben(E1, sid, name="결핵진단보험금", **ours)
+        b.ben(H1, sid, name=name, **theirs)
+        data = Data(b.t)
+        r = S.points(data, E1, P(age=30), None, REL)
+        cautions = [x["종류"] for x in S.caution(data, E1, None, REL, pts=r) if x["표준담보ID"] == sid]
+        return [x for x in r["포인트"] if x["표준담보ID"] == sid], cautions
+    cut = {"red": (12, 0.5)}
+    points, cautions = run({}, cut)
+    assert [x["세부"] for x in points] == ["A2"] and cautions == []
+    assert points[0]["문장"].endswith(" 한화생명은 산정특례 대상으로 등록해야 지급합니다.")
+    assert run({}, {}) == ([], [])                                                              # 조건이 같으면 같음
+    for ours, theirs in ((cut, {}), ({}, {**cut, "limit": "연간 1회한 / 2년주기"}), ({}, {"wait": 90, "exc": "태아는 감액하지 않음", **cut})):
+        assert run(ours, theirs) == ([], [S.CAUTION_SCOPE])
+    assert run({}, cut, name="중증질환자 산정특례대상 진단비", sid="STD_SD_DX_OTHER") == ([], [S.CAUTION_SCOPE])      # 다른 담보에는 쓰지 않는다
+    I.OFF.add("S4")
+    try:
+        assert run({}, cut) == ([], [S.CAUTION_SCOPE])
+    finally:
+        I.OFF.discard("S4")
 
 
 # ---------- 개정 검토 목록 ----------
@@ -1773,7 +1947,8 @@ def test_question_text_for_the_g1_parenthesis(data):
 
 def test_reworded_sentences_pass_the_forbidden_word_check(data, analysis):
     for tid in ("G2_일반", "질문_기간", "질문_기간만", "A2_면책같음", "Q3_면책같음", "Q3_분석_면책같음", "절_면책", "절_면책없음",
-                "절_감액", "절_감액없음", "절_지급", "조건절_상대", "범위_상품", "범위_상품_관문", "범위_구조", "구조_상대",
+                "절_감액", "절_감액없음", "절_감액_재해제외", "절_감액_재해포함", "절_감액_재해모름", "절_감액_소액암만", "절_감액_일부만",
+                "단서_재해만", "단서_재해갱신", "단서_재해면책", "단서_세부보장", "단서_산정특례", "단서_간폐범위", "주의_범위", "라_보류_범위", "절_지급", "조건절_상대", "범위_상품", "범위_상품_관문", "범위_구조", "구조_상대",
                 "범위_대기", "범위_쌍없음"):
         assert S.forbidden_in(S._SLOT.sub(" ", S.TEMPLATES[tid])) == [], tid
     assert all(S.forbidden_in(x) == [] for x in (S.PAY_DIFF_DAYS, S.PAY_DIFF_START, S.PAY_DIFF_BOTH, S.PAY_DIFF_FORM))

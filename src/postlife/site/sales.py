@@ -300,6 +300,7 @@ def render_scope(data: Data, known: list[str], unknown: list[str]) -> str:
 
 # 단정 주의 목록의 종류(용어 대조표 80, 85)
 CAUTION_OTHER, CAUTION_PAY = "조건이 다른 특약 동시 판매", "지급 형태 상이"
+CAUTION_SCOPE = "보장 범위 상이"          # 두 대표 급부의 보장 범위 한정이 서로 다름(insights 의 S1, 2026-12-31 보완 S2)
 
 # 설계안 4.2의 틀에 쓰지 않는 말
 FORBIDDEN = ("업계", "유일", "독점", "최초", "최고", "가장", "더 좋다", "유리", "우수", "저렴", "가성비", "실속",
@@ -369,6 +370,12 @@ TEMPLATES = {
     "절_면책없음": "면책기간이 없습니다",
     "절_감액": "가입 후 {감액:을} 지급합니다",
     "절_감액없음": "감액기간이 없습니다",
+    # 감액예외를 읽어 나눠 비교한 급부(insights.cut_case, 2026-12-31 보완 R3~R6). 재해 글은 비교한 급부 가운데 재해 예외가 있을 때만 쓴다
+    "절_감액_재해제외": "가입 후 {감액:을} 지급하고 재해는 감액하지 않습니다",
+    "절_감액_재해포함": "가입 후 {감액:을} 지급하며 재해도 감액합니다",
+    "절_감액_재해모름": "가입 후 {감액:을} 지급하며 재해의 감액 여부는 확인하지 않았습니다",
+    "절_감액_소액암만": "소액암만 가입 후 {감액:을} 지급하고 나머지 암은 감액하지 않습니다",
+    "절_감액_일부만": "세부보장 일부만 가입 후 {감액:을} 지급하고 나머지는 감액하지 않습니다",
     "절_지급": "지급 형태가 {지급형태}입니다",
     # 카드질문과 카드답은 고객 응대용 문답이다(창구에서 듣는 질문을 그대로 적는다)
     "Q_질문": "{상대회사}에는 {담보:이} 있던데요.",
@@ -378,6 +385,14 @@ TEMPLATES = {
     "Q3_질문": "{담보:은} {상대회사:과} 지급 조건이 다르다던데요.",
     "Q3": "맞습니다. {담보:은} 우체국 {우리종형:이} {조건문}.",
     "Q3_면책같음": "맞습니다. {담보}의 면책기간은 {상품수} 상품 모두 {면책일}일입니다. 우체국 {우리종형:은} {조건문}.",
+    # 조건 우위와 조건 열위 문장 끝의 단서(_cond_notes, 2026-12-31 보완)
+    "단서_재해만": "{상대회사:과} 비교하면 질병이 원인일 때의 감액은 같고 재해가 원인일 때의 감액만 다릅니다.",
+    "단서_재해갱신": "우체국도 재해가 원인이거나 갱신계약이면 감액하지 않습니다.",
+    "단서_재해면책": "우체국도 재해가 원인이면 면책기간과 감액을 적용하지 않습니다.",
+    "단서_세부보장": "{상대회사:은} 세부보장마다 지급 횟수를 따로 셉니다.",
+    "단서_산정특례": "{상대회사:은} 산정특례 대상으로 등록해야 지급합니다.",
+    "단서_상급종합": "상급종합병원 이용이 지급 조건인 급부끼리 비교했습니다.",
+    "단서_간폐범위": "{상대회사}의 간질환과 폐질환은 우체국보다 보장하는 질병의 범위가 넓습니다.",
     "Q3_경과": "{경과:이} 지나면 {모두} 보험금 전액을 지급합니다.",
     "머리말": "비교 기준: {상품}({기준일})",
     "머리말_관문": "인수기준만 수집: {상품}({기준일}, 담보 미수집)",
@@ -424,6 +439,8 @@ TEMPLATES = {
                "(비교한 급부 외에 조건이 다른 급부가 {기준줄}개 더 있음).",
     "주의_양쪽": "{담보:은} 우체국 {우리종형:과} {상대} 모두 조건이 다른 특약을 함께 판매해 우열을 판단하지 않았습니다"
                "(비교한 급부 외에 조건이 다른 급부가 우체국에 {기준줄}개, {상대회사}에 {상대줄}개 더 있음).",
+    # 한정은 어느 쪽이 무엇으로 한정됐는지의 글이다(insights.scope_sides)
+    "주의_범위": "{담보:은} {상대:과} 비교한 급부의 보장 범위가 서로 달라({한정}) 우열을 판단하지 않았습니다.",
     # 지급차이는 지급 형태 꼬리표에서 실제로 다른 것(pay_difference: 지급 한도 일수, 지급 시작일, 둘 다, 그 밖은 지급 형태)
     "주의_지급": "{담보:은} {지급차이:이} 달라 우열을 판단하지 않았습니다. 우체국 {우리종형:은} {우리지급형태}, {상대문장}입니다.",
     # 같은 상대와 면책이나 감액으로 조건 우열이 난 담보: 우열을 판단하지 않은 범위를 지급 형태로 좁히고 그 포인트를 가리킨다
@@ -548,6 +565,9 @@ TEMPLATES = {
     "라_상대보유같음": "모두 {최소}개",
     "라_보류": "우열을 판단하지 않은 비교는 조건이 다른 특약을 동시 판매한 것 {단정보류수}건, "
               "지급 형태가 상이한 것 {지급형태다름수}건입니다.",
+    # 보장 범위 상이(CAUTION_SCOPE, 2026-12-31 보완 S2)가 있을 때만 쓴다. 없으면 라_보류 그대로다
+    "라_보류_범위": "우열을 판단하지 않은 비교는 조건이 다른 특약을 동시 판매한 것 {단정보류수}건, "
+                 "지급 형태가 상이한 것 {지급형태다름수}건, 보장 범위가 상이한 것 {보장범위상이수}건입니다.",
     "라_보류_없음": "우열을 판단하지 않은 비교는 없습니다.",
     # (마)는 다섯 분류를 모두 적는다(합이 전체수). 검수 대기로 제외한 비교쌍이 있으면 _검토후 틀로 전제를 붙인다.
     # 분류 이름은 화면 이름(terms.name)으로 적는다
@@ -566,7 +586,7 @@ TEMPLATES = {
 DATA_KEYS = {"담보", "우리종형", "대기종형", "대기급부", "상대", "상대회사", "상대종형", "상대회사목록", "덮는담보", "우리조건", "상대조건", "상대문장",
              "상품", "우리구조", "상대구조", "머리말", "좁은담보", "우리지급형태", "상대지급형태", "대표강점요약",
              "절1", "절2", "절3", "절목록", "질병", "좁은질병", "질병차이", "관문만종형", "나이자료없음회사", "개정상품", "개정전상품",
-             "상대보유나눔", "우리질문", "일반종형", "조건문", "상대절", "지급형태", "상품목록", "범위", "가까운종형"}
+             "상대보유나눔", "우리질문", "일반종형", "조건문", "한정", "상대절", "지급형태", "상품목록", "범위", "가까운종형"}
 
 _SLOT = re.compile(r"\{([^{}:]+)(?::([^{}]+))?\}")
 _JOSA = {"은": ("은", "는"), "는": ("은", "는"), "이": ("이", "가"), "가": ("이", "가"), "을": ("을", "를"),
@@ -2320,29 +2340,41 @@ def reduction_stages(segs: list) -> str:
                      for i, (m, r) in enumerate(stages))
 
 
-def _cond_value(view: dict[str, Any], item: str) -> str:
+# 감액 값에 붙이는 글(insights.cut_note)마다의 절
+_CUT_CLAUSE = {I.INJURY_FREE: "절_감액_재해제외", I.INJURY_TOO: "절_감액_재해포함", I.INJURY_UNKNOWN: "절_감액_재해모름",
+               I.SMALL_ONLY: "절_감액_소액암만", I.PARTS_ONLY: "절_감액_일부만"}
+
+
+def _cond_value(view: dict[str, Any], item: str, injury: bool = False) -> str:
+    """조건 항목의 값. injury 는 함께 비교하는 급부 가운데 재해 예외가 있는지다(insights.cut_note)."""
     if item == _WAIT:
         return f"면책 {I._num_text(view.get('wait') or 0)}일"
     if item == _RED:
-        return reduction_phrase(view.get("red") or [])
-    return f"지급 형태 {I.tag_text(I.pay_tags(view.get('limit')))}"
+        note = I.cut_note(view, injury)
+        return reduction_phrase(view.get("red") or []) + (f"({note})" if note else "")
+    return f"지급 형태 {I.tag_text(I.view_tags(view))}"
 
 
-def _cond_text(view: dict[str, Any], items: list[str]) -> str:
+def _any_injury_case(views: Iterable[dict[str, Any]]) -> bool:
+    """비교하는 급부 가운데 재해는 감액하지 않는 급부가 있는지(insights.CUT_INJURY)."""
+    return any(I.cut_case(v) == I.CUT_INJURY for v in views)
+
+
+def _cond_text(view: dict[str, Any], items: list[str], injury: bool = False) -> str:
     """조건 값을 명사 꼴로("면책 0일, 1년까지 보험금의 50% 지급"). 포인트의 값(우리조건, 상대조건)에 남긴다."""
-    return ", ".join(_cond_value(view, i) for i in items)
+    return ", ".join(_cond_value(view, i, injury) for i in items)
 
 
-def _item_key(view: dict[str, Any], item: str) -> Any:
-    """조건 항목의 같고 다름을 가르는 값."""
+def _item_key(view: dict[str, Any], item: str, injury: bool = False) -> Any:
+    """조건 항목의 같고 다름을 가르는 값. 감액은 감액예외의 뜻(insights.cut_note)까지 본다."""
     if item == _WAIT:
         return float(view.get("wait") or 0)
     if item == _RED:
-        return tuple(sorted((float(m), float(r)) for m, r in view.get("red") or []))
-    return frozenset(t.key for t in I.pay_tags(view.get("limit")))
+        return tuple(sorted((float(m), float(r)) for m, r in view.get("red") or [])), I.cut_note(view, injury)
+    return frozenset(t.key for t in I.view_tags(view))
 
 
-def _cond_clause(view: dict[str, Any], items: list[str]) -> str:
+def _cond_clause(view: dict[str, Any], items: list[str], injury: bool = False) -> str:
     """한 쪽의 조건을 동사 꼴의 절로 잇는다("면책 기간이 없고 가입 뒤 1년까지 보험금의 50%를 지급합니다"). 마침표는 없다."""
     parts = []
     for item in items:
@@ -2351,9 +2383,10 @@ def _cond_clause(view: dict[str, Any], items: list[str]) -> str:
             parts.append(render("절_면책", {"면책일": I._num_text(wait)}) if wait else render("절_면책없음", {}))
         elif item == _RED:
             segs = view.get("red") or []
-            parts.append(render("절_감액", {"감액": reduction_stages(segs)}) if segs else render("절_감액없음", {}))
+            note = I.cut_note(view, injury)
+            parts.append(render(_CUT_CLAUSE.get(note, "절_감액"), {"감액": reduction_stages(segs)}) if segs else render("절_감액없음", {}))
         else:
-            parts.append(render("절_지급", {"지급형태": I.tag_text(I.pay_tags(view.get("limit")))}))
+            parts.append(render("절_지급", {"지급형태": I.tag_text(I.view_tags(view))}))
     return _connect(parts, " ")
 
 
@@ -2374,12 +2407,13 @@ def condition_values(data: Data, base_view: dict[str, Any], peer_views: dict[str
     """
     items_of = items_of or {}
     views = [base_view, *peer_views.values()]
-    shown = [i for i in items if len({_item_key(v, i) for v in views}) > 1] or items
+    injury = _any_injury_case(views)
+    shown = [i for i in items if len({_item_key(v, i, injury) for v in views}) > 1] or items
     groups: dict[str, list[str]] = {}
     for p, view in peer_views.items():
         mine = items_of.get(p, items)
-        groups.setdefault(_cond_clause(view, [i for i in shown if i in mine] or mine), []).append(p)
-    sides = [_cond_clause(base_view, shown)]
+        groups.setdefault(_cond_clause(view, [i for i in shown if i in mine] or mine, injury), []).append(p)
+    sides = [_cond_clause(base_view, shown, injury)]
     sides += [render("조건절_상대", {"상대": and_join((_peer_name(data, p) for p in group), UNIT_KIND), "상대절": clause})
               for clause, group in groups.items()]
     out: dict[str, Any] = {"조건문": _connect(sides)}
@@ -2397,6 +2431,43 @@ def ranked_items(ins: dict[str, Any], peers: list[str], items: list[str]) -> dic
     자료의 심장질환 수술비)."""
     unranked = {(i.get("종형ID"), i["항목"]) for i in ins["항목"] if i.get("판정") == I.DIFF}
     return {p: [i for i in items if (p, i) not in unranked] for p in peers}
+
+
+# 약관으로 확인한 단서(2026-12-31 권고로 정함, 실무자 미확인). 우체국 급부의 재해 예외가 면책기간에도 적용되는 (모상품 표기, 표준담보ID): 간병비보험 2504 의
+# 장기요양 진단비. 시트에는 재해의 면책기간을 적는 열이 없다. 타사의 질병 범위가 더 넓은 (기관코드, 표준담보ID): 신한라이프 간, 폐, 신장질환 수술비
+INJURY_WAIT_FREE = {("EPOST_P400079", "STD_DM_DX_LTC"), ("EPOST_P400079", "STD_DM_DX_LTC_SEVERE")}
+WIDER_LUNG_LIVER = {("SHINHANLIFE", "STD_SD_SURG_LKL")}
+
+
+def _cond_notes(data: Data, base: str, sid: str, base_view: dict[str, Any], peer_views: dict[str, dict], worse: bool) -> list[tuple[str, dict]]:
+    """조건 우위(A2)와 조건 열위(Q3) 문장 끝에 붙이는 단서. 조건 값만으로는 드러나지 않는 차이를 적는다(2026-12-31 보완, 권고로 정함, 실무자 미확인).
+
+    - 적힌 감액은 같고 재해의 감액만 다른 타사(산정특례 진단비의 한화손해보험)
+    - 조건 열위인데 우체국 급부가 재해나 갱신계약에는 감액하지 않는 담보(뇌·심장질환 영상 검사비, 혈관조영술 검사비, 장기요양 진단비)
+    - 산정특례 등록이 지급 조건인 타사(결핵 진단비), 세부보장마다 따로 지급하는 타사(rep.WHOLE_PARTS. 전이암 진단비 따위), 질병의 범위가 더 넓은 타사(WIDER_LUNG_LIVER)"""
+    def orgs(peers: list[str]) -> dict[str, str]:
+        return {"상대회사": and_join(dict.fromkeys(_org_name(data, p) for p in peers), UNIT_ORG)}
+
+    out: list[tuple[str, dict]] = []
+    only = [p for p, v in peer_views.items() if I.compare_reduction(base_view["red"], v["red"]) == I.SAME
+            and I.compare_cut(base_view, v) in (I.BETTER, I.WORSE)]
+    if only and _any_injury_case([base_view, *peer_views.values()]):
+        out.append(("단서_재해만", orgs(only)))
+    if worse and I.cut_case(base_view) == I.CUT_INJURY:
+        if any(base.startswith(head) and sid == s for head, s in INJURY_WAIT_FREE):
+            out.append(("단서_재해면책", {}))
+        elif "갱신" in str(base_view.get("exc")):
+            out.append(("단서_재해갱신", {}))
+    parts = [p for p, v in peer_views.items() if any(t.label.startswith(I.EACH_PART) for t in I.view_tags(v))]
+    if parts:
+        out.append(("단서_세부보장", orgs(parts)))
+    registered = [p for p, v in peer_views.items() if I.registered_only(data, base_view, v)]
+    if registered:
+        out.append(("단서_산정특례", orgs(registered)))
+    wide = [p for p in peer_views if (data.variants[p].get("기관코드"), sid) in WIDER_LUNG_LIVER]
+    if wide:
+        out.append(("단서_간폐범위", orgs(wide)))
+    return out
 
 
 SOURCE_CODE = {(I.GAP, None): "Q2", (I.UNIQUE, None): "A1", (I.SCOPE, I.MISSING_SIDE): "Q1",
@@ -2447,7 +2518,8 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
                                         f"{o.get('기준', 0)}건, 타사 {o.get('상대', 0)}건)", [p],
                              대표밖줄={"기준": o.get("기준", 0), "상대": o.get("상대", 0)}, 판정=ins["방향"],
                              시사점ID=ins["시사점ID"], 대표급부={"기준": (ins["근거"]["기준"] or [None])[0],
-                                                          "상대": (ins["근거"]["비교"].get(p) or [None])[0]})
+                                                          "상대": (ins["근거"]["비교"].get(p) or [None])[0]},
+                             **({"짝": ins["짝"]} if ins.get("짝") else {}))
             if not kept_peers:
                 continue
             ins = {**ins, "근거": {"기준": ins["근거"]["기준"],
@@ -2494,25 +2566,31 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
             partial = {i: [p for p in kept_peers if i in items_of[p]] for i in items if i not in common_items}
             if partial:
                 common["일부상대항목"] = partial
-            parts = ", ".join(render("조건_상대", {"상대": _peer_name(data, p), "상대조건": _cond_text(peer_views[p], items_of[p])})
+            injury = _any_injury_case([base_view, *peer_views.values()])
+            parts = ", ".join(render("조건_상대", {"상대": _peer_name(data, p), "상대조건": _cond_text(peer_views[p], items_of[p], injury)})
                               for p in kept_peers)
             # 우리조건과 상대문장(명사 꼴)은 값에 남기고, 문장은 동사 꼴의 조건문으로 쓴다(condition_values)
-            values = {"담보": v["담보"], "우리종형": mine, "우리조건": _cond_text(base_view, items), "상대문장": parts,
+            values = {"담보": v["담보"], "우리종형": mine, "우리조건": _cond_text(base_view, items, injury), "상대문장": parts,
                       **condition_values(data, base_view, peer_views, items, items_of)}
             same_wait = "면책일" in values
+            notes = _cond_notes(data, base, sid, base_view, peer_views, worse=code == "Q3")
+            if ins.get("짝"):           # 상급종합병원 급부끼리 비교한 포인트는 같은 담보의 다른 포인트와 ID 를 나눈다(insights.pair_reps)
+                notes.append(("단서_상급종합", {}))
+                common["extra_key"] = ins["짝"]
             if code == "A2":
                 # 갱신유형이 다른 짝과 견준 조건 나음은 영업 포인트 탭 본문에만 두고 브리핑과 카드에서는 뺀다(빼는 조건 4)
                 brief = all(data.variants[p].get("갱신유형") == base_renewal for p in kept_peers)
                 out.add(code, sid, "A2_면책같음" if same_wait else "A2", values, kept_peers, evidence, brief=brief,
-                        견준항목=common_items, **common)
+                        tail=notes or None, 견준항목=common_items, **common)
             else:
-                tail = None
+                tail = []
                 if differ & set(_ITEM_ORDER) == {_RED}:
                     months = [float(m) for view in [base_view, *peer_views.values()] for m, _ in view.get("red") or []]
                     if months:
                         tail = [("Q3_경과", {"경과": I.months_text(max(months)),
                                             "모두": "둘 다" if len(kept_peers) == 1 else "모두"})]
                 q = ("Q3_질문", {"담보": v["담보"], "상대회사": or_join((_org_name(data, p) for p in kept_peers), UNIT_ORG)})
+                tail = tail + notes or None
                 out.add(code, sid, "Q3_분석_면책같음" if same_wait else "Q3_분석", values, kept_peers, evidence, question=q,
                         tail=tail, card=("Q3_면책같음" if same_wait else "Q3", values), card_tail=tail,
                         견준항목=common_items,
@@ -2523,7 +2601,7 @@ def insight_points(ctx: _Ctx, result: dict[str, Any], out: _Points | None = None
         code = SOURCE_CODE.get((x["유형"], x["방향"]))
         if code:
             out.drop(code, x["표준담보ID"], PENDING_REASON_HEAD + "; ".join(x["사유"]), x["비교종형ID"])
-    # 빼는 조건 3: 조건 판정 보류(갱신계약의 예외뿐인 글을 뺀 감액예외 글(insights.cut_exception), 지급 형태 문구 없음).
+    # 빼는 조건 3: 조건 판정 보류(읽지 못한 감액예외 글(insights.cut_exception), 지급 형태 문구 없음).
     # 보류한 항목을 뺀 판정이 나음이나 못함이면 적어 둔다.
     for x in result["보류비교"]:
         code = {I.BETTER: "A2", I.WORSE: "Q3"}.get(x["보류밖판정"])
@@ -2614,7 +2692,7 @@ PAY_DIFF_DAYS, PAY_DIFF_START, PAY_DIFF_BOTH, PAY_DIFF_FORM = "지급 한도 일
 
 
 def pay_difference(data: Data, ins: dict[str, Any]) -> str:
-    """설계 차이 시사점에서 지급 형태 꼬리표(insights.pay_tags)가 실제로 다른 것.
+    """설계 차이 시사점에서 지급 형태 꼬리표(insights.view_tags)가 실제로 다른 것.
 
     양쪽 대표 급부의 꼬리표가 1일당 하나씩이고 1일당 밖의 꼬리표가 같으면 1일당의 시작일과 일수 한도를 견준다. 상대가 여럿이면
     다른 것을 모두 모은다. 한도 일수만 다르면 PAY_DIFF_DAYS, 시작일만 다르면 PAY_DIFF_START, 둘 다면 PAY_DIFF_BOTH, 그 밖은
@@ -2627,7 +2705,7 @@ def pay_difference(data: Data, ins: dict[str, Any]) -> str:
         view = data.benefit_view(bid)
         if view.get("form"):
             return None
-        tags = I.pay_tags(view.get("limit"))
+        tags = I.view_tags(view)
         return [t for t in tags if t.kind == I.PER_DAY], {t.key for t in tags if t.kind != I.PER_DAY}
 
     base = split((ins["근거"].get("기준") or [None])[0])
@@ -2646,7 +2724,7 @@ def pay_difference(data: Data, ins: dict[str, Any]) -> str:
 
 def caution(data: Data, base: str, analysis: dict | None, relations: Relations | None = None, ctx: _Ctx | None = None,
             pts: dict | None = None) -> list[dict[str, Any]]:
-    """단정 주의 목록(합의안 5번). 우열 문장을 내지 않은 담보를 두 종류로 모은다.
+    """단정 주의 목록(합의안 5번). 우열 문장을 내지 않은 담보를 세 종류로 모은다.
 
     - 조건이 다른 특약 함께 판매(CAUTION_OTHER): 조건 나음이나 못함으로 나왔지만 어느 쪽이든 대표 급부 밖에 조건이 다른 확정 급부가
       있어 A2, Q3에서 뺀 담보(뺀포인트의 대표밖줄). 상대 하나마다 한 건이다. 근거는 두 대표 급부(구분 "대표")와 대표 밖 급부
@@ -2656,6 +2734,10 @@ def caution(data: Data, base: str, analysis: dict | None, relations: Relations |
       같은 담보, 같은 상대에 면책이나 감액으로 난 조건 우열 포인트(A2, Q3)가 있으면 문장을 "{담보}의 지급 한도 일수는 서로 달라 우열을
       매기지 않았습니다"처럼 좁히고, 그 상대와 견준 조건은 그 포인트의 분류에 따로 적었다고 덧붙인다(같은상대조건포인트). 조건 우열 문장은
       우열을 매기지 않은 지급 형태를 적지 않는다(insight_points). 한 담보에 우열 단정과 우열 보류가 함께 읽히지 않게 하려는 것이다.
+    - 보장 범위 상이(CAUTION_SCOPE, 2026-12-31 보완 S2. 권고로 정함, 실무자 미확인): 두 대표 급부의 보장 범위 한정이 서로 달라 조건을 비교하지 않은 건
+      (insights 의 보류비교 가운데 범위보류). 자료를 더 확인해도 비교할 수 없는 건이라 판정 보류와 나눈다. 한 담보에서 한정의 글이 같은 상대는
+      한 건으로 묶는다. 근거는 두 대표 급부다. 검수 대기로 뺀 건은 넣지 않는다. 상급종합병원 급부끼리 비교할 수 있는데 스위치가 꺼져 비교하지 않은
+      건(insights.pair_held)도 넣지 않는다(판정 보류로 남는다).
     근거 급부가 작업 로그 대기이면 응대 포인트와 같이 같은 담보의 확정 급부로 바꾸고, 대표 급부를 바꿀 수 없으면 그 건은 뺀다.
     같은담보포인트는 같은 담보로 본문에 남은 포인트의 포인트ID다(다른 상대와 견준 포인트. 패널이 함께 보일 때 쓴다).
     pts는 points()의 결과(없으면 이력 없는 조건으로 돌린다. 시사점에서 오는 포인트는 고객 조건과 무관하다).
@@ -2688,8 +2770,9 @@ def caution(data: Data, base: str, analysis: dict | None, relations: Relations |
         values = {"담보": _std_name(data, sid), "우리종형": mine, "상대": _peer_name(data, peer),
                   "상대회사": _org_name(data, peer), "기준줄": n_base, "상대줄": n_peer}
         tid = "주의_양쪽" if n_base and n_peer else ("주의_기준" if n_base else "주의_상대")
+        text = _joined(tid, values, [("단서_상급종합", {})] if x.get("짝") else None)
         out.append({"종류": CAUTION_OTHER, "표준담보ID": sid, "담보": values["담보"], "상대종형ID": [peer],
-                    "대표밖줄": {peer: x["대표밖줄"]}, "문장": render(tid, values), "머리말": source_text(data, peer),
+                    "대표밖줄": {peer: x["대표밖줄"]}, "문장": text, "머리말": source_text(data, peer),
                     "근거": evidence, "시사점ID": x.get("시사점ID"), "같은담보포인트": same_std.get(sid, [])})
 
     result = ctx.result(base, pts["맞붙는종형"])
@@ -2723,12 +2806,31 @@ def caution(data: Data, base: str, analysis: dict | None, relations: Relations |
                     "조건항목": and_join(x["견준항목"]), "조건분류": terms.name(x["분류"])})
         else:
             text = render("주의_지급", values)
+        if ins.get("짝"):
+            text += " " + render("단서_상급종합", {})
         out.append({"종류": CAUTION_PAY, "표준담보ID": ins["표준담보ID"], "담보": v["담보"], "상대종형ID": peers,
                     "우리지급형태": v["기준지급형태"], "상대지급형태": theirs,
                     "대표밖줄": ins.get("대표밖조건다른줄", {}), "문장": text,
                     "머리말": header(data, base, peers)[0], "근거": _mark(evidence, "대표"), "점수": ins["점수"],
                     "시사점ID": ins["시사점ID"], "같은담보포인트": same_std.get(ins["표준담보ID"], []),
                     "같은상대조건포인트": [x["포인트ID"] for x in ranked]})
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for x in result["보류비교"] if "S2" not in I.OFF else ():
+        if x.get("범위보류") and not x.get("짝보류"):
+            groups.setdefault((x["표준담보ID"], x["범위보류"]), []).append(x)
+    for (sid, why), rows in groups.items():
+        peers = [x["비교종형ID"] for x in rows]
+        ours = rows[0]["대표"][0]
+        evidence = _evidence(ctx, {"기준종형ID": base, "근거": {"기준": [ours], "비교": {x["비교종형ID"]: [x["대표"][1]] for x in rows}}})
+        if evidence is None:
+            continue
+        names = [_peer_name(data, p) for p in peers]
+        values = {"담보": _std_name(data, sid), "상대": _shortened(names, UNIT_KIND) or ", ".join(names),
+                  "한정": why.removeprefix(f"{I.HOLD_SCOPE}(").removesuffix(")")}
+        out.append({"종류": CAUTION_SCOPE, "표준담보ID": sid, "담보": values["담보"], "상대종형ID": peers, "대표밖줄": {},
+                    "문장": render("주의_범위", values), "머리말": header(data, base, peers)[0], "근거": _mark(evidence, "대표"),
+                    "한정": values["한정"], "같은담보포인트": same_std.get(sid, [])})
     return out
 
 
@@ -2788,7 +2890,10 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
     종형은 기준 종형과 맞붙는 종형(peers. 없으면 compare.peers의 짝)이다. 종형마다 열 합계(합계)와 전체 수를 내고,
     열 밖의 급부유형은 칸에 넣지 않고 기타로 센다(화면 범위로 거른 사전이면 모든 담보가 열 안이라 기타는 0이다). 담보는 칸마다
     표준담보ID 목록이다. 화면 비교에서 뺀 상품만 가진 대분류(_Ctx.off_majors)는 행에 넣지 않는다(2026-12-23. 온라인어린이보험만 가진
-    어린이보장이 모두 0인 행으로 나오는 것을 막는다).
+    어린이보장이 모두 0인 행으로 나오는 것을 막는다). 비교에 쓰는 종형이 가진 대분류라도 이 표의 종형(기준 종형과 맞붙는 종형)이 모두
+    담보를 하나도 갖지 않았으면 그 기준 종형의 행에 넣지 않는다(2027-01-01 권고로 정함, 실무자 미확인. 삼성생명 한 종형만 가진
+    치아보장이 그 종형과 비교하지 않는 기준 종형에서 모두 0인 행으로 나오는 것을 막는다). 그래서 행은 기준 종형마다 다를 수 있고, 행의
+    차례는 같다. 가졌는지는 칸과 같은 기준(확정 급부, 비교 범위 안의 담보)으로 본다.
     보장 범위 한정 종형은 비교 범위의 대분류만 행으로 둔다. 비교 범위를 따로 정한 상품(screen.FOCUS_SCOPES)은 그 밖의 대분류에서도
     비교하는 담보(insights.focus_extras, screen.focus_stds)가 있으면 그 대분류를 행으로 두고, 그 행에서는 기준 종형과 타사 모두 그 담보만
     센다. 기준 종형이 가졌지만 비교하지 않는 담보(insights.uncompared)는 종합형에서도 세지 않는다. 담보 비교
@@ -2804,12 +2909,17 @@ def journey(data: Data, base: str, peers: list[str] | None = None, analysis: dic
         majors = [m for m in majors if m in scope or m in extra]
     order = ctx.order
     cols = journey_types(data)
+    vids = [base] + peers
+    # 담보 하나씩 비교 범위를 본다(insights.in_scope. 보종에 정한 범위도 보장대분류로 정한다)
+    holds = {vid: sorted((s for s in ctx.holding(vid).has if s in data.std and data.std[s]["보장대분류"] in majors
+                          and I.in_scope(data, base, scope, s)),
+                         key=lambda s: (order.get(s, len(order)), s)) for vid in vids}
+    # 이 표의 종형이 모두 갖지 않은 대분류는 행에서 뺀다
+    present = {data.std[s]["보장대분류"] for held in holds.values() for s in held}
+    majors = [m for m in majors if m in present]
     rows = []
-    for vid in [base] + peers:
-        # 담보 하나씩 비교 범위를 본다(insights.in_scope. 보종에 정한 범위도 보장대분류로 정한다)
-        held = sorted((s for s in ctx.holding(vid).has if s in data.std and data.std[s]["보장대분류"] in majors
-                       and I.in_scope(data, base, scope, s)),
-                      key=lambda s: (order.get(s, len(order)), s))
+    for vid in vids:
+        held = holds[vid]
         sids = {m: {t: [] for t in cols} for m in majors}
         other = []
         for sid in held:
@@ -3265,8 +3375,8 @@ def _line_gate(data: Data, base: str, p: Profile, pts: dict[str, Any]) -> dict[s
 
 def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dict], mine: str,
                    note: tuple[list[str], dict[str, Any]] | None = None, compared_only: bool = False) -> dict[str, Any]:
-    """(라) 담보 포지션. 첫 문장은 견준 쌍(공통 담보 쌍에서 검토 대기를 뺀 것)과 우열을 단정하지 않은 비교 두 종류(조건이 다른
-    특약 함께 판매 단정보류수, 지급 형태 다름 지급형태다름수)를 잇고, 둘째 문장은 기준 종형과 맞붙는 상대 종형의 보유 수(치료 여정
+    """(라) 담보 포지션. 첫 문장은 견준 쌍(공통 담보 쌍에서 검토 대기를 뺀 것)과 우열을 단정하지 않은 비교(조건이 다른
+    특약 함께 판매 단정보류수, 지급 형태 다름 지급형태다름수, 보장 범위 상이 보장범위상이수)를 잇고(보장범위상이수는 0이면 값에도 문장에도 넣지 않는다), 둘째 문장은 기준 종형과 맞붙는 상대 종형의 보유 수(치료 여정
     격자의 줄마다 전체. 확정 급부 기준이고, 기준 종형의 격자 열(화면 범위의 급부유형) 밖은 기타로 덧붙인다)다. mine은 기준 종형의 종형명이다.
     note는 비교 범위 안내(scope_note의 틀 목록과 값)이고, 있으면 그 문장들을 첫 문장 앞에 둔다. compared_only가 참이면(비교 범위를
     따로 정한 상품(screen.focus_scope)이나 가졌지만 비교하지 않는 담보(insights.uncompared)가 있는 종형) 둘째 문장에
@@ -3277,6 +3387,7 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
     compared = s["비교쌍"] - s["뺀비교쌍"]
     held_back = sum(1 for c in cautions if c["종류"] == CAUTION_OTHER)
     pay = sum(1 for c in cautions if c["종류"] == CAUTION_PAY)
+    scope = sum(1 for c in cautions if c["종류"] == CAUTION_SCOPE)
     cols = grid.get("열", JOURNEY_TYPES)
     split = [f"{t} {held[t]}" for t in cols] + ([f"기타 {row['기타']}"] if row.get("기타") else [])
     others = [{"종형ID": r.get("종형ID"), "이름": r.get("이름"), "보유수": r["전체"]} for r in grid["종형"][1:]]
@@ -3284,6 +3395,8 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
               **{f"{t}수": held[t] for t in cols}, "기타수": row.get("기타", 0), "보유수": row["전체"],
               "보유나눔": ", ".join(split), "단정보류수": held_back, "지급형태다름수": pay, "상대보유": others,
               "상대보유나눔": ", ".join(render("라_상대보유", {"상대": r["이름"], "보유수": r["보유수"]}) for r in others)}
+    if scope:
+        values["보장범위상이수"] = scope
     # 상대가 넷 이상이면 상대마다의 보유 수(상대보유나눔) 대신 범위와 중앙값을 적는다(맞붙는 상대 종형은 회사마다 하나다)
     many = len(others) >= MANY
     if many:
@@ -3298,7 +3411,7 @@ def _line_position(pts: dict[str, Any], grid: dict[str, Any], cautions: list[dic
     else:
         first = "라_범위" if s["뺀비교쌍"] else "라_범위_대기없음"
     second = ("라_보유" if row["전체"] else "라_보유_없음") + (("_상대많음" if many else "_상대") if others else "")
-    third = "라_보류" if held_back or pay else "라_보류_없음"
+    third = "라_보류_범위" if scope else "라_보류" if held_back or pay else "라_보류_없음"
     used = [first, second, third]
     held_text = render(second, values)
     if compared_only:     # 전제가 붙으면 그 틀을 보유 틀 앞에 둔다(마_검토후와 같은 규칙)

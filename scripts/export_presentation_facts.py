@@ -991,6 +991,41 @@ def cover_cell_benefit(cover: dict[str, Any], cell: Any) -> list | None:
     return None
 
 
+PENDING_CASE_KEYS = ("standard_coverage", "standard_coverage_id", "org", "org_name", "variant", "benefit", "doc_kind", "doc_page",
+                     "is_cancer_surgery", "scope_note")
+PENDING_CASE_NONE = "해당하는 비교 건이 없음"     # 검수 대기로 뺀 비교 건이 없을 때 example_pending_case 의 scope_note
+
+
+def pending_case(sales: dict[str, Any], cover: dict[str, Any], as_of: str) -> dict[str, Any]:
+    """검수 대기라 비교에서 뺀 첫 비교 건(example_pending_case). 암 수술비 행에 있으면 그 건, 없으면 행 차례로 첫 건이다.
+
+    검수 대기를 모두 정리한 자료에는 그런 건이 없을 수 있다(2026-12-31 자료부터 화면이 처음 여는 기준 종형에서 0건). 그때는 멈추지
+    않고 value 의 열쇠를 그대로 둔 채 값을 null 로, scope_note 를 PENDING_CASE_NONE 으로 낸다(자료에 없는 값을 null 로 두는
+    주계약 한도 _manwon 과 같은 방식). 건이 있을 때의 출력은 이 처리를 더하기 전과 같다."""
+    first = sales["기준종형"][0]["종형ID"]
+    base = cover["b"][first]
+    site_order = {org: n for n, org in enumerate(config.SITE_ORGS)}
+    org_of = lambda vid: sales["종형"][vid]["기관코드"]  # noqa: E731
+    pending = [(n, r, vid) for n, r in enumerate(base["rows"]) for vid, p in r[2].items() if p.get("x") and org_of(vid) in site_order]
+    label = ("화면이 처음 여는 기준 종형의 담보 비교에서 검수 대기라 비교에서 뺀 첫 비교 건(암 수술비 행에 있으면 그 건, 없으면 행 차례로 첫 건): "
+             "표준담보, 타사, 타사 대표 급부의 원문 이름, 근거 문서와 쪽. scope_note 는 암 수술비가 아니면 '다른 담보의 예'")
+    source = screen_source("b[기준종형[0].종형ID].rows 의 비교쌍 가운데 x(검수 대기로 뺌)가 참인 첫 건과 그 칸의 대표 급부(r)", COVER)
+    note = "자료를 갱신하면 예가 바뀔 수 있어 덱은 이 항목을 읽습니다(3부 절차 5)."
+    if not pending:
+        return fact({**dict.fromkeys(PENDING_CASE_KEYS), "scope_note": PENDING_CASE_NONE},
+                    f"{label}. 지금 자료에는 검수 대기로 뺀 비교 건이 없어 나머지 값은 비어 있고 scope_note 는 '{PENDING_CASE_NONE}'",
+                    as_of, source, f"{note} 검수 대기 건이 다시 생기면 값이 채워집니다.")
+    _, prow, pvid = min(pending, key=lambda x: (x[1][0] != EXAMPLE_STD, x[0], site_order[org_of(x[2])]))
+    pben = cover_cell_benefit(cover, prow[1][base["cols"].index(pvid)])
+    if pben is None:
+        raise FactsError(f"{prow[0]} {pvid}: 검수 대기 칸에 대표 급부가 없다")
+    is_cancer = prow[0] == EXAMPLE_STD
+    peer = sales["종형"][pvid]
+    values = (sales["표준담보"][prow[0]]["이름"], prow[0], peer["기관코드"], peer["회사"], peer["종형명"], pben[0], pben[10], pben[11],
+              is_cancer, "" if is_cancer else "다른 담보의 예")
+    return fact(dict(zip(PENDING_CASE_KEYS, values, strict=True)), label, as_of, source, note)
+
+
 def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[str, Any], cover: dict[str, Any],
                snapshot_at: str, as_of: str) -> dict[str, dict[str, Any]]:
     from postlife.extract import benefits as B
@@ -1101,26 +1136,8 @@ def deck_facts(root: Path, tables: dict[str, list[dict[str, Any]]], sales: dict[
     out["example_cancer_surgery_names"] = fact({org: v["benefit"] for org, v in per_org.items()},
                                                "암 수술비 예의 회사별 급부 이름(원문 급부명 그대로)", as_of, cover_src)
 
-    # 검수 대기로 비교에서 뺀 첫 비교 건(3부 절차 5의 예). 암 수술비 행에 있으면 그것, 없으면 행 차례로 첫 건
-    pending = [(r, vid) for r in base["rows"] for vid, p in r[2].items() if p.get("x") and org_of(vid) in site]
-    row_no = {r[0]: n for n, r in enumerate(base["rows"])}
-    pending.sort(key=lambda rv: (rv[0][0] != EXAMPLE_STD, row_no[rv[0][0]], site_order[org_of(rv[1])]))
-    if not pending:
-        raise FactsError("기준 종형의 담보 비교에 검수 대기로 뺀 비교 건이 없다")
-    prow, pvid = pending[0]
-    pben = cover_cell_benefit(cover, prow[1][base["cols"].index(pvid)])
-    if pben is None:
-        raise FactsError(f"{prow[0]} {pvid}: 검수 대기 칸에 대표 급부가 없다")
-    is_cancer = prow[0] == EXAMPLE_STD
-    out["example_pending_case"] = fact(
-        {"standard_coverage": sales["표준담보"][prow[0]]["이름"], "standard_coverage_id": prow[0],
-         "org": sales["종형"][pvid]["기관코드"], "org_name": sales["종형"][pvid]["회사"], "variant": sales["종형"][pvid]["종형명"],
-         "benefit": pben[0], "doc_kind": pben[10], "doc_page": pben[11], "is_cancer_surgery": is_cancer,
-         "scope_note": "" if is_cancer else "다른 담보의 예"},
-        "화면이 처음 여는 기준 종형의 담보 비교에서 검수 대기라 비교에서 뺀 첫 비교 건(암 수술비 행에 있으면 그 건, 없으면 행 차례로 첫 건): "
-        "표준담보, 타사, 타사 대표 급부의 원문 이름, 근거 문서와 쪽. scope_note 는 암 수술비가 아니면 '다른 담보의 예'", as_of,
-        screen_source("b[기준종형[0].종형ID].rows 의 비교쌍 가운데 x(검수 대기로 뺌)가 참인 첫 건과 그 칸의 대표 급부(r)", COVER),
-        "자료를 갱신하면 예가 바뀔 수 있어 덱은 이 항목을 읽습니다(3부 절차 5).")
+    # 검수 대기로 비교에서 뺀 첫 비교 건(3부 절차 5의 예). 그런 건이 없는 자료도 있다(pending_case)
+    out["example_pending_case"] = pending_case(sales, cover, as_of)
 
     # 나눈 특약과 통합 특약의 예(뇌·심장질환 수술비). 화면이 처음 여는 기준 종형의 담보 비교 행을 읽는다
     by_id = {r[0]: r for r in base["rows"]}

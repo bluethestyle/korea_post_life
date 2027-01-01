@@ -1148,8 +1148,9 @@ def test_loaded_batch4_bases_and_the_products_left_out(batch4):
     rivals = lambda v: [p for p in compare.peers(d, v, vids + [v]) if p != v]
     for code in BATCH4:
         assert by_code[code] in bases and len(rivals(by_code[code])) == RIVALS, code
-        # 간병인 사용 입원일당은 교보생명과 메트라이프생명, 간호·간병통합서비스 입원일당은 그 둘과 NH농협생명만 갖지 않는다(2026-12-29 12:52 자료)
-        for sid, without in (("STD_CM_HOSP_CAREGIVER", {"KYOBO", "METLIFE"}), ("STD_CM_HOSP_NURSING_SVC", {"KYOBO", "METLIFE", "NHLIFE"})):
+        # 간병인 사용 입원일당은 메트라이프생명만 갖지 않는다. 간호·간병통합서비스 입원일당은 메트라이프생명과 NH농협생명만 갖지 않는다.
+        # 교보생명은 2026-12-31 에 입원간병인사용특약의 급부를 더해 두 담보를 갖게 됐다
+        for sid, without in (("STD_CM_HOSP_CAREGIVER", {"METLIFE"}), ("STD_CM_HOSP_NURSING_SVC", {"METLIFE", "NHLIFE"})):
             assert sid in held[by_code[code]], (code, sid)
             assert {d.variants[p]["기관코드"] for p in rivals(by_code[code]) if sid not in held[p]} == without, (code, sid)
     for code in BATCH4_OFF:
@@ -1157,16 +1158,21 @@ def test_loaded_batch4_bases_and_the_products_left_out(batch4):
         assert v not in vids and v not in S.targets(d) and v not in S.gate_targets(d), code
     # 종형 단위 제외 규칙이 가리키는 종형은 간병비보험 2종 하나다
     assert [v for v, x in d.variants.items() if (x["모상품ID"], x["종형명"]) in SC.EXCLUDED_VARIANTS] == [by_code[CARE_SIMPLE]]
-    # 치매요양간병보험: 담보가 모두 치매간병보장이고 같은 담보를 가진 타사가 일곱과 넷이다. 가진 곳도 담보 16개 가운데 일부(많아야 다섯)만 같다
-    for code, orgs in (("P600122", {"HYUNDAI", "MERITZ", "SAMSUNGLIFE", "DB", "HEUNGKUKLIFE", "MIRAEASSET", "SHINHANLIFE"}),
-                       ("P600124", {"HYUNDAI", "HEUNGKUKFIRE", "HEUNGKUKLIFE", "KB"})):
+    # 치매요양간병보험: 담보가 모두 치매간병보장이고 같은 담보를 가진 타사가 여덟과 다섯이다. 가진 곳도 담보 16개 가운데 일부(많아야 다섯)만 같다
+    # 2026-12-31 에 급부를 더해 메트라이프생명(장기간병특약의 중증치매)과 삼성생명(간편 상품의 치매 검사비, 약제치료비)이 늘었다
+    for code, orgs in (("P600122", {"HYUNDAI", "MERITZ", "SAMSUNGLIFE", "DB", "HEUNGKUKLIFE", "MIRAEASSET", "SHINHANLIFE", "METLIFE"}),
+                       ("P600124", {"HYUNDAI", "HEUNGKUKFIRE", "HEUNGKUKLIFE", "KB", "SAMSUNGLIFE"})):
         v = by_code[code]
         assert {d.std[s]["보장대분류"] for s in held[v]} == {"치매간병보장"} and len(held[v]) == 16, code
         assert {d.variants[p]["기관코드"] for p in rivals(v) if held[v] & held[p]} == orgs, code
         assert max(len(held[v] & held[p]) for p in rivals(v)) == 5, code
-    # 치아보장, 임신출산보장, 어린이보장 담보를 가진 타사 종형이 없다
-    theirs = {d.std[s]["보장대분류"] for v, sids in held.items() if d.variants[v]["기관코드"] != "EPOST" for s in sids}
-    assert not theirs & {"치아보장", "임신출산보장", "어린이보장"}
+    # 임신출산보장, 어린이보장 담보를 가진 타사 종형이 없다. 치아보장은 2026-12-31 에 플러스치아보장플랜의 급부를 더한 삼성생명 한 종형이 담보 다섯을
+    # 갖고, 그 밖의 타사에는 없다. 같은 종류의 상품이 아니라 치아보험은 계속 뺀다. 올려도 겹치는 담보 비교는 5건이다
+    theirs = {(d.variants[v]["기관코드"], s) for v, sids in held.items() if d.variants[v]["기관코드"] != "EPOST" for s in sids
+              if d.std[s]["보장대분류"] in ("치아보장", "임신출산보장", "어린이보장")}
+    assert theirs == {("SAMSUNGLIFE", f"STD_DN_TX_{x}") for x in ("IMPLANT", "BRIDGE", "DENTURE", "CROWN", "FILLING")}
+    overlap = lambda code: sum(len(held[by_code[code]] & held[p]) for p in rivals(by_code[code]))
+    assert (len(held[by_code["P610184"]]), overlap("P610184")) == (11, 5) and (overlap("P600122"), overlap("P600124")) == (23, 14)
     # New든든한자녀지킴이보험은 0~15세, 대한민국엄마보험은 0세만 가입하고, 맞붙는 타사는 하나를 빼고 15세 이상만 가입한다
     assert {S.age_span(d, by_code[c], "M") for c in ("P710042", "P700015")} == {(0, 15)} and S.age_span(d, by_code["P600148"], "M") == (0, 0)
     for code in ("P710042", "P700015", "P600148"):
@@ -1217,8 +1223,8 @@ def test_care_product_leaves_the_customer_map_and_the_disclosure_notes_unchanged
 
 def test_batch4_counts_match_across_the_screen(batch4):
     """간병비보험 1종의 전체 요약 보유 담보 문장, 치료 단계표, 담보 비교 표, 비교 범위 안내가 같은 담보를 센다. 장기요양(1~5등급) 진단비는
-    DB손해보험도 가져 단독 보유 담보가 아니다. 간병인 미사용 입원일당도 그 담보로 매핑한 급부를 가진 타사는 없지만, 삼성화재와 KB손해보험의
-    간병인지원 입원일당 급부가 함께 보장해(data/seed/급부_함께보장담보.jsonl) 단독 보유 담보가 아니다. 좁은 담보를 적는 꼬리 문장은 단독 보유
+    DB손해보험도 가져 단독 보유 담보가 아니다. 간병인 미사용 입원일당도 그 담보로 매핑한 급부를 가진 타사는 없지만, 삼성화재, KB손해보험,
+    한화손해보험의 간병인지원 입원일당 급부가 함께 보장해(data/seed/급부_함께보장담보.jsonl) 단독 보유 담보가 아니다. 좁은 담보를 적는 꼬리 문장은 단독 보유
     담보에만 붙으므로 지금 화면에는 없다(그 문장은 아래 테스트가 두 회사 자료로 본다)."""
     d, by_code, held = batch4
     out = check_counts(d, by_code, held, BATCH4)
@@ -1228,7 +1234,7 @@ def test_batch4_counts_match_across_the_screen(batch4):
     assert not [p for p in out["기준별"][care]["포인트"] if out["포인트"][p]["표준담보ID"] == "STD_DM_DX_LTC" and out["포인트"][p]["세부"] == "A1"]
     sid = "STD_CM_HOSP_NOCAREGIVER"
     assert sid in held[care] and not any(sid in held[p] for p in peers)
-    assert {d.variants[p]["기관코드"] for p in peers if sid in XC.of(d, p)} == {"SAMSUNGFIRE", "KB"}
+    assert {d.variants[p]["기관코드"] for p in peers if sid in XC.of(d, p)} == {"SAMSUNGFIRE", "KB", "HANWHAFIRE"}
     assert not [p for p in out["기준별"][care]["포인트"] if out["포인트"][p]["표준담보ID"] == sid]
     assert not [x for x, p in out["포인트"].items() if p["세부"] == "A1" and "이보다 좁은" in p["문장"]]
 
@@ -1252,7 +1258,8 @@ def test_sole_cover_of_the_care_product_names_the_narrower_covers_of_a_peer(batc
 
 
 def test_care_product_pay_forms_make_no_verdict_from_unread_text(batch4):
-    """간병비보험의 지급횟수제한 문구는 모두 읽히거나 비어 있고(사망보험금), 감액예외에 재해 예외가 있는 급부의 감액은 판정 보류다."""
+    """간병비보험의 지급횟수제한 문구는 모두 읽히거나 비어 있고(사망보험금), 감액예외 글은 모두 재해 예외로 읽힌다
+    (2026-12-31 보완 R3. 그 전에는 읽지 못해 감액이 판정 보류였다)."""
     d, by_code, held = batch4
     for code in BATCH4:
         h = I.Holding(d, by_code[code])
@@ -1260,7 +1267,9 @@ def test_care_product_pay_forms_make_no_verdict_from_unread_text(batch4):
             r = h.rep(sid)
             kinds = {t.kind for t in I.pay_tags(r["limit"])}
             assert I.UNREAD not in kinds and (kinds or d.std[sid]["급부유형"] == "사망"), (code, sid)
-            assert I.cut_exception(r) == bool(r.get("exc")), (code, sid)
+            assert I.cut_case(r) == (I.CUT_INJURY if r.get("exc") else None), (code, sid)
+            with I.before_revision_1231():
+                assert I.cut_exception(r) == bool(r.get("exc")), (code, sid)
         # 알림(NOTE_CAREGIVER_HOURS)에 적은 네 금액이 급부의 금액이고, 대표 급부는 요양병원 외 8시간 이상이다
         use = {(("요양병원 제외" in b["name"]), ("8시간 이상" in b["name"])): b["pay"] for b in h.confirmed["STD_CM_HOSP_CAREGIVER"]}
         assert use == {(True, True): 6, (True, False): 3, (False, True): 2, (False, False): 1}, code
@@ -1270,7 +1279,7 @@ def test_care_product_pay_forms_make_no_verdict_from_unread_text(batch4):
 def test_committed_screen_data_has_batch4(batch4):
     """커밋된 화면 자료의 기준 종형에 간병비보험 1종이 있고, 뺀 종형은 화면 자료 어디에도 없다. 급부 알림이 화면의 금액 비교에 나온다.
     화면 자료를 이 상품들을 적재한 주간 마감 자료로 재생성하기 전에는 건너뛴다."""
-    d, by_code, _ = batch4
+    d, by_code, held = batch4
     src = Path(__file__).resolve().parents[1] / "proto_src" / "console4"
     sales, cover = (json.loads((src / p).read_text(encoding="utf-8")) for p in ("sales.json", "cover.json"))
     if sales["자료시각"] != d.meta.get("snapshot_at"):
@@ -1287,10 +1296,45 @@ def test_committed_screen_data_has_batch4(batch4):
     for f in ("sales.json", "cover.json", "gate.json", "combo.json", "d.json", "tab3.js", "tab4.js"):
         text = (src / f).read_text(encoding="utf-8")
         assert not [c for c in BATCH4_OFF if c in text], f
-    # 화면 비교에서 뺀 상품만 가진 대분류(치아보장, 임신출산보장, 어린이보장)는 비교 표와 치료 단계표에 나오지 않는다
-    off = {"치아보장", "임신출산보장", "어린이보장"}
+    # 화면 비교에서 뺀 상품만 가진 대분류(임신출산보장, 어린이보장)는 비교 표와 치료 단계표에 나오지 않는다
+    off = {"임신출산보장", "어린이보장"}
     assert not off & {m for x in sales["기준별"].values() for m in x["치료여정"]["행"]}
     assert not off & {d.std[r[0]]["보장대분류"] for x in cover["b"].values() for r in x["rows"]}
+    # 치아보장은 2026-12-31 에 삼성생명 건강보험 한 종형의 치아 특약 급부를 더해 비교에 쓰는 종형도 갖게 됐다(담보 다섯, 우체국은 화면
+    # 비교에서 뺀 상품만 가짐). 다른 타사가 치아보장 담보를 갖게 되면 아래 회사와 담보를 자료에 맞춘다
+    compared = {v for x in cover["b"].values() for v in x["cols"]}
+    teeth = {v: sids for v in compared if (sids := {s for s in held.get(v, ()) if d.std[s]["보장대분류"] == "치아보장"})}
+    assert [d.variants[v]["기관코드"] for v in teeth] == ["SAMSUNGLIFE"]
+    (owner, owned), = teeth.items()
+    assert owned == {f"STD_DN_TX_{x}" for x in ("CROWN", "FILLING", "BRIDGE", "DENTURE", "IMPLANT")}
+    # 비교 표: 그 종형이 비교 상대인 종합형 건강보험 기준 종형에만 담보 다섯이 나오고, 모두 우체국에 없고 삼성생명만 가진 담보다
+    general = {v for v, b in rows.items() if b["보종"] == "건강보험" and b["보장범위"] is None and b["전용표시"] is None}
+    shown = {v for v, x in cover["b"].items() if any(d.std[r[0]]["보장대분류"] == "치아보장" for r in x["rows"])}
+    assert shown == {v for v in general if owner in cover["b"][v]["cols"][1:]} and len(shown) == 9
+    for v in shown:
+        x = cover["b"][v]
+        lines = {r[0]: r[1] for r in x["rows"] if d.std[r[0]]["보장대분류"] == "치아보장"}
+        assert set(lines) == owned, v
+        for sid, cells in lines.items():
+            assert [c for c, cell in zip(x["cols"], cells, strict=True) if cell] == [owner], (v, sid)
+            assert x["보유기관코드"][sid] == ["SAMSUNGLIFE"] and x["판정기관코드"][sid] == {"우체국에 없음": ["SAMSUNGLIFE"]}, (v, sid)
+    # 치료 단계표: 치아보장 행은 비교 표에 치아보장이 나오는 기준 종형 9개에만 있다. 그 종형이 비교 상대가 아닌 종합형 4개(처음 여는 기준
+    # 종형과 같은 간편심사 종형)와 보장 범위 한정 종형, 상해보험에는 없다. 행마다 우체국 기준 종형은 0개이고 가진 종형은 그 삼성생명
+    # 종형뿐이다
+    journeys = {v: x["치료여정"]["종형"] for v, x in sales["기준별"].items() if "치아보장" in x["치료여정"]["행"]}
+    assert set(journeys) == shown and sales["기준종형"][0]["종형ID"] in general - shown and len(general - shown) == 4
+    for v, kinds in journeys.items():
+        count = {k["종형ID"]: sum(k["칸"]["치아보장"].values()) for k in kinds}
+        assert list(count) == cover["b"][v]["cols"] and count[v] == 0, v
+        assert {k: n for k, n in count.items() if n} == {owner: len(owned)}, v
+    # 기준 종형 32개 모두: 치료 단계표에 모두 0인 행이 없고, 행의 대분류는 비교 표에서 확정 급부가 하나라도 있는
+    # 담보의 대분류와 같으며 차례는 보장 분야의 차례(compare.GROUP_ORDER)다
+    assert len(sales["기준별"]) == 32
+    for v, x in sales["기준별"].items():
+        grid = x["치료여정"]
+        assert not [m for m in grid["행"] if not any(n for k in grid["종형"] for n in k["칸"][m].values())], v
+        sure = {d.std[r[0]]["보장대분류"] for r in cover["b"][v]["rows"] if any(c and c.get("n") for c in r[1])}
+        assert grid["행"] == [m for m in compare.GROUP_ORDER if m in sure], v
 
 
 def test_phrase_kind_of_a_cover_combination_names_the_product():
@@ -1324,6 +1368,29 @@ def test_journey_leaves_out_majors_only_excluded_products_have():
         return Data(b.t)
     assert "어린이보장" not in S.journey(build(ET), E1, None, None, REL)["행"]      # ET 는 화면 비교에서 뺀 상품(EPOST_TOTAL)
     assert "어린이보장" in S.journey(build(H1), E1, None, None, REL)["행"]
+
+
+def test_journey_leaves_out_majors_nobody_in_the_grid_has():
+    """비교에 쓰는 종형이 가진 대분류라도 그 표의 종형(기준 종형과 비교 상대)이 모두 갖지 않았으면 그 기준 종형의 행이 되지 않는다.
+    가진 종형이 비교 상대에 있는 표에는 행이 있고, 남은 행의 차례와 칸, 합계는 같다. 매핑 검수 대기만 있는 담보는 칸에서 세지 않으므로
+    행도 만들지 않는다."""
+    def build(owner, **kw):
+        b = Book(extra=EXTRA)
+        fill(b)
+        b.t["hum_표준담보사전"].append(std("STD_KD_T", "어린이보장", "선천이상 시험", "수술"))
+        for r in b.t["sys_상품종형"]:
+            r["모상품ID"] = PRODUCT.get(r["종형ID"], r.get("모상품ID"))
+        b.ben(owner, "STD_KD_T", **kw)
+        return Data(b.t)
+    d = build(H1)
+    with_owner, without = (S.journey(d, E1, peers, None, REL) for peers in ([H1, S1], [S1]))
+    assert "어린이보장" in with_owner["행"] and "어린이보장" not in without["행"]
+    assert without["행"] == [m for m in with_owner["행"] if m in without["행"]] and "암보장" in without["행"]
+    for a, b in ((with_owner["종형"][0], without["종형"][0]), (with_owner["종형"][2], without["종형"][1])):
+        assert {m: a["칸"][m] for m in without["행"]} == b["칸"] and {m: a["담보"][m] for m in without["행"]} == b["담보"]
+        assert (a["종형ID"], a["합계"], a["전체"], a["기타"]) == (b["종형ID"], b["합계"], b["전체"], b["기타"])
+    assert "어린이보장" in S.journey(build(E1), E1, [S1], None, REL)["행"]      # 기준 종형만 가져도 행이 된다
+    assert "어린이보장" not in S.journey(build(H1, state="대기"), E1, [H1, S1], None, REL)["행"]
 
 
 # ---------- 보종(건강보험, 상해보험) ----------

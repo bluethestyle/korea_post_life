@@ -179,6 +179,47 @@
   안면부, 손과 발 표기. 이름만으로 담보의 일부인지 정할 수 없다
 - before_revision_1229_3 은 이 규칙을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
 
+2026-12-31 보완(판정 보류를 줄이는 비교 규칙. 규칙 이름은 REVISION_1231. 권고로 정함, 실무자 미확인. 면책, 감액, 지급 형태의 비교 규칙은
+insights.REVISION_1231)
+- K1 비급여집중: 특약명의 '비급여집중'은 비급여 전용이라는 뜻이 아니라서 떼고 본다(한화생명 암통합치료보장특약. 급여 치료의 급부도 함께 있음).
+  급부명의 '비급여'와 특약명의 다른 '비급여'는 그대로 한정이다
+- K2 운전자용과 비운전자용을 함께 적은 이름: '(운전자용/비운전자용)'은 둘 다 가입할 수 있다는 뜻이라 떼고 본다(메리츠화재). '비운전자용'만 적힌
+  급부는 그대로 한정이다
+- K3 장해지급률 80% 미만만 보장하는 급부('일반상해후유장해(80%미만)'): 장해지급률 전체를 보장하는 담보(급부유형이 장해이고 이름에 '미만'이 없음)에서
+  한정의 종류로만 센다(LIMIT_RATE). 대표를 고르는 순서(flags, _behind)에는 넣지 않는다. 넣으면 80% 이상만 보장하는 급부가 대표가 된다
+- K4 세부보장을 합치면 담보 전체가 되는 특약: 한 특약에 가입하면 세부보장(림프절전이암과 특정전이암, 간, 폐, 신장의 수술, 고관절, 견관절, 슬관절의
+  인공관절)이 모두 있어 담보 전체를 보장하는데, 대표 급부 하나의 이름만 보면 일부 암이나 일부 부위 한정이 된다. 약관 분류표나 급부 구성을 확인한
+  (특약, 담보)의 목록(WHOLE_PARTS)에 든 급부는 일부 암, 일부 부위, 일부 지급사유 한정을 세지 않는다(insights.coverage_limits). 병원 등급과 비급여
+  한정은 그대로다. 대표를 고르는 순서는 항암방사선·약물치료비(통합)에서만 바꾼다: 고른 대표에 감액이 있고 같은 특약에 면책이 같고 감액 없는
+  세부보장이 있으면 그 급부를 대표로 한다(흥국생명. 세부보장 대부분은 감액이 없는데 이름 순서로 감액 있는 1종이 앞서던 것)
+- K5 영상 검사비: 질병 급부를 상해 급부보다 먼저 대표로 고른다(담보별 대표규칙 질병우선과 같음. 한화손해보험 한아름종합보험의 상해CT)
+- K6 치매 진단 담보: 원인을 알츠하이머로 한정한 급부를 범위 한정으로 보아 뒤로 보내고, 한정의 종류는 일부 질병이다. 치료 담보(표적치매약물
+  허가치료비)와 담보 이름에 알츠하이머가 있는 담보에서는 보지 않는다
+- K7~K14 는 적재하지 않았던 급부를 행으로 더한 뒤(급부 1,470행) 범위가 좁거나 조건이 붙은 급부가 일반 급부를 밀어내고 대표가 된 것을 조사해 더했다.
+  행을 더하기 전 자료(2026-12-31 12:22)의 비교 결과는 K13 을 빼고 바뀌지 않는다
+- K7 약의 형태나 치료 1회마다 나뉜 급부: 암보장 담보에서 급부명에 '주사제'(주사제 외 포함)나 '치료당'이 있는 급부를 한정 수와 정도가 같은 행 가운데 뒤로
+  보낸다(현대해상 표적항암약물허가치료(치료당,진단후10년)의 '주사제 외' 급부. 요약서 136쪽). 주사제와 주사제 외를 한 특약이 함께 보장하므로(한화생명
+  항암약물치료) 한정의 종류로는 세지 않는다. 담보 이름에 '치료당'이 있으면(항암방사선·약물치료비(치료당)) 보지 않는다
+- K8 약물종류 개수: 표적항암약물허가치료에서 한 해에 2종 이상, 3종 이상의 약을 쓴 때만 지급하는 급부는 범위 한정이다(메리츠화재. 약관 1158쪽).
+  '1종 이상'은 한정이 아니다
+- K9 유전자변이: 암 진단에 유전자변이 확인이 더해져야 지급하는 급부는 범위 한정이다(삼성생명 특정14대암진단특약. 약관 1121~1122쪽)
+- K10 한 질병만 보장하는 급부: 여러 질병을 묶은 주요 질병 입원일당과 수술비에서 성대질환, 손목터널증후군, 하지정맥류, 편도염만 보장하는 급부는 범위
+  한정이고 종류는 일부 질병이다(교보생명 3대특정생활습관병 특약. 요약서 186쪽)
+- K11 공통보장, 장해보장 담보에서 이름이 질병군으로 좁혀진 급부(G4)는 한정의 종류로도 센다(일부 질병). 순서는 G4 가 정한다. 그 종형에 그런 급부뿐이면
+  대표가 되는데, 암, 뇌혈관질환, 허혈심장질환의 입원만 보장하는 급부(교보생명 주요3대질환입원간병인사용특약. 약관 4987쪽)를 모든 질병과 재해의
+  입원을 보장하는 우체국 급부와 비교해 동일로 내던 것이다
+- K12 '이외의 암': '기타피부암 및 갑상선암이외의 암'은 그 암을 뺀 암 전체라서 '제외'와 같게 읽는다(흥국화재 항암호르몬약물허가치료비)
+- K13 간, 폐, 신장질환 수술비(LKL_SURGERY)에서 '주요 간질환', '주요 폐질환'은 일부 질병 한정이다. 다른 담보에서 병명 앞에 '주요'가 붙은 급부(G2)와 같은
+  기준이다. 우체국 하나로OK보험의 분류표는 간질환 다섯 항목과 폐질환 두 항목뿐이고(약관 404~406쪽) 신한라이프는 더 넓다(약관 6311, 6313쪽)
+- K14 만성질환 약물치료비(SAME_KIND_FIRST): 고혈압 급부와 이상지질혈증 급부처럼 서로 포함 관계가 없는 질병으로 나뉘므로 우체국 대표 급부와 같은 고혈압
+  급부를 먼저 대표로 한다. 기준가입금액이 달라(1,000만 원과 가입금액 전액) 지급률이 큰 이상지질혈증 급부가 대표가 되던 것이다(교보생명. 요약서
+  37~38, 123쪽)
+- K15 항암양성자·중입자방사선치료비(SAME_KIND_FIRST): 양성자 급부와 중입자 급부가 따로 있는 타사는 이름 순서로 양성자 급부가 대표가 되는데 우체국의 대표는
+  중입자 급부다. 같은 치료끼리 비교하도록 중입자 급부를 먼저 대표로 한다. 한정 수와 정도가 같은 행 가운데의 순서라 중입자 급부가 병원 등급 등으로 더
+  좁으면 양성자 급부가 그대로 대표이고, 양성자 급부만 있어도 그대로다. 양성자와 중입자를 함께 적은 급부는 중입자 급부로 본다. 행을 더하기 전 자료(2026-12-31
+  12:22)의 비교 결과도 바뀐다
+- before_revision_1231 은 이 규칙들을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
+
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
 - 종별 급부: 원시급부명에 '(N종)'처럼 한 종을 적은 행, 또는 '1~5종'처럼 범위를 적은 행. 같은 특약에서 종 표기만 다른 행을 한 묶음으로
   보고, 묶음의 최고 종 행의 금액을 최고 종 금액으로 본다.
@@ -408,6 +449,79 @@ def before_revision_1229_3():
         OFF.update(saved)
 
 
+# 2026-12-31 보완의 규칙. 모듈 설명의 "2026-12-31 보완" 절과 번호가 같다. OFF 에 열쇠를 넣으면 그 규칙을 끈다(비교 스크립트와 테스트용)
+REVISION_1231 = {
+    "K1": "특약명의 비급여집중은 비급여 전용으로 보지 않음",
+    "K2": "급부명의 (운전자용/비운전자용)은 비운전자용 한정으로 보지 않음",
+    "K3": "장해지급률 80% 미만만 보장하는 급부를 보장 범위 한정으로 셈(대표를 고르는 순서에는 쓰지 않음)",
+    "K4": "세부보장을 합치면 담보 전체가 되는 특약(WHOLE_PARTS)의 급부는 일부 암, 일부 부위, 일부 지급사유 한정으로 세지 않음",
+    "K5": "영상 검사비에 담보별 대표규칙 질병우선",
+    "K6": "치매 진단 담보에서 원인을 알츠하이머로 한정한 행을 범위 한정으로 봄",
+    "K7": "암보장 담보에서 주사제와 주사제 외, 치료 1회마다로 나뉜 행을 같은 한정 수의 행 가운데 뒤로",
+    "K8": "한 해에 쓴 약물종류가 2종 이상일 때만 지급하는 행을 범위 한정으로 봄",
+    "K9": "유전자변이가 확인돼야 지급하는 행을 범위 한정으로 봄",
+    "K10": "주요 질병 입원일당과 수술비에서 한 질병만 보장하는 행을 범위 한정으로 봄",
+    "K11": "공통보장, 장해보장 담보에서 이름이 질병군으로 좁혀진 급부를 보장 범위 한정으로 셈(순서는 G4)",
+    "K12": "'이외의 암'을 제외와 같게 읽음",
+    "K13": "간, 폐, 신장질환 수술비에서 주요 간질환, 주요 폐질환을 일부 질병 한정으로 봄",
+    "K14": "만성질환 약물치료비에서 우체국 대표 급부와 같은 고혈압 행을 먼저",
+    "K15": "항암양성자·중입자방사선치료비에서 우체국 대표 급부와 같은 중입자 행을 먼저",
+}
+# K5 의 담보. 시드(표준담보_정의.jsonl)의 대표규칙을 고치지 않고 코드에서 질병우선으로 본다
+REVISION_1231_DISEASE_FIRST = frozenset({"STD_CM_EXAM_IMAGING"})
+# K4 의 목록: {표준담보ID: {특약ID: 확인한 문서의 쪽}}. 세부보장을 합치면 담보 전체인 것을 분류표나 급부 구성으로 확인한 특약만 둔다. 특약ID 는 바뀌지
+# 않는 ID 다. 새 상품이나 개정 상품은 분류표를 대조한 뒤 더한다. 현대해상의 전이암 특약 둘은 약관이 없어 넣지 않았다
+CHEMORADIO = "STD_CA_TX_CHEMORADIO"
+WHOLE_PARTS = {
+    "STD_CA_DX_METASTATIC": {
+        "DB_30633_dbb8ee_T88b1cf73683c": "약관 1261~1263쪽",
+        "DB_31267_24d218_Td1b5381fff15": "약관 1234~1237쪽",
+        "HANWHAFIRE_HWTHEHAN_03c1dd_Ta4d8340dc508": "약관 213쪽",
+        "LOTTE_1104_666dbc_T2e75c4316078": "약관 1680쪽",
+        "LOTTE_1104_0cada9_T2e75c4316078": "약관 1680쪽",
+        "MERITZ_6AFMG_32c659_T0791a3a72a12": "약관 1539, 1592쪽",
+        "MERITZ_6AFLT_64162a_Ta4d8340dc508": "약관 816, 1115쪽",
+        "MERITZ_6AFLT_64162a_T9ef8efdcb2be": "약관 817~818, 1115쪽",
+        "MIRAEASSET_A3781_51f896_Td72237f45171": "약관 3240쪽",
+        "MIRAEASSET_A3796_32b5e1_T5f9017d91d1e": "같은 회사 A3794 약관 1145쪽(A3796 약관은 따로 없음)",
+        "NHFIRE_D31185A_23fec0_T74b031494f36": "약관 1430~1432쪽",
+        "NHFIRE_D313754_c624db_T54d9f1c4fa75": "약관 593쪽",
+        "TONGYANG_DYBOJANG_ff3338_T70eabffac385": "약관 4941~4942쪽",
+        "TONGYANG_DYSIMPLEBOJANG_330373_T70eabffac385": "약관 5445~5446쪽",
+    },
+    "STD_CA_TX_RADIO": {
+        "MERITZ_6AFLT_64162a_Tbe1b3f655639": "약관 1071~1072쪽",
+        "MERITZ_6AFMG_dd5aa0_Tca0ee9c3428b": "약관 521~523, 880~881쪽",
+        "MERITZ_6AFMG_32c659_Tca0ee9c3428b": "약관 521~523, 880~881쪽",
+        "MERITZ_6AFMG_3b716f_Tca0ee9c3428b": "약관 521~523, 880~881쪽",
+    },
+    CHEMORADIO: {
+        "HEUNGKUKLIFE_P0001901_e47a6c_Tac56b3aa3683": "약관 1355~1357쪽",
+        "HEUNGKUKLIFE_P0010601_c207a1_T38662e556993": "약관 1257~1260쪽",
+    },
+    "STD_SD_SURG_LKL": {
+        "SHINHANLIFE_7000375_debef4_T9f82b482191a": "약관 6309, 6311, 6313쪽",
+        "SHINHANLIFE_7000375_5f1389_T9f82b482191a": "약관 6309, 6311, 6313쪽",
+    },
+    "STD_CM_SURG_JOINT_REPLACE": {
+        "HANWHALIFE_2597_20d049_Ta52ec758edbc": "요약서 106쪽(급부 이름)",
+        "SAMSUNGLIFE_LP0842003AB01V10A01_cba680_T436902e6f041": "요약서 84쪽(급부 이름)",
+    },
+}
+
+
+@contextmanager
+def before_revision_1231():
+    """with 블록 안에서 2026-12-31 보완 규칙(K1~K15)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    saved = set(OFF)
+    OFF.update(REVISION_1231)
+    try:
+        yield
+    finally:
+        OFF.clear()
+        OFF.update(saved)
+
+
 # 금액 비교에서 뺄 때의 지급 형태 이름(급부유형별, 그 밖은 차등지급)
 NO_AMOUNT_TYPE_FORM = {"생활자금": "분할지급", "비용": "실손보상"}
 NO_AMOUNT_OTHER_FORM = "차등지급"
@@ -565,6 +679,20 @@ ORGANS = {"간": re.compile(r"(?<![연기중])간(?:질환|질병|절제|부전|
           "폐": re.compile(r"폐(?!지)"), "신장": re.compile(r"신장|신부전")}    # H7
 PANCREAS = "췌장"
 EXISTING_ONLY = "기가입자용"                                            # H8
+NON_COVERED_FOCUS = "비급여집중"                                      # K1. 특약 이름(급여 치료도 보장)
+BOTH_DRIVERS = "(운전자용/비운전자용)"                                 # K2
+RATE_BELOW = "80%미만"                                               # K3
+ALZHEIMER = "알츠하이머"                                              # K6
+CANCER_MAJOR = "암보장"
+SPLIT_DRUG = re.compile(r"주사제|치료당")                              # K7
+DRUG_COUNT = re.compile(r"약물종류(?:[2-9]|\d{2,})종이상|\([2-9]종및\d+종이상\)")      # K8. '연간 약물종류 2종 이상', '(2종및3종이상)'
+GENE_VARIANT = "유전자변이"                                            # K9
+MANY_DISEASE_COVER = frozenset({"STD_CM_HOSP_MAJOR", "STD_CM_SURG_MAJOR"})
+SINGLE_DISEASE = re.compile(r"^(?:성대|손목터널증후군|하지정맥류|편도염)")       # K10
+OUTSIDE = re.compile(r"^이외|(?:암|종양)이외")                         # K12. '기타피부암 및 갑상선암이외의 암'
+LKL_SURGERY, MAJOR_ORGAN = "STD_SD_SURG_LKL", re.compile(r"주요(?:간|폐)질환")     # K13
+# 우체국 대표 급부와 같은 종류의 행을 먼저 대표로 하는 담보: {표준담보ID: (규칙 이름, 급부명에 있어야 하는 말)}
+SAME_KIND_FIRST = {"STD_SD_TX_CHRONIC_DRUG": ("K14", "고혈압"), "STD_CA_TX_PARTICLE": ("K15", "중입자")}
 _JOINT_SITE = r"(?:엉덩이?|무릎|어깨|팔꿈치|손목|발목|고|슬|견|주|족)(?:관절)?"
 ARTHRITIS_SITE = re.compile(rf"관절[증염]\(({_JOINT_SITE}(?:(?:[,·ㆍ∙・/]|및|와|과|또는){_JOINT_SITE})*)\)")     # J1. '관절증(엉덩,무릎)'
 # 전이암 담보에서 부위나 종류를 적은 급부('림프절전이암', '특정전이암', '(위,식도전이암)'). '통합전이암'은 전체다. limits 가 쓴다
@@ -588,6 +716,8 @@ def rule_of(std: dict[str, Any] | None) -> str:
     sid = std.get("표준담보ID")
     if sid in REVISION5_DISEASE_FIRST and not _on("B"):
         return RULE_DEFAULT
+    if sid in REVISION_1231_DISEASE_FIRST and _on("K5"):
+        return RULE_DISEASE
     return (notes().get(sid) or {}).get("대표규칙") or RULE_DEFAULT
 
 
@@ -617,6 +747,8 @@ def _only_words(pattern: re.Pattern, text: str) -> list[str]:
     for m in pattern.finditer(text):
         tail = re.split(r"[()\[\]|]", text[m.end():], maxsplit=1)[0]
         head = re.split(r"[()\[\]|]", text[:m.start()])[-1]
+        if _on("K12") and OUTSIDE.search(tail):
+            continue
         if not NOT_ONLY.search(tail) and not BARE_CANCER.search(head + "#" + tail):
             out.append(m.group(0))
     return out
@@ -724,6 +856,8 @@ def _non_covered_scope(name: str, rider: str, sname: str, rider_ok: bool) -> boo
     # 급부명에 급여 표기가 있으면 특약명에 '비급여'가 있어도 비급여 한정이 아니다('비급여집중' 특약의 '급여특정PSMAPET검사')
     if COVERED_ONLY.search(own) or NON_COVERED in name:
         return False
+    if _on("K1"):
+        rider = rider.replace(NON_COVERED_FOCUS, "")
     if rider_ok and _on("H1") and SELF_PAID.search(rider):
         return True
     return rider_ok and NON_COVERED in BOTH_PAY.sub("", rider)
@@ -808,15 +942,43 @@ def _scope_1229_2(name: str, std: dict[str, Any] | None) -> bool:
                 or (_on("H4") and _small_part(name, sname)) or _part_words(name, std))
 
 
+def _alzheimer_only(name: str, std: dict[str, Any] | None) -> bool:
+    """치매 진단 담보에서 원인을 알츠하이머로 한정한 급부명인지(공백을 뗀 이름, 2026-12-31 보완 K6)."""
+    sname = ns((std or {}).get("표준담보명"))
+    return _on("K6") and (std or {}).get("급부유형") == DIAGNOSIS and DEMENTIA in sname and ALZHEIMER in name and ALZHEIMER not in sname
+
+
+def _part_disease(name: str, std: dict[str, Any] | None) -> bool:
+    """여러 질병을 묶은 담보에서 한 질병만 보장하는 급부명(K10)이거나 간, 폐, 신장질환 수술비에서 주요 간질환, 주요 폐질환만 보장하는
+    급부명(K13)인지(공백을 뗀 이름, 2026-12-31 보완)."""
+    sid = (std or {}).get("표준담보ID")
+    return bool((_on("K10") and sid in MANY_DISEASE_COVER and SINGLE_DISEASE.search(name))
+                or (_on("K13") and sid == LKL_SURGERY and MAJOR_ORGAN.search(name)))
+
+
+def _narrow_condition(name: str) -> bool:
+    """약물종류가 2종 이상이거나(K8) 유전자변이가 확인돼야(K9) 지급하는 급부명인지(공백을 뗀 이름, 2026-12-31 보완)."""
+    return bool((_on("K8") and DRUG_COUNT.search(name)) or (_on("K9") and GENE_VARIANT in name))
+
+
+def _disease_group(name: str, std: dict[str, Any] | None) -> bool:
+    """공통보장, 장해보장 담보에서 이름이 질병군으로 좁혀진 급부명인지(병원 이름과 공백을 뗀 이름, G4). 담보 이름에 질병군이 있거나 생활자금, 비용
+    담보이면 아니다."""
+    std = std or {}
+    return (std.get("보장대분류") in GENERAL_MAJORS and std.get("급부유형") not in (COST, LIVING)
+            and not DISEASE_GROUP_COVER.search(ns(std.get("표준담보명"))) and _only(DISEASE_GROUP, name))
+
+
 def _behind(c: dict[str, Any], std: dict[str, Any] | None) -> bool:
-    """한정 수와 정도가 같은 행 가운데 뒤로 보내는 행(2026-12-29 보완 G4, G5, G15). 한정 수에 넣으면 병원 등급으로 한정된 일반 급부와 수가
+    """한정 수와 정도가 같은 행 가운데 뒤로 보내는 행(2026-12-29 보완 G4, G5, G15, 2차 보완 H9, 2026-12-31 보완 K7). 한정 수에 넣으면 병원 등급으로 한정된 일반 급부와 수가
     같아져 질병군 급부가 앞서므로(흥국생명 전신마취 수술비) 한정에 넣지 않고 순서 1의 끝에서만 본다."""
     if not std:
         return False
-    sname, major, ctype = ns(std.get("표준담보명")), std.get("보장대분류"), std.get("급부유형")
+    sname, major = ns(std.get("표준담보명")), std.get("보장대분류")
     name = CENTER.sub("", ns(c.get("name")))
-    if (_on("G4") and major in GENERAL_MAJORS and ctype not in (COST, LIVING) and not DISEASE_GROUP_COVER.search(sname)
-            and _only(DISEASE_GROUP, name)):
+    if _on("G4") and _disease_group(name, std):
+        return True
+    if _on("K7") and major == CANCER_MAJOR and "치료당" not in sname and SPLIT_DRUG.search(name):
         return True
     if _on("G5") and METASTASIS in sname and not WHOLE_METASTASIS.search(name):
         return True
@@ -825,7 +987,7 @@ def _behind(c: dict[str, Any], std: dict[str, Any] | None) -> bool:
         small_cov = bool(SMALL_IDS.search(sid) or SMALL.search(sname))
         if (ANY_ORGAN.search(bn) and "생식기" not in sname) or (not small_cov and _small_scope(HOSP_WORD.sub("", bn), HOSP_WORD.sub("", rn))):
             return True
-        kinds = {k for k, _ in limits(c.get("name"), c.get("rider"), c.get("limit"), std)} - {LIMIT_TOP_HOSPITAL, LIMIT_HOSPITAL}
+        kinds = {k for k, _ in limits(c.get("name"), c.get("rider"), c.get("limit"), std)} - {LIMIT_TOP_HOSPITAL, LIMIT_HOSPITAL, LIMIT_RATE}
         if len(kinds) > 1:
             return True
     return _on("G15") and major == "공통보장" and DEMENTIA in ns(c.get("rider")) and DEMENTIA not in sname
@@ -852,13 +1014,14 @@ def flags(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) 
     nth = _on("C2") and bool(NTH_ONSET.search(bn)) and not NTH_ONSET.search(sname)
     circ = _on("C3") and bool(CIRCULATORY.search(bn)) and not CIRCULATORY_COVER.search(sname)
     auto = (_on("D1") and ctype != COST
-            and any(m.group(0) not in sname for m in AUTO_SCOPE.finditer(bn)))
+            and any(m.group(0) not in sname for m in AUTO_SCOPE.finditer(bn.replace(BOTH_DRIVERS, "") if _on("K2") else bn)))
     traffic = _on("D2") and ctype != COST and bool(TRAFFIC_ONLY.search(bn)) and not TRAFFIC_COVER.search(sname)
     excluded = _on("E1") and _disease_excluded(bn, sname)
     prior = _on("F1") and ctype == DIAGNOSIS and bool(PRIOR_DX.search(bn)) and not PRIOR_DX.search(sname)
     if (_cancer_scope(bn, rn, sid, sname) or OTHER_SCOPE.search(rn + "|" + own) or _disease_scope(bn, sname)
             or _non_covered_scope(bn, rn, sname, rider_hosp) or method or more or nursing or nth or circ or auto or traffic
-            or excluded or prior or _scope_1229(bn, std) or _scope_1229_2(bn, std)):
+            or excluded or prior or _scope_1229(bn, std) or _scope_1229_2(bn, std) or _alzheimer_only(bn, std)
+            or _part_disease(bn, std) or _narrow_condition(bn)):
         out.append("범위")
     text = SEV_NAME.sub("", own + "|" + core)
     sev = 0
@@ -894,8 +1057,14 @@ def hospital_tier(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None 
 # 보장 범위 한정의 종류(limits)
 LIMIT_NON_COVERED, LIMIT_TOP_HOSPITAL, LIMIT_HOSPITAL = "비급여 치료", "상급종합병원", "종합병원 이상"
 LIMIT_CANCER, LIMIT_DISEASE, LIMIT_PART, LIMIT_OTHER = "일부 암", "일부 질병", "일부 부위", "일부 지급사유"
+LIMIT_RATE = "장해지급률 80% 미만"          # K3
 # limits 가 범위 한정으로 세지 않는 표현: 보장에서 작은 일부를 빼는 표현(치아 제외), 고액암의 다른 이름, 담보보다 넓게 묶은 급부(순환계질환, N대질병)
 LIMIT_IGNORED = re.compile(r"치아파절제외|치아제외|고액치료비|순환계질환|(?<!\d)[3-9]대질[병환]")
+
+
+def whole_part(tid: Any, sid: Any) -> bool:
+    """세부보장을 합치면 담보 전체가 되는 특약의 급부인지(WHOLE_PARTS, 2026-12-31 보완 K4)."""
+    return _on("K4") and tid in WHOLE_PARTS.get(sid, ())
 
 
 def limits(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None) -> frozenset[tuple[str, str]]:
@@ -906,6 +1075,10 @@ def limits(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None)
     - 일부 암: 암의 종류, 부위, 성별(자세한 말은 이름에서 읽은 암 이름). 전이암 담보에서는 부위나 종류를 적은 전이암도 센다. flags 는 그런 행을
       뒤로만 보낸다(_behind)
     - 일부 질병: 담보의 병명보다 좁은 병명(_disease_scope, _disease_excluded, G2). 일부 부위: 관절, 장기, 심장판막(H5~H7, J1)
+      치매 진단 담보에서 원인을 알츠하이머로 한정한 급부도 일부 질병이다(K6)
+      여러 질병을 묶은 담보의 한 질병 급부(K10), 공통보장 담보에서 질병군으로 좁혀진 급부(K11. flags 에는 없고 _behind 로만 뒤로 보낸다),
+      간, 폐, 신장질환 수술비의 주요 간질환, 주요 폐질환(K13)도 같다
+    - 장해지급률 80% 미만: 장해지급률 전체를 보장하는 담보에서 80% 미만만 보장하는 급부(K3). flags 에는 없는 한정이다
     - 일부 지급사유: 그 밖의 범위 한정(특정재해, 산정특례 등록, 교통사고 따위). LIMIT_IGNORED 만으로 한정된 행은 세지 않는다"""
     found = flags(name, rider, limit, std)[0]
     rn, bn = ns(rider), ns(name)
@@ -916,6 +1089,10 @@ def limits(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None)
         out.add((LIMIT_TOP_HOSPITAL if hospital_tier(name, rider, limit, std) == 2 else LIMIT_HOSPITAL, ""))
     if METASTASIS in sname:
         out |= {(LIMIT_CANCER, w) for w in METASTASIS_SITE.findall(bn)}
+    if _on("K3") and ctype == "장해" and RATE_BELOW in bn and "미만" not in sname:
+        out.add((LIMIT_RATE, ""))
+    if _on("K11") and _disease_group(CENTER.sub("", bn), std):
+        out.add((LIMIT_DISEASE, ""))
     if "범위" not in found:
         return frozenset(out)
     more: set[tuple[str, str]] = set()
@@ -931,6 +1108,10 @@ def limits(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None)
             not PART_COVER.search(sname)
             and any(_marked(p, _ischemic_name(center)) for d, p in PART_OF_DISEASE.items() if d in _cover_diseases(sname))):
         more |= {(LIMIT_DISEASE, w) for w in set(DISEASE.findall(_ischemic_name(center))) or {""}}
+    if _alzheimer_only(bn, std):
+        more.add((LIMIT_DISEASE, ALZHEIMER))
+    if _part_disease(bn, std):
+        more.add((LIMIT_DISEASE, ""))
     more |= {(LIMIT_PART, w) for w in _part_words(bn, std)}
     if not more and "범위" in flags(LIMIT_IGNORED.sub("", bn), LIMIT_IGNORED.sub("", rn), limit, std)[0]:
         more.add((LIMIT_OTHER, ""))
@@ -940,7 +1121,7 @@ def limits(name: Any, rider: Any, limit: Any, std: dict[str, Any] | None = None)
 def limit_text(kinds: Iterable[tuple[str, str]]) -> str:
     """한정의 종류를 사유 글에 적을 말로 옮긴 것("비급여 치료, 종합병원 이상")."""
     names = {k for k, _ in kinds}
-    order = (LIMIT_CANCER, LIMIT_DISEASE, LIMIT_PART, LIMIT_NON_COVERED, LIMIT_TOP_HOSPITAL, LIMIT_HOSPITAL, LIMIT_OTHER)
+    order = (LIMIT_CANCER, LIMIT_DISEASE, LIMIT_PART, LIMIT_RATE, LIMIT_NON_COVERED, LIMIT_TOP_HOSPITAL, LIMIT_HOSPITAL, LIMIT_OTHER)
     return ", ".join(k for k in order if k in names)
 
 
@@ -1146,6 +1327,10 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
 
     # 질병군, 부위, 치매 특약으로 좁혀진 행을 뒤로(2026-12-29 보완 G4, G5, G15). 모두 그런 행이면 순서에 영향이 없다
     behind = {k for k, c in enumerate(cands) if _behind(c, std)}
+    # 질병이나 치료로 나뉜 담보에서 우체국 대표 급부와 같은 종류의 행을 먼저(2026-12-31 보완 K14, K15)
+    rule, kind = SAME_KIND_FIRST.get(str((std or {}).get("표준담보ID")), (None, None))
+    kind = kind if rule and _on(rule) else None
+    other_kind = {k for k, c in enumerate(cands) if kind and kind not in ns(c.get("name"))}
     # 새로 가입할 수 없는 기가입자용 급부를 맨 뒤로(2026-12-29 2차 보완 H8). 모두 그런 행이면 순서에 영향이 없다
     existing = {k for k, c in enumerate(cands) if _on("H8") and EXISTING_ONLY in ns(c.get("name")) + "|" + ns(c.get("rider"))}
 
@@ -1162,13 +1347,19 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         # 낮음-4). 다른 묶음이나 정액 행과는 금액으로 견준다
         below_top = 1 if (g is not None and g.n < top_of[g.family]) else 0
         # 병원 등급 한정 행끼리는 덜 좁은 행 먼저(종합병원 한정 행이 상급종합병원 한정 행보다 앞). 한정 없는 행은 nlim 으로 이미 앞이다
-        return (1 if k in existing else 0, nlim, sev, pct, 1 if k in behind else 0, 1 if k in narrow else 0, 1 if k in treatment else 0, 1 if (by_cause and why == late_cause) else 0,
+        return (1 if k in existing else 0, nlim, sev, pct, 1 if k in behind else 0, 1 if k in other_kind else 0,
+                1 if k in narrow else 0, 1 if k in treatment else 0, 1 if (by_cause and why == late_cause) else 0,
                 1 if k in no_pay else 0, 0 if c.get("role") == MAIN_ROLE else 1,
                 below_top, -(eff if eff is not None else -1.0), second(c),
                 -(c.get("wait") or 0), 0 if c.get("red") else 1, 1 if k in step_up else 0, exclusions(c), day_limit(c),
                 str(c.get("name")))
 
-    best = sorted(info, key=key)[0]
+    ranked = sorted(info, key=key)
+    best = ranked[0]
+    top, sid = cands[best[0]], (std or {}).get("표준담보ID")
+    if sid == CHEMORADIO and top.get("red") and whole_part(top.get("tid"), sid):          # 2026-12-31 보완 K4
+        best = next((x for x in ranked if (c := cands[x[0]]).get("tid") == top.get("tid") and not c.get("red")
+                     and (c.get("wait") or 0) == (top.get("wait") or 0)), best)
     k = best[0]
     # 2026-12-14 보완 C1: 대표가 정액 행(종별 급부가 아니고 기준지급금액이 있음)이면 최고 종 금액을 알 수 없는 묶음이 같은 항목에 있어도
     # 대표의 정액으로 계산한다(mixed). 대표가 종별 급부(그 묶음이나 다른 묶음의 행)이면 지금처럼 그 항목을 금액 비교에서 뺀다

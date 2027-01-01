@@ -48,6 +48,26 @@ def _stable(text: str) -> dict:
     return data
 
 
+def _check_pending_case(facts: dict) -> None:
+    """검수 대기 첫 비교 건(example_pending_case)이 암 수술비 예와 맞는다. 검수 대기로 뺀 비교 건이 없는 자료에서는 열쇠를 그대로 두고
+    값은 모두 null, scope_note 만 "해당하는 비교 건이 없음"이며 설명 글이 없다는 것을 밝힌다."""
+    case = facts["example_pending_case"]["value"]
+    cancer = facts["example_cancer_surgery"]["value"]
+    assert tuple(case) == epf.PENDING_CASE_KEYS
+    if case["scope_note"] == epf.PENDING_CASE_NONE:
+        assert {k for k, v in case.items() if v is not None} == {"scope_note"}
+        assert "검수 대기로 뺀 비교 건이 없어" in facts["example_pending_case"]["label"]
+        assert not any(p["excluded"] for p in cancer["pairs"].values())
+        return
+    assert all(case[k] is not None for k in case if k != "doc_page")
+    if case["is_cancer_surgery"]:
+        assert cancer["pairs"][case["org"]]["excluded"] is True and case["scope_note"] == ""
+        assert case["doc_page"] == cancer["orgs"][case["org"]]["doc_page"]
+    else:
+        assert case["scope_note"] == "다른 담보의 예"
+        assert not any(p["excluded"] for p in cancer["pairs"].values())
+
+
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
 def test_committed_facts_match_regenerated():
     if epf.HELD:
@@ -82,7 +102,16 @@ def test_held_facts_can_still_be_written_elsewhere(tmp_path, monkeypatch):
     out = tmp_path / "facts.json"
     monkeypatch.setattr("sys.argv", ["export_presentation_facts.py", "--out", str(out)])
     assert epf.main() == 0
-    assert json.loads(out.read_text(encoding="utf-8"))["facts"]
+    facts = json.loads(out.read_text(encoding="utf-8"))["facts"]
+    assert facts
+    # 검수 대기 예는 지금 화면 자료의 처음 여는 기준 종형에 검수 대기로 뺀 비교 건이 있는지와 맞는다
+    cover = json.loads((ROOT / epf.COVER).read_text(encoding="utf-8"))
+    rows = cover["b"][facts["default_base_variant"]["value"]["id"]]["rows"]
+    excluded = {(r[0], vid) for r in rows for vid, p in r[2].items() if p.get("x")}
+    case = facts["example_pending_case"]["value"]
+    _check_pending_case(facts)
+    assert (case["standard_coverage_id"] is not None) == bool(excluded)
+    assert not excluded or case["standard_coverage_id"] in {sid for sid, _ in excluded}
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="실제 사본(data/snapshot)이 없다")
@@ -267,6 +296,43 @@ def test_relation_covered_reads_only_cells_without_held_or_pending_benefits():
         epf.cover_facts(sales, cover, "2026-11-23")
 
 
+def _pending_inputs(excluded: list[tuple[str, str]]):
+    """검수 대기 예에 넣는 가상 자료. excluded 는 검수 대기로 뺀 (표준담보ID, 타사 종형ID). 칸의 차례(M, S)는 회사 차례(S, M)와 다르다."""
+    orgs = {"B": ("EPOST", "우체국"), "M": ("MERITZ", "가상 메리츠"), "S": ("SAMSUNGFIRE", "가상 삼성")}
+    stds = ("STD_X", epf.EXAMPLE_STD, "STD_Y")
+    sales = {"기준종형": [{"종형ID": "B"}], "표준담보": {s: {"이름": f"{s} 이름"} for s in stds},
+             "종형": {v: {"기관코드": o, "회사": name, "종형명": f"{v} 종형"} for v, (o, name) in orgs.items()}}
+    ben, rows = [], []
+    for s in stds:
+        cells: list = [0]
+        for v in ("M", "S"):
+            cells.append({"r": len(ben), "i": [len(ben)], "n": 1})
+            ben.append([f"{s} {v} 급부", *[None] * 9, "요약서", 10 + len(ben)])
+        rows.append([s, cells, {v: {"it": [], **({"x": 1} if (s, v) in excluded else {})} for v in ("M", "S")}])
+    return sales, {"b": {"B": {"cols": ["B", "M", "S"], "rows": rows}}, "ben": ben}
+
+
+def test_pending_case_takes_cancer_surgery_first_then_row_and_org_order():
+    def case(*excluded):
+        return epf.pending_case(*_pending_inputs(list(excluded)), "2026-12-31")["value"]
+    cancer = epf.EXAMPLE_STD
+    assert case(("STD_X", "M"), (cancer, "M"), (cancer, "S")) == {
+        "standard_coverage": f"{cancer} 이름", "standard_coverage_id": cancer, "org": "SAMSUNGFIRE", "org_name": "가상 삼성",
+        "variant": "S 종형", "benefit": f"{cancer} S 급부", "doc_kind": "요약서", "doc_page": 13, "is_cancer_surgery": True, "scope_note": ""}
+    other = case(("STD_Y", "S"), ("STD_X", "M"))
+    assert (other["standard_coverage_id"], other["org"], other["is_cancer_surgery"], other["scope_note"]) == \
+        ("STD_X", "MERITZ", False, "다른 담보의 예")
+
+
+def test_pending_case_without_excluded_pairs_is_an_explicit_none():
+    """검수 대기로 뺀 비교 건이 없어도 멈추지 않는다(2026-12-31 자료에서 처음 여는 기준 종형의 검수 대기가 0건이 되어 생성이 멈췄다)."""
+    got = epf.pending_case(*_pending_inputs([]), "2026-12-31")
+    some = epf.pending_case(*_pending_inputs([("STD_X", "M")]), "2026-12-31")
+    assert got["value"] == {**dict.fromkeys(some["value"]), "scope_note": "해당하는 비교 건이 없음"}
+    assert list(got["value"]) == list(some["value"]) and got["source"] == some["source"]
+    assert "없어" in got["label"] and "없어" not in some["label"]
+
+
 def test_deck_v5_facts_follow_schema_workflow_and_screen_data():
     """덱 1부와 3부가 쓰는 항목: 시트 탭의 담당 구분, 배포 조건, 검수 대기 첫 비교 건이 근거 파일과 맞는다."""
     import sys
@@ -281,11 +347,4 @@ def test_deck_v5_facts_follow_schema_workflow_and_screen_data():
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert deploy["branches"] == ["main"] and "site/**" in deploy["paths"] and deploy["manual"] is True
     assert deploy["rebuilds_screen"] is False and "build.py" not in pages
-    case = facts["example_pending_case"]["value"]
-    cancer = facts["example_cancer_surgery"]["value"]
-    if case["is_cancer_surgery"]:
-        assert cancer["pairs"][case["org"]]["excluded"] is True and case["scope_note"] == ""
-        assert case["doc_page"] == cancer["orgs"][case["org"]]["doc_page"]
-    else:
-        assert case["scope_note"] == "다른 담보의 예"
-        assert not any(p["excluded"] for p in cancer["pairs"].values())
+    _check_pending_case(facts)

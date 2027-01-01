@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from postlife import config
 from postlife.schema import TABS
 from postlife.site import compare as C
 from postlife.site import insights as I
@@ -95,7 +96,7 @@ def test_only_once_without_a_leading_word_is_first_once(text):
     ("각각 연간 1회에 한하여", ["연간 1회"]),
     ("최초 1회에 한하여", ["최초 1회"]),
     ("1일 1회에 한함", ["1일당"]),
-    ("동일 질병당 1회에 한함", ["읽지 못함"]),
+    ("동일 질환당 1회에 한함", ["읽지 못함"]),                          # "동일 질병당 1회에 한함"은 2026-12-31 보완 T7 로 읽는다
     ("동일재해당 1회에 한함", ["읽지 못함"]),
     ("월간 1회에 한함", ["읽지 못함"]),
     ("3회에 한하여", ["읽지 못함"]),
@@ -136,17 +137,23 @@ def test_once_with_other_words_is_not_first_once(text, expected):
 
 
 @pytest.mark.parametrize("text", [
-    "1사고당", "사고당", "1사고당 / × 지급률", "동일한 질병당 1회한", "동일 질병당 1회에 한함", "동일한 질병당 1회를 한도로 함", "수술당 1회"])
+    "사고당", "1사고당 / × 지급률", "수술당 1회", "동일한 가나병당 1회한", "동일한 질병당 2회한", "1질병당",
+    "동일재해당 1회에 한함", "하나의 보복운전당 1회에 한하여"])
 def test_once_per_accident_or_disease_is_held(text):
-    """1사고당과 질병당은 같은 사고나 질병으로 여러 번 수술해도 1회라 수술 1회당과 같은 지급 형태로 읽지 않는다(2026-12-29). 판정 보류로 둔다."""
+    """약관을 확인하지 않았거나 다른 말이 함께 있는 표기는 수술 1회당과 같은 지급 형태로 읽지 않고 판정 보류로 둔다(2026-12-29). 2026-12-29 에
+    함께 두었던 1사고당과 동일한 질병당 1회는 단위가 다르면 다름으로 두는 규칙과 함께 읽게 되어(2026-12-31 보완 T6, T7, T8) 아래 테스트로 옮겼다."""
     assert labels(text) == ["읽지 못함"]
     out = I.compare_pay("수술 1회당", text)
     assert out["판정"] == I.HOLD and out["사유"] == I.HOLD_UNREAD
 
 
-def test_once_per_accident_wording_read_before_1229_is_unchanged():
-    """2026-12-29 전부터 회당으로 읽던 표기는 그대로다(지급 사건의 단위를 구분할지는 후속 확인 항목)."""
-    assert I.compare_pay("수술 1회당", "동일한 재해사고당 1회")["판정"] == I.SAME
+def test_once_per_accident_wording_read_before_1229_differs_from_per_surgery():
+    """2026-12-29 전부터 회당으로 읽던 표기도 단위가 사고라 수술 1회당과 다름이다(후속 확인 항목이던 것을 2026-12-31 보완 T8 로 정함. 그 전에는
+    같음이었다). 꼬리표는 그대로다."""
+    assert labels("동일한 재해사고당 1회") == ["사고 1회당"]
+    assert I.compare_pay("수술 1회당", "동일한 재해사고당 1회")["판정"] == I.DIFF
+    with I.before_revision_1231():
+        assert I.compare_pay("수술 1회당", "동일한 재해사고당 1회")["판정"] == I.SAME
 
 
 def test_revision_1229_rules_can_be_switched_off_for_comparison():
@@ -166,6 +173,350 @@ def test_revision_1230_rules_can_be_switched_off_for_comparison():
             assert I.OFF == set(I.REVISION_1230)
             raise RuntimeError
     assert I.OFF == set()
+
+
+# ---------- 2026-12-31 보완(T5~T13. 지급 횟수 문구) ----------
+def tagged(limit, kind=None, std=None, name="시험급부"):
+    """담보까지 보고 읽는 꼬리표(view_tags)의 글. kind 는 확정 표준담보의 급부유형, std 는 그 ID 다."""
+    return [t.label for t in I.view_tags({"limit": limit, "stdType": kind, "std": std, "name": name})]
+
+
+def test_revision_1231_rules_can_be_switched_off_for_comparison():
+    others = {*I.REVISION_1223, *I.REVISION_1224, *I.REVISION_1229, *I.REVISION_1229_2, *I.REVISION_1230}
+    assert {f"T{n}" for n in range(5, 14)} <= set(I.REVISION_1231) and not set(I.REVISION_1231) & others
+    with pytest.raises(RuntimeError):
+        with I.before_revision_1231():
+            assert I.OFF == set(I.REVISION_1231)
+            raise RuntimeError
+    assert I.OFF == set()
+
+
+@pytest.mark.parametrize("text", ["× 해당 장해지급률", "해당 장해지급률", "× 장해지급률", "× 후유장해지급률", "× 지급률",
+                                  "가입금액의 3% - 100%", "가입금액의 3% ~ 100%"])
+def test_disability_rate_wording_is_read_for_disability_coverage(text):
+    """T5: 장해 담보의 급부이고 문구 전체가 장해지급률을 곱한다는 뜻뿐이면 장해지급률 비례. 담보를 모르면 읽지 않고, 끄면 읽지 못함이다."""
+    assert tagged(text, "장해") == [I.RATE]
+    assert tagged(text) == tagged(text, "치료") == labels(text) == ["읽지 못함"]
+    assert tagged(text, "장해", name="상해80%미만후유장해") == ["읽지 못함"]           # 보장하는 지급률의 범위가 다르다
+    with I.before_revision_1231():
+        assert tagged(text, "장해") == ["읽지 못함"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("1사고당 / × 지급률", ["읽지 못함"]),
+    ("가입금액의 20% ~ 100%", ["읽지 못함"]),
+    ("× 해당 장해지급률, 같은 재해의 장해지급률은 100%를 한도로 함", ["읽지 못함"]),        # 다른 말이 함께 있음
+    ("1회에 한하여 / 해당 장해지급률", ["읽지 못함"]),
+    ("× 해당 장해지급률, 최초 2회한", ["읽지 못함"]),
+    ("최초 1회한", ["최초 1회"]),
+    ("", []),
+])
+def test_disability_coverage_with_other_wording_is_read_as_before(text, expected):
+    assert tagged(text, "장해") == expected == labels(text)
+
+
+def test_disability_rate_is_compared_only_with_itself():
+    def rate(text):
+        return {"limit": text, "stdType": "장해"}
+    out = I.compare_view_pay(rate("× 해당 장해지급률"), rate("가입금액의 3% - 100%"))
+    assert (out["판정"], out["기준"], out["상대"], out["사유"]) == (I.SAME, I.RATE, I.RATE, None)
+    # 다른 지급 형태와는 다름이고 우열을 내지 않는다
+    for text in ("최초 1회한", "연간 1회한", "사고 1회당"):
+        assert I.compare_view_pay(rate("× 장해지급률"), rate(text))["판정"] == I.DIFF, text
+    assert I.compare_view_pay(rate("× 장해지급률"), rate(None))["판정"] == I.HOLD
+
+
+@pytest.mark.parametrize("std", ["STD_DT_INJURY", "STD_DT_GENERAL", "STD_DT_INJURY_TRAFFIC", "STD_DT_CANCER"])
+@pytest.mark.parametrize("text", [None, "", "  "])
+def test_death_coverage_without_wording_is_first_once(std, text):
+    """T9: 사망 담보 넷의 빈 문구는 최초 1회. 끄면 문구 없음이다."""
+    assert I.view_tags({"limit": text, "std": std, "stdType": "사망"}) == I.pay_tags("최초 1회한")
+    ours, theirs = {"limit": text, "std": std}, {"limit": "1회에 한함", "std": std}
+    assert I.compare_view_pay(ours, theirs)["판정"] == I.SAME
+    with I.before_revision_1231():
+        assert tagged(text, "사망", std) == [] and I.compare_view_pay(ours, theirs)["사유"] == I.HOLD_NO_TEXT
+
+
+def test_blank_wording_of_other_coverage_is_still_no_wording():
+    others = [("STD_DT_DISEASE", "사망"), ("STD_DT_DISEASE3", "사망"), ("STD_DT_INJURY_NONTRAFFIC", "사망"),
+              ("STD_DS_INJURY", "장해"), (None, None)]
+    assert all(tagged("", kind, std) == [] for std, kind in others)
+    assert I.compare_pay("", "최초 1회한")["사유"] == I.HOLD_NO_TEXT                    # 담보를 모르는 문구
+    assert tagged("× 지급률", "사망", "STD_DT_INJURY") == ["읽지 못함"]                 # 문구가 있으면 문구를 읽는다
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("암종별 각각 1회한", "최초 1회한"), ("암종별 각각1회한", "최초 1회한"),                 # T10
+    ("매 수술시", "수술 1회당"), ("매 내원시마다", "내원 1회당"),                           # T11
+])
+def test_other_whole_wordings_read_as_a_known_form(text, expected):
+    """T10, T11: 문구 전체가 정해 둔 표기이면 뜻이 같은 표기와 같게 읽는다. 끄면 읽지 못함이다."""
+    assert I.pay_tags(text) == I.pay_tags(expected) and labels(text) != ["읽지 못함"]
+    with I.before_revision_1231():
+        assert labels(text) == ["읽지 못함"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("기타피부암 또는 갑상선암 각각 1회한", ["읽지 못함"]),
+    ("암종별 각각 연간 1회한", ["연간 1회"]),
+    ("암종별 각각 2회한", ["읽지 못함"]),
+    ("매 수술시마다", ["읽지 못함"]),                                  # 약관을 확인하지 않은 표기
+    ("매회 지급", ["읽지 못함"]),
+    ("매 내원시", ["읽지 못함"]),
+])
+def test_wordings_close_to_t10_and_t11_are_read_as_before(text, expected):
+    assert labels(text) == expected
+    with I.before_revision_1231():
+        assert labels(text) == expected
+
+
+DISEASE_ONCE = ["동일한 질병당 1회한", "동일 질병당 1회한", "동일한 질병당 1회에 한함", "동일 질병당 1회에 한함", "동일한 질병당 1회를 한도로 함"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("1사고당", "사고 1회당"), ("1사고당 또는 하나의 질병당", "사고 또는 질병 1회당"), ("사고 또는 질병 1회당", "사고 또는 질병 1회당"),
+    *((t, "질병 1회당") for t in DISEASE_ONCE)])
+def test_once_per_accident_or_disease_is_read_with_its_unit(text, expected):
+    """T6, T7: 문구 전체가 정해 둔 표기이면 회당 꼬리표로 읽고 단위를 글에 적는다. 수술 1회당과는 T8 로 다름이다. 끄면 이전과 같다."""
+    assert labels(text) == [expected]
+    assert {t.key for t in I.pay_tags(text)} == {(I.PER_EVENT,)}
+    for base, other in (("수술 1회당", text), (text, "수술 1회당")):
+        out = I.compare_pay(base, other)
+        assert (out["판정"], out["사유"]) == (I.DIFF, None)
+    with I.before_revision_1231():
+        # "사고 또는 질병 1회당"은 전부터 말 없는 1회당으로 읽던 표기다
+        assert labels(text) == (["1회당"] if text.startswith("사고") else ["읽지 못함"])
+
+
+def test_once_per_disease_without_a_head_word_is_a_disease_unit():
+    """T16: "질병 1회당"은 단위를 모르는 1회당이 아니라 질병 1회당이라 수술 1회당과 다름이다. 끄면 1회당이고 같음이다. 질병 앞에 다른 말이 이어지면 전과 같다."""
+    for text in ("질병 1회당", "질병1회당 지급", "하나의 질병 1회당", "동일한 질병 1회당"):
+        assert labels(text) == ["질병 1회당"]
+        assert I.compare_pay("수술 1회당", text)["판정"] == I.compare_pay(text, "최초 1회한")["판정"] == I.DIFF
+        assert I.compare_pay(text, "동일한 질병당 1회한")["판정"] == I.SAME
+    assert labels("질병 1회당 / 연간 3회한") == ["연간 3회", "질병 1회당"]
+    assert labels("질병 수술 1회당") == ["수술 1회당"]
+    for text in ("재해 또는 질병 1회당", "재해 및 질병 1회당", "1회당"):
+        assert labels(text) == ["1회당"] and I.compare_pay("수술 1회당", text)["판정"] == I.SAME
+    I.OFF.add("T16")
+    try:
+        assert labels("질병 1회당") == ["1회당"] and I.compare_pay("수술 1회당", "질병 1회당")["판정"] == I.SAME
+    finally:
+        I.OFF.discard("T16")
+
+
+@pytest.mark.parametrize("text", [
+    "재해/질병 1회당", "재해, 질병 1회당", "사고 / 질병 1회당", "상해/질병 1회당", "하나의 재해 또는 하나의 질병 1회당", "동일한 재해, 동일한 질병 1회당",
+    "골절/질병 1회당", "질병/재해 1회당", "질병 1회당, 재해 1회당", "재해 1회당 / 질병 1회당"])
+def test_once_per_disease_written_with_another_cause_has_no_unit(text):
+    """T16: 질병과 함께 재해, 사고, 상해 같은 다른 원인이 적힌 표기는 질병 단위로 읽지 않는다. 규칙을 껐을 때와 같이 단위를 모르는 1회당이다."""
+    assert labels(text) == ["1회당"]
+    assert I.compare_pay("수술 1회당", text)["판정"] == I.compare_pay(text, "수술 1회당")["판정"] == I.SAME
+    I.OFF.add("T16")
+    try:
+        assert labels(text) == ["1회당"]
+    finally:
+        I.OFF.discard("T16")
+
+
+def test_once_per_disease_after_an_annual_count_is_a_disease_unit():
+    for text in ("연간 3회한 / 질병 1회당", "연간 3회, 동일한 질병 1회당"):
+        assert labels(text) == ["연간 3회", "질병 1회당"]
+
+
+def test_accident_or_disease_wording_with_other_counts_is_read_as_before():
+    for text, expected in (("동일한 질병당 연간 1회한", "연간 1회"), ("1사고당 / 연간 3회한", "연간 3회"), ("1사고당 또는 1일당", "1일당")):
+        assert labels(text) == [expected]
+        with I.before_revision_1231():
+            assert labels(text) == [expected]
+
+
+@pytest.mark.parametrize("base, other, verdict", [
+    ("사고 1회당", "1사고당", I.SAME),
+    ("재해 사고일자당 1회한", "1사고당 또는 하나의 질병당", I.SAME),       # 겹치는 단위가 있다
+    ("사고 1회당", "1회당", I.SAME),                                # 한쪽의 단위를 모른다
+    ("사고 1회당", "진단 1회당", I.SAME),
+    ("수술 1회당", "1회당", I.SAME),
+    ("1사고당", "동일한 질병당 1회한", I.DIFF),
+    ("1사고당", "수술 1회당", I.DIFF),
+    ("수술 1회당 / 동일사고당 1회한", "수술 1회당", I.DIFF),             # 사고당 1회가 함께 있으면 사고 단위다
+    ("수술 1회당 / 동일사고당 1회한", "1사고당", I.SAME),
+    ("1사고당", "최초 1회한", I.BETTER),                            # 전부터 읽던 사고 1회당과 같다
+    ("동일한 질병당 1회한", "최초 1회한", I.DIFF),                     # 질병 단위와 최초 1회는 우열을 내지 않는다
+    ("최초 1회한", "동일한 질병당 1회한", I.DIFF),
+    ("1사고당", "", I.HOLD),
+    ("1사고당", "수술당 1회", I.HOLD),
+])
+def test_units_of_the_paid_event_decide_whether_forms_are_the_same(base, other, verdict):
+    assert I.compare_pay(base, other)["판정"] == verdict
+
+
+def test_units_differ_counts_as_another_condition_beside_the_representative():
+    """대표 급부와 단위만 다른 급부도 조건이 다른 급부로 센다(Holding.other_line_ids, 담보 비교 표의 셀). 조건의 열쇠는 그대로다."""
+    surgery, accident, plain = view(limit="수술 1회당"), view(limit="사고 1회당"), view(limit="1회당")
+    assert I.condition_signature(surgery) == I.condition_signature(accident) == I.condition_signature(plain)
+    assert I.condition_differs(surgery, accident) and not I.condition_differs(surgery, plain)
+    assert not I.condition_differs(plain, accident) and I.condition_differs(surgery, view(limit="수술 1회당", wait=90))
+    with I.before_revision_1231():
+        assert not I.condition_differs(surgery, accident)
+
+
+CARRIED = "연간 1회, 미사용 한도 이연(최대 5회)"
+EACH = "각 치료행위별로 연간 1회에 한함"
+
+
+@pytest.mark.parametrize("text, expected", [(CARRIED, CARRIED), (EACH, "치료행위별 연간 1회")])
+def test_annual_count_that_can_pay_more_than_once_a_year_differs_from_annual_once(text, expected):
+    """T12, T13: 한 해에 여러 번 지급될 수 있는 표기는 연간 1회와 다름이고 우열을 내지 않는다. 끄면 연간 1회로 읽는다."""
+    assert labels(text) == [expected]
+    assert I.compare_pay(text, text)["판정"] == I.SAME
+    for base, other in ((text, "연간 1회한"), ("연간 1회한", text), (text, "수술 1회당"), (CARRIED, EACH)):
+        assert I.compare_pay(base, other)["판정"] == I.DIFF, (base, other)
+    with I.before_revision_1231():
+        assert labels(text) == ["연간 1회"]
+
+
+def test_carried_limit_and_first_once_are_not_ranked():
+    assert I.compare_pay(CARRIED, "최초 1회한")["판정"] == I.compare_pay("최초 1회한", CARRIED)["판정"] == I.DIFF
+    assert I.compare_pay(CARRIED, CARRIED.replace("5", "3"))["판정"] == I.DIFF
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("연간 1회 이연", ["읽지 못함"]),                                 # 이연이 있는데 정해 둔 형식이 아니면 읽지 않는다
+    ("연간 1회, 미사용 한도 이연", ["읽지 못함"]),
+    ("연간 1회", ["연간 1회"]),
+    ("치료구분별 각각 연간1회한", ["연간 1회"]),
+    ("치료별 각각 연간 1회한", ["연간 1회"]),
+    ("각 치료행위별 연간 1회에 한하여", ["연간 1회"]),
+    ("각 치료행위별로 연간 1회에 한함 / 연간 5천만원을 한도로 함", ["연간 1회", "연간 5천만원 한도"]),
+])
+def test_wordings_close_to_t12_and_t13(text, expected):
+    assert labels(text) == expected
+
+
+CANCER_MAJOR = "STD_CA_TX_MAJOR"
+APART = ["각 치료행위별 연간 1회에 한하여", "각 치료행위 별 연간 1회에 한하여", "각 치료행위별 연간1회", "치료별 각각 연간 1회한", "치료별 연간 1회한",
+         "치료구분별 각각 연간1회한", "세부보장별 연간1회한", "세부보장별 각각 연간1회", "암수술치료 또는 암특정치료 각각 연간 1회한"]
+
+
+def treatment(limit, std=CANCER_MAJOR, name="가나암 주요치료비"):
+    return {"limit": limit, "std": std, "stdType": "치료", "name": name}
+
+
+@pytest.mark.parametrize("text", APART)
+def test_annual_count_for_each_treatment_is_read_on_a_benefit_covering_several_treatments(text):
+    """T15: 여러 치료를 보장하는 담보의 급부이고 문구 전체가 치료마다 연간 횟수를 센다는 뜻뿐이면 치료행위별 연간 N회다. T13 의 표기와 같고 치료 종류와
+    관계없는 연간 1회와는 다름이다(우열 없음). 끄면 연간 1회다."""
+    ours, each = treatment("연간 1회, 최대 10회(진단 뒤 10년 이내, 보험연도 기준)"), treatment(EACH)
+    assert tagged(text, "치료", CANCER_MAJOR) == ["치료행위별 연간 1회"]
+    assert I.compare_view_pay(treatment(text), each)["판정"] == I.SAME
+    for base, other in ((ours, treatment(text)), (treatment(text), ours)):
+        out = I.compare_view_pay(base, other)
+        assert (out["판정"], out["사유"]) == (I.DIFF, None)
+    assert I.compare_view_pay(treatment(text), treatment(text.replace("1", "2")))["판정"] == I.DIFF
+    assert I.compare_view_pay(treatment(text), treatment("최초 1회한"))["판정"] == I.BETTER          # 되풀이 지급과 최초 1회의 우열은 그대로다
+    assert I.condition_differs(treatment("연간 1회한"), treatment(text))
+    I.OFF.add("T15")
+    try:
+        assert tagged(text, "치료", CANCER_MAJOR) == ["연간 1회"] and I.compare_view_pay(ours, treatment(text))["판정"] == I.SAME
+    finally:
+        I.OFF.discard("T15")
+
+
+def test_annual_count_of_one_treatment_or_with_another_limit_is_read_as_before():
+    """T15 가 읽지 않는 것: 치료 한 가지의 담보나 급부, 다른 한도가 함께 적힌 문구, 치료가 아닌 것(암 구분, 기관, 수술코드)마다 세는 문구, 무엇마다인지
+    적지 않은 문구, 담보를 모르는 문구."""
+    annual = ["연간 1회"]
+    for text in APART:
+        assert labels(text) == tagged(text, "치료", "STD_CA_TX_RADIO") == tagged(text) == annual
+        assert tagged(text, "치료", "STD_CV_TX_MAJOR", "가나질환 중환자실치료") == annual
+    for text in ("해당 암구분별 각각 연간 1회한", "기관별 각각 연간1회한", "검사구분별 각각 연간1회한", "하나의 수술코드당 연간 1회에 한하여", "각각 연간1회한",
+                 "각 연간1회한", "연간 1회한"):
+        assert tagged(text, "치료", CANCER_MAJOR) == annual
+    mixed = "각 치료행위별 연간 1회에 한하여 / 수술은 수술 1회당 지급하며, 항암방사선치료, 항암약물치료는 각각 연간 1회에 한하여 지급함"
+    assert tagged(mixed, "치료", CANCER_MAJOR) == labels(mixed) == ["연간 1회", "수술 1회당"]
+    assert tagged("각 치료행위별 연간 1회에 한하여 / 연간 5천만원을 한도로 함", "치료", CANCER_MAJOR) == ["연간 1회", "연간 5천만원 한도"]
+
+
+@pytest.mark.parametrize("name", ["가나암주요치료비(치료별 연간1회한)", "수술 및혈전용해치료(가나질환)", "가나질환 치료비(혈전제거치료 또는 혈전용해치료)"])
+def test_each_without_its_unit_needs_a_benefit_name_that_tells_treatments(name):
+    """T15: "각각 연간1회한"은 급부명이 치료마다임을 밝힐 때만 읽는다. "각 연간1회한"은 문서에서 치료마다인 표기를 확인하지 못해 읽지 않는다."""
+    for text in ("각각 연간1회한", "각각 연간 1회"):
+        assert tagged(text, "치료", CANCER_MAJOR, name) == ["치료행위별 연간 1회"]
+    assert tagged("각 연간1회한", "치료", CANCER_MAJOR, name) == tagged("각각 연간1회한", "치료", "STD_CA_TX_RADIO", name) == ["연간 1회"]
+    assert tagged("각각 연간1회한", "치료", CANCER_MAJOR, "가나치료비(연간체증형)(특정혈전치료)") == ["연간 1회"]       # 그해의 치료 횟수마다인 급부
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_benefits_read_as_annual_for_each_treatment_in_the_snapshot():
+    """T15: 우체국 급부에는 치료마다 세는 표기가 없고, 치료 한 가지만 보장하는 급부는 읽지 않는다."""
+    data = load(SNAPSHOT, "all", "all")
+    assert set(I.TREATMENT_BUNDLES) <= set(data.std) and all("주요치료비" in data.std[s]["표준담보명"] for s in I.TREATMENT_BUNDLES)
+    read = [v for v in map(data.benefit_view, data.benefits) if any(I.EACH_TREATMENT in t.key for t in I.view_tags(v))]
+    assert read and not any(v["id"].startswith("EPOST_") or "중환자실치료" in v["name"] or v["std"] not in I.TREATMENT_BUNDLES for v in read)
+
+
+BENIGN = "STD_CM_SURG_BENIGN"
+BY_GRADE = [("종별 연간1회한", "가나종양수술비 (1-6종)(급여,연간1회한)"), ("종별 연간 1회한", "가나종양수술비(1~5종)"),
+            ("각각 연간 1회한", "가나종양수술비(1-6종)(급여,종별 연간1회한)")]
+
+
+def surgery(limit, name="가나종양수술비(1-6종)", std=BENIGN, kind="수술"):
+    return {"limit": limit, "std": std, "stdType": kind, "name": name}
+
+
+@pytest.mark.parametrize("text, name", BY_GRADE)
+def test_annual_count_for_each_surgery_grade_differs_from_annual_count(text, name):
+    """T17: 급부 하나가 여러 수술 종을 함께 보장하고 종별로 각각 연간 횟수를 세면 수술종별 연간 N회다. 종과 관계없는 연간 1회, 치료행위별 연간 1회와 다름이고
+    (우열 없음) 같은 표기끼리는 같음이다. 끄면 연간 1회다."""
+    each, ours = surgery(text, name), surgery("연간 1회한도", "가나기관양성신생물수술보험금")
+    assert tagged(text, "수술", BENIGN, name) == ["수술종별 연간 1회"]
+    for base, other in ((ours, each), (each, ours), (each, treatment(EACH)), (each, surgery("종별 연간2회한"))):
+        out = I.compare_view_pay(base, other)
+        assert (out["판정"], out["사유"]) == (I.DIFF, None)
+    assert all(I.compare_view_pay(each, surgery(*other))["판정"] == I.SAME for other in BY_GRADE)
+    assert I.compare_view_pay(each, surgery("최초 1회한"))["판정"] == I.BETTER                        # 되풀이 지급과 최초 1회의 우열은 그대로다
+    assert I.condition_differs(ours, each)
+    I.OFF.add("T17")
+    try:
+        assert tagged(text, "수술", BENIGN, name) == ["연간 1회"] and I.compare_view_pay(ours, each)["판정"] == I.SAME
+    finally:
+        I.OFF.discard("T17")
+    with I.before_revision_1231():
+        assert tagged(text, "수술", BENIGN, name) == ["연간 1회"]
+
+
+@pytest.mark.parametrize("text, name, expected", [
+    ("종별 연간 1회한", "수술자금(1종)", ["연간 1회"]),                                # 종마다 급부가 나뉘면 그 급부의 횟수는 한 해에 한 번이다
+    ("종별 연간 1회한", "수술자금(질병·5종)", ["연간 1회"]),
+    ("종별 연간 1회한", "1-5종수술보험금(1종)", ["연간 1회"]),
+    ("종별 연간 1회한", "수술자금", ["연간 1회"]),                                     # 여러 종을 함께 보장하는지 급부명으로 알 수 없다
+    ("각각 연간 1회한", "가나종양수술비(1-6종)(급여,연간1회한)", ["연간 1회"]),            # 무엇마다인지 적지 않았다
+    ("각각 연간 1회한", "가나종양수술비(1-6종)(암종별 연간1회한)", ["연간 1회"]),
+    ("각각 연간 2회한", "가나종양수술비(1-6종)(종별 연간1회한)", ["연간 2회"]),             # 급부명의 횟수와 다르다
+    ("연간 1회한", "가나종양수술비(1-6종)(종별 연간1회한)", ["연간 1회"]),
+    ("암종별 연간 1회한", "가나종양수술비(1-6종)", ["연간 1회"]),
+    ("하나의 수술코드당 연간 3회한", "수술비(1-7종, 연간3회한)", ["연간 3회"]),
+    ("종별 1일 1회한, 종별 연간 3회한", "가나봉합술 수술비(1-3종)", ["연간 3회", "1일당"]),      # 다른 한도가 함께 있다
+    ("종별 연간 1회한 / 연간 5천만원을 한도로 함", "가나종양수술비(1-6종)", ["연간 1회", "연간 5천만원 한도"]),
+    ("각각 최초 1회한", "가나종양수술비(1-6종)(종별 최초1회한)", ["최초 1회"]),
+])
+def test_wordings_close_to_t17(text, name, expected):
+    assert tagged(text, "수술", BENIGN, name) == expected
+
+
+def test_surgery_grade_is_read_only_on_a_benefit_mapped_to_surgery():
+    """T17: 담보가 확정되지 않았거나 급부유형이 수술이 아니면 읽지 않는다. 종이 수술 종이 아니라 질병 구분인 급부(순환계질환 3-5종)가 있다."""
+    text, name = BY_GRADE[0]
+    assert labels(text) == tagged(text, None, None, name) == tagged(text, "치료", "STD_CV_TX_MAJOR", name) == ["연간 1회"]
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_benefits_read_as_annual_for_each_surgery_grade_in_the_snapshot():
+    """T17: 급부명에 수술 종의 범위가 있는 급부만 읽는다. 종마다 급부가 나뉜 한화생명 수술자금과 우체국 급부에는 적용되지 않는다."""
+    data = load(SNAPSHOT, "all", "all")
+    read = [v for v in map(data.benefit_view, data.benefits) if any(I.EACH_GRADE in t.key for t in I.view_tags(v))]
+    assert read and all("1-6종" in v["name"] and v["std"] == BENIGN and v["id"].startswith("MERITZ_") for v in read)
 
 
 def test_same_kind_with_different_event_word_is_the_same_form():
@@ -367,6 +718,201 @@ def test_full_pay_renewal_texts_are_renewal_only(text):
 ])
 def test_other_full_pay_texts_are_not_renewal_only(text):
     assert not I.renewal_only(text)
+
+
+# ---------- 2026-12-31 보완(R3~R6. 일부 경우에만 감액하는 글을 읽어 나눠 비교. 권고로 정함, 실무자 미확인) ----------
+# 지어낸 글(형식만 같다)
+SINCE = "보험금 지급기준표의 내용 중 계약일로부터 2년미만(계약일로부터 2년이 되는 시점의 계약해당일 전일까지를 말합니다)의 감액과 관련된 사항은 갱신계약은 적용하지 않음"
+MEANS = "위의 표에서 '최초계약의 계약일부터 2 년 미만'이라 함은 최초계약의 계약일로부터 2 년 미만의 기간 동안에 수술을 받는 경우를 의미하며, 갱신계약은 감액 (삭감) 없이 해당 보험금을 지급함"
+
+
+@pytest.mark.parametrize("text", [
+    SINCE,
+    f"3. {SINCE}.",
+    "7. 최초계약의 계약일로부터 2년 미만(최초계약의 계약일로부터 2년이 되는 시점의 계약해당일 전일까지를 말합니다)의 감액은 갱신계약에 적용하지 않음",
+    "계약일로부터 2년 미만의 감액은 갱신계약에 적용하지 않음",
+    f"5. {MEANS}",
+])
+def test_renewal_texts_read_by_rule_r7(text):
+    """R7: 계약일로부터라고 적은 글과, 표에 적힌 최초계약의 기간을 풀이한 앞절이 있는 글도 갱신계약의 예외로 읽는다. 감액 값이 비어 있으면 판정 보류다."""
+    assert I.renewal_only(text) and I.cut_case(cut(text)) is None
+    assert I.cut_case(cut(text, red=[])) == I.CUT_UNREAD
+    assert red_item(I.compare_conditions(view(red=HALF), cut(text)))["판정"] == I.SAME
+    I.OFF.add("R7")
+    try:
+        assert not I.renewal_only(text) and I.cut_case(cut(text)) == I.CUT_UNREAD
+        assert I.renewal_only(RENEWAL) and I.renewal_only(FULL_PAY)            # R1, T3 은 그대로다
+    finally:
+        I.OFF.discard("R7")
+
+
+@pytest.mark.parametrize("text", [
+    f"최초계약의 계약일로부터 2년 미만에 재해 이외의 원인으로 지급사유 발생시 50% 지급 / 3. {SINCE}",      # 재해 예외가 함께 있음
+    f"다만, 2년 미만에 가나질환으로 지급사유 발생시 50% 지급 / {SINCE}",
+    "최초계약의 경우, 계약일로부터 2년미만에 지급사유 발생시 50%를 지급함",                              # 갱신계약이라는 말이 없는 감액 규정
+    "보험금 지급기준표의 내용 중 최초계약의 계약일로부터 2년미만의 감액과 관련된 사항은 최초계약의 경우 적용하지 않음",
+    "보험금 지급기준표의 내용 중 가나보험금의 감액과 관련된 사항은 갱신계약의 경우 적용하지 않음",      # 특정 급부만
+    MEANS.replace("계약일로부터 2 년", "계약일로부터 3 년"),                                       # 풀이의 기간이 표의 기간과 다름
+    MEANS.replace("수술을 받는", "재해로 수술을 받는"),
+    MEANS.replace("감액 (삭감) 없이", "50%를 감액하고"),
+    MEANS.split(", 갱신계약은")[0],                                                          # 기간의 풀이뿐
+    "보험금 지급기준표의 내용 중",
+])
+def test_other_texts_stay_unread_by_rule_r7(text):
+    assert not I.renewal_only(text) and I.cut_case(cut(text)) == I.CUT_UNREAD
+
+
+HALF = [[12, 0.5]]
+INJURY = "계약일부터 1년 미만에 재해 이외의 원인으로 가나보험금의 지급사유가 발생한 경우 가입금액의 50% 지급"      # 지어낸 글(아래도 형식만 같다)
+
+
+def cut(exc, red=HALF, **more):
+    return {**view(red=red, exc=exc), "std": None, "name": "시험급부", "id": "B0", **more}
+
+
+def red_item(out):
+    return next(i for i in out["항목"] if i["항목"] == I.REDUCTION)
+
+
+@pytest.mark.parametrize("text", [
+    INJURY,
+    "보험계약일로부터 2년 이내에 재해 이외의 원인으로 수술시 상기금액의 50% 감액지급",
+    "최초계약의 계약일부터 1년 미만에 질병을 원인으로 지급사유 발생시 50% 감액지급하며, 재해를 원인으로 지급사유가 발생한 경우 100% 지급",
+    "1년 미만 가입금액의 50% (재해 이외)",
+    "재해 이외의 원인으로 인한 경우 2년 이내에는 50% 삭감지급",
+    "질병인 경우 최초계약일부터 1년 미만 상기금액의 50%",
+    "연간 3회한, 질병 1년미만 50%",
+    "재해를 직접적인 원인으로 가나보험금의 지급사유가 발생한 경우에는 보험금 감액을 적용하지 않음",
+    "재해를 직접적인 원인으로 가나보험금의 지급사유가 발생한 경우에는 경과기간 1년 미만의 보험금 감액은 적용하지 않습니다 / 갱신계약의 경우에는 적용하지 않습니다",
+    "재해를 직접적인 원인으로 가나보험금 또는 다라보험금의 지급사유가 발생한 경우에는 보험금 감액은 적용하지 않습니다. 또한 갱신계약은 감액하지 않음",
+    "상해로 인한 경우, 감액기간 없음",
+    "'재해'로 인하여 지급사유가 발생한 경우에는 보험가입금액의 100%를 지급합니다.",
+])
+def test_injury_free_exception_is_read(text):
+    """R3: 모든 문장이 재해는 감액하지 않는다는 형식이거나 갱신계약의 예외이면 재해 예외로 읽는다. 감액 값이 비어 있거나 규칙을 끄면 판정 보류다."""
+    assert I.cut_case(cut(text)) == I.CUT_INJURY and not I.cut_exception(cut(text))
+    assert I.cut_case(cut(text, red=[])) == I.CUT_UNREAD
+    with I.before_revision_1231():
+        assert I.cut_exception(cut(text))
+
+
+@pytest.mark.parametrize("text", [
+    "재해로 인한 수술시 700만원",                                          # 금액으로 적음
+    "재해(가나경증상병 제외)로 인하여 지급사유가 발생한 경우에는 보험가입금액의 100%를 지급합니다",       # 재해 가운데 일부만
+    '계약일부터 1년 미만에 재해 이외의 원인으로 "가나질환"에 대한 가나보험금의 지급사유가 발생한 경우 50% 지급',      # 특정 질병
+    "계약일부터 1년 미만에 가나질환을 원인으로 지급사유 발생시 50% 지급",
+    "계약일에 피보험자가 태아인 경우 감액하지 않음",
+    "①, ②에 대하여 상해로 인한 경우, 감액기간 없음",
+    f"{INJURY} / 태아는 감액하지 않음",                                       # 다른 예외가 함께 있음
+    f"{INJURY}. 자세한 내용은 약관 참고",
+    "재해로 인하여 지급사유가 발생한 경우에는 보험가입금액의 50%를 지급합니다",           # 전액이 아님
+    "재해는 감액하지 않음",                                                # 자료에 없어 확인하지 않은 표기
+    "소액암은 1년미만 50% 지급",                                            # 일반암 진단비가 아닌 담보
+])
+def test_other_exceptions_stay_unread(text):
+    assert I.cut_case(cut(text)) == I.CUT_UNREAD
+
+
+def test_exception_naming_a_disease_outside_the_benefit_name_stays_unread():
+    """R3: 급부 이름 앞에 이 급부명에 없는 병명이 붙은 글은 그 병에만 감액하는 뜻일 수 있어 읽지 않는다. 병명이 급부명의 일부이면 읽는다."""
+    head, tail = "계약일부터 1년 미만에 재해 이외의 원인으로 ", " 지급사유 발생시 50% 지급"
+    for text in (f"{head}척추질환 가나보험금{tail}", f"{head}위암 가나급여금의{tail}",
+                 "재해를 직접적인 원인으로 가나보험금 또는 척추질환보험금의 지급사유가 발생한 경우에는 보험금 감액은 적용하지 않습니다"):
+        assert I.cut_case(cut(text, name="가나보험금")) == I.CUT_UNREAD
+    assert I.cut_case(cut(f"{head}척추질환 가나보험금{tail}", name="척추질환 가나보험금(급여)")) == I.CUT_INJURY
+    assert I.cut_case(cut(f"{head}가나보험금{tail}", name="가나보험금")) == I.cut_case(cut(f"{head}보험금{tail}", name="다라수술")) == I.CUT_INJURY
+
+
+@pytest.mark.parametrize("word", ["당뇨병", "백내장", "녹내장", "통풍", "골절", "대상포진", "파킨슨병", "결핵", "고혈압", "척추질환", "위암", "뇌졸중",
+                                  "척추", "당뇨병 진단을 목적으로 "])
+def test_exception_with_any_other_word_at_the_benefit_name_stays_unread(word):
+    """R3: 급부 이름 자리에 이 급부의 이름이 아닌 말이 있으면 병명의 목록에 없는 말이어도 읽지 않는다. 그 말이 급부명의 일부이면 읽는다."""
+    texts = (f"계약일부터 1년 미만에 재해 이외의 원인으로 {word} 가나보험금 지급사유 발생시 50% 지급",
+             f"재해를 직접적인 원인으로 {word} 가나보험금의 지급사유가 발생한 경우에는 보험금 감액을 적용하지 않음",
+             f"재해를 직접적인 원인으로 {word} 가나보험금 또는 다라보험금의 지급사유가 발생한 경우에는 보험금 감액은 적용하지 않습니다")
+    for text in texts:
+        assert I.cut_case(cut(text, name="가나보험금")) == I.CUT_UNREAD
+        assert I.cut_case(cut(text, name=f"{word} 가나보험금")) == I.CUT_INJURY
+
+
+def test_exception_names_the_benefit_in_full_or_by_its_kind():
+    """R3: 급부명 전체, 끝의 괄호를 뺀 이름, 급부명이 끝나는 종류 이름(입원급여금, 수술급여금), 이름 없이 가리키는 말만 이 급부로 본다."""
+    def case(benefit, name):
+        return I.cut_case(cut(f"계약일부터 1년 미만에 재해 이외의 원인으로 {benefit} 지급사유 발생시 50% 지급", name=name))
+    for benefit in ("가나입원급여금(다라 제외)", "가나입원급여금", "입원급여금", "보험금", "해당 보험금"):
+        assert case(benefit, "가나 입원급여금(다라 제외)") == I.CUT_INJURY
+    # 괄호로 병명을 좁힌 글, 다른 급부의 이름, 급부명의 일부만 적은 글
+    assert case("가나보험금(당뇨병)", "가나보험금") == case("다라보험금", "가나보험금") == case("입원급여금", "가나보험금") == I.CUT_UNREAD
+    assert case("다라보험금", "가나 또는 다라보험금") == case("당뇨병 입원급여금", "가나입원급여금") == I.CUT_UNREAD
+    # 급부명이 보험금이나 급여금으로 끝나지 않으면 이름을 대조할 수 없어 병명의 끝말만 본다
+    assert case("가나보험금", "가나진단비") == case("가나질환보험금", "가나질환 진단비") == I.CUT_INJURY
+    assert case("다라질환보험금", "가나진단비") == case("가나보험금(당뇨병)", "가나진단비") == I.CUT_UNREAD
+
+
+def test_injury_free_exception_compares_disease_and_injury_apart():
+    """R3, R4: 질병은 적힌 감액끼리, 재해는 양쪽을 모두 알 때만 비교해 합친다. 재해도 감액하는 것을 확인한 급부(INJURY_CUT)는 적힌 감액을 쓴다."""
+    ours, listed = cut(INJURY), next(iter(I.INJURY_CUT))
+
+    def out(other, base=ours):
+        i = red_item(I.compare_conditions(base, other))
+        return i["판정"], i["기준"], i["상대"]
+    free = "1년 50%(재해는 감액 없음)"
+    assert out(cut(None)) == (I.SAME, free, "1년 50%(재해 감액 여부 미확인)")          # 재해는 모르므로 질병의 결과만
+    assert out(cut(None, name="질병시험급부")) == (I.SAME, free, "1년 50%")            # 질병만 보장하는 급부
+    assert out(cut(None, id=listed)) == (I.BETTER, free, "1년 50%(재해도 감액)")
+    assert out(cut(None, red=[])) == (I.WORSE, free, "감액 없음")
+    assert out(cut(None, red=[[24, 0.5]])) == (I.BETTER, free, "2년 50%(재해 감액 여부 미확인)")
+    assert out(cut(INJURY, red=[[24, 0.5]])) == (I.BETTER, free, "2년 50%(재해는 감액 없음)")
+    # 질병의 감액이 재해의 감액을 모르는 쪽에 유리하면 재해에서 방향이 반대일 수 있어 비교하지 않는다. 확인하면 비교한다
+    assert out(cut(None, red=[[6, 0.5]]))[0] == out(ours, base=cut(None, red=[[6, 0.5]]))[0] == I.HOLD
+    assert out(cut(None, name="질병시험급부", red=[[6, 0.5]]))[0] == I.HOLD
+    # 질병은 우위인데 재해는 열위이면 우열 혼재다
+    assert out(cut(INJURY), base=cut(None, red=[[6, 0.5]], id=listed)) == (I.MIXED, "6개월 50%(재해도 감액)", free)
+    # 읽지 못한 예외나 소액암만의 예외와는 비교하지 않는다
+    assert out(cut("태아는 감액하지 않음"))[0] == out(cut("소액암은 1년미만 50% 지급", std="STD_CA_DX_GENERAL"))[0] == I.HOLD
+    # 재해 예외가 없는 급부끼리는 글이 붙지 않고, 재해 비교 규칙(R4)만 끄면 질병의 결과만 쓴다
+    assert out(cut(None, id=listed), base=cut(None)) == (I.SAME, "1년 50%", "1년 50%")
+    I.OFF.add("R4")
+    try:
+        assert out(cut(None, id=listed)) == (I.SAME, free, "1년 50%(재해 감액 여부 미확인)")
+    finally:
+        I.OFF.discard("R4")
+    with I.before_revision_1231():
+        assert out(cut(None)) == (I.HOLD, "1년 50%", "1년 50%")
+
+
+@pytest.mark.parametrize("std, texts, case, note", [
+    ("STD_CA_DX_GENERAL", ["소액암은 1년미만 50% 지급", "최초계약일부터 2년 미만에 소액암으로 진단시 상기금액의 50%"], I.CUT_SMALL,
+     "소액암만. 나머지 암은 감액 없음"),
+    ("STD_CA_TX_CHEMORADIO", ["일부 보장의 경우 1년미만 50%"], I.CUT_PARTS, "세부보장 일부만"),
+])
+def test_exception_cutting_only_a_part_is_compared_in_two_parts(std, texts, case, note):
+    """R5, R6: 정해 둔 담보에서만 읽고, 그 부분은 적힌 감액으로, 나머지는 감액 없음으로 비교해 합친다."""
+    for text in texts:
+        theirs = cut(text, std=std)
+        assert I.cut_case(theirs) == case and I.cut_case({**theirs, "std": "STD_CA_SURG"}) == I.CUT_UNREAD
+        assert I.cut_case({**theirs, "red": []}) == I.CUT_UNREAD
+    worse = red_item(I.compare_conditions(cut(None, std=std), theirs))
+    assert (worse["판정"], worse["기준"], worse["상대"]) == (I.WORSE, "1년 50%", f"1년 50%({note})")
+    assert red_item(I.compare_conditions(theirs, cut(None, std=std)))["판정"] == I.BETTER
+    assert red_item(I.compare_conditions(cut(None, std=std, red=[]), theirs))["판정"] == I.BETTER
+    assert red_item(I.compare_conditions(cut(None, std=std, red=[[6, 0.5]]), theirs))["판정"] == I.MIXED
+    assert red_item(I.compare_conditions(theirs, theirs))["사유"] == I.HOLD_EXCEPTION            # 양쪽 모두 일부만이면 보류
+    with I.before_revision_1231():
+        assert red_item(I.compare_conditions(cut(None, std=std), theirs))["사유"] == I.HOLD_EXCEPTION
+
+
+@pytest.mark.parametrize("text", ["최초 보험가입후 1년미만에 유사암으로 진단시 50% 지급", "소액암과 제자리암은 1년미만 50% 지급", "소액암은 1년미만 50% 지급 / 태아 제외"])
+def test_other_small_cancer_wordings_stay_unread(text):
+    assert I.cut_case(cut(text, std="STD_CA_DX_GENERAL")) == I.CUT_UNREAD
+
+
+def test_condition_signature_counts_an_injury_exception_as_another_condition():
+    """재해 예외는 예외 없는 급부와 다른 조건이고 읽지 못한 예외와도 다르다. 소액암만 감액하는 급부는 나머지 암을 기준으로 감액 없음으로 센다."""
+    small = cut("소액암은 1년미만 50% 지급", std="STD_CA_DX_GENERAL")
+    signs = [I.condition_signature(x) for x in (cut(None), cut(INJURY), cut("태아는 감액하지 않음"), small)]
+    assert len(set(signs)) == 4 and signs[3] == I.condition_signature(cut(None, red=[], std="STD_CA_DX_GENERAL"))
+    assert I.condition_signature(cut("상해로 인한 경우, 감액기간 없음")) == signs[1]
 
 
 @pytest.mark.parametrize("results, verdict", [
@@ -614,8 +1160,11 @@ def test_revision_1229_2_can_be_switched_off_for_comparison():
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
-def test_real_snapshot_ranked_pairs_have_the_same_coverage_limits():
-    """우위, 열위, 우열 혼재, 같음인 비교 건은 두 대표 급부의 보장 범위 한정이 같다(20개 기관)."""
+@pytest.mark.parametrize("on", [False, True])
+def test_real_snapshot_ranked_pairs_have_the_same_coverage_limits(monkeypatch, on):
+    """우위, 열위, 우열 혼재, 같음인 비교 건은 비교한 두 급부의 보장 범위 한정이 같다(20개 기관). 비교한 급부는 대표 급부이거나 상급종합병원 급부끼리의
+    짝이다(pair_reps. 2026-12-31 보완 S3). 짝짓는 스위치(config.SCREEN_TOP_HOSPITAL_PAIRS)를 켠 상태와 끈 상태 모두 본다."""
+    monkeypatch.setattr(config, "SCREEN_TOP_HOSPITAL_PAIRS", on)
     data = load(SNAPSHOT, "all")
     ranked = 0
     for base in I.analyze(data)["기준"]:
@@ -626,7 +1175,8 @@ def test_real_snapshot_ranked_pairs_have_the_same_coverage_limits():
                 continue
             ranked += 1
             sid = p["표준담보ID"]
-            assert I.scope_reason(data, ours.rep(sid), theirs[p["비교종형ID"]].rep(sid)) is None, (base["종형ID"], p)
+            rb, ro, paired = I.pair_reps(data, ours, theirs[p["비교종형ID"]], sid)
+            assert I.scope_reason(data, rb, ro) is None and (on or not paired), (base["종형ID"], p)
     assert ranked > 0
 
 
@@ -695,7 +1245,10 @@ def test_snapshot_reduction_exceptions_are_classified():
             results.setdefault(b["감액예외"], set()).add(I.renewal_only(text))
     assert all(len(x) == 1 for x in results.values())
     passed = {t: n for t, n in rows.items() if results[t] == {True}}
-    assert passed and all("갱신" in t and not OTHER_CASE.search(t) for t in passed)
+    # 표에 적힌 기간을 풀이한 앞절의 '수술을 받는 경우'는 다른 예외가 아니다(R7. 메트라이프생명 간편54대생활질환수술특약의 급부 2행)
+    means = {t: n for t, n in passed.items() if "기간 동안에 수술을 받는 경우를 의미하며" in t}
+    assert len(means) <= 1 and sum(means.values()) in (0, 2)
+    assert passed and all("갱신" in t and (t in means or not OTHER_CASE.search(t)) for t in passed)
     # 가입 형태로 시작하는 글은 든든한건강종신보험 2506 의 1종(20년갱신형) 특약 급부 7행뿐이다(2026-12-24)
     headed = {t: n for t, n in passed.items() if not I.renewal_only(t)}
     assert all(t.startswith("1종(20년갱신형) 갱신계약의 경우") for t in headed)
@@ -707,6 +1260,28 @@ def test_snapshot_reduction_exceptions_are_classified():
         assert {k: (len(v), sum(v.values())) for k, v in (("통과", passed), ("보류", held))} == counts
         # 갱신이라는 낱말이 있는데 보류한 글에는 모두 다른 경우를 가리키는 낱말이 있다
         assert all(OTHER_CASE.search(t) for t in held if "갱신" in t)
+
+
+# 감액예외를 cut_case 로 나눈 수: (서로 다른 글, 급부 행). 2026-12-31 에 R3~R6 이 읽는 글을 하나씩 보고 고정했다.
+# 급부 행을 더하고 R7 을 넣은 뒤의 수로 바꿨다(읽지 못한 글은 R7 이 없으면 90개, 403행이다)
+CUT_CASES = ("2026-12-31T14:29", {I.CUT_INJURY: (94, 448), I.CUT_SMALL: (5, 28), I.CUT_PARTS: (2, 2), I.CUT_UNREAD: (80, 373)})
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_snapshot_exceptions_read_by_revision_1231():
+    """재해 예외로 읽은 글에는 모두 재해, 상해, 질병 가운데 하나가 있고 태아, 병명 같은 다른 경우의 말이 없다. 재해도 감액하는 급부의 목록은 자료에
+    있으면 감액 값이 있고 감액예외 글이 없다."""
+    data = load(SNAPSHOT, "all", "all")
+    found: dict[str, Counter] = {}
+    for bid, b in data.benefits.items():
+        if b.get("감액예외") and (case := I.cut_case(data.benefit_view(bid))):
+            found.setdefault(case, Counter())[b["감액예외"]] += 1
+    assert all(re.search("재해|상해|질병", t) and not re.search("태아|근골격|척추|치아|에 대한", t) for t in found[I.CUT_INJURY])
+    listed = [data.benefit_view(b) for b in I.INJURY_CUT if b in data.benefits]
+    assert all(v["red"] and not v["exc"] for v in listed)
+    stamp, counts = CUT_CASES
+    if str(data.meta.get("snapshot_at")).startswith(stamp):
+        assert {k: (len(v), sum(v.values())) for k, v in found.items()} == counts and len(listed) == len(I.INJURY_CUT)
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
@@ -836,6 +1411,43 @@ def test_same_form_on_both_sides_is_held_not_a_design_difference():
     items = {i["항목"]: i for i in held["항목"]}
     assert (items[I.PAY]["판정"], items[I.PAY]["사유"]) == (I.HOLD, I.HOLD_SAME_FORM)
     assert (items[I.REDUCTION]["판정"], items[I.REDUCTION]["사유"]) == (I.HOLD, I.HOLD_SAME_FORM_CUT)
+
+
+def test_installments_are_compared_only_when_their_terms_were_checked(monkeypatch):
+    """2026-12-31 보완 T14: 양쪽이 분할지급이고 지급 주기, 기간, 장해지급률을 확인한 급부이면 그 조건으로 비교한다. 모두 같으면 감액까지 비교하고, 하나라도
+    다르면 지급 형태와 감액이 모두 다름이다. 확인하지 않은 급부끼리는 판정 보류, 정액과는 다름 그대로다."""
+    rows = {"A": ("매월", "5년", ""), "B": ("매월", "5년", ""), "C": ("매년", "10년", "50% 이상"), "D": ("매년", "10년", "20% 이상")}
+    for k, v in rows.items():
+        monkeypatch.setitem(I.INSTALLMENTS, k, (*v, "시험"))
+    half = [[12, 0.5]]
+
+    def ben(bid, red=(), form="분할지급"):
+        return view(red=red, form=form, id=bid, amountExcluded=True)
+
+    def out(a, b):
+        r = I.compare_conditions(a, b)
+        red, pay = r["항목"][1:]
+        return r["판정"], (red["기준"], red["상대"], red["판정"]), (pay["기준"], pay["상대"], pay["판정"])
+    same = "분할지급(매월, 5년)"
+    assert out(ben("A", half), ben("B", half)) == (I.SAME, ("1년 50%", "1년 50%", I.SAME), (same, same, I.SAME))
+    assert out(ben("A", half), ben("B", [[12, 0.25]]))[0] == I.BETTER
+    # 한쪽이라도 감액이 비어 있으면 감액은 판정 보류다
+    assert out(ben("A"), ben("B", half)) == (I.HOLD, (I.CUT_IN_SOURCE, "1년 50%", I.HOLD), (same, same, I.SAME))
+    for a, b in (("A", "C"), ("C", "D")):
+        verdict, red, pay = out(ben(a, half), ben(b))
+        assert verdict == I.SAME and red == ("1년 50%", I.CUT_IN_SOURCE, I.DIFF) and pay[2] == I.DIFF
+    assert pay[:2] == ("분할지급(매년, 10년, 장해지급률 50% 이상)", "분할지급(매년, 10년, 장해지급률 20% 이상)")
+    assert out(ben("A", half), ben("Z", half))[0] == I.HOLD                                     # 확인하지 않은 분할지급
+    assert out(ben("A", half), view(red=half, id="B"))[2][2] == I.DIFF                          # 정액 급부
+    assert out(ben("A", half), ben("B", half, form="차등지급"))[2][2] == I.DIFF
+    with I.before_revision_1231():
+        assert out(ben("A", half), ben("B", half))[1:] == (("원문 확인", "원문 확인", I.HOLD), ("분할지급", "분할지급", I.HOLD))
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")
+def test_checked_installments_are_installment_benefits_in_the_snapshot():
+    data = load(SNAPSHOT, "all", "all")
+    assert {data.benefit_view(b).get("form") for b in I.INSTALLMENTS if b in data.benefits} == {I.INSTALLMENT}
 
 
 def test_benefit_without_amount_beside_the_representative_counts_as_an_other_line():

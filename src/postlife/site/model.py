@@ -354,6 +354,7 @@ class Data:
         form은 금액 하나로 담기지 않는 급부에만 싣는다(값 이름). 그런 급부는 base, pay, red, exc가 비어 있다.
         renewalRider는 갱신형 특약의 급부이면 원시특약명, 아니면 None이다. 감액예외 글에 적힌 가입 형태를 대조하는 데만 쓴다
         (insights.exception_text).
+        stdType은 확정된 표준담보의 급부유형이다(확정 담보가 없으면 None). 지급횟수제한 문구를 담보에 맞춰 읽는 데만 쓴다(insights.view_tags).
         """
         b = self.benefits[bid]
         rider = self.riders.get(b["특약ID"]) or {}
@@ -373,7 +374,7 @@ class Data:
             "renewalRider": rider.get("원시특약명") if rider.get("갱신여부") else None,
             "doc": b.get("근거문서종류"), "page": b.get("근거문서쪽수"),
             "state": state, "prob": m.get("매핑확률") if m else None,
-            "std": std, "rec": (m.get("추천표준담보ID") if m and state == WAITING_STATE else None),
+            "std": std, "stdType": self.std[std].get("급부유형") if std else None, "rec": (m.get("추천표준담보ID") if m and state == WAITING_STATE else None),
             "pend": self.pending_benefit.get(bid, []),
             "ratio": ratio, "rate": pay_rate(b.get("기준지급금액만원"), b.get("기준가입금액만원")) if ratio else None,
             **({"form": form} if (form := no_amount_form(b)) else {}),

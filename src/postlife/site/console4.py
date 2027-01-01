@@ -344,7 +344,8 @@ def inject_tab3(tab3_text: str, blob: str) -> str:
 # ---------- 담보 비교 탭(tab4)과 관계 그림 ----------
 # 담보와 상대 쌍마다의 판정(쌍판정)을 여기 한 군데에서 정하고, 담보별 판정 집계(판정기관코드, 판정상대수)와 표의 요약(판정요약)은
 # 그 쌍판정을 모은다. 쌍판정의 까닭(판정기관코드의 열쇠와 같은 이름):
-# - 둘 다 확정 급부가 있으면: 단정 주의(sales.json 의 단정주의에 그 상대가 들면. R10 대로 아래보다 먼저), 검토 대기(insights 의 뺀
+# - 둘 다 확정 급부가 있으면: 단정 주의(sales.json 의 단정주의에 그 상대가 들면. R10 대로 아래보다 먼저. 두 대표 급부의 보장 범위 한정이 서로
+#   달라 비교하지 않은 건도 여기에 든다. 2026-12-31 보완 S2), 검토 대기(insights 의 뺀
 #   비교쌍), 지급 형태 다름(비교쌍 판정이 같음인데 지급 형태가 다름. 다름은 우열에 넣지 않는다), 아니면 insights 의 비교쌍 판정
 #   (나음, 같음, 못함, 엇갈림, 판정 보류. 기준 종형 쪽에서 적는다. 나음은 우체국 조건이 낫다)
 # - 상대에게만 확정 급부가 있으면: 우리에게 그 담보의 매핑 대기 급부가 있으면 검토 대기(대기는 없음이 아니라 모름), 없으면 우체국에 없음
@@ -495,7 +496,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         if bid in bix:
             return bix[bid]
         v = data.benefit_view(bid)
-        tags = I.pay_tags(v['limit'])
+        tags = I.view_tags(v)
         ben[bid] = [v['name'], v['tid'], v['role'], num(v['pay']), num(v['base']), 1 if v['ratio'] else 0,
                     num(v['wait'] or 0), [[num(m), num(r)] for m, r in (v['red'] or [])], v['limit'] or None,
                     v['exc'] or None, v['doc'], num(v['page']), v['state'],
@@ -548,7 +549,8 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
         for p in r['보류비교']:
             pair[(p['표준담보ID'], p['비교종형ID'])]['hs'] = p['사유']
         # 두 대표 급부의 보장 범위 한정이 서로 다른 비교 건. 비교 결과가 판정 보류이든 검수 대기나 단정 주의가 먼저 정해졌든 보장금액 비교 두 가지를
-        # 하지 않는다(2026-12-29 권고로 정함, 2026-12-30 판정 보류 밖의 건까지 보완, 실무자 미확인)
+        # 하지 않는다(2026-12-29 권고로 정함, 2026-12-30 판정 보류 밖의 건까지 보완, 실무자 미확인). 금액 비교는 셀의 대표 급부끼리 하므로 상급종합병원
+        # 급부끼리 조건을 비교한 건(insights.pair_reps)도 하지 않는다
         scoped = {(sid, p) for sid, p in pair
                   if (rb := H[bid0].rep(sid)) and (ro := H[p].rep(sid)) and I.scope_reason(data, rb, ro)}
         # 시사점과 뺀 시사점(담보마다)
@@ -589,8 +591,7 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                 # 대표 급부와, 대표와 조건(면책, 감액, 지급 형태)이 다른 줄 두 개까지만 싣는다. 나머지는 수(n)만 적는다
                 keep = [rep] if rep else []
                 if rep:
-                    sig = I.condition_signature(rep)
-                    keep += [x for x in conf if x['id'] != rep['id'] and I.condition_signature(x) != sig][:2]
+                    keep += [x for x in conf if x['id'] != rep['id'] and I.condition_differs(rep, x)][:2]
                 else:
                     keep = conf[:2]
                 cell = {'r': add_ben(rep['id']) if rep else None, 'i': [add_ben(x['id']) for x in keep], 'n': len(conf)}
@@ -619,10 +620,12 @@ def build_cover(data: Data, sales_obj: dict, rel: Relations, analysis: dict | No
                 q = pair.get((sid, p))
                 if q is None:
                     continue
-                rb, ro = H[bid0].rep(sid), H[p].rep(sid)
+                rb, ro, paired = I.pair_reps(data, H[bid0], H[p], sid)
                 if rb is not None and ro is not None:
                     q['it'] = [[i['항목'], i['기준'], i['상대'], i['판정'], i['사유']]
-                               for i in I.compare_conditions(rb, ro, I.scope_reason(data, rb, ro))['항목']]
+                               for i in I.compare_conditions(rb, ro, None if paired else I.scope_reason(data, rb, ro))['항목']]
+                if paired:            # 셀의 대표(r)가 아니라 상급종합병원 급부끼리 비교한 건: 비교한 두 급부의 번호(ben)
+                    q['rp'] = [add_ben(rb['id']), add_ben(ro['id'])]
                 prs[p] = q
             # 이 담보를 가진 상대 회사: 확정 급부가 있는 칸(화면의 has, 칸의 i 가 비지 않음)의 회사. 우리 기관은 뺀다
             owners[sid] = sorted({data.variants[v].get('기관코드') for v, c in zip(vids[1:], cells[1:])

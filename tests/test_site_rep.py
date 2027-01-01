@@ -309,7 +309,12 @@ def test_non_covered_only_row_is_a_scope_limit():
     assert REP.flags("암재활치료(급여)", rider, None, std("STD_CA_TX_REHAB", "암 재활치료비", "치료"))[0] == []
     # 급부명에 '비급여'가 있으면 특약명과 상관없이 한정이고, 급부명에 급여, 비급여 표기가 없을 때만 특약명의 '비급여'를 본다
     assert REP.flags("비급여특정PSMAPET검사", "암검사특약", None, psma)[0] == ["범위"]
-    assert REP.flags("암주요검사", rider, None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == ["범위"]
+    assert REP.flags("암주요검사", "비급여암통합치료보장특약", None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == ["범위"]
+    # '비급여집중' 특약은 급여 치료의 급부도 함께 있는 특약이라 이름만으로 비급여 전용으로 보지 않는다(2026-12-31 보완 K1. 그 전에는 범위 한정)
+    assert REP.flags("암주요검사", rider, None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == []
+    assert REP.flags("비급여암주요검사", rider, None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == ["범위"]
+    with REP.before_revision_1231():
+        assert REP.flags("암주요검사", rider, None, std("STD_CA_EXAM", "암 검사비", "검사"))[0] == ["범위"]
     # '입원급여금'의 '급여'는 급여 표기가 아니다
     assert REP.flags("암입원급여금", "비급여암입원특약", None, std("STD_CA_HOSP", "암 입원일당", "입원"))[0] == ["범위"]
     # 담보 이름에 '비급여'가 있으면 보지 않고, 사망 급부에는 특약명의 '비급여'를 적용하지 않는다
@@ -1182,6 +1187,11 @@ def test_narrowed_traffic_rows_are_scope_limits():
     auto = std("STD_IJ_TX_AUTO", "자동차사고 부상치료비(부상등급별)", "치료")
     assert REP.flags("운전자용 자동차사고부상치료비(1-5급)", "가나특약", None, auto)[0] == []
     assert "범위" in REP.flags("비운전자용 자동차사고부상치료비(1-5급)", "가나특약", None, auto)[0]
+    # 운전자용과 비운전자용을 함께 적은 이름은 한정이 아니다(2026-12-31 보완 K2). 끄면 비운전자용으로 본다
+    for s, name in ((death, "(운전자용/비운전자용)가나교통상해사망"), (auto, "(운전자용/비운전자용) 자동차사고부상치료비(Ⅱ)")):
+        assert REP.flags(name, "가나특약", None, s)[0] == [] and REP.limits(name, "가나특약", None, s) == frozenset()
+        with REP.before_revision_1231():
+            assert REP.flags(name, "가나특약", None, s)[0] == ["범위"] and REP.limits(name, "가나특약", None, s)
     fine = std("STD_CL_FINE", "운전자 벌금", "비용")
     assert REP.flags("자동차사고벌금(대인, 고속도로)", "가나특약", None, fine)[0] == []
     c = [cand(0, "가나교통상해사망(고속도로)", "가", 100, 100, tid="A"), cand(1, "가나교통상해사망(자동차운전중)", "나", 100, 100, tid="B"),
@@ -1503,7 +1513,8 @@ REV1229_CASES = (
      "NHFIRE_D31185A_23fec0_Tb0543a634263_B30b4ff24", "G18"),
     ("SAMSUNGFIRE_ZPB446030_d5f352", "STD_CM_TX_SUTURE", "SAMSUNGFIRE_ZPB446030_d5f352_T319641261b9e_Bb69fcf78",
      "SAMSUNGFIRE_ZPB446030_d5f352_T319641261b9e_B97d5b8c0", "G8"),
-    ("TONGYANG_DYSIMPLEBOJANG_330373", "STD_CM_HOSP_CAREGIVER", "TONGYANG_DYSIMPLEBOJANG_330373_T5e4c5af7420f_Ba396ace8",
+    # 2026-12-31 에 더한 갱신형 특약에 이름과 조건이 같은 급부가 있어 특약 차례로 그 급부가 대표다(전에는 평준형 특약의 급부)
+    ("TONGYANG_DYSIMPLEBOJANG_330373", "STD_CM_HOSP_CAREGIVER", "TONGYANG_DYSIMPLEBOJANG_330373_Tb21cbcd864a8_Ba396ace8",
      "TONGYANG_DYSIMPLEBOJANG_330373_T2116ff313413_Bca657ade", "G4"),
 )
 
@@ -1719,6 +1730,242 @@ def test_real_snapshot_revision_1229_3_only_touches_the_arthritis_rows():
     for k in changed:
         assert after[k][0] == before[k][0] and after[k][1].startswith("관절증(엉덩,무릎)수술비")
         assert before[k][2] == frozenset() and {x for x, _ in after[k][2]} == {REP.LIMIT_PART}
+
+
+# ---------- 2026-12-31 보완(K1~K15. 권고로 정함, 실무자 미확인) ----------
+DISABILITY = major_std("STD_DB_INJURY", "상해 후유장해 보험금(지급률형)", "장해", "장해보장")
+DEMENTIA_DX = major_std("STD_DM_DX_SEVERE", "중증치매 진단비", "진단", "치매간병보장")
+IMAGING = std("STD_CM_EXAM_IMAGING", "영상 검사비(CT, MRI, PET)", "검사")
+
+
+def test_revision_1231_rules_can_be_switched_off_for_comparison():
+    """before_revision_1231 은 블록 안에서 K 규칙을 모두 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
+    assert set(REP.REVISION_1231) == {f"K{n}" for n in range(1, 16)}
+    assert not set(REP.REVISION_1231) & {*REP.REVISION5, *REP.REVISION_1214, *REP.REVISION_1215, *REP.REVISION_1222, *REP.REVISION_1224,
+                                         *REP.REVISION_1229, *REP.REVISION_1229_2, *REP.REVISION_1229_3, *I.REVISION_1231}
+    with pytest.raises(RuntimeError):
+        with REP.before_revision_1231():
+            assert REP.OFF == set(REP.REVISION_1231)
+            raise RuntimeError
+    assert REP.OFF == set()
+
+
+def test_disability_row_below_80_percent_is_limited_but_keeps_its_order():
+    """K3: 80% 미만만 보장하는 급부는 한정의 종류로만 세고 대표를 고르는 순서는 바꾸지 않는다(80% 이상 급부가 대표가 되지 않음)."""
+    below, above = "일반상해후유장해(80%미만)", "일반상해후유장해(80%이상)"
+    assert REP.limits(below, "특약", None, DISABILITY) == {(REP.LIMIT_RATE, "")}
+    assert REP.limits("일반상해후유장해(80% 미만)", "특약", None, DISABILITY) == {(REP.LIMIT_RATE, "")}
+    assert REP.flags(below, "특약", None, DISABILITY)[0] == [] and REP.limits(above, "특약", None, DISABILITY) == frozenset()
+    assert REP.limit_text({(REP.LIMIT_RATE, "")}) == "장해지급률 80% 미만"
+    c = rev1229_cands((above, 0), (below, 0))
+    assert C.pick_rep(c, DISABILITY) == 1
+    # 담보 자체가 지급률의 구간인 담보와 장해가 아닌 담보에서는 보지 않는다
+    for s in (major_std("STD_DB_X", "재해 장해보험금(지급률 3% 이상 50% 미만)", "장해", "장해보장"), std("STD_X", "상해 진단비", "진단")):
+        assert REP.limits(below, "특약", None, s) == frozenset()
+    with REP.before_revision_1231():
+        assert REP.limits(below, "특약", None, DISABILITY) == frozenset() and C.pick_rep(c, DISABILITY) == 1
+
+
+def test_imaging_exam_prefers_the_disease_row():
+    """K5: 영상 검사비는 금액이 같아도 질병 급부가 대표다. 질병 급부가 없으면 상해 급부 그대로다."""
+    c = rev1229_cands(("상해CT검사비", 0), ("질병CT검사비", 0))
+    assert C.pick_rep(c, IMAGING) == 1 and C.pick_rep(c[:1], IMAGING) == 0
+    other = std("STD_CM_EXAM_OTHER", "내시경 검사비", "검사")
+    assert C.pick_rep(c, other) == 0                                     # 다른 담보의 순서는 그대로
+    with REP.before_revision_1231():
+        assert C.pick_rep(c, IMAGING) == 0
+
+
+def test_dementia_row_limited_to_alzheimer_goes_after_the_general_row():
+    """K6: 치매 진단 담보에서 알츠하이머로 한정한 급부는 뒤로 가고 한정의 종류는 일부 질병이다. 그런 급부뿐이면 그대로 대표다."""
+    name = "가나알츠하이머치매진단보험금(중증 알츠하이머 치매상태)"
+    c = rev1229_cands((name, 0), ("치매진단보험금(중증치매상태)", 0))
+    assert C.pick_rep(c, DEMENTIA_DX) == 1 and C.pick_rep(c[:1], DEMENTIA_DX) == 0
+    assert REP.limits(name, "특약", None, DEMENTIA_DX) == {(REP.LIMIT_DISEASE, REP.ALZHEIMER)}
+    drug = std("STD_DM_TX_DRUG", "표적치매약물 허가치료비", "치료")
+    assert REP.flags("표적치매약물허가치료비(최경증치매, 경증알츠하이머치매)", "특약", None, drug)[0] == []
+    with REP.before_revision_1231():
+        assert C.pick_rep(c, DEMENTIA_DX) == 0 and REP.limits(name, "특약", None, DEMENTIA_DX) == frozenset()
+
+
+def test_rider_whose_parts_make_the_whole_coverage_is_not_limited(monkeypatch):
+    """K4: 목록의 (특약, 담보)이면 세부보장 하나인 대표 급부의 일부 암, 일부 부위 한정을 빼고, 병원 등급과 비급여 한정은 남긴다. 목록에 없는
+    특약과 목록에 있어도 다른 담보의 급부는 그대로다. 지급 형태의 글에 세부보장별을 적고 비교에 쓰는 값은 그대로다."""
+    monkeypatch.setitem(REP.WHOLE_PARTS, CA_META["표준담보ID"], {"T1": "시험"})
+    data = Data.__new__(Data)
+    data.riders, data.std = {"T1": {"원시특약명": "전이암특약"}, "T2": {"원시특약명": "전이암특약"}}, {CA_META["표준담보ID"]: CA_META, CHEMO["표준담보ID"]: CHEMO}
+
+    def v(tid, name, s=CA_META, limit="최초 1회한"):
+        return {"tid": tid, "name": name, "std": s["표준담보ID"], "limit": limit}
+    part = {(REP.LIMIT_CANCER, "림프절전이암")}
+    assert I.coverage_limits(data, v("T1", "림프절전이암 진단비")) == frozenset()
+    assert I.coverage_limits(data, v("T1", "상급종합병원 림프절전이암 진단비")) == {TOP}
+    assert I.coverage_limits(data, v("T2", "림프절전이암 진단비")) == part
+    assert I.coverage_limits(data, v("T1", "갑상선암 항암약물치료비", CHEMO)) == {(REP.LIMIT_CANCER, "갑상선암")}
+    for limit, text in (("최초 1회한", "세부보장별 최초 1회"), ("연간 1회한", "세부보장별 연간 1회"), ("수술 1회당", "수술 1회당")):
+        mine, plain = I.view_tags(v("T1", "림프절전이암 진단비", limit=limit)), I.view_tags(v("T2", "림프절전이암 진단비", limit=limit))
+        assert I.tag_text(mine) == text and [t.key for t in mine] == [t.key for t in plain] and "세부보장별" not in I.tag_text(plain)
+    with REP.before_revision_1231():
+        assert I.coverage_limits(data, v("T1", "림프절전이암 진단비")) == part
+        assert I.tag_text(I.view_tags(v("T1", "림프절전이암 진단비"))) == "최초 1회"
+
+
+def test_chemoradiation_rider_with_parts_is_represented_by_the_uncut_part(monkeypatch):
+    """K4: 항암방사선·약물치료비(통합)의 목록 특약은 고른 대표에 감액이 있고 같은 특약에 면책이 같고 감액 없는 세부보장이 있으면 그 급부가 대표다."""
+    s = major_std(REP.CHEMORADIO, "항암방사선·약물치료비(통합)", "치료", "암보장")
+    monkeypatch.setitem(REP.WHOLE_PARTS, REP.CHEMORADIO, {"T1": "시험"})
+
+    def rows(tid, *free):
+        cut = {**cand(0, "가나통합치료비 1종 : 유방암", pay=100, base=100, tid=tid, wait=90), "red": [[12, 0.5]]}
+        return [cut] + [cand(i, f"가나통합치료비 {i}종 : 위암", pay=100, base=100, tid=t, wait=w) for i, (t, w) in enumerate(free, 2)]
+    assert C.pick_rep(rows("T1", ("T1", 90)), s) == 2
+    assert C.pick_rep(rows("T1", ("T9", 90), ("T1", 0)), s) == 0            # 다른 특약이나 면책이 다른 세부보장은 쓰지 않는다
+    assert C.pick_rep(rows("T9", ("T9", 90)), s) == 0                        # 목록에 없는 특약
+    with REP.before_revision_1231():
+        assert C.pick_rep(rows("T1", ("T1", 90)), s) == 0
+
+
+# K7~K14(행 추가 뒤 좁거나 조건이 붙은 급부가 대표가 된 것을 조사해 더함)
+TARGET = major_std("STD_CA_TX_TARGET", "표적항암약물허가치료비", "치료", "암보장")
+TYPES = major_std("STD_CA_DX_SPECIFIC", "N대 특정암 진단비", "진단", "암보장")
+MAJOR_HOSP = std("STD_CM_HOSP_MAJOR", "주요 질병 입원일당", "입원")
+MAJOR_SURG = std("STD_CM_SURG_MAJOR", "주요 질병 수술비", "수술")
+CAREGIVER = std("STD_CM_HOSP_CAREGIVER", "간병인 사용 입원일당", "입원")
+CHRONIC = major_std("STD_SD_TX_CHRONIC_DRUG", "만성질환 약물치료비", "치료", "특정질병보장")
+PARTICLE = major_std("STD_CA_TX_PARTICLE", "항암양성자·중입자방사선치료비", "치료", "암보장")
+PART_DISEASE, OTHER_PART = (REP.LIMIT_DISEASE, ""), (REP.LIMIT_OTHER, "")
+
+# (규칙, 담보, 좁은 급부, 넓은 급부, 좁은 급부의 한정 종류). 꼴은 REV1229_RULE_CASES 와 같다
+REV1231_RULE_CASES = [
+    ("K7", TARGET, ("표적항암약물허가치료(주사제 외)", 90), ("표적항암약물허가치료", 0), set()),
+    ("K7", TARGET, ("표적항암약물허가치료(치료당)", 90), ("표적항암약물허가치료(연간1회한)", 0), set()),
+    ("K8", TARGET, ("표적항암약물허가치료비 연간 약물종류 2종 이상", 90), ("표적항암약물허가치료비", 0), {OTHER_PART}),
+    ("K8", TARGET, ("표적항암약물허가치료비(2종 및 3종이상)", 90), ("표적항암약물허가치료비", 0), {OTHER_PART}),
+    ("K9", TYPES, ("특정유전자변이 동반 가나암 진단보험금", 0, "특약", 100), ("가나암 진단보험금", 0, "특약", 20), {OTHER_PART}),
+    ("K10", MAJOR_HOSP, ("성대관련질환 입원급여금", 0, "특약", 2), ("가나대 질병 입원비", 0, "특약", 1), {PART_DISEASE}),
+    ("K10", MAJOR_SURG, ("하지정맥류 수술급여금", 0, "특약", 50), ("가나대 질병 수술비", 0, "특약", 20), {PART_DISEASE}),
+    ("K13", LKL, ("주요간질환수술보험금(주요 간질환, 주요 폐질환 또는 주요 신장질환)", 90), ("간질환, 폐질환 또는 신장질환 수술비", 0), {PART_DISEASE}),
+    ("K14", CHRONIC, ("이상지질혈증 약물치료보험금", 0, "특약", 100), ("고혈압 약물치료보험금", 0, "특약", 10), set()),
+    ("K15", PARTICLE, ("항암양성자방사선치료보험금", 90), ("항암중입자방사선치료보험금", 0), set()),
+    ("K15", PARTICLE, ("계속받는 항암양성자방사선치료비", 90, "특약", 200), ("항암중입자방사선치료비", 0, "특약", 100), set()),
+]
+
+
+@pytest.mark.parametrize("rule, s, narrow, wide, kinds", REV1231_RULE_CASES, ids=[f"{c[0]}-{i}" for i, c in enumerate(REV1231_RULE_CASES)])
+def test_rev1231_narrow_row_goes_after_the_wide_row(rule, s, narrow, wide, kinds):
+    """규칙마다: 좁거나 조건이 붙은 급부가 뒤로 가고 그 규칙만 끄면 대표로 돌아간다. 그런 급부뿐이면 그대로 대표다. 한정의 종류도 규칙과 함께
+    없어진다(대표가 되면 insights 의 S2 가 비교에서 뺀다. K7, K14, K15 는 순서만 정한다)."""
+    c = rev1229_cands(narrow, wide)
+    assert C.pick_rep(c, s) == 1 and C.pick_rep(c[:1], s) == 0
+    assert REP.limits(narrow[0], "특약", None, s) == kinds and REP.limits(wide[0], "특약", None, s) == frozenset()
+    REP.OFF.add(rule)
+    try:
+        assert C.pick_rep(c, s) == 0 and REP.limits(narrow[0], "특약", None, s) == frozenset()
+    finally:
+        REP.OFF.discard(rule)
+
+
+@pytest.mark.parametrize("s, name", [
+    # 약물종류 1종 이상은 약을 쓰면 모두 지급한다. 'N종' 표기와 개수가 아닌 '및'은 개수 조건이 아니다
+    (TARGET, "표적항암약물허가치료비 연간 약물종류 1종 이상"),
+    (TARGET, "표적항암약물허가치료자금(2종)"),
+    (TYPES, "유전자검사 지원 가나암 진단보험금"),
+    # 여러 질병을 묶은 급부와, 한 질병만 다루는 담보의 급부
+    (MAJOR_SURG, "3대다빈도질병(하지정맥류 포함) 수술비"),
+    (std("STD_CM_SURG_VDT", "VDT질환 수술비(손목터널증후군, 힘줄, 연조직 질환)", "수술"), "손목터널증후군 수술급여금"),
+    # 담보 이름에 질병군이 있거나 급부가 모든 질병을 보장하면 질병군 한정이 아니다
+    (std("STD_CM_HOSP_MAJOR3", "3대질병 입원일당(암, 뇌, 심장 통합)", "입원"), "주요3대질환 입원급여금"),
+    (CAREGIVER, "입원간병인사용급여금(요양병원 제외)"),
+    (std("STD_CM_LIVING_PREMIUM", "보험료 납입지원금", "생활자금"), "3대질병보험료납입지원금"),
+    (LKL, "주요간폐신장질환수술보험금(간질환, 폐질환 또는 신장질환)"),
+    (major_std("STD_SD_HOSP_LKL", "간, 폐, 신장질환 입원일당", "입원", "특정질병보장"), "입원보험금(주요 간질환, 주요 폐질환 또는 주요 신장질환)"),
+])
+def test_rev1231_rows_that_are_not_limited(s, name):
+    assert REP.flags(name, "특약", None, s)[0] == [] and REP.limits(name, "특약", None, s) == frozenset()
+
+
+def test_heavy_ion_row_goes_first_only_among_the_rows_limited_alike():
+    """K15: 중입자 급부가 더 좁으면(비급여 전용) 양성자 급부가 그대로 대표이고, 양성자 급부만 있거나 다른 담보이면 순서가 바뀌지 않는다. 양성자와
+    중입자를 함께 적은 급부는 중입자 급부로 본다."""
+    proton, heavy = "항암양성자방사선치료비", "항암중입자방사선치료비"
+    assert C.pick_rep(rev1229_cands((proton, 0), (heavy, 0)), PARTICLE) == 1
+    assert C.pick_rep(rev1229_cands((proton, 0), (heavy + "(비급여)", 0)), PARTICLE) == 0
+    only = rev1229_cands((proton, 90), ("계속받는 " + proton, 0))
+    assert C.pick_rep(only, PARTICLE) == 0
+    with REP.before_revision_1231():
+        assert C.pick_rep(only, PARTICLE) == 0
+    assert C.pick_rep(rev1229_cands((proton, 90), ("항암양성자·중입자방사선치료비", 0)), PARTICLE) == 1
+    assert C.pick_rep(rev1229_cands((proton, 90), (heavy, 0)), TARGET) == 0
+
+
+def test_split_drug_rows_keep_their_order_where_the_coverage_is_paid_per_treatment():
+    """K7: 치료당 지급하는 담보와 암보장 밖의 담보에서는 주사제, 치료당 표기를 보지 않는다."""
+    c = rev1229_cands(("가나치료비(치료당)", 90), ("가나치료비", 0))
+    for s in (major_std("STD_CA_TX_CHEMORADIO_PER", "항암방사선·약물치료비(치료당)", "치료", "암보장"),
+              major_std("STD_DM_TX_TARGET", "표적치매약물 허가치료비", "치료", "치매간병보장")):
+        assert C.pick_rep(c, s) == 0
+    assert C.pick_rep(c, TARGET) == 1
+
+
+def test_disease_group_row_of_a_general_coverage_is_limited_but_keeps_its_order():
+    """K11: 공통보장 담보에서 질병군으로 좁혀진 급부는 한정의 종류로만 센다. 순서는 G4 가 정하므로 병원 등급으로 한정된 일반 급부보다 앞에 남는다."""
+    name = "주요3대질환 입원간병인사용급여금(요양병원 제외)"
+    assert REP.flags(name, "특약", None, CAREGIVER)[0] == [] and REP.limits(name, "특약", None, CAREGIVER) == {PART_DISEASE}
+    c = rev1229_cands((name, 90), ("입원간병인사용급여금(요양병원 제외)", 0))
+    assert C.pick_rep(c, CAREGIVER) == 1 and C.pick_rep(c[:1], CAREGIVER) == 0
+    assert C.pick_rep(rev1229_cands((name, 0), ("종합병원 입원간병인사용급여금", 0)), CAREGIVER) == 0
+    with REP.before_revision_1231():
+        assert REP.limits(name, "특약", None, CAREGIVER) == frozenset() and C.pick_rep(c, CAREGIVER) == 1
+
+
+def test_every_cancer_other_than_the_named_ones_is_read_as_the_whole():
+    """K12: '기타피부암 및 갑상선암 이외의 암'은 그 암을 뺀 암 전체다. '초기 이외의 갑상선암'은 갑상선암만 주는 급부 그대로다."""
+    name, small = "가나호르몬치료비(기타피부암 및 갑상선암이외의 암)", "가나호르몬치료비(기타피부암 및 갑상선암)"
+    assert REP.limits(name, "특약", None, CA_HORMONE) == frozenset() and REP.flags(name, "특약", None, CA_HORMONE)[0] == []
+    c = rev1229_cands((small, 90), (name, 0))
+    assert C.pick_rep(c, CA_HORMONE) == 1
+    assert REP.limits("가나호르몬치료비(초기 이외의 갑상선암)", "특약", None, CA_HORMONE) == {(REP.LIMIT_CANCER, "갑상선암")}
+    with REP.before_revision_1231():
+        assert {k for k, _ in REP.limits(name, "특약", None, CA_HORMONE)} == {REP.LIMIT_CANCER} and C.pick_rep(c, CA_HORMONE) == 0
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
+def test_real_snapshot_revision_1231_representatives():
+    """20개 기관에서 2026-12-31 보완(K1~K15)으로 대표 급부가 바뀌는 것은 흥국생명 두 종형의 항암방사선·약물치료비(통합), 한화손해보험 영상 검사비, 미래에셋생명
+    경증과 중증 치매 진단비(K6. 2026-12-31 매핑 결정으로 알츠하이머 한정 급부가 함께 확정됨)와, 같은 날 급부 행을 더한 뒤 좁거나 조건이 붙은 급부가 대표가 되던
+    현대해상과 메리츠화재 표적항암약물허가치료비(K7, K8), 삼성생명 N대 특정암 진단비(K9), 교보생명 주요 질병 입원일당(K10)과 만성질환 약물치료비(K14),
+    양성자 급부와 중입자 급부가 따로 있는 14개사의 항암양성자·중입자방사선치료비(K15)뿐이다. K15 뒤에는 중입자 급부가 있는 종형의 대표가 모두 중입자 급부다.
+    한정이 바뀌는 우체국 대표 급부는 하나로OK보험의 간, 폐, 신장질환 수술비(K13)뿐이다. 목록(WHOLE_PARTS)의 특약은 모두 자료에 있다."""
+    data = load(SNAPSHOT, site_orgs.parse("all"))
+    assert not {t for rows in REP.WHOLE_PARTS.values() for t in rows} - set(data.riders)
+    vids, _ = I.base_variants(data)
+
+    def reps():
+        out = {}
+        for vid in vids:
+            h = I.Holding(data, vid)
+            for sid in h.confirmed:
+                if (rep := h.rep(sid)):
+                    out[vid, sid] = (rep["id"], I.coverage_limits(data, rep))
+        return out
+    after = reps()
+    with REP.before_revision_1231():
+        before = reps()
+    moved = {(k[0].split("_")[0], k[1]) for k in after if after[k][0] != before[k][0]}
+    assert moved == {("HEUNGKUKLIFE", REP.CHEMORADIO), ("HANWHAFIRE", "STD_CM_EXAM_IMAGING"),
+                     ("MIRAEASSET", "STD_DM_DX_MILD"), ("MIRAEASSET", "STD_DM_DX_SEVERE"),
+                     ("HYUNDAI", "STD_CA_TX_TARGET"), ("MERITZ", "STD_CA_TX_TARGET"), ("SAMSUNGLIFE", "STD_CA_DX_SPECIFIC"),
+                     ("KYOBO", "STD_CM_HOSP_MAJOR"), ("KYOBO", "STD_SD_TX_CHRONIC_DRUG"),
+                     *((org, PARTICLE["표준담보ID"]) for org in (
+                         "DB", "HANWHAFIRE", "HEUNGKUKFIRE", "HEUNGKUKLIFE", "HYUNDAI", "KBLIFE", "KYOBO", "LOTTE", "METLIFE", "MIRAEASSET",
+                         "NHFIRE", "SAMSUNGFIRE", "SHINHANLIFE", "TONGYANG"))}
+    named = {vid: (data.benefits[bid]["원시급부명"], [v["name"] for v in I.Holding(data, vid).confirmed[sid]])
+             for (vid, sid), (bid, _) in after.items() if sid == PARTICLE["표준담보ID"]}
+    assert all("중입자" in rep or not any("중입자" in x for x in names) for rep, names in named.values())
+    assert {vid for vid, (rep, _) in named.items() if "중입자" not in rep} == {"NHFIRE_D313754_c624db"}      # 양성자 급부만 있다
+    ours = {k: (before[k], after[k]) for k in after if after[k] != before[k] and k[0].startswith("EPOST")}
+    assert {k[1] for k in ours} == {REP.LKL_SURGERY} and len(ours) == 2
+    assert all(b[0] == a[0] and b[1] == frozenset() and a[1] == {PART_DISEASE} for b, a in ours.values())
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")

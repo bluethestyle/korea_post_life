@@ -13,6 +13,7 @@ import copy
 import importlib.util
 import json
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -474,6 +475,8 @@ def test_sales_ids(files):
         for x in grid["종형"]:
             assert set(x["칸"]) == set(grid["행"]) and all(set(r) == set(grid["열"]) for r in x["칸"].values()), bid
             assert {s for r in x["담보"].values() for ss in r.values() for s in ss} <= set(stds), bid
+        # 기준 종형과 비교 상대가 모두 갖지 않은 대분류(모두 0인 행)는 없다
+        assert not [m for m in grid["행"] if not any(any(x["칸"][m].values()) for x in grid["종형"])], bid
         assert len(b["브리핑"]) == 5, bid
     for name, m in S["지도"].items():
         assert len(m["칸"]) == len(m["행"]) and all(len(line) == len(m["열"]) for line in m["칸"]), name
@@ -495,6 +498,23 @@ def test_sales_ids(files):
     assert news["건수"] == len(news["소식"]) == sum(news["분류별"].values())
     assert all(set(n["표준담보ID"]) <= set(stds) for n in news["소식"])
     assert S["고지"].strip()
+
+
+def test_briefing_counts_every_kind_of_comparison_left_unranked(made):
+    """브리핑 (라)의 문장이 적는 수는 기준 종형 32개 모두에서 단순 비교 불가 목록(단정주의)의 종류별 항목 수와 같다. 보장 범위 상이가 없는 종형은 그 말과
+    열쇠(보장범위상이수)가 없다(2026-12-31. 전에는 보장 범위 상이의 수를 적지 않아 목록과 맞지 않았다)."""
+    S, seen = made["S"], Counter()
+    assert len(S["기준별"]) == 32
+    for bid, b in S["기준별"].items():
+        line = next(x for x in b["브리핑"] if x["줄"] == "라")
+        kinds = Counter(c["종류"] for c in b["단정주의"])
+        said = [int(n.replace(",", "")) for n in re.findall(r"(?:동시 판매한|상이한) 것 ([\d,]+)건", line["문장"])]
+        want = [kinds[SA.CAUTION_OTHER], kinds[SA.CAUTION_PAY]] + ([kinds[SA.CAUTION_SCOPE]] if kinds[SA.CAUTION_SCOPE] else [])
+        assert said == want and sum(said) == len(b["단정주의"]), bid
+        assert ("보장 범위가 상이한 것" in line["문장"]) == ("보장범위상이수" in line["값"]) == bool(kinds[SA.CAUTION_SCOPE]), bid
+        assert line["값"].get("보장범위상이수", 0) == kinds[SA.CAUTION_SCOPE], bid
+        seen[bool(kinds[SA.CAUTION_SCOPE])] += 1
+    assert seen[True] and sum(seen.values()) == 32
 
 
 def test_company_order_is_the_same_everywhere(files):
@@ -713,12 +733,12 @@ def test_amount_basis_entries_follow_pairs(made):
     assert "같은보장금액보험료" not in cv, "보험료 비교는 화면 자료에 싣지 않는다(config.SCREEN_PREMIUM)"
 
 
-def test_scope_held_pairs_have_no_amount_comparison(made):
-    """두 대표 급부의 보장 범위 한정이 서로 다른 비교 건은 비교 결과가 판정 보류이든 검수 대기가 먼저 정해졌든 보장금액 비교 두 가지 모두에서 그
-    타사의 칸을 계산하지 않아 금액과 방향이 없다. 그 사유는 그런 비교 건에만 나온다."""
+def scope_held_pairs(cv, data):
+    """두 대표 급부의 보장 범위 한정이 서로 다른 비교 건을 모두 센다. (비교 결과별 [(기준 종형, 담보, 타사 종형, 타사 대표 급부)], 어긋난 건)을
+    돌려준다. 어긋난 건은 그런 비교 건인데 금액이나 방향이 있거나, 그런 비교 건이 아닌데 그 사유가 있는 것이다."""
     from postlife.site import insights as I
     from postlife.site import same_benefit as SB
-    cv, data, held, pending, wrong, reps = made["CV"], made["data"], 0, 0, [], {}
+    held, wrong, reps = {}, [], {}
 
     def rep(vid, sid):
         if (vid, sid) not in reps:
@@ -734,14 +754,29 @@ def test_scope_held_pairs_have_no_amount_comparison(made):
                 ours, theirs = rep(vid, sid), rep(b["cols"][k + 1], sid)
                 scoped = bool(ours and theirs and I.scope_reason(data, ours, theirs))
                 assert scoped or not on_hold
-                pending += scoped and verdict[0] == "검토 대기"
                 cells = [cv["가입금액기준보장칸"][x["칸"][k + 1]], cv["같은보장금액칸"][b["같은보장금액"][sid]["칸"][k + 1]]]
-                held += scoped
+                if scoped:
+                    held.setdefault(verdict[0], []).append((vid, sid, b["cols"][k + 1], theirs["id"]))
                 if scoped and (x["비교"][k]["방향"] is not None or any(c["계산"] or c["지급액"] is not None for c in cells)):
                     wrong.append((vid, sid, b["cols"][k + 1]))
                 if not scoped and any(SB.REASON_SCOPE in c["사유"] for c in cells):
                     wrong.append((vid, sid, b["cols"][k + 1]))
-    assert held > pending > 0 and wrong == []
+    return held, wrong
+
+
+def test_scope_held_pairs_have_no_amount_comparison(made):
+    """두 대표 급부의 보장 범위 한정이 서로 다른 비교 건은 비교 결과가 판정 보류이든 검수 대기가 먼저 정해졌든 보장금액 비교 두 가지 모두에서 그
+    타사의 칸을 계산하지 않아 금액과 방향이 없다. 그 사유는 그런 비교 건에만 나온다.
+
+    검수 대기가 먼저 정해진 건은 2026-12-31 에 매핑과 추출의 검수 대기를 확정한 뒤 실제 자료에 없을 수 있다. 그래서 그런 건이 자료에 있는지에
+    기대지 않고, 판정 보류인 실제 비교 건의 타사 대표 급부를 추출 검수 대기로 바꾼 자료(우체국과 그 회사만)로 같은 성질을 확인한다."""
+    held, wrong = scope_held_pairs(made["CV"], made["data"])
+    assert held.get("판정 보류") and wrong == []
+    vid, sid, rival, bid = held["판정 보류"][0]
+    data = load(SNAPSHOT, ["EPOST", made["data"].variants[rival]["기관코드"]])
+    data.pending_benefit = {**data.pending_benefit, bid: {"감액"}}
+    pending, wrong = scope_held_pairs(unpack(C4.export_texts(data, SRC))["CV"], data)
+    assert (vid, sid, rival, bid) in pending.get("검토 대기", []) and wrong == []
 
 
 def test_thyroid_only_benefit_is_not_compared_by_amount(made):
