@@ -397,13 +397,16 @@
     const cov = coverOf(c, g.N[si].id);
     if (!cov) return [];
     const out = [];
+    // 확정 급부를 가진 타사가 없어도 비교 결과가 검수 대기인 타사가 있으면 단독 보유로 표시하지 않고 검수 대기로 표시한다
+    const unsure = it.cls === 'only' && cov.pv.some(x => x.v && x.v.cause === '검토 대기');
     if (it.cls === 'only') {
-      out.push(cov.pv.some(x => x.v && x.v.cause === CAUSE_REL) ? 'peer-rel' : 'sole');
+      if (cov.pv.some(x => x.v && x.v.cause === CAUSE_REL)) out.push('peer-rel');
+      else if (!unsure) out.push('sole');
     } else if (it.cls === 'peer' && cov.oursRel) {
       if (cov.oursRel[0] === '넓은 담보') out.push('ours-wide');
       else if (cov.oursRel[0] === '부분 담보') out.push('ours-part');
     }
-    if (it.per.some(x => x.e && ((+x.e.p['매핑검수대기급부수'] || 0) > 0 || (+x.e.p['추출검수대기급부수'] || 0) > 0))) out.push('wait');
+    if (unsure || it.per.some(x => x.e && ((+x.e.p['매핑검수대기급부수'] || 0) > 0 || (+x.e.p['추출검수대기급부수'] || 0) > 0))) out.push('wait');
     return out;
   }
 
@@ -652,6 +655,8 @@
           if (b) parts.push(t('grWaitExtTpl', { n: fmt(b) }));
           if (parts.length) out.push(`${orgOf(x.code)} ${parts.join(', ')}`);
         });
+        const unsure = it.cls === 'only' ? jd.cov.pv.filter(x => x.v && x.v.cause === '검토 대기') : [];
+        if (unsure.length) out.push(t('grWaitUnsureTpl', { orgs: unsure.map(x => orgOf((txt.vinfo(x.peer) || {})['기관코드'])).join(', ') }));
       } else out.push(t(MARK_KEY[m]));
     });
     return out;

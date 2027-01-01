@@ -297,8 +297,10 @@ App.registerTab((function () {
     });
     if (!foldInserted && fourRows.length) rowParts.push(foldRowHTML);
     const rowsHTML = rowParts.join('');
+    // 건수 글자 수의 최댓값. 셀과 머리글의 폭이 이 값을 따라 넓어져 건수가 두 자리 이상이어도 연결선이나 오른쪽 경계와 겹치지 않는다(tab3.css 의 --cnt-ch)
+    const cntCh = Math.max(3, ...flowRows.flatMap(row => steps.map((_, k) => `${fmt(row.pass[k] != null ? row.pass[k] : 0)}/${fmt(row.total)}`.length)));
 
-    center.innerHTML = `<div class="gtf-stage${flowRows.length > 8 ? ' is-dense' : ''}" id="gt-flow-stage">
+    center.innerHTML = `<div class="gtf-stage${flowRows.length > 8 ? ' is-dense' : ''}" id="gt-flow-stage" style="--cnt-ch:${cntCh}">
       <p class="note" data-src-note="gate" style="margin:0">${esc(t('srcNoteGate'))}</p>
       <div class="gtf-axis-head" data-main-axis="1">
         <span class="gtf-corner"></span>

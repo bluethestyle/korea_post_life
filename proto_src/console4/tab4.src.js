@@ -176,6 +176,24 @@ function verdictOf(B, row, cols, k) {
 }
 const chip = (v, title) => (v ? ui.verdict(v.kind, v.text || v.name, title || v.why) : `<span class="cv-both">${esc(App.label(BOTH_NONE_TEXT))}</span>`);
 const chipText = v => (v ? App.label(v.text || v.name) : App.label(BOTH_NONE_TEXT));
+/* 보유 여부를 확인하지 못한 타사 셀이면 { m: 적재하지 않은 급부 수(없으면 0), rel: 관련 담보 구분 }, 아니면 null.
+   확정 급부가 없는 셀에 자료의 m 이 있거나, 우체국이 가진 담보인데 비교 결과가 검수 대기인 셀이다. 매핑 검수 대기 급부(w)가 있는 셀은 제 문구가 따로 있어 뺀다 */
+function unsureOf(row, k) {
+  const c = row.cells[k];
+  if (!k || has(c) || (c && c.w)) return null;
+  const v = row.verd[k - 1], m = (c && c.m) || 0;
+  if (!m && !(has(row.cells[0]) && v && v.cause === '검토 대기')) return null;
+  return { m, rel: c && c.c ? c.c[0] : '' };
+}
+const unsureText = (u, noRel) => (u.m ? t('cvUnsureCntTpl', { m: u.m }) : t('cvUnsure')) + (u.rel && !noRel ? t('cvUnsureRelTpl', { kind: txt.josa(u.rel, '으로') }) : '');
+// 확정 급부가 없는 셀의 글: 매핑 검수 대기 급부가 있으면 그 건수, 보유 여부를 확인하지 못했으면 그 글, 둘 다 아니면 빈 글(호출한 곳에서 "없음"을 적는다)
+function pendText(row, k, noRel) {
+  const c = row.cells[k];
+  if (has(c)) return '';
+  if (c && c.w) return t('cvCellWaitTpl', { w: c.w });
+  const u = unsureOf(row, k);
+  return u ? unsureText(u, noRel) : '';
+}
 
 // ---------- 두 층 담보 비교: 위 전체 띠(79개 눈금 + 거르개 셋) + 아래 고른 단계 확대 구역 ----------
 const FILTERS = [
@@ -205,6 +223,7 @@ function truncLabel(str, maxChars) {
 function rowStackMetrics(row, m, B, c, totPeerOrgs) {
   const sid = row.sid;
   const oursHas = has(row.cells[0]);
+  const oursWait = !oursHas && !!(row.cells[0] && row.cells[0].w);
   const isAll = c.peerScope === 'all';
   const perCodes = (B['판정기관코드'] && B['판정기관코드'][sid]) || {};
   const perCnts = (B['판정상대수'] && B['판정상대수'][sid]) || {};
@@ -224,8 +243,12 @@ function rowStackMetrics(row, m, B, c, totPeerOrgs) {
   });
   const isMiss = miss > 0;
   const isOnly = oursHas && stackN === 0;
+  // 막대 글에 적는 수: 확정 급부가 있는 타사(보유기관코드)와 보유 여부를 확인하지 못한 타사(매핑 검수 대기 급부만 있는 타사 포함)
+  const heldCodes = (B['보유기관코드'] && B['보유기관코드'][sid]) || [];
+  const heldN = isAll ? heldCodes.length : c.inScope(heldCodes);
+  const unsureN = pIdxs.filter(i => pendText(row, i + 1)).length;
   return {
-    oursHas, stackN, coverN, totPeerOrgs, better, same, diff, worse, wait, miss,
+    oursHas, oursWait, stackN, heldN, unsureN, coverN, totPeerOrgs, better, same, diff, worse, wait, miss,
     isMiss, isOnly, hasSplit,
   };
 }
@@ -255,14 +278,16 @@ function slotTipChips(row, rm, B, c, rawPeerOrgs) {
 }
 
 function pillarSubText(rm, rawPeerOrgs) {
+  const unsure = rm.unsureN > 0 ? t('cvSubUnsureTpl', { n: fmt(rm.unsureN) }) : '';
   if (rawPeerOrgs <= 0) return rm.oursHas ? t('cvSubOursNoPeer') : t('cvSubNoPeer');
   if (rm.oursHas) {
     if (rm.stackN <= 0) return t('cvSubOnly');
-    if (rm.coverN > 0 && rm.stackN === rm.coverN) return t('cvSubRelCoverTpl', { n: fmt(rm.stackN), tot: fmt(rawPeerOrgs) });
-    if (rm.coverN > 0) return t('cvSubSameOrRelTpl', { n: fmt(rm.stackN), tot: fmt(rawPeerOrgs) });
-    return t('cvSubSameTpl', { n: fmt(rm.stackN), tot: fmt(rawPeerOrgs) });
+    if (rm.coverN > 0 && !rm.heldN) return t('cvSubRelCoverTpl', { n: fmt(rm.coverN), tot: fmt(rawPeerOrgs) }) + unsure;
+    if (rm.coverN > 0) return t('cvSubSameOrRelTpl', { n: fmt(rm.heldN + rm.coverN), tot: fmt(rawPeerOrgs) }) + unsure;
+    return t('cvSubSameTpl', { n: fmt(rm.heldN), tot: fmt(rawPeerOrgs) }) + unsure;
   }
-  if (rm.miss > 0) return t('cvSubMissTpl', { n: fmt(rm.stackN), tot: fmt(rawPeerOrgs) });
+  // 확정 급부를 가진 타사가 없어도 보유 여부를 확인하지 못한 타사가 있으면 "우체국 미보유, 타사 0/M개사"와 그 수를 적는다. 우체국 셀이 매핑 검수 대기이면 아래의 검수 대기 글 그대로다
+  if (rm.miss > 0 || (rm.unsureN > 0 && !rm.oursWait)) return t('cvSubMissTpl', { n: fmt(rm.heldN), tot: fmt(rawPeerOrgs) }) + unsure;
   if (rm.wait > 0) return t('cvSubWaitTpl', { n: fmt(rm.stackN), tot: fmt(rawPeerOrgs) });
   return App.label(BOTH_NONE_TEXT);
 }
@@ -1417,8 +1442,10 @@ function relSVG(baseId, sid, W) {
       y += h + 8;
     }
     if (!has(c)) {
-      const why = !c ? '이 종형에는 이 담보가 없습니다' : c.w ? t('cvRelWaitTpl', { w: c.w }) : c.c ? t('cvRelCoverTpl', { kind: c.c[0], covs: txt.josa(c.c[1].map(stdN).join(', '), '으로') }) : '이 종형에는 이 담보가 없습니다';
-      const al = wrapT(why, GF(400), benR - rX - 20, 2);
+      const u = unsureOf(row, k);
+      const relWhy = c && c.c ? t('cvRelCoverTpl', { kind: c.c[0], covs: txt.josa(c.c[1].map(stdN).join(', '), '으로') }) : '';
+      const why = c && c.w ? t('cvRelWaitTpl', { w: c.w }) : u ? [unsureText(u, true), relWhy].filter(Boolean).join(', ') : relWhy || '이 종형에는 이 담보가 없습니다';
+      const al = wrapT(why, GF(400), benR - rX - 20, u ? 3 : 2);
       const h = PY * 2 + LH * al.lines.length - 2;
       s += box(rX, y, benR - rX, h, 'absent') + lines(al.lines, rX + 12, y + PY + 12, 'rl-t rl-s');
       edges.push({ d: `M${TRX} ${f1(trunkTop)}V${f1(y + h / 2)}H${f1(rX - 2)}`, dash: true });
@@ -1563,7 +1590,7 @@ function condTable(m, row, c) {
             const c2 = row.cells[k];
             const rp = repOf(c2);
             const v = verdFor(row, m, i, allPIdxs);
-            const emptyPay = c2 && c2.w ? `<span class="cv-na">${esc(t('cvCellWaitTpl', { w: c2.w }))}</span>` : c2 && c2.c ? `<span class="cv-na">${esc(t('cvCellCoverTpl', { kind: txt.josa(c2.c[0], '으로') }))}</span>` : '<span class="cv-na">없음</span>';
+            const emptyPay = `<span class="cv-na">${esc(pendText(row, k) || (c2 && c2.c ? t('cvCellCoverTpl', { kind: txt.josa(c2.c[0], '으로') }) : '없음'))}</span>`;
             if (mobDet) {
               const kvHTML = rp
                 ? [['지급', esc(payText(rp, c2, sid))], ['면책', esc(waitText(rp.wait))], ['감액', esc(redText(rp.red, rp, sid))], ['지급 형태', formHTML(rp, c2, hasAnyNonMon, sid)]]
@@ -1621,6 +1648,8 @@ function condTable(m, row, c) {
   const payRuleTxt = hasAnyNonMon && nonMonCopy('지급액판정')
     ? `${nonMonCopy('지급액판정')} 및 기준 가입금액이 회사마다 달라 지급액은 비교 결과에 반영하지 않았습니다.`
     : '지급액은 기준 가입금액이 회사마다 달라 비교 결과에 반영하지 않았습니다.';
+  // 확정 급부를 가진 타사가 없고 보유 여부를 확인하지 못한 타사가 있으면 요약 열을 "우체국만 자료 보유"로 적지 않는다
+  const peerUnsure = !allPIdxs.some(i => has(row.cells[i + 1])) && allPIdxs.some(i => pendText(row, i + 1));
   const summaries = items.map(([lab, f]) => {
     const vals = {};
     allColIdxs.forEach(k => {
@@ -1631,8 +1660,9 @@ function condTable(m, row, c) {
     const eqFn = hasAnyNonMon && (lab === '감액' || lab === '기준 가입금액')
       ? (a, b) => a === b && a !== nonMonRedLbl && a !== nonMonBaseLbl
       : undefined;
-    return [lab, txt.sameSummary(vals, eqFn)];
+    return [lab, peerUnsure ? t('cvUnsurePeer') : txt.sameSummary(vals, eqFn)];
   });
+  const emptyCell = k => `<span class="cv-na">${esc((k && pendText(row, allColIdxs[k])) || '없음')}</span>`;
 
   // 좁은 창(640px 이하)에서는 열이 눌리거나 안쪽 가로 스크롤이 생기지 않게 회사를 줄로 세워 보여 준다(요청 30의 7-2)
   if (innerWidth <= 640) {
@@ -1641,7 +1671,7 @@ function condTable(m, row, c) {
       const cCell = cells[k];
       const detail = rp
         ? items.map(([lab, f]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${lab === '지급 형태' ? formHTML(rp, cCell, hasAnyNonMon, sid) : esc(f(rp, cCell))}</b></span>`).join('')
-        : '<span class="cv-na">없음</span>';
+        : emptyCell(k);
       return `<tr><th scope="row" title="${esc(fullN(v))}">${esc(orgN(v))}</th><td><div class="cv-ours-grid">${detail}</div></td></tr>`;
     }).join('');
     const sumDetail = summaries.map(([lab, sm]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${esc(sm)}</b></span>`).join('');
@@ -1653,7 +1683,7 @@ function condTable(m, row, c) {
   }
 
   const head = `<tr><th scope="col">항목</th>${cols.map(v => `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`).join('')}<th scope="col">요약</th></tr>`;
-  const body = items.map(([lab, f], idx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, k) => `<td>${reps[k] ? (lab === '지급 형태' ? formHTML(reps[k], cells[k], hasAnyNonMon, sid) : esc(f(reps[k], cells[k]))) : '<span class="cv-na">없음</span>'}</td>`).join('')}<td class="sm">${esc(summaries[idx][1])}</td></tr>`).join('');
+  const body = items.map(([lab, f], idx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, k) => `<td>${reps[k] ? (lab === '지급 형태' ? formHTML(reps[k], cells[k], hasAnyNonMon, sid) : esc(f(reps[k], cells[k]))) : emptyCell(k)}</td>`).join('')}<td class="sm">${esc(summaries[idx][1])}</td></tr>`).join('');
 
   return `<div class="cv-ct-w"><table class="cv-ct">${head}${body}</table></div><p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
 }
@@ -2102,17 +2132,19 @@ function journeyPick(c, key) {
   all.sort((a, b) => (order[a] ?? 999) - (order[b] ?? 999));
   const peerCols = cols.slice(1);
   const foldPeers = peerCols.length >= 4;
+  const colOf = vid => (m ? m.cols.indexOf(vid) : -1);
   let tblHTML = `<p>${esc(t('cvJourneyEmptyCell'))}</p>`;
   if (all.length) {
     if (foldPeers) {
       const rows = all.map(sid => {
         const row = m && m.byId[sid];
         const oursHas = lists[0].includes(sid);
-        const heldNames = [], absentNames = [];
+        const heldNames = [], absentNames = [], waitNames = [], unsureNames = [];
         peerCols.forEach((x, idx) => {
           const nm = orgN(x['종형ID']);
+          const k = colOf(x['종형ID']);
           if (lists[idx + 1].includes(sid)) heldNames.push(nm);
-          else absentNames.push(nm);
+          else (!row || k < 1 || !pendText(row, k) ? absentNames : unsureOf(row, k) ? unsureNames : waitNames).push(nm);
         });
         let vHTML = '';
         if (B) {
@@ -2133,7 +2165,7 @@ function journeyPick(c, key) {
             vHTML = bks.map(([vd, lb, n]) => ui.verdict(vd, t('cvVerdictCntTpl', { nm: lb, n: fmt(n) }))).join(' ');
           }
         }
-        const peerDetail = `<details class="zr-det cv-vg-det" style="border-top:0"><summary style="padding:2px 0"><span>보유 <b class="num">${fmt(heldNames.length)}</b>/${fmt(peerCols.length)}개 종형</span>${ui.IC.chevD}</summary><div class="zr-det-b" style="padding:4px 0 2px"><div class="note"><b>있음(${fmt(heldNames.length)}):</b> ${heldNames.length ? esc(heldNames.join(', ')) : '없음'}</div><div class="note"><b>없음(${fmt(absentNames.length)}):</b> ${absentNames.length ? esc(absentNames.join(', ')) : '없음'}</div></div></details>`;
+        const peerDetail = `<details class="zr-det cv-vg-det" style="border-top:0"><summary style="padding:2px 0"><span>보유 <b class="num">${fmt(heldNames.length)}</b>/${fmt(peerCols.length)}개 종형</span>${ui.IC.chevD}</summary><div class="zr-det-b" style="padding:4px 0 2px"><div class="note"><b>있음(${fmt(heldNames.length)}):</b> ${heldNames.length ? esc(heldNames.join(', ')) : '없음'}</div>${[['cvJourneyMapWaitTpl', waitNames], ['cvJourneyUnsureTpl', unsureNames]].map(([key, ns]) => (ns.length ? `<div class="note"><b>${esc(t(key, { n: fmt(ns.length) }))}:</b> ${esc(ns.join(', '))}</div>` : '')).join('')}<div class="note"><b>없음(${fmt(absentNames.length)}):</b> ${absentNames.length ? esc(absentNames.join(', ')) : '없음'}</div></div></details>`;
         return `<tr>
           <th scope="row">${row ? `<button type="button" class="cv-lk" data-act="cv-goto" data-sid="${esc(sid)}">${esc(stdN(sid))}${ui.IC.chevR}</button>` : esc(stdN(sid))}${vHTML ? `<div class="cv-bds">${vHTML}</div>` : ''}</th>
           <td class="${oursHas ? 'ok' : 'no'}">${oursHas ? '있음' : '없음'}</td>
@@ -2144,7 +2176,11 @@ function journeyPick(c, key) {
     } else {
       const rows = all.map(sid => {
         const row = m && m.byId[sid];
-        const marks = cols.map((x, i) => lists[i].includes(sid) ? '<td class="ok">있음</td>' : '<td class="no">없음</td>').join('');
+        const marks = cols.map((x, i) => {
+          if (lists[i].includes(sid)) return '<td class="ok">있음</td>';
+          const k = colOf(x['종형ID']);
+          return `<td class="no">${esc((row && k > 0 && pendText(row, k, true)) || '없음')}</td>`;
+        }).join('');
         const v = row ? pIdxs.map(i => { const vv = verdFor(row, m, i, pIdxs); return vv ? `<span class="cv-bd"><span>${esc(txt.josa(orgN(m.cols[i + 1]), '과'))}</span>${chip(vv)}</span>` : ''; }).join('') : '';
         return `<tr><th scope="row">${row ? `<button type="button" class="cv-lk" data-act="cv-goto" data-sid="${esc(sid)}">${esc(stdN(sid))}${ui.IC.chevR}</button>` : esc(stdN(sid))}<div class="cv-bds">${v}</div></th>${marks}</tr>`;
       }).join('');
@@ -2300,8 +2336,9 @@ function compCell(row, k, vid) {
     const titleTxt = [extra, gMax].filter(Boolean).join(', ');
     return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"${gMax ? ` title="${esc(titleTxt)}"` : ''}><span class="cv-v${extra ? ' has-x' : ''}"${titleTxt ? ` title="${esc(titleTxt)}"` : ''}><span class="pv num">${payHTML(payText(b, c, row.sid), !!extra)}</span><span class="wv num">${esc(waitText(b.wait))}</span><span class="rv num">${esc(redShort(b.red, b, row.sid))}</span></span></td>`;
   }
-  const emptyTxt = c && c.w ? t('cvCellWaitTpl', { w: c.w }) : c && c.c ? t('cvCellNoneCoverTpl', { kind: txt.josa(c.c[0], '으로') }) : '없음';
-  return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"><span class="cv-x${c && c.w ? ' wait' : ''}">${esc(emptyTxt)}</span></td>`;
+  const u = unsureOf(row, k), v = u && row.verd[k - 1];
+  const emptyTxt = pendText(row, k) || (c && c.c ? t('cvCellNoneCoverTpl', { kind: txt.josa(c.c[0], '으로') }) : '없음');
+  return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"><span class="cv-x${u || (c && c.w) ? ' wait' : ''}"${v && v.why ? ` title="${esc(v.why)}"` : ''}>${esc(emptyTxt)}</span></td>`;
 }
 function stickyVerdictCellHTML(r, m, pIdxs) {
   if (!pIdxs.length) return `<span class="cv-both">${esc(App.t('condPeerNone'))}</span>`;
@@ -2725,7 +2762,7 @@ function copyTable() {
     colIdxs.forEach(k => {
       const c2 = r.cells[k], b = repOf(c2);
       if (b) out.push(payText(b, c2, r.sid), waitText(b.wait), redShort(b.red, b, r.sid));
-      else out.push(c2 && c2.w ? t('cvCellWaitTpl', { w: c2.w }) : c2 && c2.c ? `없음(${c2.c[0]})` : '없음', '', '');
+      else out.push(pendText(r, k) || (c2 && c2.c ? `없음(${c2.c[0]})` : '없음'), '', '');
     });
     pIdxs.forEach(i => out.push(chipText(verdFor(r, m, i, pIdxs))));
     out.push(pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs); return v && v.why ? `${orgN(m.cols[i + 1])}: ${v.why}` : ''; }).filter(Boolean).join(' / '));

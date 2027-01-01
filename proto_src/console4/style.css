@@ -211,6 +211,11 @@ button{cursor:pointer}
 .tht-val{position:absolute;inset:0;display:flex;align-items:baseline;justify-content:center;padding-top:31px;
   font:600 16px/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-0);letter-spacing:-.03em}
 .tht-val small{font-size:13px;font-weight:600;color:var(--ink-0);margin-left:0}
+/* 링 차트 가운데의 "가/나": 자릿수가 많으면(is-long) 두 행으로 나눠 링 안쪽에 넣고, 빗금 대신 가는 선을 긋는다. 빗금은 글로는 남긴다 */
+.rn-ratio.is-long{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rn-ratio.is-long > *{line-height:.8}
+.rn-ratio.is-long small{margin-top:2px;padding-top:2px;border-top:1px solid currentColor}
+.rn-ratio.is-long .rn-sl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:1599px){
   .top-head{grid-template-columns:minmax(210px,410px) minmax(0,1fr) auto;gap:6px 14px;padding:2px 0 5px}
   .brand-lockup{gap:8px}
@@ -441,6 +446,13 @@ button{cursor:pointer}
   .rtabs{grid-template-columns:repeat(6,minmax(0,1fr))}
   .rt-ring{width:46px;height:46px}
   .rt-num{padding-top:16px;font-size:13px}
+}
+/* 링이 46px 이하인 화면에서는 네 자리(예: 35/48)도 한 행으로 들어가지 않아 두 행으로 나눈다 */
+@media (max-width:640px), (min-width:720px) and (max-aspect-ratio:9999/10000){
+  .rt-num .rn-ratio{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .rt-num .rn-ratio > *{line-height:.72}
+  .rt-num .rn-ratio small{margin-top:1px;padding-top:1px;border-top:1px solid currentColor;font-size:inherit}
+  .rt-num .rn-sl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 }
 @media (max-width:640px){
   .rtabs{grid-template-columns:repeat(6,minmax(78px,1fr))}

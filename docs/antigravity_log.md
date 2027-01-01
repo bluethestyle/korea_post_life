@@ -4027,3 +4027,20 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
   - 고친 20개 기관(`--before --shots out/c69_shots`, `out/after_all/console4.html` `55,966,520`바이트 `e06d5d23c35a12c4`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 0, T10 0, P1 0, P2 0, P3 0, S1 0, S2 0, V1 0, R1 0, R2 0, K 0 (648초)` / `실패 0` (`열 이동 버튼 클릭 468, 열 경계 차이 최댓값 1.5px`)
 - 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
 - 커밋 뒤 재조립(`gen_cover.py --assemble`)·재빌드(`build.py`) 후 `git status --short`: 출력 없음(`site/proto/console4.html` SHA-256 `66fe96f17ecb3d4e` 동일). 독립 QA 검수(`pro`): **PASS**.
+
+## 2026-12-30 요청 70: 보유 여부 미확인 셀, 인수기준 비교 탭의 건수, 링 차트의 글자
+
+- 출발·시작 조건(`origin/main` `badce01`): 5건(`1, True, 0, 1, 2`) 일치 확인. 커밋된 화면은 이미 20개 기관(`sales.json` `2026-12-30T13:03:04+09:00`)이므로 기본 빌드 하나만 검증.
+- 고친 파일(허용 파일 9개 한정): `proto_src/console4/core.js`, `style.css`, `tab3.css`, `tab3.js`(자료 행 무변경), `tab4.src.js`, `tab4.js`(`gen_cover.py --assemble`), `tab6.js`, `site/proto/console4.html`(`build.py`), `docs/antigravity_log.md`.
+- 부록 A 참고 수정안과 다른 점: 없음(부록 A 그대로 적용. 지시대로 `pytest` 전체, `proto_src/console4/shoot.py` 전체, `graph_check.py` 전체, 가이드 그림 캡처, `config.SCREEN_ORGS` 변경, 화면 자료 재생성은 Claude 검수 단계로 생략).
+- 고친 방법:
+  - `tab4.src.js`·`core.js`: `unsureOf`·`unsureText`·`pendText`로 보유/매핑 대기/보유 여부 미확인/없음 4단계 판별을 일원화해 8곳(`compCell`+사유 `title`, `copyTable`, `condTable` 접힌/일반/모바일/요약 열, `journeyPick` 4구분·소수 타사, `relSVG`)에 적용하고, `rowStackMetrics`/`pillarSubText`에서 확정 보유 타사(`보유기관코드`)와 미확인 타사 수를 분리 표시(B1~B4). 용어 설명·범례 3개 문구 보완 및 신규 문구 키 8개 추가.
+  - `tab6.js`: `marksOf`·`markLines`에서 비교 결과가 `검토 대기`인 타사가 있으면 `우체국 단독 보유` 대신 `검수 대기`와 `보유 여부 미확인: {orgs}`를 표시(C1~C2).
+  - `tab3.js`·`tab3.css`: `renderStage`에서 최장 건수 길이 `--cnt-ch`를 전달하고 `.gtf-acol`/`.gtf-cell` 폭을 `max(var(--cell-min), calc(var(--cell-fix) + var(--cnt-ch,3)*1ch))`로 맞춤(D1~D3).
+  - `core.js`·`style.css`: `ringRatioHTML`과 `.rn-ratio`로 다섯 자리 이상 또는 46px 이하 링에서 두 행+`currentColor` 구분선 표시, `/`는 스크린리더용(`.rn-sl`) 유지(E1~E3).
+- `check70.py` 2회 실행 결과:
+  - 고치기 전 빌드(`out/before/console4.html` `55,702,987`바이트 `6677b570b814d53c`, `--is-before`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 0, T10 0, P1 0, P2 0, P3 0, S1 0, S2 0, V1 0, M1 1020, M2 203, M3 315, M4 80, M5 1313, M6 3, G1 144, N1 32, N2 7, R1 0, R2 0, R3 0, K 0 (923초)` / `고치기 전 빌드의 기대와 다른 항목: 없음` / `실패 3117`
+  - 고친 빌드(`site/proto/console4.html` `55,709,945`바이트 `a318c6b5576f8bf5`, `--before --shots out/c70_shots`, 종료 코드 `0`): `항목별 실패: T1 0, T2 0, T3 0, T4 0, T5 0, T6 0, T7 0, T8 0, T9 0, T10 0, P1 0, P2 0, P3 0, S1 0, S2 0, V1 0, M1 0, M2 0, M3 0, M4 0, M5 0, M6 0, G1 0, N1 0, N2 0, R1 0, R2 0, R3 0, K 0 (1062초)` / `실패 0`
+- 직접 확인 3항목(`확인 1~3`): ① `암 입원일당` / `DB손해보험 32종` 미확인 셀 `title` 사유 표시 PASS, ② 다크 모드 미확인 셀·`1024px` 인수기준 두 자리 건수·링 두 행 글자와 선 육안 확인 PASS, ③ 링 글자 크기 축소 없음(`1920x1080` `16px`/`13px`, `1366x768` `15px`/`13px` 동일) 및 `.gtf-cnt.is-quiet` 호버 시 `11/11` 연결선 겹침 `0건` PASS.
+- 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
+- 커밋 뒤 재조립(`gen_cover.py --assemble`)·재빌드(`build.py`) 후 `git status --short`: 출력 없음(`a318c6b5576f8bf5` 동일). 독립 QA 검수(`pro`): **PASS**.
