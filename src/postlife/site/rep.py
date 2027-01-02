@@ -218,6 +218,17 @@ insights.REVISION_1231)
   중입자 급부다. 같은 치료끼리 비교하도록 중입자 급부를 먼저 대표로 한다. 한정 수와 정도가 같은 행 가운데의 순서라 중입자 급부가 병원 등급 등으로 더
   좁으면 양성자 급부가 그대로 대표이고, 양성자 급부만 있어도 그대로다. 양성자와 중입자를 함께 적은 급부는 중입자 급부로 본다. 행을 더하기 전 자료(2026-12-31
   12:22)의 비교 결과도 바뀐다
+- K16, K17 은 2027-01-02 에 현대해상의 새 약관으로 급부 46행을 더하고 매핑을 고친 뒤 더했다(권고로 정함, 실무자 미확인)
+- K16 특약 이름의 치료당: K7 이 급부명만 보아, 급부명에는 암의 종류만 있고 치료당은 특약명에만 있는 급부('기타피부암및갑상선암제외')가 대표가 되던 것이다(현대해상
+  항암방사선(세기조절)치료(치료당,진단후10년). 11F0 약관 708~714쪽). 암보장의 치료 담보에서만 본다. 수술은 치료당 특약이어도 수술 1회당 지급하는 급부라
+  보지 않는다. 담보 이름에 '치료당'이 있으면 K7 과 같이 보지 않고, 특약명의 '주사제'는 보지 않는다
+- K17 항암약물치료비와 항암방사선치료비(DEDICATED)의 전용 특약: 주요치료비 특약(암의 수술, 항암약물, 항암방사선을 치료마다 한 해에 한 번 지급)의 세부 급부가
+  전용 특약의 급부를 이름 순서로 앞서 대표가 되던 것이다. 전용 특약(이름에 약물이나 방사선이 있고 주요치료가 없음)의 급부 가운데 기준지급금액이 있는 급부가 있으면
+  주요치료비 특약의 급부를 뒤로 보낸다. 전용 특약의 급부가 모두 금액이 없으면 적용하지 않는다(롯데손해보험 항암방사선치료비의 차등지급 급부).
+  순서는 A9 바로 다음이라, 금액이 있는 전용 특약의 급부가 비급여 전용이라 뒤에 있어도(롯데손해보험 항암약물치료비) 금액이 없는 전용 특약의 급부가 금액이 있는
+  주요치료비 특약의 급부를 앞서지 않는다(2027-01-02 권고로 정함, 실무자 미확인).
+  한정 수와 정도가 같은 급부 사이의 순서라, 전용 특약의 급부가 비급여 전용이나 병원 등급 등으로 더 좁으면 그대로다. 대표가 바뀌는 세 회사(한화생명, 현대해상,
+  삼성생명) 모두 전용 특약의 지급사유가 같거나 더 넓은 것을 약관에서 확인했다(쪽 번호는 proto_src/console4/API.md)
 - before_revision_1231 은 이 규칙들을 끄고 앞뒤를 비교하는 스크립트와 테스트에만 쓴다
 
 종별 수술(급부유형이 수술인 담보만, 실무자 답 2026-12-02: 종별로 금액이 다른 것은 최고 종 기준)
@@ -466,17 +477,23 @@ REVISION_1231 = {
     "K13": "간, 폐, 신장질환 수술비에서 주요 간질환, 주요 폐질환을 일부 질병 한정으로 봄",
     "K14": "만성질환 약물치료비에서 우체국 대표 급부와 같은 고혈압 행을 먼저",
     "K15": "항암양성자·중입자방사선치료비에서 우체국 대표 급부와 같은 중입자 행을 먼저",
+    "K16": "암보장의 치료 담보에서 특약명에 치료당이 있는 행도 K7 과 같이 뒤로",
+    "K17": "항암약물치료비와 항암방사선치료비에 전용 특약의 행(기준지급금액이 있는 것)이 있으면 주요치료비 특약의 세부 급부 행을 뒤로",
 }
 # K5 의 담보. 시드(표준담보_정의.jsonl)의 대표규칙을 고치지 않고 코드에서 질병우선으로 본다
 REVISION_1231_DISEASE_FIRST = frozenset({"STD_CM_EXAM_IMAGING"})
 # K4 의 목록: {표준담보ID: {특약ID: 확인한 문서의 쪽}}. 세부보장을 합치면 담보 전체인 것을 분류표나 급부 구성으로 확인한 특약만 둔다. 특약ID 는 바뀌지
-# 않는 ID 다. 새 상품이나 개정 상품은 분류표를 대조한 뒤 더한다. 현대해상의 전이암 특약 둘은 약관이 없어 넣지 않았다
+# 않는 ID 다. 새 상품이나 개정 상품은 분류표를 대조한 뒤 더한다. 현대해상의 전이암진단 네 특약은 2027-01-02 에 약관으로 확인해 더했다
 CHEMORADIO = "STD_CA_TX_CHEMORADIO"
 WHOLE_PARTS = {
     "STD_CA_DX_METASTATIC": {
         "DB_30633_dbb8ee_T88b1cf73683c": "약관 1261~1263쪽",
         "DB_31267_24d218_Td1b5381fff15": "약관 1234~1237쪽",
         "HANWHAFIRE_HWTHEHAN_03c1dd_Ta4d8340dc508": "약관 213쪽",
+        "HYUNDAI_131A_4be193_T49b52fcf9169": "약관 578~579, 1406쪽",
+        "HYUNDAI_131A_4be193_Ta4735857ab3f": "약관 580~581, 1406쪽",
+        "HYUNDAI_11F0_f6ca67_T8e826f57e54e": "약관 287~288, 1310쪽",
+        "HYUNDAI_11F0_f6ca67_Taf3d0aea3cb7": "약관 290~291, 1310쪽",
         "LOTTE_1104_666dbc_T2e75c4316078": "약관 1680쪽",
         "LOTTE_1104_0cada9_T2e75c4316078": "약관 1680쪽",
         "MERITZ_6AFMG_32c659_T0791a3a72a12": "약관 1539, 1592쪽",
@@ -512,7 +529,7 @@ WHOLE_PARTS = {
 
 @contextmanager
 def before_revision_1231():
-    """with 블록 안에서 2026-12-31 보완 규칙(K1~K15)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
+    """with 블록 안에서 2026-12-31 보완 규칙(K1~K17)을 끈다(앞뒤 비교와 테스트용). 블록을 나오면 원래 OFF 로 돌린다."""
     saved = set(OFF)
     OFF.update(REVISION_1231)
     try:
@@ -685,6 +702,10 @@ RATE_BELOW = "80%미만"                                               # K3
 ALZHEIMER = "알츠하이머"                                              # K6
 CANCER_MAJOR = "암보장"
 SPLIT_DRUG = re.compile(r"주사제|치료당")                              # K7
+PER_TREATMENT, TREATMENT_TYPE = "치료당", "치료"                     # K16. 특약명의 표기와 급부유형
+# K17. {표준담보ID: 전용 특약의 이름에 있는 말}. 주요치료비 특약의 이름에 있는 말은 BUNDLE
+DEDICATED = {"STD_CA_TX_CHEMO": "약물", "STD_CA_TX_RADIO": "방사선"}
+BUNDLE = "주요치료"
 DRUG_COUNT = re.compile(r"약물종류(?:[2-9]|\d{2,})종이상|\([2-9]종및\d+종이상\)")      # K8. '연간 약물종류 2종 이상', '(2종및3종이상)'
 GENE_VARIANT = "유전자변이"                                            # K9
 MANY_DISEASE_COVER = frozenset({"STD_CM_HOSP_MAJOR", "STD_CM_SURG_MAJOR"})
@@ -970,7 +991,7 @@ def _disease_group(name: str, std: dict[str, Any] | None) -> bool:
 
 
 def _behind(c: dict[str, Any], std: dict[str, Any] | None) -> bool:
-    """한정 수와 정도가 같은 행 가운데 뒤로 보내는 행(2026-12-29 보완 G4, G5, G15, 2차 보완 H9, 2026-12-31 보완 K7). 한정 수에 넣으면 병원 등급으로 한정된 일반 급부와 수가
+    """한정 수와 정도가 같은 행 가운데 뒤로 보내는 행(2026-12-29 보완 G4, G5, G15, 2차 보완 H9, 2026-12-31 보완 K7, K16). 한정 수에 넣으면 병원 등급으로 한정된 일반 급부와 수가
     같아져 질병군 급부가 앞서므로(흥국생명 전신마취 수술비) 한정에 넣지 않고 순서 1의 끝에서만 본다."""
     if not std:
         return False
@@ -978,8 +999,11 @@ def _behind(c: dict[str, Any], std: dict[str, Any] | None) -> bool:
     name = CENTER.sub("", ns(c.get("name")))
     if _on("G4") and _disease_group(name, std):
         return True
-    if _on("K7") and major == CANCER_MAJOR and "치료당" not in sname and SPLIT_DRUG.search(name):
-        return True
+    if major == CANCER_MAJOR and PER_TREATMENT not in sname:
+        if _on("K7") and SPLIT_DRUG.search(name):
+            return True
+        if _on("K16") and std.get("급부유형") == TREATMENT_TYPE and PER_TREATMENT in ns(c.get("rider")):
+            return True
     if _on("G5") and METASTASIS in sname and not WHOLE_METASTASIS.search(name):
         return True
     if _on("H9") and "특정암" not in sname:
@@ -1271,6 +1295,15 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         treatment = {k for k, c in enumerate(cands) if TREATMENT in ns(c.get("rider")) and SURGERY not in ns(c.get("rider"))}
         if len(treatment) == len(cands):
             treatment = set()
+    # 항암약물치료비와 항암방사선치료비에서는 전용 특약의 행이 있으면 주요치료비 특약의 행을 뒤로(2026-12-31 보완 K17). 기준지급금액이 없는 행은
+    # 있는 행 뒤라는 원칙(A9)이 먼저다: 전용 특약의 행 가운데 기준지급금액이 있는 행이 있을 때만 적용하고, 그 행이 비급여
+    # 전용 따위로 뒤에 있을 때 금액 없는 전용 행이 대표가 되지 않게 key 에서도 A9 다음에 본다
+    bundled: set[int] = set()
+    word = DEDICATED.get(str((std or {}).get("표준담보ID"))) if _on("K17") else None
+    if word:
+        riders = [ns(c.get("rider")) for c in cands]
+        if any(word in r and BUNDLE not in r and c.get("pay") is not None for r, c in zip(riders, cands)):
+            bundled = {k for k, r in enumerate(riders) if BUNDLE in r}
     # 기준지급금액이 없는 행을 있는 행 뒤로(5차 보완 A9. 주급부여도 금액 없는 행이 대표가 되지 않게). 같은 (종형, 담보)의 행이 모두 없으면 보지 않는다.
     # 지금 자료에서 기준지급금액이 없는 확정 급부는 모두 지급기준구분이 차등지급, 실손보상, 현물급부인 급부다. 그런 행보다 같은 담보의 금액
     # 급부를 대표로 하고, 금액 급부가 한정 따위로 뒤에 있을 때만 그 행이 대표가 되어 금액은 같은 담보의 금액 급부로 계산한다
@@ -1349,7 +1382,7 @@ def choose(cands: list[dict[str, Any]], std: dict[str, Any] | None = None) -> Ch
         # 병원 등급 한정 행끼리는 덜 좁은 행 먼저(종합병원 한정 행이 상급종합병원 한정 행보다 앞). 한정 없는 행은 nlim 으로 이미 앞이다
         return (1 if k in existing else 0, nlim, sev, pct, 1 if k in behind else 0, 1 if k in other_kind else 0,
                 1 if k in narrow else 0, 1 if k in treatment else 0, 1 if (by_cause and why == late_cause) else 0,
-                1 if k in no_pay else 0, 0 if c.get("role") == MAIN_ROLE else 1,
+                1 if k in no_pay else 0, 1 if k in bundled else 0, 0 if c.get("role") == MAIN_ROLE else 1,
                 below_top, -(eff if eff is not None else -1.0), second(c),
                 -(c.get("wait") or 0), 0 if c.get("red") else 1, 1 if k in step_up else 0, exclusions(c), day_limit(c),
                 str(c.get("name")))

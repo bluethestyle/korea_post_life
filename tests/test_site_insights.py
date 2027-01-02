@@ -1263,8 +1263,8 @@ def test_snapshot_reduction_exceptions_are_classified():
 
 
 # 감액예외를 cut_case 로 나눈 수: (서로 다른 글, 급부 행). 2026-12-31 에 R3~R6 이 읽는 글을 하나씩 보고 고정했다.
-# 급부 행을 더하고 R7 을 넣은 뒤의 수로 바꿨다(읽지 못한 글은 R7 이 없으면 90개, 403행이다)
-CUT_CASES = ("2026-12-31T14:29", {I.CUT_INJURY: (94, 448), I.CUT_SMALL: (5, 28), I.CUT_PARTS: (2, 2), I.CUT_UNREAD: (80, 373)})
+# 급부 행을 더하고 R7 을 넣은 뒤의 수로 바꿨다. 2027-01-02 13:05 자료에서도 수가 같다(읽지 못한 글은 R7 이 없으면 90개, 403행이다)
+CUT_CASES = ("2027-01-02T13:05", {I.CUT_INJURY: (94, 448), I.CUT_SMALL: (5, 28), I.CUT_PARTS: (2, 2), I.CUT_UNREAD: (80, 373)})
 
 
 @pytest.mark.skipif(not (SNAPSHOT / "sys_급부.jsonl").exists(), reason="사본 없음")

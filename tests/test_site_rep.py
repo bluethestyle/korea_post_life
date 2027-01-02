@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -1732,7 +1733,7 @@ def test_real_snapshot_revision_1229_3_only_touches_the_arthritis_rows():
         assert before[k][2] == frozenset() and {x for x, _ in after[k][2]} == {REP.LIMIT_PART}
 
 
-# ---------- 2026-12-31 보완(K1~K15. 권고로 정함, 실무자 미확인) ----------
+# ---------- 2026-12-31 보완(K1~K17. 권고로 정함, 실무자 미확인) ----------
 DISABILITY = major_std("STD_DB_INJURY", "상해 후유장해 보험금(지급률형)", "장해", "장해보장")
 DEMENTIA_DX = major_std("STD_DM_DX_SEVERE", "중증치매 진단비", "진단", "치매간병보장")
 IMAGING = std("STD_CM_EXAM_IMAGING", "영상 검사비(CT, MRI, PET)", "검사")
@@ -1740,7 +1741,7 @@ IMAGING = std("STD_CM_EXAM_IMAGING", "영상 검사비(CT, MRI, PET)", "검사")
 
 def test_revision_1231_rules_can_be_switched_off_for_comparison():
     """before_revision_1231 은 블록 안에서 K 규칙을 모두 끄고, 블록을 나오면 원래 OFF 로 돌린다. 앞 보완의 규칙과 열쇠가 겹치지 않는다."""
-    assert set(REP.REVISION_1231) == {f"K{n}" for n in range(1, 16)}
+    assert set(REP.REVISION_1231) == {f"K{n}" for n in range(1, 18)}
     assert not set(REP.REVISION_1231) & {*REP.REVISION5, *REP.REVISION_1214, *REP.REVISION_1215, *REP.REVISION_1222, *REP.REVISION_1224,
                                          *REP.REVISION_1229, *REP.REVISION_1229_2, *REP.REVISION_1229_3, *I.REVISION_1231}
     with pytest.raises(RuntimeError):
@@ -1907,6 +1908,96 @@ def test_split_drug_rows_keep_their_order_where_the_coverage_is_paid_per_treatme
     assert C.pick_rep(c, TARGET) == 1
 
 
+# K16, K17(2027-01-02 현대해상 약관으로 급부를 더하고 매핑을 고친 뒤)
+INTENSITY = major_std("STD_CA_TX_IMRT", "항암 세기조절방사선치료비", "치료", "암보장")
+RADIO = major_std("STD_CA_TX_RADIO", "항암방사선치료비", "치료", "암보장")
+SPLIT_RIDER = "항암방사선(세기조절)치료(치료당,진단후10년)"
+
+
+@contextmanager
+def rule_off(code):
+    REP.OFF.add(code)
+    try:
+        yield
+    finally:
+        REP.OFF.discard(code)
+
+
+def test_rider_paid_per_treatment_goes_after_the_rider_paid_once():
+    """K16: 급부명에는 암의 종류만 있고 치료당은 특약명에만 있는 급부도 뒤로 간다. 그런 급부뿐이면 그대로 대표이고 한정으로 세지 않는다."""
+    c = rev1229_cands(("기타피부암및갑상선암 제외", 90, SPLIT_RIDER), ("항암방사선(세기조절)치료(암)", 0, "항암방사선(세기조절)치료"))
+    assert C.pick_rep(c, INTENSITY) == 1 and C.pick_rep(c[:1], INTENSITY) == 0
+    assert REP.flags(c[0]["name"], SPLIT_RIDER, None, INTENSITY)[0] == [] and REP.limits(c[0]["name"], SPLIT_RIDER, None, INTENSITY) == frozenset()
+    # 전용 급부가 더 좁으면(비급여 전용) 치료당 급부가 그대로 대표다
+    narrow = rev1229_cands(("기타피부암및갑상선암 제외", 0, SPLIT_RIDER), ("항암방사선(세기조절)치료(비급여)", 0, "항암방사선(세기조절)치료"))
+    assert C.pick_rep(narrow, INTENSITY) == 0
+    with rule_off("K16"):
+        assert C.pick_rep(c, INTENSITY) == 0
+    with rule_off("K7"):                      # 급부명을 보는 규칙과 따로 끈다
+        assert C.pick_rep(c, INTENSITY) == 1
+
+
+@pytest.mark.parametrize("s, rider", [
+    (major_std("STD_CA_TX_CHEMORADIO_PER", "항암방사선·약물치료비(치료당)", "치료", "암보장"), "항암약물치료(치료당)"),   # 담보 이름에 치료당
+    (major_std("STD_DM_TX_TARGET", "표적치매약물 허가치료비", "치료", "치매간병보장"), "표적치매약물치료(치료당)"),   # 암보장 밖
+    (major_std("STD_CA_SURG", "암 수술비", "수술", "암보장"), "가나암수술(치료당)"),                          # 수술 1회당 지급하는 수술 담보
+    (INTENSITY, "항암방사선(세기조절)치료(주사제)"),                                                         # 특약명의 주사제는 보지 않음
+    (INTENSITY, "항암방사선(세기조절)치료(치료별 연간1회한)"),                                               # 치료마다 한 해에 한 번
+])
+def test_rider_names_that_do_not_split_the_benefit_per_treatment(s, rider):
+    assert C.pick_rep(rev1229_cands(("가나급부", 90, rider), ("가나급부", 0)), s) == 0
+
+
+@pytest.mark.parametrize("s, name, dedicated", [(CHEMO, "항암약물치료", "항암약물치료Ⅱ"), (RADIO, "항암방사선치료", "항암방사선치료Ⅱ")])
+def test_dedicated_rider_goes_before_the_part_of_a_major_treatment_rider(s, name, dedicated):
+    """K17: 전용 특약의 급부가 있으면 주요치료비 특약의 세부 급부가 면책이나 이름 순서로 앞서지 않는다. 특약명의 공백은 보지 않는다."""
+    major = "가나암 주요 치료비Ⅲ(연간1회한)"
+    c = rev1229_cands((f"주요치료({name})", 90, major), (f"{name}(암)", 0, dedicated))
+    assert C.pick_rep(c, s) == 1 and C.pick_rep(c[:1], s) == 0
+    with rule_off("K17"):
+        assert C.pick_rep(c, s) == 0
+    # 지급률이 낮아도 전용 특약이 먼저다(금액 없는 급부를 뒤로 보내는 A9 바로 다음에서 정한다)
+    assert C.pick_rep(rev1229_cands((name, 90, major, 100), (name, 0, dedicated, 20)), s) == 1
+    # 전용 특약의 급부가 더 좁으면(비급여 전용, 상급종합병원, 일부 암) 주요치료비 특약의 급부가 그대로 대표다
+    for narrow in (f"하이클래스{name}", f"상급종합병원 {name}", f"전이암{name}"):
+        assert C.pick_rep(rev1229_cands((name, 0, major), (narrow, 0, dedicated)), s) == 0
+
+
+@pytest.mark.parametrize("s, name, dedicated", [(CHEMO, "항암약물치료", "항암약물치료비"), (RADIO, "항암방사선치료", "항암방사선치료비")])
+def test_dedicated_rider_without_an_amount_does_not_push_back_the_paid_major_treatment_row(s, name, dedicated):
+    """K17 과 A9: 전용 특약의 급부가 모두 기준지급금액이 없으면(롯데손해보험 항암방사선치료비의 차등지급 급부) 금액이 있는 주요치료비 특약의 급부가 그대로 대표다."""
+    major = "가나암주요치료비(연간1회한)"
+    c = rev1229_cands((f"{name}(연간1회한)", 0, major), (f"{name}비", 90, dedicated, None))
+    assert C.pick_rep(c, s) == 0 and C.pick_rep(c[1:], s) == 1
+    with rule_off("K17"):
+        assert C.pick_rep(c, s) == 0
+    # 적용하지 않을 때는 다른 특약과 주요치료비 특약의 순서도 바꾸지 않는다
+    other = rev1229_cands((name, 90, major), (name, 0, "가나암통합치료특약"), (name, 90, dedicated, None))
+    assert C.pick_rep(other, s) == 0
+    # 전용 특약에 금액이 있는 급부와 없는 급부가 함께 있으면 적용하고, 금액이 있는 전용 특약의 급부가 대표다
+    both = rev1229_cands((name, 90, major), (name, 90, dedicated, None), (f"{name}(암)", 0, dedicated))
+    assert C.pick_rep(both, s) == 2
+    # 금액이 있는 전용 특약의 급부가 더 좁아 뒤에 있어도(롯데손해보험 항암약물치료비), 금액이 없는 전용 특약의 급부가 금액이 있는 주요치료비 특약의 급부를 앞서지 않는다
+    narrow = rev1229_cands((name, 0, major), (name, 90, dedicated, None), (f"하이클래스{name}", 0, dedicated))
+    assert C.pick_rep(narrow, s) == 0
+    # 주요치료비 특약의 급부도 금액이 없으면 A9 가 순서를 정하지 않고 K17 도 적용하지 않는다(면책, 이름 같은 뒤의 순서로 정함)
+    assert C.pick_rep(rev1229_cands((name, 90, major, None), (name, 0, dedicated, None)), s) == 0
+
+
+@pytest.mark.parametrize("s, riders, best", [
+    (CHEMO, ("가나암주요치료비", "가나암통합치료특약"), 0),                    # 전용 특약이 아닌 다른 특약
+    (CHEMO, ("가나암주요치료비", "항암방사선치료특약"), 0),                    # 다른 치료의 전용 특약
+    (CHEMO, ("가나암진단및치료비", "항암약물치료특약"), 0),                    # 주요치료비 특약이 아니면 순서를 바꾸지 않는다
+    (CHEMO, ("가나암주요치료비(항암약물)", "가나암주요치료비"), 0),              # 이름에 약물이 있어도 주요치료비 특약이면 전용 특약이 아니다
+    (CHEMO, ("가나암주요치료비", "항암약물·방사선치료특약"), 1),                # 항암약물과 항암방사선을 함께 보장하는 특약
+    (TARGET, ("가나암주요치료비", "표적항암약물허가치료특약"), 0),              # 두 담보 밖
+    (CA_MAJOR, ("가나암주요치료비", "항암약물치료특약"), 0),
+])
+def test_dedicated_rider_rule_reads_only_the_two_coverages(s, riders, best):
+    c = rev1229_cands(*((n, w, r) for n, w, r in zip(("가나급부", "가나급부"), (90, 0), riders)))
+    assert C.pick_rep(c, s) == best
+
+
 def test_disease_group_row_of_a_general_coverage_is_limited_but_keeps_its_order():
     """K11: 공통보장 담보에서 질병군으로 좁혀진 급부는 한정의 종류로만 센다. 순서는 G4 가 정하므로 병원 등급으로 한정된 일반 급부보다 앞에 남는다."""
     name = "주요3대질환 입원간병인사용급여금(요양병원 제외)"
@@ -1931,10 +2022,12 @@ def test_every_cancer_other_than_the_named_ones_is_read_as_the_whole():
 
 @pytest.mark.skipif(not (SNAPSHOT / "meta.json").exists(), reason="스냅샷이 없음")
 def test_real_snapshot_revision_1231_representatives():
-    """20개 기관에서 2026-12-31 보완(K1~K15)으로 대표 급부가 바뀌는 것은 흥국생명 두 종형의 항암방사선·약물치료비(통합), 한화손해보험 영상 검사비, 미래에셋생명
+    """20개 기관에서 2026-12-31 보완(K1~K17)으로 대표 급부가 바뀌는 것은 흥국생명 두 종형의 항암방사선·약물치료비(통합), 한화손해보험 영상 검사비, 미래에셋생명
     경증과 중증 치매 진단비(K6. 2026-12-31 매핑 결정으로 알츠하이머 한정 급부가 함께 확정됨)와, 같은 날 급부 행을 더한 뒤 좁거나 조건이 붙은 급부가 대표가 되던
     현대해상과 메리츠화재 표적항암약물허가치료비(K7, K8), 삼성생명 N대 특정암 진단비(K9), 교보생명 주요 질병 입원일당(K10)과 만성질환 약물치료비(K14),
-    양성자 급부와 중입자 급부가 따로 있는 14개사의 항암양성자·중입자방사선치료비(K15)뿐이다. K15 뒤에는 중입자 급부가 있는 종형의 대표가 모두 중입자 급부다.
+    양성자 급부와 중입자 급부가 따로 있는 14개사의 항암양성자·중입자방사선치료비(K15), 2027-01-02 에 더한 현대해상 항암 세기조절방사선치료비(K16)와 주요치료비 특약의
+    세부 급부가 전용 특약의 급부를 앞서던 세 회사의 항암약물치료비와 항암방사선치료비(K17)뿐이다. K17 뒤에는 이 세 회사의 대표가 모두 전용 특약의 급부다.
+    한정 없는 전용 특약의 급부에 기준지급금액이 없는 롯데손해보험은 대표가 바뀌지 않는다(A9). K15 뒤에는 중입자 급부가 있는 종형의 대표가 모두 중입자 급부다.
     한정이 바뀌는 우체국 대표 급부는 하나로OK보험의 간, 폐, 신장질환 수술비(K13)뿐이다. 목록(WHOLE_PARTS)의 특약은 모두 자료에 있다."""
     data = load(SNAPSHOT, site_orgs.parse("all"))
     assert not {t for rows in REP.WHOLE_PARTS.values() for t in rows} - set(data.riders)
@@ -1956,6 +2049,8 @@ def test_real_snapshot_revision_1231_representatives():
                      ("MIRAEASSET", "STD_DM_DX_MILD"), ("MIRAEASSET", "STD_DM_DX_SEVERE"),
                      ("HYUNDAI", "STD_CA_TX_TARGET"), ("MERITZ", "STD_CA_TX_TARGET"), ("SAMSUNGLIFE", "STD_CA_DX_SPECIFIC"),
                      ("KYOBO", "STD_CM_HOSP_MAJOR"), ("KYOBO", "STD_SD_TX_CHRONIC_DRUG"),
+                     ("HYUNDAI", "STD_CA_TX_IMRT"),
+                     *((org, sid) for org in ("HANWHALIFE", "HYUNDAI", "SAMSUNGLIFE") for sid in REP.DEDICATED),
                      *((org, PARTICLE["표준담보ID"]) for org in (
                          "DB", "HANWHAFIRE", "HEUNGKUKFIRE", "HEUNGKUKLIFE", "HYUNDAI", "KBLIFE", "KYOBO", "LOTTE", "METLIFE", "MIRAEASSET",
                          "NHFIRE", "SAMSUNGFIRE", "SHINHANLIFE", "TONGYANG"))}
@@ -1963,6 +2058,8 @@ def test_real_snapshot_revision_1231_representatives():
              for (vid, sid), (bid, _) in after.items() if sid == PARTICLE["표준담보ID"]}
     assert all("중입자" in rep or not any("중입자" in x for x in names) for rep, names in named.values())
     assert {vid for vid, (rep, _) in named.items() if "중입자" not in rep} == {"NHFIRE_D313754_c624db"}      # 양성자 급부만 있다
+    rider = {k: REP.ns(data.riders[data.benefits[after[k][0]]["특약ID"]]["원시특약명"]) for k in after if k[1] in REP.DEDICATED and after[k][0] != before[k][0]}
+    assert len(rider) == 14 and all(REP.DEDICATED[k[1]] in r and REP.BUNDLE not in r for k, r in rider.items())
     ours = {k: (before[k], after[k]) for k in after if after[k] != before[k] and k[0].startswith("EPOST")}
     assert {k[1] for k in ours} == {REP.LKL_SURGERY} and len(ours) == 2
     assert all(b[0] == a[0] and b[1] == frozenset() and a[1] == {PART_DISEASE} for b, a in ours.values())

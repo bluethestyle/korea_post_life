@@ -715,6 +715,7 @@ INJURY_CUT = {
     "HANWHAFIRE_HWTHEHAN_03c1dd_T9da6e0c568a4_Bdc267409": "약관 523~524쪽",
     "DB_30633_dbb8ee_T6c95fd51cb17_B69d050e2": "약관 1105쪽",
     "DB_31267_24d218_T2f6f2ab7a6e4_B89d21b97": "약관 1091쪽",
+    "HYUNDAI_131A_4be193_Tcd3d32030f9c_B97e8f7dd": "약관 1169쪽",      # 2027-01-02
 }
 
 
