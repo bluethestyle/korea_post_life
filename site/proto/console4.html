@@ -2079,6 +2079,11 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) td{min-width:78px}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) tr:first-child th{white-space:nowrap}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) td.sm{min-width:88px;white-space:nowrap}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob){min-width:0}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td{min-width:0;overflow-wrap:anywhere}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th[scope="row"]{white-space:normal}
+:is(#z-right,.ev) .cv-ours-pair{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+:is(#z-right,.ev) .cv-pair-h{margin:10px 0 4px}
 :is(#z-right,.ev) .cv-ct.cv-ct-mob th{min-width:82px;white-space:nowrap}
 :is(#z-right,.ev) .cv-it th,:is(#z-right,.ev) .cv-it td{min-width:56px}
 @media (max-width:640px){
@@ -3498,7 +3503,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     lgOnly: '비교한 타사에는 없고 우체국만 보유한 담보나 우체국만 가입 가능한 고객군(금색 이중선)',
     lgWorse: '같은 담보를 비교해 우체국 조건이 열위이거나 우체국만 가입이 제한된 고객군(먹색 채움)',
     lgSame: '조건이 같은 것(중립)',
-    lgDiff: '지급 형태나 판매 구성이 달라 우열을 판단하지 않은 것(중립)',
+    lgDiff: '지급 형태나 판매 구성, 비교한 급부의 보장 범위가 달라 우열을 판단하지 않은 것(중립)',
     lgNone: '우체국 미보유 담보(타사 보유)나 가입이 제한된 구간(점선 윤곽)',
     lgUnknown: '검수 대기이거나 자료가 아직 없는 구간(빗금)',
     lgSel: '현재 선택한 항목으로, 상세 패널과 가는 선으로 연결됩니다',
@@ -3515,7 +3520,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     termJourneyTitle: '급부유형별 담보 현황',
     termJourneyBody: '암, 뇌혈관, 심장 등 보장 대분류와 급부유형이 만나는 셀마다 회사별 표준담보 수를 비교한 표입니다. 보장 공백이나 담보 수 차이를 한눈에 확인하는 용도이며, 구체적인 조건 우열은 아래 담보 비교표에서 확인합니다.',
     termCautionTitle: `${TERM.noCompare}와 검수 대기`,
-    termCautionBody: `${TERM.noCompare}는 타사가 조건이 다른 특약을 동시 판매하거나 지급 형태가 달라 우열을 판단하지 않고 사실만 기재한 담보입니다. 검수 대기는 급부의 표준담보 매핑(매핑 검수 대기)이나 추출한 급부 행(추출 검수 대기)을 아직 담당자가 확인하지 않았거나, 타사에 적재하지 않은 급부가 있거나, 타사의 보장 여부를 공시 문서로 확인하지 못해 비교 집계에서 제외한 건입니다. 적재하지 않은 급부는 공시 문서만으로 값을 정하지 못하는 등의 사유로 자료에 넣지 않은 급부입니다. 이처럼 담보를 보유했는지 확인하지 못한 타사는 "보유 여부 미확인"으로 표시합니다.`,
+    termCautionBody: `${TERM.noCompare}는 타사가 조건이 다른 특약을 동시 판매하거나, 지급 형태가 다르거나, 비교한 급부의 보장 범위 한정(비급여 치료, 일부 암, 일부 부위, 상급종합병원 등)이 서로 달라 우열을 판단하지 않고 사실만 기재한 담보입니다. 검수 대기는 급부의 표준담보 매핑(매핑 검수 대기)이나 추출한 급부 행(추출 검수 대기)을 아직 담당자가 확인하지 않았거나, 타사에 적재하지 않은 급부가 있거나, 타사의 보장 여부를 공시 문서로 확인하지 못해 비교 집계에서 제외한 건입니다. 적재하지 않은 급부는 공시 문서만으로 값을 정하지 못하는 등의 사유로 자료에 넣지 않은 급부입니다. 이처럼 담보를 보유했는지 확인하지 못한 타사는 "보유 여부 미확인"으로 표시합니다.`,
 
     noteHeadMap: `${TERM.seg}의 범위`,
     noteHeadSimp: '간편심사의 대상',
@@ -3967,7 +3972,7 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     cvLgIntro: '우체국과 타사가 같은 담보를 모두 보유한 경우 대표 급부끼리 면책, 감액, 지급 형태를 비교하며, 한쪽에만 있는 담보는 보유 여부를 표시합니다. 막대 높이는 같은 담보나 관련 담보를 보유했거나 보유 여부를 확인하지 못한 타사 비율이며, 나이 조건 없이 기준 종형을 변경할 때만 다시 집계합니다.',
     cvLgBetter: '금색 구간(이중 상단선): 같은 담보를 비교해 우체국 조건이 우위인 타사',
     cvLgOnly: '축 위 금색 마름모: 같은 담보를 가졌거나 관련 담보로 보장하는 타사가 없고 우체국만 보유한 담보',
-    cvLgNeutral: `중립 구간: 조건이 동일하거나 우열 혼재, ${TERM.noCompare}, 지급 형태 상이, 관련 담보로 보장해 우열을 판단하지 않은 타사`,
+    cvLgNeutral: `중립 구간: 조건이 동일하거나 우열 혼재, ${TERM.noCompare}, 지급 형태 상이, 보장 범위 상이, 관련 담보로 보장해 우열을 판단하지 않은 타사`,
     cvLgWorse: '먹색 구간: 같은 담보를 비교해 우체국 조건이 열위인 타사',
     cvLgUnknown: '빗금 구간: 검수 대기나 판정 보류로 아직 비교하지 않은 타사',
     cvLgNone: '점선 윤곽과 옅은 빗금 막대: 우체국 미보유 담보(타사 보유)',
@@ -4025,6 +4030,11 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
 
     cvPeerCmpTpl: '{peer} 비교',
     cvNoRankNote: '대표 급부끼리는 조건이 다른 항목이 있지만, 위 사유로 우열을 판단하지 않았습니다. 아래 표는 "상이"로만 적습니다.',
+    cvPairTag: '비교에 쓴 급부',
+    cvPairNoteTpl: '대표 급부 대신 다음 두 급부를 비교했습니다: 우체국 {ours}({op}), {org} {peer}({pp})',
+    cvPairHeadTpl: '대표 급부 대신 다른 급부로 비교한 타사 {n}개사',
+    cvPairDiffTpl: '비교한 급부 간 차이: {d}',
+    cvPairNoRankNote: '비교한 급부끼리는 조건이 다른 항목이 있지만, 위 사유로 우열을 판단하지 않았습니다. 아래 표는 "상이"로만 적습니다.',
     cvRestPeersJudgeTpl: '나머지 타사 {n}개 종형의 비교 결과표 보기 ({names})',
     cvOmitHead: '제외 항목',
     cvEvKickerCaution: `${TERM.noCompare}, 기준 종형`,
@@ -12352,6 +12362,87 @@ const formHTML = (b, cell, hasAnyNonMon, sid) => {
 };
 const has = c => !!(c && c.i && c.i.length);
 const repOf = c => (has(c) ? ben(c.r != null ? c.r : c.i[0]) : null);
+const pairRec = (row, vid) => (row && row.prs && vid && row.prs[vid]) || null;
+const pairRp = q => (q && Array.isArray(q.rp) && q.rp.length === 2 ? q.rp : null);
+function pairBen(row, m, k, side) {
+  const rp = k ? pairRp(pairRec(row, m && m.cols ? m.cols[k] : null)) : null;
+  if (rp) return ben(rp[side ? 1 : 0]) || repOf(row.cells[side ? k : 0]);
+  return repOf(row.cells[side ? k : 0]);
+}
+const effCell = (cell, b) => (cell && b && b.i === (cell.r != null ? cell.r : (cell.i && cell.i[0])) ? cell : null);
+function pairNoteText(q, peer) {
+  const rp = pairRp(q);
+  if (!rp) return '';
+  const ob = ben(rp[0]), pb = ben(rp[1]);
+  if (!ob || !pb) return '';
+  return t('cvPairNoteTpl', {
+    ours: ob.name,
+    op: txt.pageText(ob.doc, ob.page),
+    org: orgN(peer),
+    peer: pb.name,
+    pp: txt.pageText(pb.doc, pb.page),
+  });
+}
+const itRowOf = (q, item) => (q && Array.isArray(q.it) ? q.it.find(r => r && r[0] === item) : null);
+function redParenOf(val) {
+  if (!val) return '';
+  const s = String(val), idx = s.indexOf('(');
+  return idx >= 0 ? s.slice(idx) : '';
+}
+const peerRedParen = q => { const r = itRowOf(q, '감액'); return r ? redParenOf(r[2]) : ''; };
+function oursRedParen(row, m, pIdxs) {
+  for (let j = 0; j < pIdxs.length; j++) {
+    const r = itRowOf(pairRec(row, m.cols[pIdxs[j] + 1]), '감액');
+    const p = r ? redParenOf(r[1]) : '';
+    if (p) return p;
+  }
+  return '';
+}
+const condRedText = (b, sid, paren) => {
+  const base = redText(b.red, b, sid);
+  return paren && !redUnread(b.red, b, sid) ? `${base}${paren}` : base;
+};
+function formItVal(b, val) {
+  const nm = nonMonKind(b);
+  if (!nm || !val) return '';
+  const s = String(val);
+  return s.startsWith(nm) && s.length > nm.length ? s : '';
+}
+const peerFormIt = (b, q) => { const r = itRowOf(q, '지급 형태'); return r ? formItVal(b, r[2]) : ''; };
+function oursFormIt(b, row, m, pIdxs) {
+  for (let j = 0; j < pIdxs.length; j++) {
+    const r = itRowOf(pairRec(row, m.cols[pIdxs[j] + 1]), '지급 형태');
+    const v = r ? formItVal(b, r[1]) : '';
+    if (v) return v;
+  }
+  return '';
+}
+const condFormText = (b, hasAnyNonMon, sid, itVal) => (itVal || formText(b, hasAnyNonMon, sid));
+const condFormHTML = (b, cell, hasAnyNonMon, sid, itVal) => {
+  const ft = condFormText(b, hasAnyNonMon, sid, itVal);
+  if (ft == null) return '';
+  return esc(ft) + (cell && cell.g === GRADE_MAX ? ' ' + ui.tag(cell.g) : '');
+};
+function cellRedParen(row, k, m, pIdxs) {
+  const c = row.cells[k], b = repOf(c);
+  if (!b || redUnread(b.red, b, row.sid)) return '';
+  if (!k) {
+    const idxs = pIdxs || [];
+    for (let j = 0; j < idxs.length; j++) {
+      const q = pairRec(row, m.cols[idxs[j] + 1]);
+      const rp = pairRp(q);
+      if (rp && rp[0] !== b.i) continue;
+      const r = itRowOf(q, '감액');
+      const p = r ? redParenOf(r[1]) : '';
+      if (p) return p;
+    }
+    return '';
+  }
+  const q = pairRec(row, m.cols[k]);
+  const rp = pairRp(q);
+  if (rp && rp[1] !== b.i) return '';
+  return peerRedParen(q);
+}
 
 // ---------- 판정 모형(자료의 쌍판정과 판정표, 보류요약.기관별을 그대로 읽는다) ----------
 const BOTH_NONE_TEXT = (CV && Array.isArray(CV['판정차례']) && CV['판정차례'][CV['판정차례'].length - 1]) || '둘 다 없음';
@@ -12405,7 +12496,8 @@ function verdictOf(B, row, cols, k) {
   if (cause === '단정 주의') {
     const cau = row.cau.find(x => (x['상대종형ID'] || []).includes(peer));
     const d = q && q.it ? q.it.filter(t => t[3] === '나음' || t[3] === '못함').map(t => `${t[0]} ${t[1]} 대 ${t[2]}`).join(', ') : '';
-    why = cau ? `${cau['문장']}${d ? ` (대표 급부 간 차이: ${d})` : ''}` : reasonText(reasons);
+    const diffTxt = d ? (pairRp(q) ? t('cvPairDiffTpl', { d }) : `대표 급부 간 차이: ${d}`) : '';
+    why = cau ? `${cau['문장']}${diffTxt ? ` (${diffTxt})` : ''}` : reasonText(reasons);
   } else if (cause === '검토 대기') {
     why = reasons.length ? t('cvWhyWaitTpl', { reasons: reasonText(reasons) }) : t('cvWhyWait');
   } else if (cause === '판정 보류') {
@@ -12424,9 +12516,11 @@ function verdictOf(B, row, cols, k) {
   } else if (cause === '상대에 없음') {
     why = `${po}에는 이 담보가 없습니다`;
   }
-  return { cause, name: meta['판정'], kind: meta['칩'], text: meta['판정'], reasons, why, q };
+  const pairNote = pairNoteText(q, peer);
+  return { cause, name: meta['판정'], kind: meta['칩'], text: meta['판정'], reasons, why, q, pairNote };
 }
-const chip = (v, title) => (v ? ui.verdict(v.kind, v.text || v.name, title || v.why) : `<span class="cv-both">${esc(App.label(BOTH_NONE_TEXT))}</span>`);
+const chipWhy = v => (v ? [v.why, v.pairNote].filter(Boolean).join(' / ') : '');
+const chip = (v, title) => (v ? ui.verdict(v.kind, v.text || v.name, title || chipWhy(v)) : `<span class="cv-both">${esc(App.label(BOTH_NONE_TEXT))}</span>`);
 const chipText = v => (v ? App.label(v.text || v.name) : App.label(BOTH_NONE_TEXT));
 /* 보유 여부를 확인하지 못한 타사 셀이면 { m: 적재하지 않은 급부 수(없으면 0), rel: 관련 담보 구분 }, 아니면 null.
    확정 급부가 없는 셀에 자료의 m 이 있거나, 우체국이 가진 담보인데 비교 결과가 검수 대기인 셀이다. 매핑 검수 대기 급부(w)가 있는 셀은 제 문구가 따로 있어 뺀다 */
@@ -13704,7 +13798,16 @@ function relSVG(baseId, sid, W) {
       y += h + 18;
       return;
     }
-    const ids = [c.r != null ? c.r : c.i[0], ...c.i.filter(i => i !== c.r)];
+    const repId = c.r != null ? c.r : c.i[0];
+    const pairIds = new Set();
+    if (!k) {
+      pIdxs.forEach(i => { const rp = pairRp(pairRec(row, m.cols[i + 1])); if (rp) pairIds.add(rp[0]); });
+    } else {
+      const rp = pairRp(pairRec(row, vid));
+      if (rp) pairIds.add(rp[1]);
+    }
+    const ids = [repId, ...c.i.filter(i => i !== repId)];
+    pairIds.forEach(id => { if (!ids.includes(id)) ids.push(id); });
     const groups = [];
     ids.forEach(i => { const b = ben(i); if (!b) return; let g = groups.find(x => x.rid === b.rid); if (!g) groups.push(g = { rid: b.rid, bs: [] }); g.bs.push(b); });
     const mids = [];
@@ -13714,8 +13817,12 @@ function relSVG(baseId, sid, W) {
       const rh = PY * 2 + LH * rl.lines.length;
       const bl = g.bs.map(b => {
         const nl = wrapT(txt.shortName(b.name, { brackets: true }).short, GF(600), bW - TX - PX, 2);
-        const meta = `${b.i === (c.r != null ? c.r : c.i[0]) ? '대표, ' : ''}${txt.pageText(b.doc, b.page)}`;
-        return { b, nl, meta, h: PY * 2 + LH * nl.lines.length + 16 };
+        const tags = [];
+        if (b.i === repId) tags.push('대표');
+        if (pairIds.has(b.i)) tags.push(t('cvPairTag'));
+        tags.push(txt.pageText(b.doc, b.page));
+        const ml = wrapT(tags.join(', '), GF(400), bW - TX - PX, 2);
+        return { b, nl, ml, h: PY * 2 + LH * nl.lines.length + 16 + (ml.lines.length - 1) * LH };
       });
       const bh = bl.reduce((a, x) => a + x.h, 0) + (bl.length - 1) * 6;
       const rowH = Math.max(rh, bh);
@@ -13726,9 +13833,9 @@ function relSVG(baseId, sid, W) {
       let by = y + (rowH - bh) / 2;
       const bmids = [];
       bl.forEach(x => {
-        const rep = x.b.i === (c.r != null ? c.r : c.i[0]);
+        const rep = x.b.i === repId;
         s += box(bX, by, bW, x.h, rep ? 'ben rep' : 'ben') + glyph('급', bX, by) + lines(x.nl.lines, bX + TX, by + PY + 13)
-          + `<text class="rl-s" x="${f1(bX + TX)}" y="${f1(by + PY + 13 + LH * x.nl.lines.length)}">${esc(x.meta)}</text>`;
+          + lines(x.ml.lines, bX + TX, by + PY + 13 + LH * x.nl.lines.length, 'rl-s');
         const mid = by + x.h / 2;
         bmids.push(mid);
         edges.push({ d: `M${f1(bX + bW)} ${f1(mid)}H${f1(busX)}V${f1(busTop + 2)}`, dash: x.b.log, arrow: true });
@@ -13741,7 +13848,7 @@ function relSVG(baseId, sid, W) {
     });
     mids.forEach(mid => edges.push({ d: `M${TRX} ${f1(trunkTop)}V${f1(mid)}H${f1(rX - 1)}` }));
     if (mids.length > 1) mids.slice(0, -1).forEach(mid => dias.push([TRX, mid]));
-    const more = (c.n || 0) - ids.length;
+    const more = Math.max(0, (c.n || 0) - ids.length);
     if (more > 0) {
       const ml = wrapT(t('cvRelMoreTpl', { n: c.n, shown: ids.length }), GF(400), benR - rX, 2);
       s += lines(ml.lines, rX, y + 10, 'rl-s');
@@ -13779,17 +13886,33 @@ function condTable(m, row, c) {
   const B = CV && CV.b[c.baseId];
   const sid = row.sid;
   const allColIdxs = [0].concat(allPIdxs.map(i => i + 1));
-  const hasAnyNonMon = !!noAmtKindOf(sid) || allColIdxs.some(k => {
-    const rp = repOf(row.cells[k]);
-    return !!(rp && nonMonKind(rp));
+  const hasAnyNonMon = !!noAmtKindOf(sid) || !!(repOf(row.cells[0]) && nonMonKind(repOf(row.cells[0]))) || allColIdxs.some(k => {
+    const b1 = pairBen(row, m, k, 1);
+    if (b1 && nonMonKind(b1)) return true;
+    if (k) {
+      const b0 = pairBen(row, m, k, 0);
+      if (b0 && nonMonKind(b0)) return true;
+    }
+    return false;
   });
   const items = [
     ['지급', (b, cell) => payText(b, cell, sid)],
     ['기준 가입금액', b => baseText(b, sid)],
     ['면책', b => waitText(b.wait)],
-    ['감액', b => redText(b.red, b, sid)],
-    ['지급 형태', b => formText(b, hasAnyNonMon, sid)],
+    ['감액', (b, _cell, opt) => condRedText(b, sid, opt && opt.redP)],
+    ['지급 형태', (b, _cell, opt) => condFormText(b, hasAnyNonMon, sid, opt && opt.formV)],
   ];
+  const repPIdxs = [];
+  const rpGroups = new Map();
+  allPIdxs.forEach(i => {
+    const rp = pairRp(pairRec(row, m.cols[i + 1]));
+    if (rp) {
+      if (!rpGroups.has(rp[0])) rpGroups.set(rp[0], []);
+      rpGroups.get(rp[0]).push(i);
+    } else {
+      repPIdxs.push(i);
+    }
+  });
 
   // 상대가 넷 이상이면 우체국 + 판정기관코드 기준 판정 묶음으로 접고 누르면 회사별 줄을 펼친다
   if (allPIdxs.length >= 4) {
@@ -13825,9 +13948,19 @@ function condTable(m, row, c) {
     const summaryChips = onlyChip + buckets.map(bk => `<span class="cv-vg-chip">${ui.verdict(bk.vd, t('cvVerdictCntTpl', { nm: bk.label, n: fmt(bk.codes.length) }))}</span>`).join(' ')
       + (absentPeerOrgs.length ? ` <span class="tag">${esc(t('cvVerdictCntTpl', { nm: absentLabel, n: fmt(absentPeerOrgs.length) }))}</span>` : '');
 
-    const oursCells = items.map(([lab, f]) => {
-      const vHTML = oursRep ? (lab === '지급 형태' ? formHTML(oursRep, oursCell, hasAnyNonMon, sid) : esc(f(oursRep, oursCell))) : '없음';
-      return `<div class="cv-ours-kv"><span>${esc(lab)}</span><b>${vHTML}</b></div>`;
+    const renderOursGrid = (ob, subPIdxs) => {
+      const oc = effCell(oursCell, ob);
+      const opt = ob ? { redP: oursRedParen(row, m, subPIdxs), formV: oursFormIt(ob, row, m, subPIdxs) } : null;
+      return items.map(([lab, f]) => {
+        const vHTML = ob ? (lab === '지급 형태' ? condFormHTML(ob, oc, hasAnyNonMon, sid, opt.formV) : esc(f(ob, oc, opt))) : '없음';
+        return `<div class="cv-ours-kv"><span>${esc(lab)}</span><b>${vHTML}</b></div>`;
+      }).join('');
+    };
+    const oursCells = renderOursGrid(oursRep, repPIdxs);
+    const oursPairBlocks = [...rpGroups.entries()].map(([obIdx, grpPIdxs]) => {
+      const ob = ben(obIdx);
+      if (!ob) return '';
+      return `<div class="cv-ours-pair"><p class="note" style="margin:0 0 4px"><b>${esc(t('cvPairHeadTpl', { n: fmt(grpPIdxs.length) }))}</b></p><div class="cv-ours-grid">${renderOursGrid(ob, grpPIdxs)}</div></div>`;
     }).join('');
 
     const mobDet = innerWidth <= 640;
@@ -13840,25 +13973,31 @@ function condTable(m, row, c) {
             const k = i + 1;
             const vid = m.cols[k];
             const c2 = row.cells[k];
-            const rp = repOf(c2);
+            const q = pairRec(row, vid);
+            const isRp = !!pairRp(q);
+            const pb = pairBen(row, m, k, 1);
+            const pc = effCell(c2, pb);
+            const pRedP = pb ? peerRedParen(q) : '';
+            const pFormV = pb ? peerFormIt(pb, q) : '';
             const v = verdFor(row, m, i, allPIdxs);
+            const pTag = isRp ? ` ${ui.tag(t('cvPairTag'))}` : '';
             const emptyPay = `<span class="cv-na">${esc(pendText(row, k) || (c2 && c2.c ? t('cvCellCoverTpl', { kind: txt.josa(c2.c[0], '으로') }) : '없음'))}</span>`;
             if (mobDet) {
-              const kvHTML = rp
-                ? [['지급', esc(payText(rp, c2, sid))], ['면책', esc(waitText(rp.wait))], ['감액', esc(redText(rp.red, rp, sid))], ['지급 형태', formHTML(rp, c2, hasAnyNonMon, sid)]]
+              const kvHTML = pb
+                ? [['지급', esc(payText(pb, pc, sid))], ['면책', esc(waitText(pb.wait))], ['감액', esc(condRedText(pb, sid, pRedP))], ['지급 형태', condFormHTML(pb, pc, hasAnyNonMon, sid, pFormV)]]
                   .map(([lb, valH]) => `<span class="cv-ours-kv"><span>${esc(lb)}</span><b>${valH}</b></span>`).join('')
                 : emptyPay;
               pRows.push(`<tr>
-                <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span></th>
+                <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span>${pTag}</th>
                 <td><div class="cv-ours-grid">${kvHTML}</div><div class="cv-mob-vd">${chip(v)}</div></td>
               </tr>`);
             } else {
               pRows.push(`<tr>
-                <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span></th>
-                <td>${rp ? esc(payText(rp, c2, sid)) : emptyPay}</td>
-                <td>${rp ? esc(waitText(rp.wait)) : '-'}</td>
-                <td>${rp ? esc(redText(rp.red, rp, sid)) : '-'}</td>
-                <td>${rp ? formHTML(rp, c2, hasAnyNonMon, sid) : '-'}</td>
+                <th scope="row" title="${esc(fullN(vid))}">${esc(orgN(vid))} <span class="note">${esc(txt.shortName(kindN(vid)).short)}</span>${pTag}</th>
+                <td>${pb ? esc(payText(pb, pc, sid)) : emptyPay}</td>
+                <td>${pb ? esc(waitText(pb.wait)) : '-'}</td>
+                <td>${pb ? esc(condRedText(pb, sid, pRedP)) : '-'}</td>
+                <td>${pb ? condFormHTML(pb, pc, hasAnyNonMon, sid, pFormV) : '-'}</td>
                 <td>${chip(v)}</td>
               </tr>`);
             }
@@ -13886,58 +14025,90 @@ function condTable(m, row, c) {
 
     return `<div class="cv-ct-w"><table class="cv-ct cv-ct-fold">
         <tr><th scope="col">${esc(orgN(m.cols[0]))} (기준)</th><th scope="col">${esc(t('cvFoldPeerHeadTpl', { n: fmt(allPIdxs.length) }))}</th></tr>
-        <tr><td><div class="cv-ours-grid">${oursCells}</div></td><td><div class="cv-vg-sum">${summaryChips || `<span class="note">${esc(t('cvFoldNoPeer'))}</span>`}</div></td></tr>
+        <tr><td><div class="cv-ours-grid">${oursCells}</div>${oursPairBlocks}</td><td><div class="cv-vg-sum">${summaryChips || `<span class="note">${esc(t('cvFoldNoPeer'))}</span>`}</div></td></tr>
       </table></div>
       <div class="cv-vg-list">${groupsAccordion}</div>
       <p class="note">${esc(t('cvFoldNote'))}</p>`;
   }
 
-  const cols = allColIdxs.map(k => m.cols[k]);
-  const cells = allColIdxs.map(k => row.cells[k]);
-  const reps = allColIdxs.map(k => repOf(row.cells[k]));
   const nonMonRedLbl = nonMonCopy('감액') || '원문 확인';
   const nonMonBaseLbl = nonMonCopy('기준') || '금액 하나로 적을 수 없는 급부';
   const payRuleTxt = hasAnyNonMon && nonMonCopy('지급액판정')
     ? `${nonMonCopy('지급액판정')} 및 기준 가입금액이 회사마다 달라 지급액은 비교 결과에 반영하지 않았습니다.`
     : '지급액은 기준 가입금액이 회사마다 달라 비교 결과에 반영하지 않았습니다.';
-  // 확정 급부를 가진 타사가 없고 보유 여부를 확인하지 못한 타사가 있으면 요약 열을 "우체국만 자료 보유"로 적지 않는다
-  const peerUnsure = !allPIdxs.some(i => has(row.cells[i + 1])) && allPIdxs.some(i => pendText(row, i + 1));
-  const summaries = items.map(([lab, f]) => {
-    const vals = {};
-    allColIdxs.forEach(k => {
-      const cCell = row.cells[k];
-      const rp = repOf(cCell);
-      vals[orgOf(m.cols[k])] = rp ? f(rp, cCell) : null;
+
+  const renderSubTable = (subPIdxs, oursBen, headText, isRpTable) => {
+    const subColIdxs = [0].concat(subPIdxs.map(i => i + 1));
+    const cols = subColIdxs.map(k => m.cols[k]);
+    const bens = [oursBen].concat(subPIdxs.map(i => pairBen(row, m, i + 1, 1)));
+    const cells = subColIdxs.map((k, idx) => effCell(row.cells[k], bens[idx]));
+    const opts = subColIdxs.map((k, idx) => {
+      const b = bens[idx];
+      if (!b) return { redP: '', formV: '' };
+      if (!idx) {
+        const rp0 = oursRedParen(row, m, subPIdxs);
+        return { redP: redUnread(b.red, b, sid) ? '' : rp0, formV: oursFormIt(b, row, m, subPIdxs) };
+      }
+      const q = pairRec(row, m.cols[k]);
+      const rpk = peerRedParen(q);
+      return { redP: redUnread(b.red, b, sid) ? '' : rpk, formV: peerFormIt(b, q) };
     });
-    const eqFn = hasAnyNonMon && (lab === '감액' || lab === '기준 가입금액')
-      ? (a, b) => a === b && a !== nonMonRedLbl && a !== nonMonBaseLbl
-      : undefined;
-    return [lab, peerUnsure ? t('cvUnsurePeer') : txt.sameSummary(vals, eqFn)];
+    // 확정 급부를 가진 타사가 없고 보유 여부를 확인하지 못한 타사가 있으면 요약 열을 "우체국만 자료 보유"로 적지 않는다
+    const peerUnsure = !subPIdxs.some(i => has(row.cells[i + 1])) && subPIdxs.some(i => pendText(row, i + 1));
+    const haveCount = bens.filter(Boolean).length;
+    const summaries = items.map(([lab, f]) => {
+      if (peerUnsure) return [lab, t('cvUnsurePeer')];
+      const changed = (lab === '감액' && opts.some(o => !!o.redP)) || (lab === '지급 형태' && opts.some(o => !!o.formV));
+      if (changed && haveCount >= 2 && bens[0]) {
+        const vds = subPIdxs.map((pi, j) => (bens[j + 1] ? itRowOf(pairRec(row, m.cols[pi + 1]), lab) : null)).filter(Boolean).map(r => r[3]);
+        if (vds.length && vds.length === haveCount - 1) {
+          if (vds.some(w => w === '나음' || w === '못함' || w === '다름' || w === '엇갈림')) return [lab, t('sameDiff')];
+          if (vds.every(w => w === '같음')) {
+            return [lab, haveCount === bens.length ? t('sameAllTpl', { n: fmt(bens.length) }) : t('sameHaveTpl', { n: fmt(haveCount) })];
+          }
+        }
+      }
+      const vals = {};
+      subColIdxs.forEach((k, idx) => {
+        const b = bens[idx];
+        vals[orgOf(m.cols[k])] = b ? f(b, cells[idx], opts[idx]) : null;
+      });
+      const eqFn = hasAnyNonMon && (lab === '감액' || lab === '기준 가입금액')
+        ? (a, b) => a === b && a !== nonMonRedLbl && a !== nonMonBaseLbl
+        : undefined;
+      return [lab, txt.sameSummary(vals, eqFn)];
+    });
+    const emptyCell = idx => `<span class="cv-na">${esc((idx && pendText(row, subColIdxs[idx])) || '없음')}</span>`;
+    const titleHTML = headText ? `<p class="note cv-pair-h"><b>${esc(headText)}</b></p>` : '';
+
+    // 좁은 창(640px 이하)에서는 열이 눌리거나 안쪽 가로 스크롤이 생기지 않게 회사를 줄로 세워 보여 준다(요청 30의 7-2)
+    if (innerWidth <= 640) {
+      const mobRows = cols.map((v, idx) => {
+        const b = bens[idx];
+        const detail = b
+          ? items.map(([lab, f]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${lab === '지급 형태' ? condFormHTML(b, cells[idx], hasAnyNonMon, sid, opts[idx].formV) : esc(f(b, cells[idx], opts[idx]))}</b></span>`).join('')
+          : emptyCell(idx);
+        return `<tr><th scope="row" title="${esc(fullN(v))}">${esc(orgN(v))}</th><td><div class="cv-ours-grid">${detail}</div></td></tr>`;
+      }).join('');
+      const sumDetail = summaries.map(([lab, sm]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${esc(sm)}</b></span>`).join('');
+      return `${titleHTML}<div class="cv-ct-w"><table class="cv-ct cv-ct-mob">
+        <tr><th scope="col">회사</th><th scope="col">${esc(isRpTable ? t('cvPairTag') : '대표 급부 조건')}</th></tr>
+        ${mobRows}
+        <tr><th scope="row">요약</th><td class="sm"><div class="cv-ours-grid">${sumDetail}</div></td></tr>
+      </table></div>`;
+    }
+
+    const head = `<tr><th scope="col">항목</th>${cols.map(v => `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`).join('')}<th scope="col">요약</th></tr>`;
+    const body = items.map(([lab, f], rIdx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, idx) => `<td>${bens[idx] ? (lab === '지급 형태' ? condFormHTML(bens[idx], cells[idx], hasAnyNonMon, sid, opts[idx].formV) : esc(f(bens[idx], cells[idx], opts[idx]))) : emptyCell(idx)}</td>`).join('')}<td class="sm">${esc(summaries[rIdx][1])}</td></tr>`).join('');
+    return `${titleHTML}<div class="cv-ct-w"><table class="cv-ct">${head}${body}</table></div>`;
+  };
+
+  const parts = [];
+  if (repPIdxs.length || !rpGroups.size) parts.push(renderSubTable(repPIdxs, repOf(row.cells[0]), '', false));
+  rpGroups.forEach((grpPIdxs, obIdx) => {
+    parts.push(renderSubTable(grpPIdxs, ben(obIdx) || repOf(row.cells[0]), t('cvPairHeadTpl', { n: fmt(grpPIdxs.length) }), true));
   });
-  const emptyCell = k => `<span class="cv-na">${esc((k && pendText(row, allColIdxs[k])) || '없음')}</span>`;
-
-  // 좁은 창(640px 이하)에서는 열이 눌리거나 안쪽 가로 스크롤이 생기지 않게 회사를 줄로 세워 보여 준다(요청 30의 7-2)
-  if (innerWidth <= 640) {
-    const mobRows = cols.map((v, k) => {
-      const rp = reps[k];
-      const cCell = cells[k];
-      const detail = rp
-        ? items.map(([lab, f]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${lab === '지급 형태' ? formHTML(rp, cCell, hasAnyNonMon, sid) : esc(f(rp, cCell))}</b></span>`).join('')
-        : emptyCell(k);
-      return `<tr><th scope="row" title="${esc(fullN(v))}">${esc(orgN(v))}</th><td><div class="cv-ours-grid">${detail}</div></td></tr>`;
-    }).join('');
-    const sumDetail = summaries.map(([lab, sm]) => `<span class="cv-ours-kv"><span>${esc(lab)}</span><b>${esc(sm)}</b></span>`).join('');
-    return `<div class="cv-ct-w"><table class="cv-ct cv-ct-mob">
-      <tr><th scope="col">회사</th><th scope="col">대표 급부 조건</th></tr>
-      ${mobRows}
-      <tr><th scope="row">요약</th><td class="sm"><div class="cv-ours-grid">${sumDetail}</div></td></tr>
-    </table></div><p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
-  }
-
-  const head = `<tr><th scope="col">항목</th>${cols.map(v => `<th scope="col" title="${esc(fullN(v))}">${esc(orgN(v))}</th>`).join('')}<th scope="col">요약</th></tr>`;
-  const body = items.map(([lab, f], idx) => `<tr><th scope="row">${esc(lab)}</th>${cols.map((v, k) => `<td>${reps[k] ? (lab === '지급 형태' ? formHTML(reps[k], cells[k], hasAnyNonMon, sid) : esc(f(reps[k], cells[k]))) : emptyCell(k)}</td>`).join('')}<td class="sm">${esc(summaries[idx][1])}</td></tr>`).join('');
-
-  return `<div class="cv-ct-w"><table class="cv-ct">${head}${body}</table></div><p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
+  return `${parts.join('')}<p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
 }
 
 function amtDailyCellHTML(cell, fmtDesc) {
@@ -14158,18 +14329,39 @@ function benefitAmountSecHTML(m, sid, c) {
 }
 
 function evidenceList(m, row, extra, c) {
-  const colIdxs = [0].concat(peerIdxOf(m, c).map(i => i + 1));
-  const items = colIdxs.map(k => {
-    const v = m.cols[k];
-    const b = repOf(row.cells[k]);
+  const pIdxs = peerIdxOf(m, c);
+  const evLi = (v, b, isPair) => {
     if (!b) return '';
     const rd = rider(b.rid);
     const nm = nonMonKind(b);
     const nmDesc = nonMonWhy(nm);
     const nmHTML = nmDesc ? `<br><span class="note"><b>${esc(nm)}:</b> ${esc(nmDesc)}</span>` : '';
-    return `<li><b>${esc(orgN(v))}</b> ${ui.tag(txt.pageText(b.doc, b.page))} <span title="${esc(b.name)}">${esc(b.name)}</span>${rd ? `<br><span class="note">특약: ${esc(rd.name)}</span>` : ''}${nmHTML}</li>`;
-  }).join('');
-  return `<ul class="cv-evl">${items}${extra || ''}</ul>`;
+    const pairTag = isPair ? ` ${ui.tag(t('cvPairTag'))}` : '';
+    return `<li><b>${esc(orgN(v))}</b> ${ui.tag(txt.pageText(b.doc, b.page))}${pairTag} <span title="${esc(b.name)}">${esc(b.name)}</span>${rd ? `<br><span class="note">특약: ${esc(rd.name)}</span>` : ''}${nmHTML}</li>`;
+  };
+  const rpPeers = pIdxs.filter(i => !!pairRp(pairRec(row, m.cols[i + 1])));
+  const hasRepPeer = pIdxs.some(i => has(row.cells[i + 1]) && !pairRp(pairRec(row, m.cols[i + 1])));
+  const out = [];
+  const seenOurs = new Set();
+  const oursVid = m.cols[0], oursRep = repOf(row.cells[0]);
+  if (oursRep && (rpPeers.length === 0 || hasRepPeer)) {
+    seenOurs.add(oursRep.i);
+    out.push(evLi(oursVid, oursRep, false));
+  }
+  rpPeers.forEach(i => {
+    const ob = pairBen(row, m, i + 1, 0);
+    if (ob && !seenOurs.has(ob.i)) {
+      seenOurs.add(ob.i);
+      out.push(evLi(oursVid, ob, true));
+    }
+  });
+  pIdxs.forEach(i => {
+    const k = i + 1, v = m.cols[k];
+    const isPair = !!pairRp(pairRec(row, v));
+    const b = pairBen(row, m, k, 1);
+    if (b) out.push(evLi(v, b, isPair));
+  });
+  return `<ul class="cv-evl">${out.join('')}${extra || ''}</ul>`;
 }
 
 function rowEvidence(c, sid, mode) {
@@ -14189,10 +14381,17 @@ function rowEvidence(c, sid, mode) {
     const peer = m.cols[i + 1];
     const v = verdFor(row, m, i, pIdxs);
     const q = v && v.q;
+    const hasRp = !!pairRp(q);
+    const pNote = pairNoteText(q, peer);
     const noRank = !v || (v.kind !== 'better' && v.kind !== 'worse');
+    const allHoldCau = !!(v && v.cause === '단정 주의' && q && Array.isArray(q.it) && q.it.length && q.it.every(r => r[3] === '판정 보류'));
+    const sameNote = allHoldCau && q.it[0][4] && q.it.every(r => r[4] === q.it[0][4]);
     const word = w => (w === '나음' || w === '못함') ? (noRank ? App.label('다름') : w === '나음' ? App.label('우체국 나음') : App.label('우체국 못함')) : App.label(w);
-    const its = q && q.it ? `<div class="cv-ct-w"><table class="cv-it"><tr><th scope="col">항목</th><th scope="col">우체국</th><th scope="col">${esc(orgN(peer))}</th><th scope="col">비교</th></tr>${q.it.map(r => `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(word(r[3]))}${r[4] ? `<br><span class="note">${esc(r[4])}</span>` : ''}</td></tr>`).join('')}</table></div>` : '';
-    return `<div class="cv-jd"><p><b>${esc(t('cvPeerCmpTpl', { peer: txt.josa(fullN(peer), '과') }))}</b> ${chip(v)}</p>${v && v.why ? `<p class="note">${esc(v.why)}</p>` : ''}${noRank && q && q.it && q.it.some(r => r[3] === '나음' || r[3] === '못함') ? `<p class="note">${esc(t('cvNoRankNote'))}</p>` : ''}${its}</div>`;
+    const its = q && q.it ? `<div class="cv-ct-w"><table class="cv-it"><tr><th scope="col">항목</th><th scope="col">우체국</th><th scope="col">${esc(orgN(peer))}</th><th scope="col">비교</th></tr>${q.it.map((r, rIdx) => {
+      const rNote = sameNote ? (rIdx === 0 ? r[4] : '') : r[4];
+      return `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(allHoldCau ? App.label('단정 주의') : word(r[3]))}${rNote ? `<br><span class="note">${esc(rNote)}</span>` : ''}</td></tr>`;
+    }).join('')}</table></div>` : '';
+    return `<div class="cv-jd"><p><b>${esc(t('cvPeerCmpTpl', { peer: txt.josa(fullN(peer), '과') }))}</b> ${chip(v)}</p>${v && v.why ? `<p class="note">${esc(v.why)}</p>` : ''}${noRank && q && q.it && q.it.some(r => r[3] === '나음' || r[3] === '못함') ? `<p class="note">${esc(t(hasRp ? 'cvPairNoRankNote' : 'cvNoRankNote'))}</p>` : ''}${pNote ? `<p class="note">${esc(pNote)}</p>` : ''}${its}</div>`;
   };
   judge += pIdxs.slice(0, 3).map(renderPeerJudge).join('');
   if (pIdxs.length > 3) {
@@ -14579,13 +14778,15 @@ function payHTML(text, hasExtra) {
     : `<span class="pv-nw">${esc(s)}<i class="pv-x" aria-hidden="true"></i></span>`;
 }
 
-function compCell(row, k, vid) {
+function compCell(row, k, vid, m, pIdxs) {
   const c = row.cells[k];
   if (has(c)) {
     const b = repOf(c);
     const extra = [c.n > 1 ? `같은 담보 급부 ${c.n}개 가운데 대표 급부` : '', c.o ? t('cvCellRepOtherTpl', { n: c.o }) : '', c.w ? t('cvCellMapWaitTpl', { w: c.w }) : ''].filter(Boolean).join(', ');
     const gMax = c.g === GRADE_MAX ? c.g : '';
-    const titleTxt = [extra, gMax].filter(Boolean).join(', ');
+    const redP = m ? cellRedParen(row, k, m, pIdxs) : '';
+    const redNote = redP ? `감액 ${redShort(b.red, b, row.sid)}${redP}` : '';
+    const titleTxt = [extra, gMax, redNote].filter(Boolean).join(', ');
     return `<td class="cv-c k${k}" data-l="${esc(orgN(vid))}"${gMax ? ` title="${esc(titleTxt)}"` : ''}><span class="cv-v${extra ? ' has-x' : ''}"${titleTxt ? ` title="${esc(titleTxt)}"` : ''}><span class="pv num">${payHTML(payText(b, c, row.sid), !!extra)}</span><span class="wv num">${esc(waitText(b.wait))}</span><span class="rv num">${esc(redShort(b.red, b, row.sid))}</span></span></td>`;
   }
   const u = unsureOf(row, k), v = u && row.verd[k - 1];
@@ -14703,7 +14904,7 @@ function tableRows(c, m, cs, idxs = cs.idxs, withVd = true) {
     }
     html += `<tr class="pick" data-pick="s:${esc(r.sid)}" tabindex="0" aria-label="${esc(`${stdN(r.sid)}. 근거 보기`)}">
         <td class="cv-n"><span class="nm">${esc(stdN(r.sid))}</span><span class="sub">${esc(r.type)}</span></td>
-        ${colIdxs.map(k => compCell(r, k, m.cols[k])).join('')}
+        ${colIdxs.map(k => compCell(r, k, m.cols[k], m, pIdxs)).join('')}
         ${vdTds(r)}</tr>`;
   });
   return { html, n: rows.length, total: m.rows.length };
@@ -15013,11 +15214,11 @@ function copyTable() {
     const out = [r.major, stdN(r.sid), r.type];
     colIdxs.forEach(k => {
       const c2 = r.cells[k], b = repOf(c2);
-      if (b) out.push(payText(b, c2, r.sid), waitText(b.wait), redShort(b.red, b, r.sid));
+      if (b) out.push(payText(b, c2, r.sid), waitText(b.wait), `${redShort(b.red, b, r.sid)}${cellRedParen(r, k, m, pIdxs)}`);
       else out.push(pendText(r, k) || (c2 && c2.c ? `없음(${c2.c[0]})` : '없음'), '', '');
     });
     pIdxs.forEach(i => out.push(chipText(verdFor(r, m, i, pIdxs))));
-    out.push(pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs); return v && v.why ? `${orgN(m.cols[i + 1])}: ${v.why}` : ''; }).filter(Boolean).join(' / '));
+    out.push(pIdxs.map(i => { const v = verdFor(r, m, i, pIdxs), w = chipWhy(v); return w ? `${orgN(m.cols[i + 1])}: ${w}` : ''; }).filter(Boolean).join(' / '));
     return out;
   }), { title: `담보 비교표${fGroup ? ` (${fGroup})` : ''}${diffOnly ? t('cvCopyDiffSuffix') : ''}` });
 }
