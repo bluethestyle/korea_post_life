@@ -4044,3 +4044,24 @@ PR #18 브랜치(`antigravity/orgs8-screen`)에 `origin/main`(`5d4f3d6`, 2026-12
 - 직접 확인 3항목(`확인 1~3`): ① `암 입원일당` / `DB손해보험 32종` 미확인 셀 `title` 사유 표시 PASS, ② 다크 모드 미확인 셀·`1024px` 인수기준 두 자리 건수·링 두 행 글자와 선 육안 확인 PASS, ③ 링 글자 크기 축소 없음(`1920x1080` `16px`/`13px`, `1366x768` `15px`/`13px` 동일) 및 `.gtf-cnt.is-quiet` 호버 시 `11/11` 연결선 겹침 `0건` PASS.
 - 용어 검사(`terms_check.py --built`): `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`.
 - 커밋 뒤 재조립(`gen_cover.py --assemble`)·재빌드(`build.py`) 후 `git status --short`: 출력 없음(`a318c6b5576f8bf5` 동일). 독립 QA 검수(`pro`): **PASS**.
+
+## 2027-01-02 요청 71: 비교한 급부의 근거, 보장 범위 상이, 비교 값의 표시
+
+- 출발·시작 조건(`origin/main` `94679a0`): 5건(`1, 1, 1, 0, 0`) 일치 확인. 커밋된 화면 자료 시각: `2027-01-01T09:55:56+09:00` (`sales.json`).
+- 고친 파일(허용 파일 6개 한정): `proto_src/console4/core.js`, `proto_src/console4/tab4.css`, `proto_src/console4/tab4.src.js`, `proto_src/console4/tab4.js`(`gen_cover.py --assemble`), `site/proto/console4.html`(`build.py`, `59,759,551`바이트 `cea74a381b90899f`), `docs/antigravity_log.md` (`src/`, `proto_src/console4/*.json`, `tab3.js`, `API.md` 등 금지 파일 무변경).
+- 고친 방법:
+  - 2-1(`rp` 비교 급부, P1~P8): `core.js`에 승인 문구 5개(`cvPairTag`, `cvPairNoteTpl`, `cvPairHeadTpl`, `cvPairDiffTpl`, `cvPairNoRankNote`) 추가. `tab4.src.js`에 공통 함수 `pairBen`/`effCell`/`pairNoteText`를 두고 `renderPeerJudge`(P1·P7), `evidenceList`(P2), `condTable` 3개사 이하 분할 표·모바일(P3) 및 4개사 이상 접힌 표·우체국 묶음·회사 태그(P4, `hasAnyNonMon` 반영), `relSVG`(P5, 누락 `rp` 추가 및 `shown` 보정), `verdictOf`(P6), `chip` 호버·`copyTable` 사유 열(P8, `chipWhy`로 `v.why` 중복 방지) 반영.
+  - 2-2(보장 범위 상이): `core.js` 문구 3개(`termCautionBody` 첫 문장만, `cvLgNeutral`, `lgDiff`) 갱신. `renderPeerJudge`에서 `단정 주의`이면서 `it` 판정이 모두 `판정 보류`이면 비교 열에 `App.label('단정 주의')`를 표시하고 동일 사유는 첫 행에만 표시.
+  - 2-3(긴 비교 값과 줄바꿈): `tab4.css`에 `.cv-vg-list .cv-ct:not(.cv-ct-mob)` `min-width:0`, `overflow-wrap:anywhere`, `th[scope="row"]{white-space:normal}` 및 `.cv-ours-pair`/`.cv-pair-h` 추가(`1280x600` `.cv-vg-list .cv-ct-w` 최대 가로 스크롤 `131px → 0px`).
+  - 2-4(감액 예외·분할지급 조건): `condTable`에서 `it` 감액 괄호 글 덧붙임과 `nonMonKind` 분할지급 상세 글 표시, 3개사 이하 글이 바뀐 항목의 `it` 판정 기반 요약(`sameAllTpl`/`sameHaveTpl`/`sameDiff`) 적용. 담보 비교표(`compCell`) 셀 글은 유지하고 `title`과 `copyTable` 감액 열에만 괄호 글 반영(`exc` 원문 미노출).
+- 5-3절 명령별 마지막 행:
+  - `check71.py --html out/console4_rp.html --rp out/console4_rp/cover.json` (고치기 전): `rp 가 있는 비교 건 43` / `확인 86건, 실패 142`
+  - `check71.py --html site/proto/console4.html --before out/before/console4.html`: `확인 12582건, 실패 0`
+  - `check71.py --html site/proto/console4.html --width`: `확인 408건, 실패 0`
+  - `proto_src/console4/terms_check.py --built`: `원본 검사: console4 0건, graph 0건, 빌드 HTML 0건`
+  - `python -m pytest -q tests/test_console4_build.py`: `19 passed in 75.89s (0:01:15)`
+  - `check71.py --html out/console4_rp.html --rp out/console4_rp/cover.json` (고친 뒤, `183ba87f61174c48`): `rp 가 있는 비교 건 43` / `확인 86건, 실패 0`
+  - `check71.py --html out/console4_rp.html --width`: `확인 408건, 실패 0`
+- 직접 확인 결과(`out/console4_rp.html`): 예시 1(`KB` 단독 및 `KB·한화생명·신한라이프` 3곳 P3 표 분할), 예시 2(`HYUNDAI` 지급 형태·27쪽/126쪽 일치), 우체국 우위(`DB` 79쪽/100쪽·칩 호버·표 복사 사유), 2-2(`KYOBO` `단순 비교 불가`·사유 1행), 2-4(`HANWHAFIRE` 감액 괄호·요약 `회사별 상이`·`compCell title`·`copyTable`, `MERITZ` `STD_DS_LIVING` 분할지급), 1280x600/1366x650/1920x1080 화면 및 인쇄 미리 보기(`단순 비교 불가` A4 세로 `794/794`, 담보 비교표 A4 가로 `1123/1123`) 모두 넘침·겹침 없이 PASS.
+- 커밋 뒤 `gen_cover.py --assemble`·`build.py` 재실행 후 `git status --short`: 출력 없음(`cea74a381b90899f` 동일). 독립 QA 검수(`pro`): **PASS**.
+- PR 43 검수 보완: `.cv-vg-list .cv-ct:not(.cv-ct-mob)`의 `overflow-wrap:anywhere`를 감액(`td:nth-child(4)`)·지급 형태(`td:nth-child(5)`) 열에만 한정하고 면책(`td:nth-child(3)`)에 `white-space:nowrap`을 지정(`EPOST_P500130_099c2b` `STD_CA_TX_CHEMORADIO`·`STD_CA_SURG_ROBOT` 및 전수 349행 `1280x600`/`1366x650`/`1440x900` 면책 1줄·가로 스크롤 `0px`), `core.js`에 `cvCondNotePairTpl`·`cvCondNoteMixTpl`을 추가해 `condTable` 하단 안내를 `rp` 단독/혼합/대표로 분기(예시 1 `KB` 단독·3사 혼합 확인; `--rp` `86/0`, `--before --bases 2` `1356/0`, `--width` 커밋·`rp` 각 `408/0`, `terms_check.py --built` `0/0/0`, `tests/test_console4_build.py` `19 passed`, 독립 QA **PASS**).
