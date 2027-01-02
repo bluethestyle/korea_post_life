@@ -2080,8 +2080,10 @@ body.boot-unfold #shell{animation:bootOpen 300ms var(--ease)}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) tr:first-child th{white-space:nowrap}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) td.sm{min-width:88px;white-space:nowrap}
 :is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob){min-width:0}
-:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td{min-width:0;overflow-wrap:anywhere}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td{min-width:0}
 :is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th[scope="row"]{white-space:normal}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(3){white-space:nowrap}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(4),:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(5){overflow-wrap:anywhere}
 :is(#z-right,.ev) .cv-ours-pair{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 :is(#z-right,.ev) .cv-pair-h{margin:10px 0 4px}
 :is(#z-right,.ev) .cv-ct.cv-ct-mob th{min-width:82px;white-space:nowrap}
@@ -4027,6 +4029,8 @@ Saira Semi Condensed (폭 87.5, Regular 400, SemiBold 600): Copyright 2020 The S
     cvFoldNoPeer: '보유 타사 없음',
     cvFoldNote: '비교 대상 타사가 4개사 이상이어서 우체국과 비교 결과별 그룹으로 접어 표시했습니다. 각 그룹을 클릭하면 해당 회사별 상세 행이 펼쳐집니다.',
     cvCondNoteTpl: '대표 급부끼리 면책, 감액, 지급 형태를 비교하고, {rule}',
+    cvCondNotePairTpl: '비교한 급부끼리 면책, 감액, 지급 형태를 비교하고, {rule}',
+    cvCondNoteMixTpl: '대표 급부끼리, 따로 적은 타사는 비교한 급부끼리 면책, 감액, 지급 형태를 비교하고, {rule}',
 
     cvPeerCmpTpl: '{peer} 비교',
     cvNoRankNote: '대표 급부끼리는 조건이 다른 항목이 있지만, 위 사유로 우열을 판단하지 않았습니다. 아래 표는 "상이"로만 적습니다.',
@@ -14108,7 +14112,8 @@ function condTable(m, row, c) {
   rpGroups.forEach((grpPIdxs, obIdx) => {
     parts.push(renderSubTable(grpPIdxs, ben(obIdx) || repOf(row.cells[0]), t('cvPairHeadTpl', { n: fmt(grpPIdxs.length) }), true));
   });
-  return `${parts.join('')}<p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
+  const noteKey = !rpGroups.size ? 'cvCondNoteTpl' : repPIdxs.length ? 'cvCondNoteMixTpl' : 'cvCondNotePairTpl';
+  return `${parts.join('')}<p class="note">${esc(t(noteKey, { rule: payRuleTxt }))}</p>`;
 }
 
 function amtDailyCellHTML(cell, fmtDesc) {

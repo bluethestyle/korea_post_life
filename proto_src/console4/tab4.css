@@ -391,8 +391,10 @@
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) tr:first-child th{white-space:nowrap}
 :is(#z-right,.ev) .cv-ct:not(.cv-ct-fold):not(.cv-ct-mob) td.sm{min-width:88px;white-space:nowrap}
 :is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob){min-width:0}
-:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td{min-width:0;overflow-wrap:anywhere}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th,:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td{min-width:0}
 :is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) th[scope="row"]{white-space:normal}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(3){white-space:nowrap}
+:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(4),:is(#z-right,.ev) .cv-vg-list .cv-ct:not(.cv-ct-mob) td:nth-child(5){overflow-wrap:anywhere}
 :is(#z-right,.ev) .cv-ours-pair{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 :is(#z-right,.ev) .cv-pair-h{margin:10px 0 4px}
 :is(#z-right,.ev) .cv-ct.cv-ct-mob th{min-width:82px;white-space:nowrap}

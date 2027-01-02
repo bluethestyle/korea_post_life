@@ -1847,7 +1847,8 @@ function condTable(m, row, c) {
   rpGroups.forEach((grpPIdxs, obIdx) => {
     parts.push(renderSubTable(grpPIdxs, ben(obIdx) || repOf(row.cells[0]), t('cvPairHeadTpl', { n: fmt(grpPIdxs.length) }), true));
   });
-  return `${parts.join('')}<p class="note">${esc(t('cvCondNoteTpl', { rule: payRuleTxt }))}</p>`;
+  const noteKey = !rpGroups.size ? 'cvCondNoteTpl' : repPIdxs.length ? 'cvCondNoteMixTpl' : 'cvCondNotePairTpl';
+  return `${parts.join('')}<p class="note">${esc(t(noteKey, { rule: payRuleTxt }))}</p>`;
 }
 
 function amtDailyCellHTML(cell, fmtDesc) {
